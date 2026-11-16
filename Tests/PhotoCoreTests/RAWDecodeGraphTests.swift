@@ -246,14 +246,14 @@ struct RAWDecodeGraphTests {
             "Sources/PhotoCore/Preview/SystemRAWDecoder.swift": false,  // asks whether there is an image (keyed, never rendered)
             "Sources/PhotoCore/Edits/AutoAdjust.swift": true,           // Auto White Balance; RawDefaults reads values
             "Sources/PhotoCore/Edits/MachineLearningNoiseReduction.swift": false, // reads decoder versions
-        ]
+        ].merging(Self.dcpSpike.map { ($0, false) }) { first, _ in first }
         var found: Set<String> = []
         for path in RepositoryFiles.files(under: "Sources") where path.hasSuffix(".swift") {
             let text = try String(contentsOf: RepositoryFiles.url(path), encoding: .utf8)
             guard text.contains("CIRAWFilter(") else { continue }
             found.insert(path)
             // The decoder's image is taken in one place only.
-            if path != "Sources/PhotoCore/Preview/RAWDecodeGraph.swift" {
+            if path != "Sources/PhotoCore/Preview/RAWDecodeGraph.swift", !Self.dcpSpike.contains(path) {
                 #expect(!text.contains("raw.outputImage"), "\(path) takes a RAW filter's image without a key")
             }
             if known[path] == true {
@@ -262,6 +262,17 @@ struct RAWDecodeGraphTests {
         }
         #expect(found == Set(known.keys), "RAW filters are made in other files than before: \(found.symmetricDifference(known.keys).sorted())")
     }
+
+    /// The #89 spike (`photobench dcpspike`, docs/features/dcp-profiles/):
+    /// measurement code in neither app, which needs decoder settings the
+    /// keyed path does not take and cannot reach `RAWDecodeGraph` (internal
+    /// to PhotoCore). It renders every image with a `CIContext` of its own,
+    /// so no prepared graph is shared between decodes, which is what the
+    /// smear needs. Remove these entries with the spike.
+    static let dcpSpike: Set<String> = [
+        "Sources/PhotoBench/DCPSpike/DCPSpike.swift",
+        "Sources/PhotoBench/DCPSpike/DCPCompare.swift",
+    ]
 }
 
 /// Two camera raws of one camera whose lens correction differs, rendered one

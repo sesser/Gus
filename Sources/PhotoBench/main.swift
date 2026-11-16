@@ -152,6 +152,8 @@ do {
     case "denoise": report = try await DenoiseBenchmark.run(arguments)
     case "rawcompare": report = try await RawCompareBenchmark.run(arguments)
     case "scenes": report = try await SceneFiles.run(arguments)
+    // SPIKE for issue #89 (docs/features/dcp-profiles/): throwaway, delete with Sources/PhotoBench/DCPSpike/.
+    case "dcpspike": report = try DCPSpike.run(arguments)
     default:
         print(usage)
         exit(arguments.command == "help" || arguments.flags.contains("help") ? 0 : 64)
