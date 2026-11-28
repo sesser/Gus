@@ -7,13 +7,16 @@ import Testing
 /// Counts how many files get hashed.
 final class CountingHasher: ContentHasher {
     let count = Mutex(0)
-    let delay: Duration
+    let freeCalls: Int
 
-    init(delay: Duration = .zero) { self.delay = delay }
+    /// - Parameter freeCalls: Calls that hash at once; each later one waits
+    ///   until its task is cancelled, then throws `CancellationError`, so a
+    ///   test stops an import at a point it knows rather than after a time (#259).
+    init(freeCalls: Int = .max) { self.freeCalls = freeCalls }
 
     func contentHash(of url: URL) async throws -> String {
-        count.withLock { $0 += 1 }
-        if delay > .zero { try await Task.sleep(for: delay) }
+        let call = count.withLock { $0 += 1; return $0 }
+        if call > freeCalls { try await WorkLaneTests.untilCancelled() }
         return try await SHA256ContentHasher().contentHash(of: url)
     }
 
@@ -175,7 +178,11 @@ struct ImporterTests {
     @Test func cancellationStopsAtAChunkBoundaryAndKeepsWholeChunks() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             for seed in 0..<40 { try writeJPEG(root.appending(path: String(format: "img%03d.jpg", seed)), seed: UInt64(seed)) }
-            let hasher = CountingHasher(delay: .milliseconds(15))
+            // Wall-clock free (#259): the first chunk (8 files) and four files of
+            // the second hash at once; the next two wait at the hasher until the
+            // import is cancelled. The cancel comes once both are waiting, so the
+            // second chunk is cut off with four files hashed, whatever the load.
+            let hasher = CountingHasher(freeCalls: 12)
             let importer = try makeImporter(hasher: hasher)
             let progressSeen = Mutex(0)
             let task = Task {
@@ -183,13 +190,12 @@ struct ImporterTests {
                     if progress.filesProcessed > 0 { progressSeen.withLock { $0 = progress.filesProcessed } }
                 }
             }
-            while progressSeen.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+            while progressSeen.withLock({ $0 }) == 0 || hasher.hashed < 14 { await Task.yield() }
             task.cancel()
             await #expect(throws: CancellationError.self) { _ = try await task.value }
             let count = try await importer.catalog.versionCount()
-            #expect(count > 0 && count < 40)
-            #expect(count % 8 == 0, "only whole chunks are committed, got \(count)")
-            #expect(hasher.hashed < 40)
+            #expect(count == 8, "only whole chunks are committed, got \(count)")
+            #expect(hasher.hashed == 14)
         }
     }
 

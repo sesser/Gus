@@ -5,7 +5,7 @@ import Testing
 
 /// Each saved change to a version's edit stack records one history entry
 /// (docs/features/edit-history). The acceptance criteria are named in the tests.
-@Suite("Edit history")
+@Suite("Edit history", .offCooperativePool)
 struct EditHistoryTests {
     private static func stack(exposure ev: Double) -> EditStack {
         var values = Adjustments()
@@ -263,8 +263,19 @@ struct EditHistoryTests {
         let listed = try await clock.measure { _ = try await fixture.catalog.editHistory(forVersion: id) }
         let loaded = try await clock.measure { _ = try await fixture.catalog.details(forVersion: id) }
         print("edit-history AC15: list of 100 entries \(listed), photo's details \(loaded)")
-        #expect(listed < .milliseconds(250))
         #expect(try await fixture.catalog.editHistory(forVersion: id).count == EditHistory.maxEntries)
+        // Its cost is the rows' labels and times, never the snapshots: with every
+        // snapshot unreadable the list is the same. (A time limit measured this
+        // until #259; a loaded machine broke it while nothing was wrong.)
+        try await fixture.catalog.database.write { db in
+            try db.execute(sql: "UPDATE editHistory SET stack = x'00' WHERE versionId = ?", arguments: [id])
+        }
+        let entries = try await fixture.catalog.editHistory(forVersion: id)
+        #expect(entries.count == EditHistory.maxEntries)
+        let newest = try #require(entries.first)
+        await #expect(throws: (any Error).self, "the snapshots are unreadable") {
+            _ = try await fixture.catalog.editHistoryStack(entryID: newest.id, forVersion: id)
+        }
         // The list's query names no snapshot column: its cost does not grow with stack size.
         let plan = try await fixture.catalog.database.read { db in
             try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN SELECT id, label, createdAt FROM editHistory WHERE versionId = 1 ORDER BY id DESC")

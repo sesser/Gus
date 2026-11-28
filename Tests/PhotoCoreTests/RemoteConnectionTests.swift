@@ -153,8 +153,7 @@ struct RemoteCheckTests {
         #expect(try await RemoteConnectionTests.client(server).check() == .notImmich)
         server.clearFaults()
         // Unreachable: nothing listens at the port any more.
-        server.stop()
-        try await Task.sleep(for: .milliseconds(100))
+        await server.stopListening()
         let result = try await RemoteConnectionTests.client(server, timeout: 2).check()
         guard case .unreachable(_, let isLocal) = result else {
             Issue.record("expected unreachable, got \(result)")

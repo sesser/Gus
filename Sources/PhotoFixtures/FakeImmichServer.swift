@@ -248,6 +248,21 @@ public final class FakeImmichServer: Sendable {
         listener.cancel()
     }
 
+    /// Stops listening and returns once the listener is cancelled, so a
+    /// connection made afterwards is refused. Call it once. Tests use it
+    /// instead of `stop()` and a sleep, which a loaded machine could outlast
+    /// (#259).
+    public func stopListening() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let resumed = Mutex(false)
+            listener.stateUpdateHandler = { state in
+                guard case .cancelled = state, resumed.withLock({ let was = $0; $0 = true; return !was }) else { return }
+                continuation.resume()
+            }
+            listener.cancel()
+        }
+    }
+
     /// "http://127.0.0.1:<port>".
     public var address: String { "http://127.0.0.1:\(port)" }
 
