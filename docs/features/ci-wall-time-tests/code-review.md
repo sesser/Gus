@@ -37,7 +37,8 @@ properties are declared in (C1).
   branch removes the timing half: it is still printed but no longer asserted,
   and it was the half that broke under load. Is AC15 now acceptable on the
   structural check alone (with C3's tighter plan check)? I think yes, but the
-  ruling is the owner's.
+  ruling is the owner's. **Closed** 2026-11-28: the owner answered "Yes, drop
+  the limit" (edit-history PRD, ruling 7, commit `951b7c4`).
 - **Q2 (engineer, not in the inventory).**
   `GPUDemosaicDecodeTests.fallbackOnFailure` (`GPUDemosaicDecodeTests.swift:170-193`)
   reads the unified log (`OSLogStore(scope: .currentProcessIdentifier)`) right
@@ -157,7 +158,7 @@ engineer built at `223891a`; `87ce725` is docs only).
 
 **Verdict:** ready for QA. C1 to C4 are fixed, and Q2 is answered with a
 re-read. One new Nit (C5) is in a test comment and the bracket it describes,
-and it doesn't block. Q1 is still with the owner.
+and it doesn't block. Q1 was still with the owner (closed 2026-11-28, ruling 7).
 
 | # | Result | Commit | Notes |
 |---|---|---|---|
@@ -166,7 +167,7 @@ and it doesn't block. Q1 is still with the owner.
 | C3 | **Fixed** | `b06d4bd` | The title no longer claims a time. The test now checks the statement the list really runs (`Catalog.editHistoryListSQL`, the same SQL). Its columns are exactly `id, label, createdAt`, and its plan is exactly one `SEARCH editHistory USING INDEX editHistory_on_versionId (versionId=?)`. That one string also shows there is no temp B-tree sort and no other table. The index name matches `.indexed()` on `versionId` in `CatalogSchema.addEditHistory`. Matching the plan text ties the test to SQLite's planner output format. That format has been "SEARCH <table>" since SQLite 3.36, older than macOS 15's SQLite, so this is acceptable. |
 | C4 | **Fixed** | `d80dc50` | One `stateUpdateHandler`, installed once after `.ready`, records `.cancelled` in `ListenerEnd`. It captures `ended`, not `self`, and it also breaks init's handler-to-listener cycle. A waiter checks the record and adds itself under the same mutex, and the record is set before waiters are resumed, so every order of `stop()`, the report and `stopListening()` returns. `stopListeningAfterStop` covers `stop()` followed by two calls, and M21 fails it. |
 | Q2 | **Answered** | `7a76e46` | `fallbackLogged` re-reads every 0.1 s until the line appears, bounded at 60 s, and the bound only turns a missing line into a failure. Its only caller expects `true`, so the re-read can't hide a negative check. The suite is `.offCooperativePool`, so `Thread.sleep` blocks a slot of the bounded executor and not the pool, and only while the line is still absent. It is a poll for an event that has no notification, not a timing assertion, so it is acceptable under the no-sleeps rule. |
-| Q1 | **Open** (owner) | | Not changed and not ruled on here. `status.md` records that the timing is still printed and not asserted. |
+| Q1 | **Closed** (owner, 2026-11-28) | `951b7c4` | Not changed and not ruled on here. `status.md` records that the timing is still printed and not asserted. Later closed by the owner: "Yes, drop the limit" (edit-history PRD, ruling 7, commit `951b7c4`). |
 
 New finding:
 
@@ -192,14 +193,14 @@ line. I didn't rerun the CI toolchain build: the change is the body of one test,
 using only APIs the test already used, and the engineer records "Build complete!"
 at `4488769`.
 
-**Verdict:** ready for QA. C5 is fixed and I found nothing new. Q1 is still
-with the owner.
+**Verdict:** ready for QA. C5 is fixed and I found nothing new. Q1 was still
+with the owner (closed 2026-11-28, ruling 7).
 
 | # | Result | Commit | Notes |
 |---|---|---|---|
 | C5 | **Fixed** | `4488769` | Checked the new bounds against every way the count can move on `small`. (1) k0 to k18 are inserted once, and nothing removes or replaces them through `MemoryCache`. The only marked call on `small` is the k19 replace, and its mark is `.only` the first k19 box, so every eviction of k0 to k18, by the cost limit or under pressure, counts exactly once. (2) The first k19 box counts 0 if it is replaced. It counts 1 if NSCache evicts it on another thread before the replace, including between `set`'s `object(forKey:)` and its `setObject`. It can't count twice, because once it has gone the replace replaces nothing. (3) The second k19 box isn't the marked identity, and `withExtendedLifetime` keeps the first box alive, so the two identities can't collide. If it is evicted, even inside its own `setObject`, it counts once. (4) The delegate is *will*Evict, so a key is counted before it goes, and `countedAfter` covers every key seen missing. Together these give exactly `missing + secondGone <= countedAfter` and `countedBefore <= missing + secondGone + 1`. Traces with a 200 limit and 64-cost entries: as it runs, 18 counted, 18 of k0 to k18 missing, k19 kept, so the bounds hold. With the first k19 evicted before the replace, 19 counted, 18 missing, k19 kept: the bounds hold (that is my second-pass failure, now passing; the engineer's E-new shows the same). M7: 0 counted, so the upper bound fails. M17: the eviction of k17 inside the replace is lost, 17 counted against 18 missing, so the upper bound fails. The comment now says what the bounds protect, and its pointer to the earlier checks is accurate (line 286 is a replacing insert, line 293 the full-resolution replace and `removeAll`). |
 | Trade-off (M16) | **Accepted** | | With M16, the replace counts 1: 19 counted, 18 missing, k19 kept, so the lower bound passes (19 <= 19). That +1 can't be told apart, from the count, from a pressure eviction of the first k19 before the replace. Checking k19's presence just before the replace doesn't help either, because the eviction can still fall between that check and the replace. So no airtight check of "the replaced entry isn't counted" fits in this part. The test still catches it. A counted replacement fails `droppedCount == 0` at line 286 (the replacing insert of `a`) and at line 293 (the full-resolution replace of `full2`). A narrower slip, such as `.only` holding the new box's identity, fails line 286 the same way. `memoryCacheSkipsOnlyItsOwnRemovals` checks the rule without NSCache. So losing M16 in the bounds loses no coverage. |
-| Q1 | **Open** (owner) | | Not ruled on here. |
+| Q1 | **Closed** (owner, 2026-11-28) | `951b7c4` | Not ruled on here. The owner answered "Yes, drop the limit" (edit-history PRD, ruling 7, commit `951b7c4`). |
 
 Residual, not a finding. If Apple's NSCache calls its delegate without holding
 the lock that `object(forKey:)` takes, an eviction under pressure could be
