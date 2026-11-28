@@ -294,11 +294,17 @@ struct PreviewPipelineTests {
 
         // What the cache evicts on its own (here past its cost limit, on the
         // inserting thread; under memory pressure on another) is counted, once
-        // per entry: these keys are never removed or replaced through the cache.
-        // The last insert replaces the newest entry with one twice its cost:
-        // the entry it replaces is not counted, what that same call evicts
-        // past the limit is. Read on both sides, so an eviction under
-        // pressure in between can't make them differ.
+        // per entry. k0 to k18 are inserted once and never removed or replaced
+        // through the cache, so each one missing is exactly one count. The
+        // last insert replaces k19 with an entry twice its cost: what that call
+        // evicts past the limit is counted, the entry it replaces is not. But
+        // NSCache may have evicted k19's first entry under pressure before the
+        // replace, which counts once and leaves no key missing, so k19 is
+        // reckoned apart: its first entry adds 0 or 1, its second 1 if gone.
+        // (That the replaced entry is not counted is checked above and by
+        // `memoryCacheSkipsOnlyItsOwnRemovals`.) The count is read on both
+        // sides of looking, so a pressure eviction while looking can't break
+        // the bounds either.
         let wide = try #require(CGContext(data: nil, width: 8, height: 4, bitsPerComponent: 8, bytesPerRow: 32,
                                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
@@ -306,10 +312,12 @@ struct PreviewPipelineTests {
         for index in 0..<20 { small.insert(DecodedImage(cgImage: image), forKey: "k\(index)") }
         small.insert(DecodedImage(cgImage: wide), forKey: "k19")
         let countedBefore = small.droppedCount
-        let missing = (0..<20).filter { small.image(forKey: "k\($0)") == nil }.count
+        let missing = (0..<19).filter { small.image(forKey: "k\($0)") == nil }.count
+        let secondGone = small.image(forKey: "k19") == nil ? 1 : 0
         let countedAfter = small.droppedCount
         #expect(missing > 0)
-        #expect(countedBefore <= missing && missing <= countedAfter, "\(countedBefore) \(missing) \(countedAfter)")
+        #expect(missing + secondGone <= countedAfter && countedBefore <= missing + secondGone + 1,
+                "\(countedBefore) counted, \(missing) of k0 to k18 missing, k19 \(secondGone == 1 ? "gone" : "kept"), \(countedAfter) counted")
     }
 
     /// The rule behind the count, without NSCache: a removal the cache marks
