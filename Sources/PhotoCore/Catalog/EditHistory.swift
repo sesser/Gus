@@ -50,12 +50,15 @@ extension Catalog {
     /// cost does not depend on how large the stacks are.
     public func editHistory(forVersion id: Int64) async throws -> [EditHistoryEntry] {
         try await database.read { db in
-            try Row.fetchAll(db, sql: "SELECT id, label, createdAt FROM editHistory WHERE versionId = ? ORDER BY id DESC",
-                             arguments: [id]).map {
+            try Row.fetchAll(db, sql: Self.editHistoryListSQL, arguments: [id]).map {
                 EditHistoryEntry(id: $0["id"], label: $0["label"], createdAt: $0["createdAt"])
             }
         }
     }
+
+    /// The list's statement (one argument, the version), named so a test can
+    /// check its columns and query plan.
+    static let editHistoryListSQL = "SELECT id, label, createdAt FROM editHistory WHERE versionId = ? ORDER BY id DESC"
 
     /// The stack `entryID` of `versionID` recorded, or nil when that entry is not
     /// (or no longer) there.

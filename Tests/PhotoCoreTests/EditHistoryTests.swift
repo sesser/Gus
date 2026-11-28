@@ -243,7 +243,7 @@ struct EditHistoryTests {
 
     // MARK: AC15: reading a long history
 
-    @Test("AC15: reading 100 entries of large stacks takes a fraction of a frame's budget and never touches the photo's own row")
+    @Test("AC15: listing 100 entries of large stacks reads no snapshot and never touches the photo's own row")
     func longHistoryReads() async throws {
         let (fixture, id) = try await Self.one()
         // A heavily brushed photo: 5,000 dabs per snapshot, about 75 KB of JSON each.
@@ -276,12 +276,17 @@ struct EditHistoryTests {
         await #expect(throws: (any Error).self, "the snapshots are unreadable") {
             _ = try await fixture.catalog.editHistoryStack(entryID: newest.id, forVersion: id)
         }
-        // The list's query names no snapshot column: its cost does not grow with stack size.
-        let plan = try await fixture.catalog.database.read { db in
-            try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN SELECT id, label, createdAt FROM editHistory WHERE versionId = 1 ORDER BY id DESC")
-                .map { String(describing: $0) }.joined()
+        // The list's own statement selects no snapshot column, so its cost does
+        // not grow with stack size, and finds the version's rows by the
+        // versionId index, in id order, reading no other table (code review C3).
+        let (columns, plan) = try await fixture.catalog.database.read { db in
+            let columns = try db.makeStatement(sql: Catalog.editHistoryListSQL).columnNames
+            let plan = try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + Catalog.editHistoryListSQL, arguments: [id])
+                .map { $0["detail"] as String }
+            return (columns, plan)
         }
-        #expect(plan.contains("editHistory"))
+        #expect(columns == ["id", "label", "createdAt"])
+        #expect(plan == ["SEARCH editHistory USING INDEX editHistory_on_versionId (versionId=?)"])
     }
 
     @Test("AC11b: a copied version starts with an empty history, whatever the original has")
