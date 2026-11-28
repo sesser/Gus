@@ -6,10 +6,10 @@ Owner: swift-macos-engineer. Bug fix (no PRD or design, `docs/WORKFLOW.md`
 "Bug fixes"). Branch `bug/ci-wall-time-tests`, from `develop` at `4c99958`
 (which has PR #307). Also fixes #274 (see **#274** below).
 
-**Status: Done** (2026-11-28, again after the first code review's findings:
-**Code review, first pass** below). Next: code-reviewer's second pass (on opus:
-Complexity Hard, and the first pass ran on opus), then qa-tester. No UI
-changed, so no design review.
+**Status: Done** (2026-11-28, again after the code review's findings: **Code
+review, first pass** and **Code review, second pass** below). Next:
+code-reviewer's third pass on the C5 change (on opus, as the earlier passes),
+then qa-tester. No UI changed, so no design review.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -257,7 +257,7 @@ for it (scratch script; the full output is quoted in short here).
 | M4 | `WorkLane`: reserved slots ignored | WorkLaneTests | `reservedSlotsStartOnlyUrgentJobs` fails (`pendingCount == 2`) |
 | M6 | `PreviewService`: a loaded thumbnail is not kept in memory | serviceGeneratesOnceThenServesFromCache | fails (`kept != nil \|\| memoryDropCount > dropsBefore`) |
 | M6b | `PreviewService`: a gain-map HDR version is not kept in memory | serviceCachesByHeadroom | both cases fail |
-| M7 | `MemoryCache`: the counter is not the cache's delegate | memoryCacheCountsWhatItLetsGo | fails (at first `droppedCount == 2`; run again after C2: the cost-limit bracket, 0 counted) |
+| M7 | `MemoryCache`: the counter is not the cache's delegate | memoryCacheCountsWhatItLetsGo | fails (at first `droppedCount == 2`; run again after C2 and after C5: the cost-limit bounds, 0 counted) |
 | M8 | `Importer`: a cancelled hash becomes a failed file and the chunk goes on | cancellationStopsAtAChunkBoundaryAndKeepsWholeChunks | fails (`hashed == 14`: the import went on after the Stop). Nothing past the first chunk is committed even so: GRDB's reads throw on a cancelled task |
 | M9 | the history list decodes every snapshot | longHistoryReads | fails (decompression error) |
 | M10 | `ImmichClient`: an unreachable local server reported as not local | RemoteConnectionTests | the unreachable case fails (`isLocal`) |
@@ -268,7 +268,7 @@ for it (scratch script; the full output is quoted in short here).
 | M15 | `PreviewService.image(for:)`: `memory.removeAll()` right after `memory.insert` (the entry stored, then thrown away; C2) | serviceGeneratesOnceThenServesFromCache | fails (`kept != nil \|\| memoryDropCount > dropsBefore`) |
 | M15-old | M15, with the counter counting every removal as at `1c4a322` | serviceGeneratesOnceThenServesFromCache | **passes**: the weakness C2 named, now closed |
 | M15b | `gainMapHDRImage`: `memory.removeAll()` right after the insert | serviceCachesByHeadroom | both cases fail |
-| M16 | `MemoryCache`'s counter counts its own removals and replacements | memoryCacheCountsWhatItLetsGo, memoryCacheSkipsOnlyItsOwnRemovals | both fail (`droppedCount == 0` twice, the cost-limit bracket; the rule's four counts) |
+| M16 | `MemoryCache`'s counter counts its own removals and replacements | memoryCacheCountsWhatItLetsGo, memoryCacheSkipsOnlyItsOwnRemovals | both fail (`droppedCount == 0` twice, and before C5 the cost-limit bracket too; the rule's four counts) |
 | M17 | an insert's mark skips every eviction of that call, not only the replaced entry | the same two | both fail (the bracket: the eviction past the limit inside the replacing insert is lost; the rule) |
 | M17b | an insert that replaces nothing marks everything (a slip made and caught while writing the fix) | the same two | `memoryCacheCountsWhatItLetsGo` fails (0 counted, 17 missing) |
 | M18 | the mark applies on every thread | memoryCacheSkipsOnlyItsOwnRemovals | fails (another thread's eviction during the mark not counted) |
@@ -347,9 +347,16 @@ below bound what is left.
   skipped: it runs on a thread that holds no mark (the marked thread is inside
   `MemoryCache`'s own NSCache call), and a mark covers only its thread
   (`memoryCacheSkipsOnlyItsOwnRemovals`, M18).
-- **`memoryCacheCountsWhatItLetsGo`.** The cost-limit part reads the count on
-  both sides of counting what is missing, so a pressure eviction in between
-  can't break it. The part asserting 0 for the cache's own removals and
+- **`memoryCacheCountsWhatItLetsGo`.** The cost-limit part holds whatever
+  NSCache evicts under pressure, and whenever (code review C5). k0 to k18 are
+  inserted once and never removed or replaced, so each one missing is exactly
+  one count. k19 is reckoned apart: its first entry adds 0 counts (replaced, so
+  skipped) or 1 (evicted under pressure before the replace, leaving no key
+  missing), its second 1 if it is gone. So `missing + secondGone <= countedAfter`
+  and `countedBefore <= missing + secondGone + 1`, with the count read before
+  and after looking. Before C5 the bracket counted k19 like the others, and an
+  eviction of k19's first entry before the replace broke its lower half
+  (E-old under **Code review, second pass**). The part asserting 0 for the cache's own removals and
   replacements (a 1 MiB cache of 64-byte entries) could fail only if NSCache
   evicted one of them under memory pressure inside that sub-millisecond
   stretch: the same exposure as the `droppedCount == 0` the test had before
@@ -369,6 +376,11 @@ below bound what is left.
   that takes 60 s to reach the log store fails.
 - **Suites moved off the pool.** No assertion changed; each test runs the same
   code in the same task on other threads.
+
+Runs after C5 (at `4488769`), all passed: `memoryCacheCountsWhatItLetsGo`,
+`memoryCacheSkipsOnlyItsOwnRemovals` and `freeingACacheThatHoldsEntriesIsSafe`,
+200 unloaded and 100 on a one-thread pool (a per-run flake bound near 1%, 95%);
+no `dropped` line.
 
 Runs after the first review's fixes (at `223891a`), all passed:
 
@@ -411,7 +423,12 @@ Toolchain here: Swift 6.4.2 (Xcode default). CI toolchain: Xcode 26.3 at
   first run failed with 3 issues, #274's test and both cases of
   `GainMapHDRTests.serviceCachesByHeadroom` (1,671 tests, 99.9 s); the second
   run passed (120.1 s, sampled).
-- **Latest** (after the first review's fixes, at `223891a`): `swift build
+- **Latest** (after C5, at `4488769`): `swift build --build-tests` clean, no
+  new warnings. Full `swift test`: 1,678 tests in 229 suites passed in 103.7 s,
+  no `dropped` line. CI toolchain (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+  swift build --build-tests --scratch-path .build-xcode26.3`): "Build complete!
+  (12.62s)", exit 0, incremental.
+- **After the first review's fixes** (at `223891a`): `swift build
   --build-tests` clean, no new warnings (the files changed compile with none;
   the two older ones remain). Full `swift test`: 1,678 tests in 229 suites
   passed in 103.2 s, no `dropped` line. Before the fixes: 1,675 tests, 103.8 s,
@@ -439,6 +456,12 @@ after each.
 | C3 | `longHistoryReads`' title still claimed a time, and its plan assertion (`contains("editHistory")`) held for any plan, on a hand-written copy of the query | **Fixed**: the list's statement is named (`Catalog.editHistoryListSQL`, internal, used by `editHistory(forVersion:)`), and the test checks that statement: its columns are exactly `id, label, createdAt` (GRDB `Statement.columnNames`), and its plan is exactly `SEARCH editHistory USING INDEX editHistory_on_versionId (versionId=?)` (one row: the index, no sort step, no other table, so "never touches the photo's own row" is now checked). GRDB names the `.indexed()` index `editHistory_on_versionId`, not `index_…` as the review guessed. Title: "AC15: listing 100 entries of large stacks reads no snapshot and never touches the photo's own row". The timing is still printed and not asserted (Q1 is the owner's; not changed). M20 (`stack` added to the list's `SELECT`) and M20b (the `versionId` index dropped from the schema) each fail it. | `b06d4bd` |
 | C4 | `FakeImmichServer.stopListening()` hung for ever after `stop()` or a second call | **Fixed**: one record of the listener's end (`ListenerEnd`), filled by a state handler installed once at start; `stop()` and `stopListening()` both cancel, and `stopListening()` returns at once when the end is already recorded, else when it comes. New test `stopListeningAfterStop` (`stop()`, then `stopListening()` twice, under `RemoteSessionTests.returns`' 60 s hang guard). M21 (the old handler-swapping body back) fails it at the bound. | `d80dc50` |
 | Q2 | `GPUDemosaicDecodeTests.fallbackOnFailure` reads the unified log right after the decode logs | **Made independent of it**: nothing documents a line as readable through `OSLogStore` once written (the store is read through the log daemon), so `fallbackLogged` reads again, every 0.1 s, until the line is there, with a 60 s bound that only turns a line that never comes into a failure. A scratch probe (`swiftc -O`; `Logger.notice`, then `OSLogStore(scope: .currentProcessIdentifier)` at once) found the line in 100 of 100 reads unloaded and 100 of 100 beside 14 `yes` processes and 14 spinning threads (a read took up to 3.8 s), so the single read was not seen to miss; the re-read is insurance against what is undocumented. Added to the inventory. M22 (the log line's text changed) fails both cases after the bound. | `7a76e46` |
+
+## Code review, second pass (`code-review.md`, `3212207`)
+
+| # | Finding | Answer | Commit |
+|---|---|---|---|
+| C5 | Nit: the cost-limit part of `memoryCacheCountsWhatItLetsGo` failed if NSCache evicted k19 under pressure before the k19 replace (one count, no key missing), and its comment said a pressure eviction couldn't break it | **Fixed** as the review suggested: `missing` counts k0 to k18 only (inserted once, never replaced: one count each), and k19 is reckoned apart (its first entry 0 or 1, its second 1 if gone): `missing + secondGone <= countedAfter && countedBefore <= missing + secondGone + 1`. The comment now says exactly that. The one thing this part no longer catches on its own is a replaced entry being counted (M16 added exactly the +1 the bounds now allow for k19): at the moment of the replace that is indistinguishable from a pressure eviction of k19's first entry, so no check here can catch it without failing under pressure. M16 still fails the test, at the two `droppedCount == 0` checks above it, and fails `memoryCacheSkipsOnlyItsOwnRemovals`. Checked (filter `memoryCacheCountsWhatItLetsGo`; each file restored, `filecmp` identical): M7, M17 and M17b fail the new bounds (line 319); M16 fails at lines 286 and 293. **The early-eviction stand-in**: a scratch `MemoryCache.dropUnmarked("k19")` (an unmarked removal, counted exactly as a pressure eviction) called right before the replace makes the test at `3212207` fail (E-old: `countedBefore <= missing && missing <= countedAfter`), and the new test pass (E-new). | `4488769` |
 
 ## README
 
