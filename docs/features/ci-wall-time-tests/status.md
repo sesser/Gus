@@ -6,10 +6,10 @@ Owner: swift-macos-engineer. Bug fix (no PRD or design, `docs/WORKFLOW.md`
 "Bug fixes"). Branch `bug/ci-wall-time-tests`, from `develop` at `4c99958`
 (which has PR #307). Also fixes #274 (see **#274** below).
 
-**Status: Done** (2026-11-28). Next: code-reviewer (Complexity Hard, and the
-diff touches a risk area: shared executors and tasks in test support, plus
-three small source additions), then qa-tester. No UI changed, so no design
-review.
+**Status: Done** (2026-11-28, again after the first code review's findings:
+**Code review, first pass** below). Next: code-reviewer's second pass (on opus:
+Complexity Hard, and the first pass ran on opus), then qa-tester. No UI
+changed, so no design review.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -73,7 +73,7 @@ in the CI logs cited above (#256: `cancellingTheLastWaiterCancelsTheJob`;
 #307: the two publishing tests, fixed there). Each changed test still fails
 when the behaviour it guards is broken: **Checked against broken behaviour**.
 
-## The fix (tests and test support; three small source additions)
+## The fix (tests and test support; four small source additions)
 
 1. **A suite trait, on a bounded executor** (`Tests/PhotoCoreTests/Support/BlockingWork.swift`).
    `.offCooperativePool` is a `TestScoping` trait that runs each test case of
@@ -117,11 +117,19 @@ when the behaviour it guards is broken: **Checked against broken behaviour**.
   `requestCount` (requests that reached the lane) and `waiterCount(forKey:)`,
   beside the existing test-only `pendingCount`.
 - `MemoryCache` (`Preview/PreviewService.swift`): an `NSCacheDelegate` counts
-  what the cache lets go of (`droppedCount`; `PreviewService.memoryDropCount`,
-  internal).
+  what the cache evicts on its own, past its limit or under memory pressure,
+  and not what `MemoryCache` removes or replaces itself (`droppedCount`;
+  `PreviewService.memoryDropCount`, internal; code review C2). For that,
+  `insert` and `removeAll` now take the type's lock, as `insertFullResolution`
+  already did. `deinit` clears the delegate, which NSCache holds unowned
+  (code review C1).
+- `Catalog.editHistoryListSQL` (`Catalog/EditHistory.swift`, internal): the
+  history list's statement, named so `longHistoryReads` checks the statement
+  the list runs (code review C3). Same SQL as before.
 - `FakeImmichServer` (PhotoFixtures, test support linked by the app for the
   debug script): `stopListening()`, which cancels the listener and returns once
-  it reports `.cancelled`.
+  it reports `.cancelled`, at once if it already has (after `stop()` or an
+  earlier call; code review C4).
 
 ## Which suites
 
@@ -183,7 +191,7 @@ in `Tests/` and `Sources/PhotoFixtures`.
 | `WorkLaneTests.aJobKeepsRunningWhileOtherWaitersRemain` | 20 ms sleeps for the first to start and the second to join | **Changed**: waits for each; checks two waiters, then one after the cancel. The job now fails if its task was cancelled (M3: the old test could not see that) |
 | `WorkLaneTests.reservedSlotsStartOnlyUrgentJobs` | `eventually` polls to a 2 s deadline; a 50 ms sleep to see no third start | **Changed**: once all requests have reached the lane, those not started are pending (`#require(pendingCount == 2)`, before and after the urgent one); the lane decides in the same turn, so no wait |
 | `ImporterTests.cancellationStopsAtAChunkBoundaryAndKeepsWholeChunks` | 15 ms per file in the hasher; the Stop raced the import (40 files could all finish first) | **Changed**: the hasher lets twelve files through and holds the rest until cancelled; the Stop comes once two are held, so it always lands in the second chunk with four hashed. Expects exactly 8 imported and 14 hashed |
-| `EditHistoryTests.longHistoryReads` | `#expect(listed < .milliseconds(250))` | **Changed**: every snapshot is made unreadable and the list is unchanged (it reads no snapshot; M9 decodes them and fails). The timing is still printed |
+| `EditHistoryTests.longHistoryReads` | `#expect(listed < .milliseconds(250))` | **Changed**: every snapshot is made unreadable and the list is unchanged (it reads no snapshot; M9 decodes them and fails); the list's own statement selects only `id, label, createdAt` and its plan is one search of `editHistory` by the `versionId` index (C3; M20, M20b). The timing is still printed, not asserted (whether AC15 stands on that is the owner's, review Q1) |
 | `RemoteConnectionTests` (check's unreachable case) | `server.stop()` then a 100 ms sleep before expecting "unreachable" | **Changed**: `await server.stopListening()` |
 | `RemoteSessionTests.returns(within:)` | 10 s bound that turns a lost result into a failure | **Changed**: 60 s, as `PublishJobTests`' bounds (worst step seen on CI 7 s, under the old starvation); a hang guard, never a wait. `alreadyCancelledCalls` stops at its first hang so a real hang costs one bound, not fifty |
 | `PreviewTests.serviceGeneratesOnceThenServesFromCache`, `GainMapHDRTests.serviceCachesByHeadroom` | NSCache keeps the entry just stored | **Changed** (#274, below) |
@@ -204,6 +212,8 @@ in `Tests/` and `Sources/PhotoFixtures`.
 | `SyntheticVideo` (PhotoFixtures) 2 ms poll of `isReadyForMoreMediaData` | no deadline | Safe |
 | `DeferredRenderTests` fence, `MergeSafetyTests` `hdiutil` `waitUntilExit` | waits for completion, no bound | Safe |
 | `BlockingWorkTests.widthIsBounded` (new) | 20 ms blocking per job | Safe: `most <= 2` cannot fail from slowness |
+| `GPUDemosaicDecodeTests.fallbackOnFailure` (`fallbackLogged`) | reads the unified log (`OSLogStore`, this process) once, right after the decode logs its fallback: load-dependent, not wall-clock, if the log daemon takes the line late (code review Q2) | **Changed**: reads again every 0.1 s until the line is there; the 60 s bound only turns a missing line into a failure. A single read was not seen to miss (probe under **Code review, first pass**) |
+| `RemoteConnectionTests.stopListeningAfterStop` (new, C4) | `RemoteSessionTests.returns`' 60 s bound | Safe: a hang guard; the listener's `.cancelled` is the event |
 
 ## #274
 
@@ -214,13 +224,17 @@ run here, together with a second test of the same kind
 name. Both expected an `NSCache` to keep the entry just stored; NSCache evicts
 under memory pressure and nothing turns that off. Keeping entries in a cache
 that can't evict would change the app's memory behaviour, so the tests changed
-instead: `MemoryCache` counts what it lets go of, and each check accepts a
-missing entry only when the cache let something go since the request (and,
-for the gain map, otherwise requires the very image returned).
-`memoryCacheCountsWhatItLetsGo` checks the count, for removals and for what
-the cache evicts on its own (filled past its cost limit: in a scratch run 17
-of 20 entries were gone and 17 counted); M6, M6b and M7 below show the checks
-still fail when nothing is stored or nothing is counted. A run where the cache
+instead: `MemoryCache` counts what NSCache evicts on its own, and each check
+accepts a missing entry only when the cache evicted something since the
+request (and, for the gain map, otherwise requires the very image returned).
+After code review C2 the count leaves out what `MemoryCache` removes or
+replaces itself, so a service that stores the entry and then throws it away
+fails the checks (M15, M15b), as before this branch.
+`memoryCacheCountsWhatItLetsGo` checks the count: removals and replacements
+through the cache are not counted, what it evicts past its cost limit is,
+once each; `memoryCacheSkipsOnlyItsOwnRemovals` checks the rule behind it;
+M6, M6b, M7 and M15 to M18 below show the checks still fail when nothing is
+stored, nothing is counted, or the cache's own removals are. A run where the cache
 does drop the entry prints a line (`…: dropped, N drops`). No run after the
 fix dropped it (eight full runs and 50 runs of these tests), so the fallback
 has not been seen taken under real memory pressure here: that NSCache tells
@@ -243,7 +257,7 @@ for it (scratch script; the full output is quoted in short here).
 | M4 | `WorkLane`: reserved slots ignored | WorkLaneTests | `reservedSlotsStartOnlyUrgentJobs` fails (`pendingCount == 2`) |
 | M6 | `PreviewService`: a loaded thumbnail is not kept in memory | serviceGeneratesOnceThenServesFromCache | fails (`kept != nil \|\| memoryDropCount > dropsBefore`) |
 | M6b | `PreviewService`: a gain-map HDR version is not kept in memory | serviceCachesByHeadroom | both cases fail |
-| M7 | `MemoryCache`: the counter is not the cache's delegate | memoryCacheCountsWhatItLetsGo | fails (`droppedCount == 2`) |
+| M7 | `MemoryCache`: the counter is not the cache's delegate | memoryCacheCountsWhatItLetsGo | fails (at first `droppedCount == 2`; run again after C2: the cost-limit bracket, 0 counted) |
 | M8 | `Importer`: a cancelled hash becomes a failed file and the chunk goes on | cancellationStopsAtAChunkBoundaryAndKeepsWholeChunks | fails (`hashed == 14`: the import went on after the Stop). Nothing past the first chunk is committed even so: GRDB's reads throw on a cancelled task |
 | M9 | the history list decodes every snapshot | longHistoryReads | fails (decompression error) |
 | M10 | `ImmichClient`: an unreachable local server reported as not local | RemoteConnectionTests | the unreachable case fails (`isLocal`) |
@@ -251,6 +265,19 @@ for it (scratch script; the full output is quoted in short here).
 | M12 | `LiveRegionRenderer`: the region rendered at +0.05 EV | LiveRegionRendererTests | all seven comparisons fail (`over == 0`) |
 | M13 | `BlockingWorkExecutor`: no width | BlockingWorkTests | `widthIsBounded` fails (`most <= 2`) |
 | M14 | the trait runs the test where it is | BlockingWorkTests | both trait tests fail (queue label) |
+| M15 | `PreviewService.image(for:)`: `memory.removeAll()` right after `memory.insert` (the entry stored, then thrown away; C2) | serviceGeneratesOnceThenServesFromCache | fails (`kept != nil \|\| memoryDropCount > dropsBefore`) |
+| M15-old | M15, with the counter counting every removal as at `1c4a322` | serviceGeneratesOnceThenServesFromCache | **passes**: the weakness C2 named, now closed |
+| M15b | `gainMapHDRImage`: `memory.removeAll()` right after the insert | serviceCachesByHeadroom | both cases fail |
+| M16 | `MemoryCache`'s counter counts its own removals and replacements | memoryCacheCountsWhatItLetsGo, memoryCacheSkipsOnlyItsOwnRemovals | both fail (`droppedCount == 0` twice, the cost-limit bracket; the rule's four counts) |
+| M17 | an insert's mark skips every eviction of that call, not only the replaced entry | the same two | both fail (the bracket: the eviction past the limit inside the replacing insert is lost; the rule) |
+| M17b | an insert that replaces nothing marks everything (a slip made and caught while writing the fix) | the same two | `memoryCacheCountsWhatItLetsGo` fails (0 counted, 17 missing) |
+| M18 | the mark applies on every thread | memoryCacheSkipsOnlyItsOwnRemovals | fails (another thread's eviction during the mark not counted) |
+| M19 | `MemoryCache`: `drops` declared before `cache`, and `deinit`'s `cache.delegate = nil` removed (C1) | freeingACacheThatHoldsEntriesIsSafe | the test process dies on signal 6 (the review's scratch program: SIGSEGV) |
+| M19-control | the declarations swapped, `deinit` kept | freeingACacheThatHoldsEntriesIsSafe | passes: `deinit` is what makes it safe |
+| M20 | the history list's statement also selects `stack` (C3) | longHistoryReads | fails (`columns`) |
+| M20b | the `versionId` index dropped from `editHistory`'s schema (scratch only; migrations are never edited) | longHistoryReads | fails (`plan`) |
+| M21 | `stopListening()` back to swapping in a handler for `.cancelled` (C4) | stopListeningAfterStop | fails at the 60 s bound (63.3 s) |
+| M22 | the fallback's log line worded otherwise (Q2) | fallbackOnFailure | both cases fail after the 60 s bound (121 s, the cases run side by side) |
 
 ## Starvation, before and after
 
@@ -312,15 +339,49 @@ below bound what is left.
 - **`RemoteSessionTests.returns`.** A result that exists returns at once and
   cancels the timer; only a lost one waits for the 60 s bound.
 - **Memory-cache checks (#274).** Each passes whether or not the cache keeps the
-  entry, as long as a drop is counted; NSCache's delegate is told of every
-  object it lets go of (Apple's documentation of
+  entry, as long as an eviction of NSCache's own is counted; NSCache's delegate
+  is told of every object it lets go of (Apple's documentation of
   `cache(_:willEvictObject:)`; `memoryCacheCountsWhatItLetsGo` shows the
   delegate is wired and sees the cache's own evictions; see **#274** for what
-  was and was not observed).
+  was and was not observed). After C2 an eviction under pressure is never
+  skipped: it runs on a thread that holds no mark (the marked thread is inside
+  `MemoryCache`'s own NSCache call), and a mark covers only its thread
+  (`memoryCacheSkipsOnlyItsOwnRemovals`, M18).
+- **`memoryCacheCountsWhatItLetsGo`.** The cost-limit part reads the count on
+  both sides of counting what is missing, so a pressure eviction in between
+  can't break it. The part asserting 0 for the cache's own removals and
+  replacements (a 1 MiB cache of 64-byte entries) could fail only if NSCache
+  evicted one of them under memory pressure inside that sub-millisecond
+  stretch: the same exposure as the `droppedCount == 0` the test had before
+  (accepted at the first review), bounded by the runs below.
+- **`memoryCacheSkipsOnlyItsOwnRemovals`, `freeingACacheThatHoldsEntriesIsSafe`.**
+  No NSCache state shared with anything (the first calls the counter directly;
+  its other thread is joined by a semaphore before the count is read); the
+  second frees caches it alone holds.
+- **`stopListeningAfterStop`.** The listener reports `.cancelled` once, on the
+  server's queue; the record is set under a mutex before waiters are resumed,
+  and a waiter checks it under the same mutex, so any order of `stop()`, the
+  report and `stopListening()` ends the same way. The 60 s bound only turns a
+  hang into a failure.
+- **`longHistoryReads` (C3).** A fixed statement's columns and its plan on a
+  fixed schema with no `ANALYZE` statistics: nothing varies between runs.
+- **`fallbackOnFailure` (Q2).** Passes once the line can be read; only a line
+  that takes 60 s to reach the log store fails.
 - **Suites moved off the pool.** No assertion changed; each test runs the same
   code in the same task on other threads.
 
-Runs after the fix, all passed (0 failures in all):
+Runs after the first review's fixes (at `223891a`), all passed:
+
+| Set | Unloaded | One-thread pool (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`) |
+|---|---|---|
+| Fast: `memoryCacheCountsWhatItLetsGo`, `memoryCacheSkipsOnlyItsOwnRemovals`, `freeingACacheThatHoldsEntriesIsSafe`, `stopListeningAfterStop`, `RemoteConnectionTests` (18 tests) | 100 | 50 |
+| Slow: `longHistoryReads`, `serviceGeneratesOnceThenServesFromCache`, `serviceCachesByHeadroom`, `fallbackOnFailure` (4 tests, 6 cases) | 20 | 10 |
+
+150 clean runs of the fast set bound a per-run flake rate there at about 2%
+(95%), 30 of the slow set at about 10%; the claims rest on the structure
+above. No run printed a `dropped` line.
+
+Runs after the fix (before the first review), all passed (0 failures in all):
 
 | Set | Unloaded | One-thread pool (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`) | 14 `yes` processes beside it | Beside a CI-toolchain build |
 |---|---|---|---|---|
@@ -350,13 +411,34 @@ Toolchain here: Swift 6.4.2 (Xcode default). CI toolchain: Xcode 26.3 at
   first run failed with 3 issues, #274's test and both cases of
   `GainMapHDRTests.serviceCachesByHeadroom` (1,671 tests, 99.9 s); the second
   run passed (120.1 s, sampled).
-- **Latest**: `swift build --build-tests` clean, no new warnings. Full
-  `swift test`: 1,675 tests in 229 suites passed, 103.8 s, 105.3 s and
-  106.1 s in three runs at `23b4632`, and 103.9 s at `8ed43ca` (the last code commit); no `dropped` line in any.
+- **Latest** (after the first review's fixes, at `223891a`): `swift build
+  --build-tests` clean, no new warnings (the files changed compile with none;
+  the two older ones remain). Full `swift test`: 1,678 tests in 229 suites
+  passed in 103.2 s, no `dropped` line. Before the fixes: 1,675 tests, 103.8 s,
+  105.3 s and 106.1 s at `23b4632`, 103.9 s at `8ed43ca`.
 - **CI toolchain**: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`:
   the first run failed on `BlockingWorkTests.swift:36` (Swift 6.2 rejects a
   local `Mutex` captured by a child task's closure; Swift 6.4 accepts it),
-  fixed in `d2646dc` with `Locked`; then "Build complete!", last at `8ed43ca` (12.3 s, incremental over the earlier full build of that scratch path).
+  fixed in `d2646dc` with `Locked`; then "Build complete!" at `8ed43ca`, and
+  last at `223891a`: "Build complete! (22.60s)", exit 0, incremental over the
+  earlier build of that scratch path; only the older `VirtualCopiesTests.swift:170`
+  warning.
+
+## Code review, first pass (`code-review.md`)
+
+Fixed by a fresh engineer on 2026-11-28, on top of `1c4a322`. Every fix was
+checked against broken behaviour (M7 again, and M15 to M22: **Checked against
+broken behaviour**), each file restored and
+compared with `cmp` (Python `filecmp`, byte for byte) and `git status` clean
+after each.
+
+| # | Finding | Answer | Commit |
+|---|---|---|---|
+| C1 | `NSCache.delegate` is unowned and NSCache tells it of every entry left when it is freed; `MemoryCache` was safe only by declaration order | **Fixed**: `MemoryCache.deinit` sets `cache.delegate = nil` (a deinit body runs before any stored property is destroyed). New test `freeingACacheThatHoldsEntriesIsSafe` frees 100 caches holding entries. M19 (declarations swapped, `deinit` line removed): the test process dies with SIGSEGV. M19-control (declarations swapped, `deinit` kept): passes. | `f40356f` |
+| C2 | The drop count also counted what `MemoryCache` removes itself, so the #274 fallback could not tell "the cache evicted it" from "the service threw it away" | **Fixed**: the counter skips the cache's own removals. NSCache calls its delegate synchronously on the calling thread for `removeObject`, `removeAllObjects` and a replacing `setObject`, and evicts past its cost limit inside `setObject` on the inserting thread (scratch probe, `swiftc -O`, below). So `MemoryCache` marks its own call with its thread: a removal by key or all marks everything that thread removes; an insert that replaces an entry marks only that entry (the same call's cost-limit evictions are still counted); an insert that replaces nothing marks nothing. Marks are made under `MemoryCache.lock` (`insert` and `removeAll` now take it too), so there is at most one; an eviction on any other thread (memory pressure) is always counted. `memoryCacheCountsWhatItLetsGo` now asserts that a replacing insert, the full-resolution swap and `removeAll` count 0, and that the cost-limit evictions are counted once each, including one made inside an insert that replaces an entry with a wider one (`countedBefore <= missing <= countedAfter`, read on both sides so a pressure eviction between can't break it). New `memoryCacheSkipsOnlyItsOwnRemovals` drives the counter's rule directly (no NSCache): outside a mark counted, inside `.everything` skipped, inside `.only(x)` only `x` skipped, another thread's eviction during this thread's mark counted, the mark gone after its call. **The mutation the review asked for**: M15 (`memory.removeAll()` right after `memory.insert` in `image(for:)`) fails `serviceGeneratesOnceThenServesFromCache`; M15-old (the same with the counter counting every removal, as at `1c4a322`) passes it, which is the weakness C2 named; M15b (the same in `gainMapHDRImage`) fails both cases of `serviceCachesByHeadroom`. M7, M16 to M18 below cover the counter itself. | `f40356f`, `223891a` |
+| C3 | `longHistoryReads`' title still claimed a time, and its plan assertion (`contains("editHistory")`) held for any plan, on a hand-written copy of the query | **Fixed**: the list's statement is named (`Catalog.editHistoryListSQL`, internal, used by `editHistory(forVersion:)`), and the test checks that statement: its columns are exactly `id, label, createdAt` (GRDB `Statement.columnNames`), and its plan is exactly `SEARCH editHistory USING INDEX editHistory_on_versionId (versionId=?)` (one row: the index, no sort step, no other table, so "never touches the photo's own row" is now checked). GRDB names the `.indexed()` index `editHistory_on_versionId`, not `index_…` as the review guessed. Title: "AC15: listing 100 entries of large stacks reads no snapshot and never touches the photo's own row". The timing is still printed and not asserted (Q1 is the owner's; not changed). M20 (`stack` added to the list's `SELECT`) and M20b (the `versionId` index dropped from the schema) each fail it. | `b06d4bd` |
+| C4 | `FakeImmichServer.stopListening()` hung for ever after `stop()` or a second call | **Fixed**: one record of the listener's end (`ListenerEnd`), filled by a state handler installed once at start; `stop()` and `stopListening()` both cancel, and `stopListening()` returns at once when the end is already recorded, else when it comes. New test `stopListeningAfterStop` (`stop()`, then `stopListening()` twice, under `RemoteSessionTests.returns`' 60 s hang guard). M21 (the old handler-swapping body back) fails it at the bound. | `d80dc50` |
+| Q2 | `GPUDemosaicDecodeTests.fallbackOnFailure` reads the unified log right after the decode logs | **Made independent of it**: nothing documents a line as readable through `OSLogStore` once written (the store is read through the log daemon), so `fallbackLogged` reads again, every 0.1 s, until the line is there, with a 60 s bound that only turns a line that never comes into a failure. A scratch probe (`swiftc -O`; `Logger.notice`, then `OSLogStore(scope: .currentProcessIdentifier)` at once) found the line in 100 of 100 reads unloaded and 100 of 100 beside 14 `yes` processes and 14 spinning threads (a read took up to 3.8 s), so the single read was not seen to miss; the re-read is insurance against what is undocumented. Added to the inventory. M22 (the log line's text changed) fails both cases after the bound. | `7a76e46` |
 
 ## README
 
