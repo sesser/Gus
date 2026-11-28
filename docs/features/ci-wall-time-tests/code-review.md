@@ -146,5 +146,38 @@ af997fa, M4 Pro:
 
 ## Follow-up
 
-(After the engineer's fixes: each finding with Fixed, Not fixed (and why) or
-Withdrawn, and the commit.)
+### Second pass (2026-11-28)
+
+Reviewed: 1c4a322..87ce725 (six commits, all signed `G`): `f40356f`,
+`b06d4bd`, `d80dc50`, `7a76e46`, `223891a` and the docs commit `87ce725`.
+Build and tests at 87ce725: `swift build --build-tests` clean; full `swift test`
+1,678 tests in 229 suites passed in 103.9 s, no `dropped` line; the CI toolchain
+build (`.build-xcode26.3`) "Build complete!" (the sources are the ones the
+engineer built at `223891a`; `87ce725` is docs only).
+
+**Verdict:** ready for QA. C1 to C4 are fixed, and Q2 is answered with a
+re-read. One new Nit (C5) is in a test comment and the bracket it describes,
+and it doesn't block. Q1 is still with the owner.
+
+| # | Result | Commit | Notes |
+|---|---|---|---|
+| C1 | **Fixed** | `f40356f` | `MemoryCache.deinit` sets `cache.delegate = nil`. A deinit body runs before the stored properties are released, so declaration order no longer matters. `freeingACacheThatHoldsEntriesIsSafe` frees 100 caches that hold entries. On its own it can't fail with today's order. It guards the reorder: the engineer's M19 crashes and M19-control passes, which matches the scratch program I ran on the first pass. |
+| C2 | **Fixed** | `f40356f`, `223891a` | Checked: (1) Every NSCache mutation goes through `MemoryCache`, and each one now runs under `lock`: `insert`, `insertFullResolution`, `removeAll` and the private `set`. So at most one mark is held at a time. (2) A mark lives only inside a synchronous call on one thread (no `await` inside), so `pthread_self` identifies it. (3) An eviction on any other thread is counted. That covers memory pressure, which can't run on a thread already inside an NSCache call of ours. (4) `.only(replaced)` keeps the replaced box alive (`withExtendedLifetime`), so its `ObjectIdentifier` can't be reused while the mark is held. A cost-limit eviction inside that same insert is still counted. My probe of the counter's rule against a real NSCache (`swiftc -O`): 20 entries at 64 against a limit of 200 leave k17 to k19. Replacing k19 with a 128-cost box counts 18 for 18 missing, so the replaced box was not counted. (5) Lock order: `MemoryCache.lock` comes before NSCache's internal lock, which comes before `mark`. `mark` is never held across a call out, so there is no cycle. `image(forKey:)` still takes no lock, so the main actor's `memoryCachedImage` never waits on it. `insertIntoMemory` and `insert` now wait for a concurrent insert, but only for one `setObject`. `insertFullResolution` already held the lock that long. (6) The engineer's M15 is the regression I described (`removeAll` right after `insert` in `image(for:)`). It now fails `serviceGeneratesOnceThenServesFromCache`, and M15-old passes it, so the check is again as strict as before this branch. Residual, not a finding: a removal by key marks `.everything` on its thread, so if NSCache ever made a pressure eviction inline inside that `removeObject`, it would be skipped. Nothing observed or documented suggests NSCache does that. |
+| C3 | **Fixed** | `b06d4bd` | The title no longer claims a time. The test now checks the statement the list really runs (`Catalog.editHistoryListSQL`, the same SQL). Its columns are exactly `id, label, createdAt`, and its plan is exactly one `SEARCH editHistory USING INDEX editHistory_on_versionId (versionId=?)`. That one string also shows there is no temp B-tree sort and no other table. The index name matches `.indexed()` on `versionId` in `CatalogSchema.addEditHistory`. Matching the plan text ties the test to SQLite's planner output format. That format has been "SEARCH <table>" since SQLite 3.36, older than macOS 15's SQLite, so this is acceptable. |
+| C4 | **Fixed** | `d80dc50` | One `stateUpdateHandler`, installed once after `.ready`, records `.cancelled` in `ListenerEnd`. It captures `ended`, not `self`, and it also breaks init's handler-to-listener cycle. A waiter checks the record and adds itself under the same mutex, and the record is set before waiters are resumed, so every order of `stop()`, the report and `stopListening()` returns. `stopListeningAfterStop` covers `stop()` followed by two calls, and M21 fails it. |
+| Q2 | **Answered** | `7a76e46` | `fallbackLogged` re-reads every 0.1 s until the line appears, bounded at 60 s, and the bound only turns a missing line into a failure. Its only caller expects `true`, so the re-read can't hide a negative check. The suite is `.offCooperativePool`, so `Thread.sleep` blocks a slot of the bounded executor and not the pool, and only while the line is still absent. It is a poll for an event that has no notification, not a timing assertion, so it is acceptable under the no-sleeps rule. |
+| Q1 | **Open** (owner) | | Not changed and not ruled on here. `status.md` records that the timing is still printed and not asserted. |
+
+New finding:
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C5 | Nit | `Tests/PhotoCoreTests/PreviewTests.swift:295-312` (the cost-limit part of `memoryCacheCountsWhatItLetsGo`) | The comment says reading the count "on both sides" means "an eviction under pressure in between can't make them differ". That protects only the reads. The bracket's lower half, `countedBefore <= missing`, can still fail when a pressure eviction comes before the k19 replace: NSCache drops k19 (counted), and then the replacing insert stores a new k19 that is present, so one counted eviction has no missing key. | Scratch probe (`swiftc -O`, the counter's rule against a real NSCache; the eviction stood in for by an unmarked removal on another thread, which is counted exactly as a pressure eviction is). Without it: `countedBefore 18 missing 18`, the bracket holds. With k19 dropped before the replace: `countedBefore 19 missing 18`, so the bracket fails. The window is as short as the `droppedCount == 0` exposure that `status.md` accepts (sub-millisecond, and only under real pressure, which this Mac's full runs have produced: E3's first run). So it is a Nit, not a flake I saw. Fix options: count `missing` over k0 to k18 only and compare k19 separately, or loosen nothing and correct the comment to name the one key that can fall outside the bracket. | Tests (determinism claim in a comment) |
+
+Determinism, my runs at 87ce725 on the M4 Pro:
+- Full `swift test`: 1 run, passed.
+- Fast set (`memoryCacheCountsWhatItLetsGo`, `memoryCacheSkipsOnlyItsOwnRemovals`, `freeingACacheThatHoldsEntriesIsSafe`, `stopListeningAfterStop`, `RemoteCheckTests`) on a one-thread pool (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`): 40 of 40 passed. Together with the engineer's 150, that bounds a per-run flake rate near 1.6% (95%). Mine alone bound it at about 7.5%.
+- Slow set (`longHistoryReads`, `serviceGeneratesOnceThenServesFromCache`, `serviceCachesByHeadroom`, `fallbackOnFailure`) on a one-thread pool: 8 of 8 passed. That only shows the set runs; it bounds nothing useful.
+
+The structural arguments in `status.md` (Determinism, for the new tests) hold,
+apart from C5's comment.
