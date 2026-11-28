@@ -313,6 +313,15 @@ actor Gate {
 
 @Suite("Work lane")
 struct WorkLaneTests {
+    // Wall-clock free (#259): every step waits for the lane's state or for an
+    // event, never for a time. On a starved cooperative pool (CI) a request can
+    // take minutes to reach the lane; these tests then only take longer.
+
+    /// Returns once `count` requests have reached `lane`.
+    static func received<Output>(_ count: UInt64, by lane: WorkLane<Output>) async {
+        while await lane.requestCount < count { await Task.yield() }
+    }
+
     @Test func requestsForTheSameKeyShareOneJob() async throws {
         let lane = WorkLane<Int>(concurrency: 2)
         let runs = Locked(0)
@@ -327,7 +336,9 @@ struct WorkLaneTests {
                     }
                 }
             }
-            try await Task.sleep(for: .milliseconds(50))
+            // All five have reached the lane, and joined one job, before it can finish.
+            await Self.received(5, by: lane)
+            #expect(await lane.waiterCount(forKey: "k") == 5)
             await gate.open()
             for try await value in group { #expect(value == 42) }
         }
@@ -339,23 +350,25 @@ struct WorkLaneTests {
         let order = Locked<[String]>([])
         let gate = Gate()
         let blocker = Task { try await lane.run(key: "blocker", priority: 2) { await gate.wait(); return "blocker" } }
-        try await Task.sleep(for: .milliseconds(20))
+        await Self.received(1, by: lane)
+        #expect(await lane.pendingCount == 0, "the blocker holds the one slot")
 
+        // Each request reaches the lane before the next is made, so "newer" is
+        // the order they are made in.
         var tasks: [Task<String, any Error>] = []
-        for (key, priority) in [("old-low", 0), ("old-visible", 2), ("new-low", 0), ("new-visible", 2)] {
+        for (index, (key, priority)) in [("old-low", 0), ("old-visible", 2), ("new-low", 0), ("new-visible", 2)].enumerated() {
             tasks.append(Task { try await lane.run(key: key, priority: priority) { order.withLock { $0.append(key) }; return key } })
-            try await Task.sleep(for: .milliseconds(10))
+            await Self.received(UInt64(index) + 2, by: lane)
         }
+        #expect(await lane.pendingCount == 4)
         await gate.open()
         _ = try await blocker.value
         for task in tasks { _ = try await task.value }
         #expect(order.withLock { $0 } == ["new-visible", "old-visible", "new-low", "old-low"])
     }
 
-    /// Wall-clock free (#259): the running job waits until it is cancelled, not
-    /// for a time, and each step waits for the lane's state, not a sleep. On a
-    /// starved cooperative pool (CI) the waiters' cancellation can take minutes
-    /// to reach the lane; the test then only takes longer.
+    /// The running job waits until it is cancelled, not for a time, and each
+    /// step waits for the lane's state, not a sleep.
     @Test func cancellingTheLastWaiterCancelsTheJob() async throws {
         let lane = WorkLane<Int>(concurrency: 1)
         let started = Gate()
@@ -379,7 +392,8 @@ struct WorkLaneTests {
         await started.wait()
         let pending = Task { try await lane.run(key: "pending", priority: 1) { pendingRan.withLock { $0 = true }; return 2 } }
         // Queued behind the running job before it is cancelled.
-        while await lane.pendingCount == 0 { await Task.yield() }
+        await Self.received(2, by: lane)
+        try #require(await lane.pendingCount == 1)
 
         pending.cancel()
         await #expect(throws: CancellationError.self) { _ = try await pending.value }
@@ -412,12 +426,15 @@ struct WorkLaneTests {
     @Test func aJobKeepsRunningWhileOtherWaitersRemain() async throws {
         let lane = WorkLane<Int>(concurrency: 1)
         let gate = Gate()
-        let first = Task { try await lane.run(key: "shared", priority: 1) { await gate.wait(); return 7 } }
-        try await Task.sleep(for: .milliseconds(20))
+        // The job fails if its task was cancelled while it waited.
+        let first = Task { try await lane.run(key: "shared", priority: 1) { await gate.wait(); try Task.checkCancellation(); return 7 } }
+        await Self.received(1, by: lane)
         let second = Task { try await lane.run(key: "shared", priority: 1) { 0 } }
-        try await Task.sleep(for: .milliseconds(20))
+        await Self.received(2, by: lane)
+        #expect(await lane.waiterCount(forKey: "shared") == 2, "the second request joins the running job")
         first.cancel()
         await #expect(throws: CancellationError.self) { _ = try await first.value }
+        #expect(await lane.waiterCount(forKey: "shared") == 1)
         await gate.open()
         #expect(try await second.value == 7)
     }
@@ -429,20 +446,17 @@ struct WorkLaneTests {
         func job(_ key: String, _ priority: Int) -> Task<String, any Error> {
             Task { try await lane.run(key: key, priority: priority) { started.withLock { $0.append(key) }; await gate.wait(); return key } }
         }
-        /// Waits for `condition` up to two seconds: under a loaded test run, tasks
-        /// can take longer than a fixed sleep to start.
-        func eventually(_ condition: () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(2)
-            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        }
         var tasks = (0..<4).map { job("background-\($0)", 0) }
-        try await eventually { started.withLock { $0.count } >= 2 }
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(started.withLock { $0.count } == 2, "background work leaves the reserved slot free")
+        // The lane decides at once whether a request starts: once all four have
+        // reached it, those it did not start are pending.
+        await Self.received(4, by: lane)
+        try #require(await lane.pendingCount == 2, "background work leaves the reserved slot free")
+        while started.withLock({ $0.count }) < 2 { await Task.yield() }
 
         tasks.append(job("visible", 2))
-        try await eventually { started.withLock { $0.contains("visible") } }
-        #expect(started.withLock { $0.contains("visible") }, "an urgent job starts at once in the reserved slot")
+        await Self.received(5, by: lane)
+        try #require(await lane.pendingCount == 2, "an urgent job starts at once in the reserved slot")
+        while !started.withLock({ $0.contains("visible") }) { await Task.yield() }
         #expect(started.withLock { $0.count } == 3)
 
         await gate.open()
