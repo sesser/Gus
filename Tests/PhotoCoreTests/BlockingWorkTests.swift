@@ -1,6 +1,5 @@
 import Dispatch
 import Foundation
-import Synchronization
 import Testing
 
 /// `offCooperativePool` (Support/BlockingWork.swift): without it working, the
@@ -29,7 +28,8 @@ struct BlockingWorkTests {
     @Test("No more than the executor's width of jobs run at once (#259)")
     func widthIsBounded() async {
         let executor = BlockingWorkExecutor(width: 2)
-        let running = Mutex((now: 0, most: 0))
+        // `Locked`, not a local `Mutex`: Swift 6.2 rejects capturing one in a task's closure.
+        let running = Locked((now: 0, most: 0))
         await withTaskExecutorPreference(executor) {
             await withTaskGroup(of: Void.self) { group in
                 for _ in 0..<8 {
