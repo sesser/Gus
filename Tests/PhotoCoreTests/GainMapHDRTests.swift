@@ -11,7 +11,7 @@ import Testing
 /// kind of gain map (ISO 21496-1, and Apple's alone: QA Q1, Q4) on every path
 /// that makes an HDR picture; the owner's photos run in the opt-in test at
 /// the end.
-@Suite("Gain-map photos in HDR (issue #282)")
+@Suite("Gain-map photos in HDR (issue #282)", .offCooperativePool)
 struct GainMapHDRTests {
     /// Linear Display P3 pixels of an image, relative to SDR white.
     struct Pixels {
@@ -496,10 +496,15 @@ struct GainMapHDRTests {
                                                    editStackHash: EditStack.identity.renderHash, tier: .preview))
             let request = PreviewRequest(versionID: 1, key: key, sourceURL: url)
             #expect(service.gainMapHeadroom(for: request) == nil)
+            let dropsBefore = service.memoryDropCount
             let first = try #require(try await service.gainMapHDRImage(for: request, displayHeadroom: 2))
             #expect(first.contentHeadroom == 2)
             #expect(try #require(service.gainMapHeadroom(for: request)).file > 2)
-            #expect(service.memoryCachedGainMapHDRImage(for: request, displayHeadroom: 2.01) === first)
+            // Kept in memory, unless the cache let it go again: NSCache evicts
+            // under memory pressure, as on a loaded machine (#274).
+            let kept = service.memoryCachedGainMapHDRImage(for: request, displayHeadroom: 2.01)
+            if kept == nil { print("serviceCachesByHeadroom: dropped, \(service.memoryDropCount - dropsBefore) drops") }
+            #expect(kept === first || (kept == nil && service.memoryDropCount > dropsBefore))
             #expect(service.memoryCachedGainMapHDRImage(for: request, displayHeadroom: 2.5) == nil)
             let second = try #require(try await service.gainMapHDRImage(for: request, displayHeadroom: 2.5))
             #expect(second.contentHeadroom == 2.5)

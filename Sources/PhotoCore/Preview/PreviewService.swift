@@ -491,6 +491,9 @@ public final class PreviewService: Sendable {
         memory.removeAll()
     }
 
+    /// Memory cache entries let go of so far (`MemoryCache.droppedCount`), for tests.
+    var memoryDropCount: Int { memory.droppedCount }
+
     /// The version's saved stack, if it is the one `key` names. Cached
     /// renditions are never regenerated, so one rendered from another stack
     /// would stay wrong under `key` for good.
@@ -537,15 +540,32 @@ final class MemoryCache: @unchecked Sendable {
     private let lock = NSLock()
     private let cache = NSCache<NSString, Box>()
     private var fullResolutionKey: NSString?
+    private let drops = DropCounter()
 
     private final class Box {
         let image: DecodedImage
         init(_ image: DecodedImage) { self.image = image }
     }
 
+    /// Counts what the cache lets go of. NSCache evicts on its own, under
+    /// memory pressure too, which no setting turns off.
+    private final class DropCounter: NSObject, NSCacheDelegate, Sendable {
+        let count = Atomic(0)
+
+        func cache(_ cache: NSCache<AnyObject, AnyObject>, willEvictObject obj: Any) {
+            count.add(1, ordering: .relaxed)
+        }
+    }
+
     init(limit: Int) {
         cache.totalCostLimit = limit
+        cache.delegate = drops
     }
+
+    /// Entries the cache has let go of so far, for any reason (its limit,
+    /// memory pressure, removals). Lets tests tell an entry that was dropped
+    /// from one that was never stored (#274).
+    var droppedCount: Int { drops.count.load(ordering: .relaxed) }
 
     func image(forKey key: String) -> CGImage? {
         cache.object(forKey: key as NSString)?.image.cgImage

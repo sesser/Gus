@@ -236,10 +236,15 @@ struct PreviewPipelineTests {
             let request = PreviewRequest(versionID: 1, key: key, sourceURL: source)
 
             #expect(service.memoryCachedImage(for: request) == nil)
+            let dropsBefore = service.memoryDropCount
             let first = try await service.image(for: request)
             #expect(first.width == 512)
             #expect(service.cache.contains(key))
-            #expect(service.memoryCachedImage(for: request) != nil)
+            // Kept in memory, unless the cache let it go again: NSCache evicts
+            // under memory pressure, as on a loaded machine (#274).
+            let kept = service.memoryCachedImage(for: request)
+            if kept == nil { print("serviceGeneratesOnceThenServesFromCache: dropped, \(service.memoryDropCount - dropsBefore) drops") }
+            #expect(kept != nil || service.memoryDropCount > dropsBefore)
 
             // Several concurrent requests for a fresh key generate once.
             let other = try #require(PreviewCacheKey(contentHash: hashB, editStackHash: EditStack.identity.renderHash, tier: .thumbnail))
@@ -261,6 +266,22 @@ struct PreviewPipelineTests {
             _ = try await service.image(for: request)
             #expect(loads.withLock { $0 } == 3)
         }
+    }
+
+    /// The count the two memory-cache checks above fall back on (#274) sees
+    /// what NSCache lets go of, and nothing it keeps.
+    @Test func memoryCacheCountsWhatItLetsGo() throws {
+        let image = try #require(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
+                                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let memory = MemoryCache(limit: 1 << 20)
+        memory.insert(DecodedImage(cgImage: image), forKey: "a")
+        memory.insert(DecodedImage(cgImage: image), forKey: "b")
+        #expect(memory.droppedCount == 0)
+        #expect(memory.image(forKey: "a") != nil)
+        memory.removeAll()
+        #expect(memory.droppedCount == 2)
+        #expect(memory.image(forKey: "a") == nil)
     }
 
     @Test func offlineMastersAreServedFromCacheOnly() async throws {
