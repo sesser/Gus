@@ -1,3 +1,4 @@
+import Accelerate
 import CoreGraphics
 import CoreImage
 import Foundation
@@ -39,44 +40,68 @@ struct LiveRegionRendererTests {
     /// The largest per-channel difference between the frame and the same
     /// area of the whole render, against `allowed(wholeValue)`, per channel.
     ///
-    /// `allowed` is asked once per 8-bit value, and the loop reads raw
-    /// pointers: the test target is built without optimization, where an
-    /// array subscript and a closure call per value made this most of a
-    /// test's time, holding its thread for seconds (#259). Every value is
-    /// still compared, in the same order, with the same results.
+    /// Every value is compared, with the same results as a loop over each
+    /// pixel and channel, but row by row with Accelerate: the test target is
+    /// built without optimization, where that loop (an array subscript and a
+    /// closure call per value) was most of each region test's time, holding
+    /// its thread for seconds (#259). Values are 0 to 255, so the float
+    /// arithmetic is exact (a row's sum is far below 2^24); `allowed` is asked
+    /// once per 8-bit value; the values over the tolerance are listed in the
+    /// loop's order (row, column, channel).
     static func compare(frame: CGImage, whole: [UInt8], wholeWidth: Int, region: CGRect, allowed: (UInt8) -> Int)
         -> (worst: Int, mean: Double, over: Int, overValues: [Int]) {
         let frameBytes = bytes(frame)
         let limits = (0...255).map { allowed(UInt8($0)) }
+        let limitTable = limits.map(Float.init)
         let x0 = Int(region.minX), y0 = Int(region.minY)
         let width = frame.width, height = frame.height
         precondition(x0 >= 0 && y0 >= 0 && (y0 + height - 1) * wholeWidth * 4 + (x0 + width) * 4 <= whole.count,
                      "the region lies inside the whole render")
+        precondition(width * 255 < 1 << 24, "a row's sum is exact in Float")
         var worst = 0
         var sum = 0
         var over = 0
         var overValues: [Int] = []
+        let count = vDSP_Length(width)
+        var expected = [Float](repeating: 0, count: width)
+        var actual = [Float](repeating: 0, count: width)
+        var difference = [Float](repeating: 0, count: width)
+        var tolerance = [Float](repeating: 0, count: width)
         whole.withUnsafeBufferPointer { wholePixels in
             frameBytes.withUnsafeBufferPointer { framePixels in
-                limits.withUnsafeBufferPointer { limit in
-                    guard let wholeBase = wholePixels.baseAddress, let frameBase = framePixels.baseAddress,
-                          let limitBase = limit.baseAddress else { return }
-                    for row in 0..<height {
-                        var wholeValue = wholeBase + (y0 + row) * wholeWidth * 4 + x0 * 4
-                        var frameValue = frameBase + row * width * 4
-                        for _ in 0..<width {
-                            for channel in 0..<3 {
-                                let expected = wholeValue[channel]
-                                let difference = abs(Int(expected) - Int(frameValue[channel]))
-                                worst = max(worst, difference)
-                                sum += difference
-                                if difference > limitBase[Int(expected)] {
-                                    over += 1
-                                    if overValues.count < 8 { overValues.append(difference) }
-                                }
-                            }
-                            wholeValue += 4
-                            frameValue += 4
+                guard let wholeBase = wholePixels.baseAddress, let frameBase = framePixels.baseAddress else { return }
+                for row in 0..<height {
+                    let wholeRow = wholeBase + (y0 + row) * wholeWidth * 4 + x0 * 4
+                    let frameRow = frameBase + row * width * 4
+                    var rowOver = 0
+                    for channel in 0..<3 {
+                        vDSP_vfltu8(wholeRow + channel, 4, &expected, 1, count)
+                        vDSP_vfltu8(frameRow + channel, 4, &actual, 1, count)
+                        vDSP_vsub(actual, 1, expected, 1, &difference, 1, count)
+                        vDSP_vabs(difference, 1, &difference, 1, count)
+                        var largest: Float = 0
+                        vDSP_maxv(difference, 1, &largest, count)
+                        var total: Float = 0
+                        vDSP_sve(difference, 1, &total, count)
+                        worst = max(worst, Int(largest))
+                        sum += Int(total)
+                        // Over the tolerance: +1, else -1 (differences are whole numbers).
+                        vDSP_vindex(limitTable, expected, 1, &tolerance, 1, count)
+                        vDSP_vsub(tolerance, 1, difference, 1, &difference, 1, count)
+                        var half: Float = 0.5, one: Float = 1
+                        vDSP_vlim(difference, 1, &half, &one, &difference, 1, count)
+                        var signs: Float = 0
+                        vDSP_sve(difference, 1, &signs, count)
+                        rowOver += (Int(signs) + width) / 2
+                    }
+                    over += rowOver
+                    // The first values over, in the loop's order, from the rows that have any.
+                    guard rowOver > 0, overValues.count < 8 else { continue }
+                    for column in 0..<width {
+                        for channel in 0..<3 {
+                            let wholeValue = wholeRow[column * 4 + channel]
+                            let value = abs(Int(wholeValue) - Int(frameRow[column * 4 + channel]))
+                            if value > limits[Int(wholeValue)], overValues.count < 8 { overValues.append(value) }
                         }
                     }
                 }
