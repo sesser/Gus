@@ -7,7 +7,7 @@ import Testing
 /// The renderer against plain Swift implementations of the same math
 /// (`Tests/PhotoCoreTests/Reference`), in the same working space. Where a
 /// golden only pins today's output, these say whether it is right.
-@Suite("CPU references")
+@Suite("CPU references", .offCooperativePool)
 struct ReferenceTests {
     static let engine = RenderEngine(contextCount: 1, name: "reference")
 

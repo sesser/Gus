@@ -5,7 +5,7 @@ import Testing
 @testable import PhotoCore
 
 /// Checks of the golden-image harness itself: scenes, encoding and comparison.
-@Suite("Golden harness")
+@Suite("Golden harness", .offCooperativePool)
 struct GoldenHarnessTests {
     @Test("Scenes are deterministic and the default size")
     func scenesAreDeterministic() {

@@ -129,7 +129,7 @@ struct RAWGoldenCase: Sendable, CustomTestStringConvertible {
 /// Characterization goldens: today's rendering of every adjustment module,
 /// pinned so that a change shows up. They make no claim that the rendering
 /// is right; the CPU references in `ReferenceTests` do that, module by module.
-@Suite("Goldens")
+@Suite("Goldens", .offCooperativePool)
 struct GoldenTests {
     /// The machine that made the goldens reproduces them bit for bit. Two Metal
     /// contexts with different priorities on the same Mac differed by up to

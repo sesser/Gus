@@ -13,8 +13,10 @@ struct RemoteSessionTests {
     /// `operation`'s value, or nil when it has not returned within `bound`,
     /// so a call that never returns fails the test instead of hanging it. The
     /// bound is no wait for the result: a result that is there returns at
-    /// once, and the timer is cancelled.
-    static func returns<T: Sendable>(within bound: Duration = .seconds(10),
+    /// once, and the timer is cancelled. It only ends a hang, so it is far
+    /// beyond any step on a loaded runner (the worst seen on CI: 7 s; #259,
+    /// as `PublishJobTests`' 60 s bounds); it was 10 s.
+    static func returns<T: Sendable>(within bound: Duration = .seconds(60),
                                      _ operation: @escaping @Sendable () async -> T) async -> T? {
         await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
             let once = Mutex(false)
@@ -119,6 +121,8 @@ struct RemoteSessionTests {
                 }
                 #expect(outcome == [.cancelled, .cancelled, .cancelled], "round \(round)")
                 #expect(!FileManager.default.fileExists(atPath: file.path))
+                // A call that hung once would hang the other rounds too, each for the bound.
+                if outcome == nil { break }
             }
         }
     }

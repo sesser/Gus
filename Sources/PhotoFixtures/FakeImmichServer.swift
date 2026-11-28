@@ -212,6 +212,32 @@ public final class FakeImmichServer: Sendable {
     private let state = Mutex(State())
     private let listener: NWListener
     private let queue = DispatchQueue(label: "fake-immich")
+    private let ended = ListenerEnd()
+
+    /// Whether the listener reported `.cancelled`, and who waits for it: one
+    /// record whichever of `stop()`, `stopListening()` or both cancelled it.
+    private final class ListenerEnd: Sendable {
+        private let state = Mutex((cancelled: false, waiters: [CheckedContinuation<Void, Never>]()))
+
+        func cancelled() {
+            let waiters = state.withLock { state in
+                state.cancelled = true
+                defer { state.waiters = [] }
+                return state.waiters
+            }
+            for waiter in waiters { waiter.resume() }
+        }
+
+        func wait() async {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let now = state.withLock { state in
+                    if !state.cancelled { state.waiters.append(continuation) }
+                    return state.cancelled
+                }
+                if now { continuation.resume() }
+            }
+        }
+    }
     public let port: UInt16
 
     /// Starts listening on 127.0.0.1 at a free port.
@@ -238,6 +264,10 @@ public final class FakeImmichServer: Sendable {
             listener.start(queue: queue)
         }
         listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
+        let ended = self.ended
+        listener.stateUpdateHandler = { state in
+            if case .cancelled = state { ended.cancelled() }
+        }
     }
 
     deinit {
@@ -246,6 +276,16 @@ public final class FakeImmichServer: Sendable {
 
     public func stop() {
         listener.cancel()
+    }
+
+    /// Stops listening and returns once the listener is cancelled, so a
+    /// connection made afterwards is refused. Tests use it instead of `stop()`
+    /// and a sleep, which a loaded machine could outlast (#259). Returns at
+    /// once when the listener is already cancelled, after `stop()` or an
+    /// earlier call (code review C4).
+    public func stopListening() async {
+        listener.cancel()
+        await ended.wait()
     }
 
     /// "http://127.0.0.1:<port>".

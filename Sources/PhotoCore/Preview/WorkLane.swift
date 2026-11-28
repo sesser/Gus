@@ -54,6 +54,17 @@ actor WorkLane<Output: Sendable> {
     /// Number of jobs waiting to start.
     var pendingCount: Int { pending.count }
 
+    /// Requests that have reached the lane, cancelled ones included. With
+    /// `waiterCount(forKey:)` it lets tests wait for a request to arrive instead
+    /// of sleeping for it (#259).
+    var requestCount: UInt64 { counter }
+
+    /// Requests waiting on the job for `key`, pending or running; 0 when there
+    /// is none.
+    func waiterCount(forKey key: String) -> Int {
+        (pending[key] ?? running[key])?.waiters.count ?? 0
+    }
+
     func run(key: String, priority: Int, taskPriority: TaskPriority = .medium,
              work: @escaping @Sendable () async throws -> Output) async throws -> Output {
         counter += 1

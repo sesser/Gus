@@ -9,7 +9,7 @@ import Testing
 /// tables' functions, the lookup tables made from them, and the kernel
 /// against its CPU reference. Synthetic throughout; the camera's file and its
 /// embedded JPEG are checked in `LibRawFallbackTests`.
-@Suite("Embedded lens corrections")
+@Suite("Embedded lens corrections", .offCooperativePool)
 struct EmbeddedLensTests {
     typealias Correction = EmbeddedLensCorrection
 

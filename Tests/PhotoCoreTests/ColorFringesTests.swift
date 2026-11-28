@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 /// Color Fringes against the PRD's acceptance criteria on scenes (a) and (b)
 /// (docs/features/chromatic-aberration/prd.md AC1–AC4, AC10, AC12; R11).
-@Suite("Color fringes")
+@Suite("Color fringes", .offCooperativePool)
 struct ColorFringesTests {
     typealias T = LensRenderingTests
 

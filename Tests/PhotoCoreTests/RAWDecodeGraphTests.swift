@@ -130,7 +130,7 @@ struct EdgeBandTests {
 /// files can show (`RAWEdgeSmearTests`); these check the parts that need
 /// none: the keys, that keying changes no pixel, and that no RAW filter is
 /// made where its image could be rendered without a key.
-@Suite("RAW decode graphs")
+@Suite("RAW decode graphs", .offCooperativePool)
 struct RAWDecodeGraphTests {
     typealias Key = RAWDecodeGraph.Key
 

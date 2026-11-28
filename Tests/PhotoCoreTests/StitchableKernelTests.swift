@@ -11,7 +11,7 @@ import Testing
 /// without one the suite is skipped with that reason.
 @Suite("Stitchable kernels (spike)",
        .enabled(if: StitchableKernels.isSupported,
-                "No Metal device with dynamic libraries: kernels from Metal source need one"))
+                "No Metal device with dynamic libraries: kernels from Metal source need one"), .offCooperativePool)
 struct StitchableKernelTests {
     /// Renders all of `image` as float RGBA in the working space, rows top
     /// down, and says how many passes Core Image ran.

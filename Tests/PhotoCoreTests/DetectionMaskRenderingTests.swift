@@ -5,7 +5,7 @@ import Testing
 @testable import PhotoCore
 
 /// Issue #88, R6, R7, R14: rendering stored detection results.
-@Suite("Detection masks: rendering")
+@Suite("Detection masks: rendering", .offCooperativePool)
 struct DetectionMaskRenderingTests {
     // MARK: Fixtures
 

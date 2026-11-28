@@ -77,7 +77,7 @@ enum DemosaicScene {
 /// GPUs have one); without one the GPU suites are skipped, saying so.
 let hasMetalDevice = MTLCreateSystemDefaultDevice() != nil
 
-@Suite("Demosaic kernels", .enabled(if: hasMetalDevice, "No Metal device: the demosaic kernels need one"))
+@Suite("Demosaic kernels", .enabled(if: hasMetalDevice, "No Metal device: the demosaic kernels need one"), .offCooperativePool)
 struct DemosaicKernelTests {
     static let size = 96
     static let u: Float = 0x1p-23

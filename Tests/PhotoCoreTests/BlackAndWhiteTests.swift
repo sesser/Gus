@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// and its stack, the render against the CPU reference
 /// (`BlackAndWhiteReference`), and the group's place among presets, paste,
 /// copies and batches.
-@Suite("Black & White")
+@Suite("Black & White", .offCooperativePool)
 struct BlackAndWhiteTests {
     typealias Filter = BlackAndWhite.Filter
 

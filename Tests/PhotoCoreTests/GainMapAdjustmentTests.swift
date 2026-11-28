@@ -10,7 +10,7 @@ import Testing
 /// Synthetic gain-map files of both kinds (ISO 21496-1, and Apple's alone:
 /// QA Q1, Q4); the owner's photos run in the opt-in tests of
 /// `GainMapHDRTests` and below.
-@Suite("Gain-map photos: every adjustment and the geometry (issue #282)")
+@Suite("Gain-map photos: every adjustment and the geometry (issue #282)", .offCooperativePool)
 struct GainMapAdjustmentTests {
     typealias Pixels = GainMapHDRTests.Pixels
 

@@ -5,7 +5,7 @@ import Testing
 @testable import PhotoCore
 
 /// The live session's stage cache against rendering every frame whole.
-@Suite("Live render session")
+@Suite("Live render session", .offCooperativePool)
 struct LiveSessionTests {
     static func masked() -> Adjustments {
         var adjustments = Adjustments()

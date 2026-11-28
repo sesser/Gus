@@ -22,7 +22,7 @@ struct LinearMagnifierImage: PixelMagnifierImage {
 /// The pixel magnifier (docs/features/chromatic-aberration/prd.md R19–R36,
 /// AC16–AC31): its values against a CPU reference, its picture, its rule's
 /// agreement with the click, and its reuse by a tool of a test's own.
-@Suite("Pixel magnifier")
+@Suite("Pixel magnifier", .offCooperativePool)
 struct PixelMagnifierTests {
     typealias Values = PixelMagnifierValues
 

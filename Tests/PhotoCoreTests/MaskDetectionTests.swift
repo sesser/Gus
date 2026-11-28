@@ -7,7 +7,7 @@ import Vision
 @testable import PhotoCore
 
 /// Issue #88, R4, R6, R10, R13: running detections.
-@Suite("Detection masks: detection")
+@Suite("Detection masks: detection", .offCooperativePool)
 struct MaskDetectionTests {
     // MARK: Fixtures
 

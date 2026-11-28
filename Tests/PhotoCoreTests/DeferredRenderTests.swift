@@ -19,7 +19,7 @@ import Testing
 /// that. Core Animation is driven headless through `CARenderer`, which renders
 /// a layer's contents the way a window's commit does, including the deferred
 /// render through Core Image.
-@Suite("Deferred renders", .serialized)
+@Suite("Deferred renders", .serialized, .offCooperativePool)
 struct DeferredRenderTests {
     /// Counts how often Core Image asks for pixels; the image is mid-grey.
     private final class CountingProvider: NSObject, Sendable {

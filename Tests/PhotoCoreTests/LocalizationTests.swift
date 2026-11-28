@@ -6,7 +6,7 @@ import Testing
 /// every literal passed to a localizing API in the app targets (the library
 /// app, the shared UI and the standalone importer) must have a catalog entry
 /// with an English value.
-@Suite("Localization")
+@Suite("Localization", .offCooperativePool)
 struct LocalizationTests {
     /// Calls whose string-literal argument is a `LocalizedStringKey` or `String.LocalizationValue`.
     static let localizingCalls = [

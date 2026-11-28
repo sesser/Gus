@@ -110,7 +110,9 @@ AC14 (R14): With VoiceOver the list's entries are read with label and time
 and an entry can be chosen by keyboard (designer's manual check).
 AC15 (R15): With a photo that has 100 entries, the loupe shows the photo as
 fast as with none (compare on a scratch library; the engineer proposes the
-measure).
+measure). Since 2026-11-28 (ruling 7) the measure is the structural check
+alone: the history list's own statement reads only id, label and createdAt
+through the version index. Timing is printed, with no limit.
 AC16: No render changes: existing stacks render and hash as before, and no
 golden moves.
 
@@ -184,4 +186,12 @@ Ordering and placement stay open for the designer. Earlier the same day the
 owner ruled on intake: edits only, persisted per photo, click to revert,
 100-entry cap, undo/redo keys unchanged.
 
+## Owner rulings (2026-11-28)
+7. AC15 rests on the structural check alone, without the 250 ms limit ("Yes,
+   drop the limit"). This changes the measure ruling 6 accepted under RI-4:
+   the timing half is no longer asserted. Issue #259 (tests independent of
+   wall time) removed the limit on listing 100 entries; see Q1 in
+   [code-review.md](../ci-wall-time-tests/code-review.md).
+
 ## Revisions
+- 2026-11-28: AC15's measure restated per ruling 7.

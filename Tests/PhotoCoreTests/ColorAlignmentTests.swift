@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 /// Color Alignment against the PRD's acceptance criteria on scene (c)
 /// (docs/features/chromatic-aberration/prd.md AC5–AC7, AC13).
-@Suite("Color alignment")
+@Suite("Color alignment", .offCooperativePool)
 struct ColorAlignmentTests {
     typealias T = LensRenderingTests
 

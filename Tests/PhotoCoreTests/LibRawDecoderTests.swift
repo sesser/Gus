@@ -393,7 +393,7 @@ struct LibRawDecoderTests {
 
 /// The fallback to LibRaw and what follows from it: such a raw is a rendered
 /// image everywhere, by one test (`SystemRAWDecoder`).
-@Suite("LibRaw fallback")
+@Suite("LibRaw fallback", .offCooperativePool)
 struct LibRawFallbackPipelineTests {
     static func smallDNG(in folder: URL, _ name: String = "small") throws -> URL {
         try LibRawDecoderTests.dng(in: folder, name)

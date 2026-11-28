@@ -7,7 +7,7 @@ import Testing
 
 /// The sharpening map's live frames and its full-resolution refinement
 /// (docs/features/sharpen-mask-preview/prd.md R2, R5, R6, R7).
-@Suite("Sharpening map frames")
+@Suite("Sharpening map frames", .offCooperativePool)
 struct SharpeningMapSessionTests {
     static func values(masking: Double = 50) -> Adjustments {
         var values = LiveSessionTests.masked()

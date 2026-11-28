@@ -9,7 +9,7 @@ import Testing
 /// macOS release whatever its decoder (the RAW goldens are compared only
 /// where they were made; see `DecoderFingerprint`). Each check is a direction
 /// or an order, not an amount: the amounts are the decoder's own.
-@Suite("RAW decode settings")
+@Suite("RAW decode settings", .offCooperativePool)
 struct RAWDecodeTests {
     /// The goldens' DNG (`RAWGoldenCase.master`) with Gaussian noise of 2 % of
     /// white per photosite, for the decoder's noise reduction to remove.

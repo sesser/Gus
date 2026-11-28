@@ -153,14 +153,28 @@ struct RemoteCheckTests {
         #expect(try await RemoteConnectionTests.client(server).check() == .notImmich)
         server.clearFaults()
         // Unreachable: nothing listens at the port any more.
-        server.stop()
-        try await Task.sleep(for: .milliseconds(100))
+        await server.stopListening()
         let result = try await RemoteConnectionTests.client(server, timeout: 2).check()
         guard case .unreachable(_, let isLocal) = result else {
             Issue.record("expected unreachable, got \(result)")
             return
         }
         #expect(isLocal)
+    }
+
+    /// The fixture's wait for its listener's end, whichever call cancelled it:
+    /// before code review C4 it waited for a state update already delivered,
+    /// for ever. The bound only turns that hang into a failure.
+    @Test("The fake server's stopListening returns after stop(), and when called again")
+    func stopListeningAfterStop() async throws {
+        let server = try await FakeImmichServer()
+        server.stop()
+        let ended = await RemoteSessionTests.returns {
+            await server.stopListening()
+            await server.stopListening()
+            return true
+        }
+        #expect(ended == true)
     }
 
     @Test("A certificate the system does not trust is offered, a pinned one passes, another fails (AC4)")

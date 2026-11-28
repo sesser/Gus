@@ -236,10 +236,15 @@ struct PreviewPipelineTests {
             let request = PreviewRequest(versionID: 1, key: key, sourceURL: source)
 
             #expect(service.memoryCachedImage(for: request) == nil)
+            let dropsBefore = service.memoryDropCount
             let first = try await service.image(for: request)
             #expect(first.width == 512)
             #expect(service.cache.contains(key))
-            #expect(service.memoryCachedImage(for: request) != nil)
+            // Kept in memory, unless the cache let it go again: NSCache evicts
+            // under memory pressure, as on a loaded machine (#274).
+            let kept = service.memoryCachedImage(for: request)
+            if kept == nil { print("serviceGeneratesOnceThenServesFromCache: dropped, \(service.memoryDropCount - dropsBefore) drops") }
+            #expect(kept != nil || service.memoryDropCount > dropsBefore)
 
             // Several concurrent requests for a fresh key generate once.
             let other = try #require(PreviewCacheKey(contentHash: hashB, editStackHash: EditStack.identity.renderHash, tier: .thumbnail))
@@ -262,6 +267,111 @@ struct PreviewPipelineTests {
             #expect(loads.withLock { $0 } == 3)
         }
     }
+
+    /// The count the two memory-cache checks above fall back on (#274) sees
+    /// what NSCache evicts on its own, and nothing the cache removes or
+    /// replaces itself (code review C2), so "dropped" can't be the service
+    /// throwing its own entry away.
+    @Test func memoryCacheCountsWhatItLetsGo() throws {
+        let image = try #require(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
+                                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let memory = MemoryCache(limit: 1 << 20)
+        memory.insert(DecodedImage(cgImage: image), forKey: "a")
+        memory.insert(DecodedImage(cgImage: image), forKey: "b")
+        #expect(memory.droppedCount == 0)
+        #expect(memory.image(forKey: "a") != nil)
+        // Its own removals and replacements are not counted.
+        memory.insert(DecodedImage(cgImage: image), forKey: "a")
+        #expect(memory.droppedCount == 0)
+        memory.insertFullResolution(DecodedImage(cgImage: image), forKey: "full1")
+        memory.insertFullResolution(DecodedImage(cgImage: image), forKey: "full2")
+        #expect(memory.image(forKey: "full1") == nil && memory.image(forKey: "full2") != nil)
+        memory.insertFullResolution(DecodedImage(cgImage: image), forKey: "full2")
+        memory.removeAll()
+        #expect(memory.image(forKey: "a") == nil && memory.image(forKey: "full2") == nil)
+        #expect(memory.droppedCount == 0)
+
+        // What the cache evicts on its own (here past its cost limit, on the
+        // inserting thread; under memory pressure on another) is counted, once
+        // per entry. k0 to k18 are inserted once and never removed or replaced
+        // through the cache, so each one missing is exactly one count. The
+        // last insert replaces k19 with an entry twice its cost: what that call
+        // evicts past the limit is counted, the entry it replaces is not. But
+        // NSCache may have evicted k19's first entry under pressure before the
+        // replace, which counts once and leaves no key missing, so k19 is
+        // reckoned apart: its first entry adds 0 or 1, its second 1 if gone.
+        // (That the replaced entry is not counted is checked above and by
+        // `memoryCacheSkipsOnlyItsOwnRemovals`.) The count is read on both
+        // sides of looking, so a pressure eviction while looking can't break
+        // the bounds either.
+        let wide = try #require(CGContext(data: nil, width: 8, height: 4, bitsPerComponent: 8, bytesPerRow: 32,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let small = MemoryCache(limit: 200)
+        for index in 0..<20 { small.insert(DecodedImage(cgImage: image), forKey: "k\(index)") }
+        small.insert(DecodedImage(cgImage: wide), forKey: "k19")
+        let countedBefore = small.droppedCount
+        let missing = (0..<19).filter { small.image(forKey: "k\($0)") == nil }.count
+        let secondGone = small.image(forKey: "k19") == nil ? 1 : 0
+        let countedAfter = small.droppedCount
+        #expect(missing > 0)
+        #expect(missing + secondGone <= countedAfter && countedBefore <= missing + secondGone + 1,
+                "\(countedBefore) counted, \(missing) of k0 to k18 missing, k19 \(secondGone == 1 ? "gone" : "kept"), \(countedAfter) counted")
+    }
+
+    /// The rule behind the count, without NSCache: a removal the cache marks
+    /// as its own is skipped only on its own thread, and an insert's mark
+    /// skips only the entry it replaces, so an eviction under pressure on
+    /// another thread, or past the limit inside the insert, is still counted.
+    @Test func memoryCacheSkipsOnlyItsOwnRemovals() {
+        let counter = MemoryCache.DropCounter()
+        let cache = NSCache<AnyObject, AnyObject>()
+        let replaced = EvictedToken(), other = EvictedToken()
+        counter.cache(cache, willEvictObject: other)
+        #expect(counter.count.load(ordering: .relaxed) == 1)
+        counter.notCounting(.everything) {
+            counter.cache(cache, willEvictObject: replaced)
+            counter.cache(cache, willEvictObject: other)
+        }
+        #expect(counter.count.load(ordering: .relaxed) == 1)
+        counter.notCounting(.only(ObjectIdentifier(replaced))) {
+            counter.cache(cache, willEvictObject: replaced)
+            counter.cache(cache, willEvictObject: other)
+        }
+        #expect(counter.count.load(ordering: .relaxed) == 2)
+        // Another thread's eviction while this thread's mark is held.
+        counter.notCounting(.everything) {
+            let done = DispatchSemaphore(value: 0)
+            let thread = Thread {
+                counter.cache(NSCache<AnyObject, AnyObject>(), willEvictObject: replaced)
+                done.signal()
+            }
+            thread.start()
+            done.wait()
+        }
+        #expect(counter.count.load(ordering: .relaxed) == 3)
+        // The mark ends with its call.
+        counter.cache(cache, willEvictObject: replaced)
+        #expect(counter.count.load(ordering: .relaxed) == 4)
+    }
+
+    /// NSCache holds its delegate unowned and tells it of every entry left when
+    /// it is freed: freeing a cache that holds entries must not reach a freed
+    /// counter (code review C1).
+    @Test func freeingACacheThatHoldsEntriesIsSafe() throws {
+        let image = try #require(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
+                                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        for _ in 0..<100 {
+            let memory = MemoryCache(limit: 1 << 20)
+            for index in 0..<8 { memory.insert(DecodedImage(cgImage: image), forKey: "k\(index)") }
+            #expect(memory.image(forKey: "k0") != nil)
+        }
+    }
+
+    /// An object handed to the counter as evicted, from any thread.
+    private final class EvictedToken: NSObject, Sendable {}
 
     @Test func offlineMastersAreServedFromCacheOnly() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
@@ -313,6 +423,15 @@ actor Gate {
 
 @Suite("Work lane")
 struct WorkLaneTests {
+    // Wall-clock free (#259): every step waits for the lane's state or for an
+    // event, never for a time. On a starved cooperative pool (CI) a request can
+    // take minutes to reach the lane; these tests then only take longer.
+
+    /// Returns once `count` requests have reached `lane`.
+    static func received<Output>(_ count: UInt64, by lane: WorkLane<Output>) async {
+        while await lane.requestCount < count { await Task.yield() }
+    }
+
     @Test func requestsForTheSameKeyShareOneJob() async throws {
         let lane = WorkLane<Int>(concurrency: 2)
         let runs = Locked(0)
@@ -327,7 +446,9 @@ struct WorkLaneTests {
                     }
                 }
             }
-            try await Task.sleep(for: .milliseconds(50))
+            // All five have reached the lane, and joined one job, before it can finish.
+            await Self.received(5, by: lane)
+            #expect(await lane.waiterCount(forKey: "k") == 5)
             await gate.open()
             for try await value in group { #expect(value == 42) }
         }
@@ -339,23 +460,25 @@ struct WorkLaneTests {
         let order = Locked<[String]>([])
         let gate = Gate()
         let blocker = Task { try await lane.run(key: "blocker", priority: 2) { await gate.wait(); return "blocker" } }
-        try await Task.sleep(for: .milliseconds(20))
+        await Self.received(1, by: lane)
+        #expect(await lane.pendingCount == 0, "the blocker holds the one slot")
 
+        // Each request reaches the lane before the next is made, so "newer" is
+        // the order they are made in.
         var tasks: [Task<String, any Error>] = []
-        for (key, priority) in [("old-low", 0), ("old-visible", 2), ("new-low", 0), ("new-visible", 2)] {
+        for (index, (key, priority)) in [("old-low", 0), ("old-visible", 2), ("new-low", 0), ("new-visible", 2)].enumerated() {
             tasks.append(Task { try await lane.run(key: key, priority: priority) { order.withLock { $0.append(key) }; return key } })
-            try await Task.sleep(for: .milliseconds(10))
+            await Self.received(UInt64(index) + 2, by: lane)
         }
+        #expect(await lane.pendingCount == 4)
         await gate.open()
         _ = try await blocker.value
         for task in tasks { _ = try await task.value }
         #expect(order.withLock { $0 } == ["new-visible", "old-visible", "new-low", "old-low"])
     }
 
-    /// Wall-clock free (#259): the running job waits until it is cancelled, not
-    /// for a time, and each step waits for the lane's state, not a sleep. On a
-    /// starved cooperative pool (CI) the waiters' cancellation can take minutes
-    /// to reach the lane; the test then only takes longer.
+    /// The running job waits until it is cancelled, not for a time, and each
+    /// step waits for the lane's state, not a sleep.
     @Test func cancellingTheLastWaiterCancelsTheJob() async throws {
         let lane = WorkLane<Int>(concurrency: 1)
         let started = Gate()
@@ -379,7 +502,8 @@ struct WorkLaneTests {
         await started.wait()
         let pending = Task { try await lane.run(key: "pending", priority: 1) { pendingRan.withLock { $0 = true }; return 2 } }
         // Queued behind the running job before it is cancelled.
-        while await lane.pendingCount == 0 { await Task.yield() }
+        await Self.received(2, by: lane)
+        try #require(await lane.pendingCount == 1)
 
         pending.cancel()
         await #expect(throws: CancellationError.self) { _ = try await pending.value }
@@ -412,12 +536,15 @@ struct WorkLaneTests {
     @Test func aJobKeepsRunningWhileOtherWaitersRemain() async throws {
         let lane = WorkLane<Int>(concurrency: 1)
         let gate = Gate()
-        let first = Task { try await lane.run(key: "shared", priority: 1) { await gate.wait(); return 7 } }
-        try await Task.sleep(for: .milliseconds(20))
+        // The job fails if its task was cancelled while it waited.
+        let first = Task { try await lane.run(key: "shared", priority: 1) { await gate.wait(); try Task.checkCancellation(); return 7 } }
+        await Self.received(1, by: lane)
         let second = Task { try await lane.run(key: "shared", priority: 1) { 0 } }
-        try await Task.sleep(for: .milliseconds(20))
+        await Self.received(2, by: lane)
+        #expect(await lane.waiterCount(forKey: "shared") == 2, "the second request joins the running job")
         first.cancel()
         await #expect(throws: CancellationError.self) { _ = try await first.value }
+        #expect(await lane.waiterCount(forKey: "shared") == 1)
         await gate.open()
         #expect(try await second.value == 7)
     }
@@ -429,20 +556,17 @@ struct WorkLaneTests {
         func job(_ key: String, _ priority: Int) -> Task<String, any Error> {
             Task { try await lane.run(key: key, priority: priority) { started.withLock { $0.append(key) }; await gate.wait(); return key } }
         }
-        /// Waits for `condition` up to two seconds: under a loaded test run, tasks
-        /// can take longer than a fixed sleep to start.
-        func eventually(_ condition: () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(2)
-            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        }
         var tasks = (0..<4).map { job("background-\($0)", 0) }
-        try await eventually { started.withLock { $0.count } >= 2 }
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(started.withLock { $0.count } == 2, "background work leaves the reserved slot free")
+        // The lane decides at once whether a request starts: once all four have
+        // reached it, those it did not start are pending.
+        await Self.received(4, by: lane)
+        try #require(await lane.pendingCount == 2, "background work leaves the reserved slot free")
+        while started.withLock({ $0.count }) < 2 { await Task.yield() }
 
         tasks.append(job("visible", 2))
-        try await eventually { started.withLock { $0.contains("visible") } }
-        #expect(started.withLock { $0.contains("visible") }, "an urgent job starts at once in the reserved slot")
+        await Self.received(5, by: lane)
+        try #require(await lane.pendingCount == 2, "an urgent job starts at once in the reserved slot")
+        while !started.withLock({ $0.contains("visible") }) { await Task.yield() }
         #expect(started.withLock { $0.count } == 3)
 
         await gate.open()
