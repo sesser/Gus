@@ -295,10 +295,16 @@ struct PreviewPipelineTests {
         // What the cache evicts on its own (here past its cost limit, on the
         // inserting thread; under memory pressure on another) is counted, once
         // per entry: these keys are never removed or replaced through the cache.
-        // Read on both sides, so an eviction under pressure in between
-        // can't make them differ.
+        // The last insert replaces the newest entry with one twice its cost:
+        // the entry it replaces is not counted, what that same call evicts
+        // past the limit is. Read on both sides, so an eviction under
+        // pressure in between can't make them differ.
+        let wide = try #require(CGContext(data: nil, width: 8, height: 4, bitsPerComponent: 8, bytesPerRow: 32,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
         let small = MemoryCache(limit: 200)
         for index in 0..<20 { small.insert(DecodedImage(cgImage: image), forKey: "k\(index)") }
+        small.insert(DecodedImage(cgImage: wide), forKey: "k19")
         let countedBefore = small.droppedCount
         let missing = (0..<20).filter { small.image(forKey: "k\($0)") == nil }.count
         let countedAfter = small.droppedCount
