@@ -269,7 +269,9 @@ struct PreviewPipelineTests {
     }
 
     /// The count the two memory-cache checks above fall back on (#274) sees
-    /// what NSCache lets go of, and nothing it keeps.
+    /// what NSCache evicts on its own, and nothing the cache removes or
+    /// replaces itself (code review C2), so "dropped" can't be the service
+    /// throwing its own entry away.
     @Test func memoryCacheCountsWhatItLetsGo() throws {
         let image = try #require(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
                                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -279,18 +281,83 @@ struct PreviewPipelineTests {
         memory.insert(DecodedImage(cgImage: image), forKey: "b")
         #expect(memory.droppedCount == 0)
         #expect(memory.image(forKey: "a") != nil)
+        // Its own removals and replacements are not counted.
+        memory.insert(DecodedImage(cgImage: image), forKey: "a")
+        #expect(memory.droppedCount == 0)
+        memory.insertFullResolution(DecodedImage(cgImage: image), forKey: "full1")
+        memory.insertFullResolution(DecodedImage(cgImage: image), forKey: "full2")
+        #expect(memory.image(forKey: "full1") == nil && memory.image(forKey: "full2") != nil)
+        memory.insertFullResolution(DecodedImage(cgImage: image), forKey: "full2")
         memory.removeAll()
-        #expect(memory.droppedCount == 2)
-        #expect(memory.image(forKey: "a") == nil)
+        #expect(memory.image(forKey: "a") == nil && memory.image(forKey: "full2") == nil)
+        #expect(memory.droppedCount == 0)
 
-        // What the cache evicts on its own (here past its cost limit; under
-        // memory pressure the same way) is counted too: every entry missing
-        // was counted, whenever NSCache chose to drop it.
+        // What the cache evicts on its own (here past its cost limit, on the
+        // inserting thread; under memory pressure on another) is counted, once
+        // per entry: these keys are never removed or replaced through the cache.
+        // Read on both sides, so an eviction under pressure in between
+        // can't make them differ.
         let small = MemoryCache(limit: 200)
         for index in 0..<20 { small.insert(DecodedImage(cgImage: image), forKey: "k\(index)") }
+        let countedBefore = small.droppedCount
         let missing = (0..<20).filter { small.image(forKey: "k\($0)") == nil }.count
-        #expect(small.droppedCount >= missing)
+        let countedAfter = small.droppedCount
+        #expect(missing > 0)
+        #expect(countedBefore <= missing && missing <= countedAfter, "\(countedBefore) \(missing) \(countedAfter)")
     }
+
+    /// The rule behind the count, without NSCache: a removal the cache marks
+    /// as its own is skipped only on its own thread, and an insert's mark
+    /// skips only the entry it replaces, so an eviction under pressure on
+    /// another thread, or past the limit inside the insert, is still counted.
+    @Test func memoryCacheSkipsOnlyItsOwnRemovals() {
+        let counter = MemoryCache.DropCounter()
+        let cache = NSCache<AnyObject, AnyObject>()
+        let replaced = EvictedToken(), other = EvictedToken()
+        counter.cache(cache, willEvictObject: other)
+        #expect(counter.count.load(ordering: .relaxed) == 1)
+        counter.notCounting(.everything) {
+            counter.cache(cache, willEvictObject: replaced)
+            counter.cache(cache, willEvictObject: other)
+        }
+        #expect(counter.count.load(ordering: .relaxed) == 1)
+        counter.notCounting(.only(ObjectIdentifier(replaced))) {
+            counter.cache(cache, willEvictObject: replaced)
+            counter.cache(cache, willEvictObject: other)
+        }
+        #expect(counter.count.load(ordering: .relaxed) == 2)
+        // Another thread's eviction while this thread's mark is held.
+        counter.notCounting(.everything) {
+            let done = DispatchSemaphore(value: 0)
+            let thread = Thread {
+                counter.cache(NSCache<AnyObject, AnyObject>(), willEvictObject: replaced)
+                done.signal()
+            }
+            thread.start()
+            done.wait()
+        }
+        #expect(counter.count.load(ordering: .relaxed) == 3)
+        // The mark ends with its call.
+        counter.cache(cache, willEvictObject: replaced)
+        #expect(counter.count.load(ordering: .relaxed) == 4)
+    }
+
+    /// NSCache holds its delegate unowned and tells it of every entry left when
+    /// it is freed: freeing a cache that holds entries must not reach a freed
+    /// counter (code review C1).
+    @Test func freeingACacheThatHoldsEntriesIsSafe() throws {
+        let image = try #require(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
+                                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        for _ in 0..<100 {
+            let memory = MemoryCache(limit: 1 << 20)
+            for index in 0..<8 { memory.insert(DecodedImage(cgImage: image), forKey: "k\(index)") }
+            #expect(memory.image(forKey: "k0") != nil)
+        }
+    }
+
+    /// An object handed to the counter as evicted, from any thread.
+    private final class EvictedToken: NSObject, Sendable {}
 
     @Test func offlineMastersAreServedFromCacheOnly() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in

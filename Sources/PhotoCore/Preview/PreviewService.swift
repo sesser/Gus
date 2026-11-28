@@ -491,7 +491,8 @@ public final class PreviewService: Sendable {
         memory.removeAll()
     }
 
-    /// Memory cache entries let go of so far (`MemoryCache.droppedCount`), for tests.
+    /// Memory cache entries evicted by the cache on its own so far
+    /// (`MemoryCache.droppedCount`), for tests.
     var memoryDropCount: Int { memory.droppedCount }
 
     /// The version's saved stack, if it is the one `key` names. Cached
@@ -547,14 +548,50 @@ final class MemoryCache: @unchecked Sendable {
         init(_ image: DecodedImage) { self.image = image }
     }
 
-    /// Counts what the cache lets go of. NSCache evicts on its own, under
-    /// memory pressure too, which no setting turns off.
-    private final class DropCounter: NSObject, NSCacheDelegate, Sendable {
+    /// Counts what the cache evicts on its own: past its cost limit, and under
+    /// memory pressure, which no setting turns off. Not what `MemoryCache`
+    /// removes or replaces itself (code review C2).
+    ///
+    /// NSCache tells its delegate on the thread that removes or replaces an
+    /// entry, and evicts past its cost limit on the thread that inserts, inside
+    /// the call. So `MemoryCache` marks its own removal with its thread (and,
+    /// for an insert, the one entry it replaces), and the delegate skips what
+    /// the mark covers. Marks are made only under `MemoryCache.lock`, so there
+    /// is at most one at a time. Internal for tests.
+    final class DropCounter: NSObject, NSCacheDelegate, Sendable {
         let count = Atomic(0)
+        private let mark = Mutex<(thread: UInt, own: Own)?>(nil)
+
+        /// What a removal of the cache's own covers.
+        enum Own: Sendable {
+            /// Everything removed on this thread (a removal by key, or all).
+            case everything
+            /// Only this entry (the one an insert replaces: the same call
+            /// evicts past the cost limit, which is counted).
+            case only(ObjectIdentifier)
+        }
+
+        /// Runs `body` with what `own` covers, on this thread, not counted.
+        /// Call it holding `MemoryCache.lock`.
+        func notCounting(_ own: Own, _ body: () -> Void) {
+            mark.withLock { $0 = (Self.currentThread, own) }
+            defer { mark.withLock { $0 = nil } }
+            body()
+        }
 
         func cache(_ cache: NSCache<AnyObject, AnyObject>, willEvictObject obj: Any) {
-            count.add(1, ordering: .relaxed)
+            let thread = Self.currentThread
+            let isOwn = mark.withLock { mark -> Bool in
+                guard let mark, mark.thread == thread else { return false }
+                switch mark.own {
+                case .everything: return true
+                case .only(let replaced): return replaced == ObjectIdentifier(obj as AnyObject)
+                }
+            }
+            if !isOwn { count.add(1, ordering: .relaxed) }
         }
+
+        private static var currentThread: UInt { UInt(bitPattern: pthread_self()) }
     }
 
     init(limit: Int) {
@@ -562,9 +599,17 @@ final class MemoryCache: @unchecked Sendable {
         cache.delegate = drops
     }
 
-    /// Entries the cache has let go of so far, for any reason (its limit,
-    /// memory pressure, removals). Lets tests tell an entry that was dropped
-    /// from one that was never stored (#274).
+    deinit {
+        // NSCache holds its delegate unowned and tells it of every entry left
+        // when it is freed; stored properties go after this, so clear it here
+        // rather than rely on their order (code review C1).
+        cache.delegate = nil
+    }
+
+    /// Entries the cache has evicted on its own so far (its limit, memory
+    /// pressure), not those removed or replaced through this type. Lets tests
+    /// tell an entry the cache dropped from one never stored or thrown away
+    /// by the service (#274).
     var droppedCount: Int { drops.count.load(ordering: .relaxed) }
 
     func image(forKey key: String) -> CGImage? {
@@ -572,7 +617,9 @@ final class MemoryCache: @unchecked Sendable {
     }
 
     func insert(_ image: DecodedImage, forKey key: String) {
-        cache.setObject(Box(image), forKey: key as NSString, cost: image.byteCount)
+        lock.lock()
+        defer { lock.unlock() }
+        set(image, forKey: key as NSString)
     }
 
     /// Full-resolution renders are large; keep only one.
@@ -580,13 +627,29 @@ final class MemoryCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let previous = fullResolutionKey, previous as String != key {
-            cache.removeObject(forKey: previous)
+            drops.notCounting(.everything) { cache.removeObject(forKey: previous) }
         }
         fullResolutionKey = key as NSString
-        cache.setObject(Box(image), forKey: key as NSString, cost: image.byteCount)
+        set(image, forKey: key as NSString)
     }
 
     func removeAll() {
-        cache.removeAllObjects()
+        lock.lock()
+        defer { lock.unlock() }
+        drops.notCounting(.everything) { cache.removeAllObjects() }
+    }
+
+    /// Call holding `lock`.
+    private func set(_ image: DecodedImage, forKey key: NSString) {
+        let box = Box(image)
+        guard let replaced = cache.object(forKey: key) else {
+            cache.setObject(box, forKey: key, cost: image.byteCount)
+            return
+        }
+        withExtendedLifetime(replaced) {
+            drops.notCounting(.only(ObjectIdentifier(replaced))) {
+                cache.setObject(box, forKey: key, cost: image.byteCount)
+            }
+        }
     }
 }
