@@ -23,6 +23,16 @@ public enum PublishConnection: Sendable {
     /// and its catalog only (`RemoteKeyGate`, security review N9).
     public static func connect(_ service: RemoteServiceRecord, catalog: Catalog, keys: any RemoteKeyStore,
                                readsAccount: Bool) async -> PublishConnection {
+        await connect(service, catalog: catalog, keys: keys, readsAccount: readsAccount,
+                      requestTimeout: RemoteHTTPSession.requestTimeout)
+    }
+
+    /// The same, with the client's idle timeout given. The app always uses
+    /// `RemoteHTTPSession.requestTimeout`; a test that holds the server's
+    /// answer until it stops the check gives one far longer than any step,
+    /// so its Stop needn't land within the app's 30 s (issue #308).
+    static func connect(_ service: RemoteServiceRecord, catalog: Catalog, keys: any RemoteKeyStore,
+                        readsAccount: Bool, requestTimeout: TimeInterval) async -> PublishConnection {
         guard service.serverAddress != nil else { return .failed(.notImmich) }
         let key: String
         let saved: RemoteServiceRecord
@@ -40,7 +50,7 @@ public enum PublishConnection: Sendable {
         guard let address = saved.serverAddress else { return .failed(.notImmich) }
         let connection = RemoteConnection(address: address, key: key, pinned: saved.pinnedFingerprint,
                                           unencryptedConfirmed: saved.allowsUnencrypted)
-        guard let client = try? ImmichClient(connection: connection) else {
+        guard let client = try? ImmichClient(connection: connection, requestTimeout: requestTimeout) else {
             return .failed(.unreachable(reason: "", isLocalHost: address.isLocalNetworkHost))
         }
         switch await client.publishCheck(readsAccount: readsAccount) {
