@@ -166,14 +166,27 @@ struct GPUDemosaicDecodeTests {
 
     // MARK: AC12
 
-    /// The decode's log lines from this process, with the reason.
-    static func fallbackLogged(since date: Date, containing text: String) -> Bool {
-        guard let store = try? OSLogStore(scope: .currentProcessIdentifier),
-              let entries = try? store.getEntries(at: store.position(date: date),
-                                                  matching: NSPredicate(format: "subsystem == %@ AND category == %@",
-                                                                        AppBranding.bundleIdentifier, "decode"))
-        else { return false }
-        return entries.contains { $0.composedMessage.contains("demosaiced by LibRaw") && $0.composedMessage.contains(text) }
+    /// The decode's log lines from this process, with the reason. The log
+    /// store is read through the log daemon, which takes a process's lines in
+    /// on its own schedule (nothing documents a line as readable once
+    /// written), so it reads again until the line is there (code review Q2,
+    /// #259). The bound only turns a line that never comes into a failure.
+    static func fallbackLogged(since date: Date, containing text: String,
+                               within bound: Duration = .seconds(60)) -> Bool {
+        let clock = ContinuousClock()
+        let giveUp = clock.now.advanced(by: bound)
+        while true {
+            if let store = try? OSLogStore(scope: .currentProcessIdentifier),
+               let entries = try? store.getEntries(at: store.position(date: date),
+                                                   matching: NSPredicate(format: "subsystem == %@ AND category == %@",
+                                                                         AppBranding.bundleIdentifier, "decode")),
+               entries.contains(where: { $0.composedMessage.contains("demosaiced by LibRaw")
+                                         && $0.composedMessage.contains(text) }) {
+                return true
+            }
+            if clock.now >= giveUp { return false }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
     }
 
     @Test("When the GPU fails, or there is no device, a decode is LibRaw's own, logged, and the next one is ours again (AC12)",
