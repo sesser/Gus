@@ -15,7 +15,7 @@ import Testing
 /// `preservesExtendedRange` turns away are the SDR one. Ruled (RI-1, option
 /// A): a gain map alone is not HDR content, so the loupe shows the SDR
 /// rendition throughout. HLG and PQ files keep their HDR rendition.
-@Suite("Gain-map renditions (issue #277)")
+@Suite("Gain-map renditions (issue #277)", .offCooperativePool)
 struct GainMapRenditionTests {
     /// Luminance statistics in linear Display P3 relative to SDR white, of
     /// an 800-pixel reduction.

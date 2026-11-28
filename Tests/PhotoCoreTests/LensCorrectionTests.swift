@@ -8,7 +8,7 @@ import Testing
 /// the modules and their stack, the plan each photo's file allows, the
 /// renders against the CPU reference (`LensCorrectionReference`), and the
 /// tables Auto reads.
-@Suite("Lens corrections", .serialized)
+@Suite("Lens corrections", .serialized, .offCooperativePool)
 struct LensCorrectionTests {
     static let width = TestScene.defaultWidth, height = TestScene.defaultHeight
     static let frame = CGRect(x: 0, y: 0, width: width, height: height)

@@ -8,7 +8,7 @@ import Testing
 /// The custom-kernel spike (`RuntimeKernels`) against CPU references. Needs a
 /// Metal device; without one the suite is skipped with that reason.
 @Suite("Runtime kernels (spike)",
-       .enabled(if: RuntimeKernels.isSupported, "No Metal device: runtime-compiled kernels need one"))
+       .enabled(if: RuntimeKernels.isSupported, "No Metal device: runtime-compiled kernels need one"), .offCooperativePool)
 struct RuntimeKernelTests {
     /// Renders the rectangle `bounds` (Core Image coordinates, y up) of
     /// `image` as float RGBA in the working space, rows top down.

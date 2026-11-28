@@ -12,7 +12,7 @@ import Testing
 /// where this Mac has it (macOS 27 and later); the fallback and failure paths
 /// use per-file overrides (`MachineLearningNoiseReduction.setOverride`), so
 /// they run on every Mac.
-@Suite("Machine learning noise reduction")
+@Suite("Machine learning noise reduction", .offCooperativePool)
 struct MachineLearningNoiseReductionTests {
     typealias ML = MachineLearningNoiseReduction
 

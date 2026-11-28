@@ -11,7 +11,7 @@ import Testing
 /// On synthetic DNGs, so they run in every `swift test`; the system decoder
 /// gives no image for the small ones on macOS 27.2, and the tests that need
 /// that say so.
-@Suite("GPU demosaic in decodes")
+@Suite("GPU demosaic in decodes", .offCooperativePool)
 struct GPUDemosaicDecodeTests {
     /// A synthetic DNG LibRaw decodes, sampled through `pattern`.
     /// LibRaw's own X-Trans demosaic fails with an input/output error on

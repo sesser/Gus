@@ -330,7 +330,7 @@ struct CubeLUTTests {
     }
 }
 
-@Suite("Adjustment rendering")
+@Suite("Adjustment rendering", .offCooperativePool)
 struct AdjustmentRendererTests {
     let engine = RenderEngine()
 

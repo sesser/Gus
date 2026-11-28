@@ -11,7 +11,7 @@ import Testing
 /// is 2⁻¹¹ from ½ to 1, less below), so `halfRounding` bounds one rounding
 /// of an alpha, or of a position ramp that runs 0 … 1. Smoothstep's slope is
 /// at most 1.5 per unit of its input.
-@Suite("Mask references")
+@Suite("Mask references", .offCooperativePool)
 struct MaskReferenceTests {
     static let halfRounding = 0x1p-12
     /// Float arithmetic in Core Image's generators and in the CPU rasterizer.

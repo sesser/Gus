@@ -519,7 +519,7 @@ struct AcknowledgementConsistencyTests {
 /// "no full licence text typed into the app by hand"): the windows read the
 /// bundle's files. This looks for the text of a license itself, not for a
 /// license's name or the short notice that says which license applies.
-@Suite("No license text in Swift sources or the String Catalog")
+@Suite("No license text in Swift sources or the String Catalog", .offCooperativePool)
 struct LicenseTextTests {
     /// Phrases from the body of the licenses involved (GPL 3, LGPL 2.1, MIT,
     /// Apache 2.0, CDDL, Artistic), none of which a notice or a name has.

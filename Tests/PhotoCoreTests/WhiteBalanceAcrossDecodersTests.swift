@@ -11,7 +11,7 @@ import Testing
 /// by the system decoder; where a test needs LibRaw whatever the macOS, it
 /// calls `LibRawDecoder` itself. A camera's own files: `LibRawAgainstSystemTests`
 /// (AC5, AC6) and `LibRawFallbackTests`.
-@Suite("White balance across decoders")
+@Suite("White balance across decoders", .offCooperativePool)
 struct WhiteBalanceAcrossDecodersTests {
     static let generator = PreviewGenerator(engine: ReferenceTests.engine)
 

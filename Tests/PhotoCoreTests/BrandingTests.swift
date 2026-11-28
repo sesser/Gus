@@ -67,7 +67,7 @@ struct BrandScanner {
     }
 }
 
-@Suite("Branding")
+@Suite("Branding", .offCooperativePool)
 struct BrandingTests {
     /// Files under Sources/ that may spell the product name.
     static let allowedInSources: Set<String> = ["Sources/PhotoCore/Branding/AppBranding.swift"]

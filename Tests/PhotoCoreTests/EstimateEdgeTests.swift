@@ -15,7 +15,7 @@ import Testing
 /// image with its edge pixels repeated outward. Scenes are larger than 256
 /// pixels so that the reduction happens: the goldens (256 × 192) never
 /// reduce and so never saw this.
-@Suite("Whole-frame estimates at the frame's edge")
+@Suite("Whole-frame estimates at the frame's edge", .offCooperativePool)
 struct EstimateEdgeTests {
     /// Renders `image` once to a half-float image in the working space, as
     /// the live session's stage cache does (`LiveRenderSession.materialize`).

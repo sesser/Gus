@@ -96,7 +96,7 @@ struct AdjustmentGroupTests {
     }
 }
 
-@Suite("Effects rendering")
+@Suite("Effects rendering", .offCooperativePool)
 struct EffectsRenderingTests {
     let engine = RenderEngine()
 

@@ -7,7 +7,7 @@ import Testing
 /// AC7, AC8a): its kernel against the CPU reference, its bands, its
 /// half-float write, what it keeps (thin colored lines, edges) and what it
 /// removes (color noise in flat areas, against LibRaw's own decode).
-@Suite("Color noise reduction", .enabled(if: hasMetalDevice, "No Metal device: the noise reduction kernel needs one"))
+@Suite("Color noise reduction", .enabled(if: hasMetalDevice, "No Metal device: the noise reduction kernel needs one"), .offCooperativePool)
 struct ColorNoiseReductionTests {
     static let size = 96
     static let u: Float = 0x1p-23

@@ -9,7 +9,7 @@ import Testing
 /// A linear DNG's decode is rendered whole before anything reads it, so a
 /// render of one is the same every time (issue #181,
 /// docs/features/hdr-dng-render-nondeterministic/status.md).
-@Suite("Linear DNG decodes")
+@Suite("Linear DNG decodes", .offCooperativePool)
 struct LinearRawDecodeTests {
     /// The decode as 32-bit float RGBA in the working space, row by row.
     static func pixels(_ image: CIImage, engine: RenderEngine) -> [Float] {

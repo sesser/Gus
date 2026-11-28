@@ -9,7 +9,7 @@ import Testing
 /// The Lens heading's rendering (docs/features/chromatic-aberration): color
 /// fringes and color alignment against their CPU references
 /// (`LensReference`) and the PRD's acceptance criteria on scenes (a)–(c).
-@Suite("Lens rendering", .serialized)
+@Suite("Lens rendering", .serialized, .offCooperativePool)
 struct LensRenderingTests {
     static func render(_ values: Adjustments, _ image: LinearImage, scale: Double = 1) -> LinearImage {
         ReferenceTests.renderLinear(AdjustmentRenderer().render(values, to: image.ciImage,

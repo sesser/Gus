@@ -265,7 +265,7 @@ extension Spot {
 
 /// The spot kernels against `SpotReference`, the automatic source, and the
 /// render's place in the pipeline.
-@Suite("Spots: rendering")
+@Suite("Spots: rendering", .offCooperativePool)
 struct SpotRenderingTests {
     static let floatContext = CIContext(mtlDevice: MTLCreateSystemDefaultDevice()!, options: [
         .workingColorSpace: RenderEngine.workingColorSpace, .workingFormat: CIFormat.RGBAf, .cacheIntermediates: false,

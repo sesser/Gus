@@ -6,7 +6,7 @@ import Testing
 
 /// The sharpening map (docs/features/sharpen-mask-preview): the mask the
 /// sharpening step blends with, shown in place of the photo.
-@Suite("Sharpening map")
+@Suite("Sharpening map", .offCooperativePool)
 struct SharpeningMapTests {
     /// SharpenTests' scene: low-contrast noisy texture in columns 8 ..< 120
     /// (a smooth noisy region), flat bands, and a step at x = 192 from 0.735

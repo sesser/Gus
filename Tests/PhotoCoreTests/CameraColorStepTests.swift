@@ -9,7 +9,7 @@ import Testing
 /// and rendered by Core Image for a chosen Kelvin and tint, against the
 /// DNG specification's math in plain Swift (`CameraColorReference`) on the
 /// decode's own pixels. One matrix, two, and forward matrices.
-@Suite("Camera color step")
+@Suite("Camera color step", .offCooperativePool)
 struct CameraColorStepTests {
     typealias Kind = CameraColorTests.Kind
 

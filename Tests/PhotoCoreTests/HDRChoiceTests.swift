@@ -287,7 +287,7 @@ struct HDRChoiceTests {
 
 /// Issue #282: what the choice must not change (R12, R14, R15), and the HDR
 /// histogram (R10). Synthetic gain-map files.
-@Suite("HDR choice: SDR output, measurements and the histogram (issue #282)")
+@Suite("HDR choice: SDR output, measurements and the histogram (issue #282)", .offCooperativePool)
 struct HDRChoiceOutputTests {
     private static func values(hdr: Bool) -> Adjustments {
         var values = Adjustments()

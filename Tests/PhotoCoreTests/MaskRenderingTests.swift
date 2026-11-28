@@ -5,7 +5,7 @@ import Testing
 @testable import PhotoCore
 
 /// Local adjustments through the whole renderer (docs/archive/PHASE6_PLAN.md, "Verification").
-@Suite("Mask rendering")
+@Suite("Mask rendering", .offCooperativePool)
 struct MaskRenderingTests {
     static let halfRounding = MaskReferenceTests.halfRounding
 
