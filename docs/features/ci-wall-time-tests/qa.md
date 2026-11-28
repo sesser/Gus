@@ -113,7 +113,7 @@ For the engineer. Numbered for this file; "code review Q1" is a different item,
 under **Follow-up**.
 
 **Q1. `PublishJobTests.stopDuringRetryCheck` still depends on wall time
-(follow-up, not blocking).**
+(follow-up, not blocking).** Follow-up filed as issue #308.
 Steps: in a copy of the tree, add
 `try await Task.sleep(for: .seconds(31))` before `retry.cancel()`, then
 `swift test --filter stopDuringRetryCheck`.
@@ -245,4 +245,14 @@ the blocking executor's at the same time (code review, "Checked and fine").
   owner ruled on 2026-11-28, relayed by the main session: "Yes, drop the
   limit". AC15 rests on the structural check alone. The product manager records
   the ruling in `docs/features/edit-history/prd.md`.
-- Owner's sign-off: not yet given.
+- **Owner's sign-off: given on 2026-11-28.** Relayed by the main session: asked
+  whether they sign off #259 at `d25ab5f`, the owner answered "Sign off".
+- Commit signed off: `d25ab5f`. QA tested `6ef51e2`;
+  `git diff --stat 6ef51e2 d25ab5f` shows three files changed, all under
+  `docs/` (`ci-wall-time-tests/code-review.md`, `ci-wall-time-tests/qa.md` and
+  `edit-history/prd.md`), so the source, tests, scripts and `Package.swift`
+  signed off are the ones tested.
+- Checks: the owner named none as left open and reported running none by hand
+  (QA had nothing for a person to check before sign-off).
+- **P1: open.** The pull request's first CI run cannot happen before sign-off.
+  It stays open until that run, and is to be named in the pull request.
