@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 /// Live frames at 100%: the region of a full-resolution render
 /// (docs/features/viewport-render-1to1/prd.md R1, R12, AC1).
-@Suite("Live region renderer")
+@Suite("Live region renderer", .offCooperativePool)
 struct LiveRegionRendererTests {
     /// A typical stack (as `photobench edits`): exposure, tone, presence,
     /// curve, grading and sharpening.
@@ -38,31 +38,51 @@ struct LiveRegionRendererTests {
 
     /// The largest per-channel difference between the frame and the same
     /// area of the whole render, against `allowed(wholeValue)`, per channel.
+    ///
+    /// `allowed` is asked once per 8-bit value, and the loop reads raw
+    /// pointers: the test target is built without optimization, where an
+    /// array subscript and a closure call per value made this most of a
+    /// test's time, holding its thread for seconds (#259). Every value is
+    /// still compared, in the same order, with the same results.
     static func compare(frame: CGImage, whole: [UInt8], wholeWidth: Int, region: CGRect, allowed: (UInt8) -> Int)
         -> (worst: Int, mean: Double, over: Int, overValues: [Int]) {
         let frameBytes = bytes(frame)
+        let limits = (0...255).map { allowed(UInt8($0)) }
         let x0 = Int(region.minX), y0 = Int(region.minY)
+        let width = frame.width, height = frame.height
+        precondition(x0 >= 0 && y0 >= 0 && (y0 + height - 1) * wholeWidth * 4 + (x0 + width) * 4 <= whole.count,
+                     "the region lies inside the whole render")
         var worst = 0
         var sum = 0
         var over = 0
         var overValues: [Int] = []
-        for row in 0..<frame.height {
-            for col in 0..<frame.width {
-                let wholeOffset = (y0 + row) * wholeWidth * 4 + (x0 + col) * 4
-                let frameOffset = row * frame.width * 4 + col * 4
-                for channel in 0..<3 {
-                    let wholeValue = whole[wholeOffset + channel]
-                    let difference = abs(Int(wholeValue) - Int(frameBytes[frameOffset + channel]))
-                    worst = max(worst, difference)
-                    sum += difference
-                    if difference > allowed(wholeValue) {
-                        over += 1
-                        if overValues.count < 8 { overValues.append(difference) }
+        whole.withUnsafeBufferPointer { wholePixels in
+            frameBytes.withUnsafeBufferPointer { framePixels in
+                limits.withUnsafeBufferPointer { limit in
+                    guard let wholeBase = wholePixels.baseAddress, let frameBase = framePixels.baseAddress,
+                          let limitBase = limit.baseAddress else { return }
+                    for row in 0..<height {
+                        var wholeValue = wholeBase + (y0 + row) * wholeWidth * 4 + x0 * 4
+                        var frameValue = frameBase + row * width * 4
+                        for _ in 0..<width {
+                            for channel in 0..<3 {
+                                let expected = wholeValue[channel]
+                                let difference = abs(Int(expected) - Int(frameValue[channel]))
+                                worst = max(worst, difference)
+                                sum += difference
+                                if difference > limitBase[Int(expected)] {
+                                    over += 1
+                                    if overValues.count < 8 { overValues.append(difference) }
+                                }
+                            }
+                            wholeValue += 4
+                            frameValue += 4
+                        }
                     }
                 }
             }
         }
-        return (worst, Double(sum) / Double(frame.width * frame.height * 3), over, overValues)
+        return (worst, Double(sum) / Double(width * height * 3), over, overValues)
     }
 
     /// 8-bit steps a frame may differ from the full-resolution render,
