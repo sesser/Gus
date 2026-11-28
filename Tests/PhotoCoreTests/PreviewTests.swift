@@ -282,6 +282,14 @@ struct PreviewPipelineTests {
         memory.removeAll()
         #expect(memory.droppedCount == 2)
         #expect(memory.image(forKey: "a") == nil)
+
+        // What the cache evicts on its own (here past its cost limit; under
+        // memory pressure the same way) is counted too: every entry missing
+        // was counted, whenever NSCache chose to drop it.
+        let small = MemoryCache(limit: 200)
+        for index in 0..<20 { small.insert(DecodedImage(cgImage: image), forKey: "k\(index)") }
+        let missing = (0..<20).filter { small.image(forKey: "k\($0)") == nil }.count
+        #expect(small.droppedCount >= missing)
     }
 
     @Test func offlineMastersAreServedFromCacheOnly() async throws {
