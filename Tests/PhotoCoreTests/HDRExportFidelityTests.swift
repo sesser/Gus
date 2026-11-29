@@ -320,6 +320,25 @@ struct HDRExportFidelityTests {
     /// G^(log D / log H), both from the same full-brightness gain G. They
     /// agree at D = 1 and D = H only. Predicted from the app's own
     /// full-brightness HDR version, so the export plays no part.
+    /// `sdr` fitted to `display` by the log rule and by the linear rule,
+    /// each pixel's full-brightness gain read from `full`. Its own function,
+    /// in steps, for the CI toolchain's type checker (Xcode 26.3).
+    static func rules(sdr: Linear, full: Linear, display: Double, headroom: Double) -> (log: Linear, linear: Linear) {
+        var logRule = sdr, linearRule = sdr
+        let weight: Double = log2(display) / log2(headroom)
+        let share: Double = (display - 1) / (headroom - 1)
+        for index in sdr.rgb.indices where index % 4 != 3 {
+            let base = Double(sdr.rgb[index])
+            guard base > 1e-4 else { continue }
+            let gain: Double = max(1, Double(full.rgb[index]) / base)
+            let logGain: Double = pow(gain, weight)
+            let linearGain: Double = 1 + (gain - 1) * share
+            logRule.rgb[index] = Float(min(display, base * logGain))
+            linearRule.rgb[index] = Float(min(display, base * linearGain))
+        }
+        return (logRule, linearRule)
+    }
+
     @Test("RI-E1: an Apple-only gain map is fitted by a linear rule, an ISO one by a log rule",
           .enabled(if: Self.isAvailable), arguments: [Kind.appleHEIC, .appleJPEG, .iso])
     func appleOnlyMapsAreFittedByAnotherRule(_ kind: Kind) async throws {
@@ -333,15 +352,7 @@ struct HDRExportFidelityTests {
             for display in [1.5, 2.0] {
                 let fitted = Linear(try #require(try generator.gainMapHDRImage(source: url, stack: EditStack(), longEdge: nil,
                                                                                displayHeadroom: Float(display))).image)
-                var logRule = sdr, linearRule = sdr
-                let weight = log2(display) / log2(headroom)
-                for index in sdr.rgb.indices where index % 4 != 3 {
-                    let base = Double(sdr.rgb[index])
-                    guard base > 1e-4 else { continue }
-                    let gain = max(1, Double(full.rgb[index]) / base)
-                    logRule.rgb[index] = Float(min(display, base * pow(gain, weight)))
-                    linearRule.rgb[index] = Float(min(display, base * (1 + (gain - 1) * (display - 1) / (headroom - 1))))
-                }
+                let (logRule, linearRule) = Self.rules(sdr: sdr, full: full, display: display, headroom: headroom)
                 let toLog = Self.difference(fitted, logRule).rms, toLinear = Self.difference(fitted, linearRule).rms
                 print("measure RI-E1 \(kind) | headroom \(headroom) display \(display) | the app's fit against the log rule"
                       + " \(String(format: "%.4f", toLog)), against the linear rule \(String(format: "%.4f", toLinear))")
