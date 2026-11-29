@@ -88,14 +88,42 @@ struct HDRExportJobTests {
         return settings
     }
 
-    /// Whether the file reads back with an ISO 21496-1 gain map, and the headroom it states.
-    static func gainMap(_ url: URL) -> (iso: Bool, headroom: Float)? {
+    /// How a file reads back with a gain map: the form its bytes hold (nil
+    /// when `GainMapParts` can't take it apart), whether ImageIO reads an ISO
+    /// 21496-1 gain map, and the headroom Core Image reads.
+    struct ReadBack {
+        var form: GainMapAttachment.Form?
+        var iso: Bool
+        var headroom: Float
+    }
+
+    /// Nil when ImageIO reads no gain map of either kind.
+    static func gainMap(_ url: URL) -> ReadBack? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let iso = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
         let apple = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
         guard iso || apple else { return nil }
         let headroom = CIImage(contentsOf: url, options: [.expandToHDR: true])?.contentHeadroom ?? 0
-        return (iso, headroom)
+        let form = (try? Data(contentsOf: url)).flatMap { try? GainMapParts($0).form }
+        return ReadBack(form: form, iso: iso, headroom: headroom)
+    }
+
+    /// AC2 (ruling 17): the file reads back with a gain map and headroom
+    /// above 1, in the form this Mac's Core Image writes
+    /// (`GainMapAttachmentTests.macOSForm`, ISO 21496-1 on macOS 27 or
+    /// later); in the ISO form ImageIO reads it as ISO 21496-1.
+    static func meetsAC2(_ url: URL) -> Bool {
+        guard let read = gainMap(url), read.headroom > 1, let form = read.form,
+              form == GainMapAttachmentTests.macOSForm else { return false }
+        return form == .xmp || read.iso
+    }
+
+    /// For a failure's message: how `url` read back and its segments.
+    static func explain(_ url: URL) -> String {
+        let read = gainMap(url).map { "form \($0.form.map { "\($0)" } ?? "unknown"), iso \($0.iso), headroom \($0.headroom)" }
+        return "\(url.lastPathComponent): \(read ?? "no gain map"), expected form "
+            + "\(GainMapAttachmentTests.macOSForm.map { "\($0)" } ?? "none: Core Image's file is refused"); "
+            + ((try? Data(contentsOf: url)).map(GainMapAttachmentTests.describe) ?? "unreadable")
     }
 
     /// An HDR file with its two inserted segments and its gain map taken out:
@@ -369,9 +397,9 @@ struct HDRExportJobTests {
                         #expect(iptc?[kCGImagePropertyIPTCCopyrightNotice as String] as? String == "© Pat Doe", "\(name)")
                     }
                     if hdr.writtenInHDR.contains(url) {
-                        let read = try #require(Self.gainMap(url), "\(name)")
+                        let read = try #require(Self.gainMap(url), "\(Self.explain(url))")
                         let original = try #require(try GainMap.read(library.folder.appending(path: name == "iso.jpg" ? "iso.heic" : "apple.jpg")))
-                        #expect(read.iso && read.headroom > 1, "\(name)")
+                        #expect(Self.meetsAC2(url), "\(Self.explain(url))")
                         #expect(abs(read.headroom / original.headroom - 1) <= 0.01, "\(name): \(read.headroom)")
                         // AC3, AC8: with its gain map taken out, the base is the SDR export of the same run.
                         try Self.expectSameExport(Self.strippedOfGainMap(Data(contentsOf: url)), of: url, as: twin,
@@ -656,7 +684,7 @@ struct HDRExportJobTests {
         }
     }
 
-    @Test("R8: the appended gain map picture carries no Exif, XMP or IPTC at any metadata level, from a master with GPS, Exif and library fields")
+    @Test("R8, AC19: the appended gain map picture carries no Exif or IPTC at any metadata level, and XMP only to describe the gain map where there is no ISO 21496-1 data, from a master with GPS, Exif and library fields")
     func gainMapPictureHoldsNoMetadata() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let folder = root.appending(path: "Shoot")
@@ -693,10 +721,34 @@ struct HDRExportJobTests {
                                                     to: "Out-\(metadata)")
                 let file = try #require(summary.writtenInHDR.first, "\(metadata)")
                 let data = try Data(contentsOf: file)
-                let gainMap = try GainMapParts(data).gainMap
-                let markers = try JPEGSegments(gainMap).segments.map(\.marker)
-                // APP1 is Exif or XMP, APP13 IPTC: neither is in the gain map picture.
-                #expect(!markers.contains(0xE1) && !markers.contains(0xED), "\(metadata): \(markers)")
+                let parts = try GainMapParts(data)
+                let gainMap = parts.gainMap
+                #expect(parts.form == GainMapAttachmentTests.macOSForm, "\(metadata): \(Self.explain(file))")
+                let segments = try JPEGSegments(gainMap).segments
+                // APP13 is IPTC: never in the gain map picture. APP1 is Exif or XMP: none in the ISO
+                // form; in the XMP-only form exactly one, the XMP packet, and no other APPn or comment
+                // but the color profile.
+                #expect(!segments.contains { $0.marker == 0xED }, "\(metadata): \(Self.explain(file))")
+                let xmpIdentifier = Data("http://ns.adobe.com/xap/1.0/\u{0}".utf8)
+                let iccIdentifier = Data("ICC_PROFILE\u{0}".utf8)
+                let app1 = segments.filter { $0.marker == 0xE1 }
+                switch parts.form {
+                case .iso:
+                    #expect(app1.isEmpty, "\(metadata): \(Self.explain(file))")
+                case .xmp:
+                    let packet = try #require(app1.count == 1 ? app1.first : nil, "\(metadata): \(Self.explain(file))")
+                    #expect(packet.starts(with: xmpIdentifier, in: gainMap), "\(metadata): \(Self.explain(file))")
+                    let others = segments.filter {
+                        ((0xE0...0xEF).contains($0.marker) || $0.marker == 0xFE) && $0.marker != 0xE1
+                            && !$0.isAPP2(starting: iccIdentifier, in: gainMap)
+                    }
+                    #expect(others.isEmpty, "\(metadata): \(Self.explain(file))")
+                    // Read by ImageIO's XMP parser, not the product's: only AC19's properties.
+                    let xmp = Data(gainMap[(packet.payload.lowerBound + xmpIdentifier.count)..<packet.payload.upperBound])
+                    let found = try #require(Self.xmpProperties(xmp), "\(metadata)")
+                    #expect(!found.isEmpty && Set(found).isSubset(of: Self.gainMapXMPProperties),
+                            "\(metadata): \(found.filter { !Self.gainMapXMPProperties.contains($0) })")
+                }
                 for text in ["Probe Lens", "Probe Maker", "Probetown", "Pat Doe", "Shore", "beach"] {
                     #expect(gainMap.range(of: Data(text.utf8)) == nil, "\(metadata): \(text)")
                 }
@@ -713,6 +765,29 @@ struct HDRExportJobTests {
             }
         }
     }
+
+    /// The properties of an XMP packet as ImageIO's parser reads them
+    /// (namespace and name), without ImageIO's own marker `iio:hasXMP`,
+    /// which is its reading, not a property in the file. Nil when it can't.
+    static func xmpProperties(_ packet: Data) -> [String]? {
+        guard let tags = CGImageMetadataCreateFromXMPData(packet as CFData) else { return nil }
+        var found: [String] = []
+        CGImageMetadataEnumerateTagsUsingBlock(tags, nil, nil) { _, tag in
+            let namespace = CGImageMetadataTagCopyNamespace(tag) as String? ?? ""
+            if namespace != "http://ns.apple.com/ImageIO/1.0/" {
+                found.append(namespace + (CGImageMetadataTagCopyName(tag) as String? ?? ""))
+            }
+            return true
+        }
+        return found
+    }
+
+    /// AC19: the only XMP properties a gain map picture may hold, and only
+    /// where the file has no ISO 21496-1 gain map (namespace and name).
+    static let gainMapXMPProperties: Set<String> = Set(
+        ["Version", "GainMapMin", "GainMapMax", "Gamma", "OffsetSDR", "OffsetHDR", "BaseHeadroom", "AlternateHeadroom",
+         "BaseRenditionIsHDR"].map { "http://ns.adobe.com/hdr-gain-map/1.0/" + $0 }
+        + ["AuxiliaryImageType", "NativeFormat", "StoredFormat"].map { "http://ns.apple.com/pixeldatainfo/1.0/" + $0 })
 
     /// Properties ImageIO reports for a file with a gain map and not for one
     /// without: they describe the gain map and its index.
@@ -859,7 +934,7 @@ struct HDRExportJobTests {
                 return try Data(contentsOf: url)
             }
             let first = try export("first")
-            #expect(Self.gainMap(root.appending(path: "first.jpg"))?.iso == true)
+            #expect(Self.meetsAC2(root.appending(path: "first.jpg")), "\(Self.explain(root.appending(path: "first.jpg")))")
             // What the loupe renders for an SDR display or with HDR hidden: the SDR version, rendered
             // through the generator's engine (`cgImage` renders before it returns; `image` alone is a
             // lazy graph that touches no context, code review C5).
@@ -950,7 +1025,7 @@ struct HDRExportJobTests {
                 // Whole: the gain map picture parses to its end, and ImageIO reads it as one.
                 let data = try Data(contentsOf: url)
                 #expect(throws: Never.self, "\(url.lastPathComponent)") { _ = try GainMapParts(data) }
-                #expect(Self.gainMap(url)?.iso == true, "\(url.lastPathComponent)")
+                #expect(Self.meetsAC2(url), "\(Self.explain(url))")
             }
         }
     }
@@ -997,7 +1072,7 @@ struct HDRExportJobTests {
             // The files are the exports: readable once the entry is taken off, each with its gain map.
             for url in summary.written {
                 #expect(Self.chmod(["-N", url.path]))
-                #expect(Self.gainMap(url)?.iso == true, "\(url.lastPathComponent)")
+                #expect(Self.meetsAC2(url), "\(Self.explain(url))")
             }
         }
     }
@@ -1033,8 +1108,7 @@ struct HDRExportJobTests {
             #expect(json["hdr"]?["written"] == 1 && json["hdr"]?["requested"] == true)
             let file = try #require(json["hdr"]?["files"]?.arrayValue?.first?.stringValue)
             #expect((file as NSString).lastPathComponent == "a.jpg")
-            let read = try #require(Self.gainMap(URL(fileURLWithPath: file)))
-            #expect(read.iso && read.headroom > 1)
+            #expect(Self.meetsAC2(URL(fileURLWithPath: file)), "\(Self.explain(URL(fileURLWithPath: file)))")
             #expect(json["written"]?.arrayValue?.count == 2)
 
             // AC7: TIFF writes SDR and says what to choose.

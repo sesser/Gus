@@ -1217,6 +1217,10 @@ from its RAW; videos are not exported. A sheet on the library window sets:
   makes HDR files smaller by less than SDR ones. The gain map is kept at every
   metadata level, **None** included. File names, pixels per inch and the
   existing-file choices are as for SDR files.
+  The gain map is described the way macOS writes it on your Mac. On releases
+  where macOS writes no ISO 21496-1 gain map (seen on macOS 26.7.2), the file
+  describes it in XMP only, and apps outside Apple's may show such an export in
+  SDR; this is untested.
   An HDR file holds the same metadata as the SDR export, but Apple's apps and
   macOS may not show or report all of it, depending on the photo. What may be
   missing came from the original's IPTC fields: the place names (city,

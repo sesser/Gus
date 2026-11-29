@@ -1,18 +1,31 @@
 import Foundation
 
-/// Attaches an ISO 21496-1 gain map to a finished JPEG (issue #286, path B
-/// of spike #311): the export's file is kept byte for byte, two APP2
-/// segments are inserted after its APP0 and APP1 segments (the
-/// Multi-Picture Format index and the ISO 21496-1 version marker), and the
-/// gain map picture is appended after its end. So the base picture, its
-/// color profile and every metadata block are those of the SDR export, and
-/// a viewer that knows no gain maps reads the SDR export.
+/// Attaches a gain map to a finished JPEG (issue #286, path B of spike
+/// #311): the export's file is kept byte for byte, the Multi-Picture Format
+/// index (and, in the ISO form, the ISO 21496-1 version marker) is inserted
+/// as APP2 segments after its APP0 and APP1 segments, and the gain map
+/// picture is appended after its end. So the base picture, its color profile
+/// and every metadata block are those of the SDR export, and a viewer that
+/// knows no gain maps reads the SDR export.
 ///
-/// The gain map picture, its metadata and the two segments come from a JPEG
+/// The gain map picture, its metadata and the segments come from a JPEG
 /// Core Image wrote for the same picture with `.hdrImage` (`source`): Core
-/// Image derives the gain map, this code only moves it. The two inputs are
-/// read as untrusted: every length and offset is checked against the data
-/// before it is used, and anything unexpected throws rather than guesses.
+/// Image derives the gain map, this code only moves it. Which form the file
+/// takes follows what Core Image wrote, never the system's version (R2,
+/// ruling 17):
+///
+/// - **ISO 21496-1** (macOS 27.2.1): a version marker in the primary picture
+///   and ISO metadata in the gain map picture. Both are carried over.
+/// - **XMP only** (macOS 26.7.2): no ISO data at all, and the gain map
+///   picture describes itself in XMP gain-map metadata. The index and the
+///   picture are carried over and no marker is added. The picture may hold
+///   only its XMP description (`GainMapXMP`, AC19), its color profile and
+///   what codes its pixels; anything else refuses the source.
+///
+/// Part of the ISO data without the rest, or neither ISO nor valid XMP,
+/// refuses the source (PRD O4). The two inputs are read as untrusted: every
+/// length and offset is checked against the data before it is used, and
+/// anything unexpected throws rather than guesses.
 public enum GainMapAttachment {
     public enum Failure: Error, Equatable {
         /// The finished export is not a baseline JPEG this code can extend.
@@ -31,6 +44,16 @@ public enum GainMapAttachment {
     /// Larger than any version marker (34 bytes as Core Image writes it):
     /// a longer one is not the marker.
     static let isoMarkerLimit = 256
+    /// The payload that starts a color profile segment.
+    static let iccIdentifier = Data("ICC_PROFILE\u{0}".utf8)
+
+    /// How the gain map is described in the file.
+    enum Form: Equatable, Sendable {
+        /// ISO 21496-1: a version marker in the primary picture, ISO metadata in the gain map picture.
+        case iso
+        /// No ISO 21496-1 data; XMP gain-map metadata in the gain map picture (ruling 17).
+        case xmp
+    }
 
     /// `base` with the gain map of `source` attached.
     public static func attach(base: Data, from source: Data) throws -> Data {
@@ -72,13 +95,14 @@ public enum GainMapAttachment {
 }
 
 /// What `GainMapAttachment` takes from Core Image's file: its index segment
-/// (patched for the new file), the version marker segment and the gain map
-/// picture.
+/// (patched for the new file), the version marker segment (ISO form only)
+/// and the gain map picture.
 struct GainMapParts {
     /// The whole APP2 segment, marker included.
     var index: Data
-    /// The whole APP2 segment, marker included.
+    /// The whole APP2 segment, marker included; empty in the XMP form.
     var versionMarker: Data
+    let form: GainMapAttachment.Form
     /// The gain map picture, from its start-of-image to its end-of-image marker.
     var gainMap: Data
     let bigEndian: Bool
@@ -96,9 +120,8 @@ struct GainMapParts {
         }
         guard let mpf = parsed.segments.first(where: { $0.isAPP2(starting: GainMapAttachment.mpfIdentifier, in: data) })
         else { throw Failure.malformedSource("no Multi-Picture Format index") }
-        guard let marker = parsed.segments.first(where: { $0.isAPP2(starting: GainMapAttachment.isoIdentifier, in: data) }),
-              marker.range.count <= GainMapAttachment.isoMarkerLimit
-        else { throw Failure.malformedSource("no ISO 21496-1 version marker") }
+        // Any ISO 21496-1 segment in the primary picture: the version marker, or something posing as it.
+        let primaryISO = parsed.segments.filter { $0.isAPP2(starting: GainMapAttachment.isoIdentifier, in: data) }
 
         let segment = Data(data[mpf.range])
         // In the segment: FF E2, length, "MPF\0", then the TIFF header.
@@ -137,16 +160,65 @@ struct GainMapParts {
         let picture = Data(data[start..<start + Int(size)])
         guard picture[0] == 0xFF, picture[1] == 0xD8, picture[picture.count - 2] == 0xFF, picture[picture.count - 1] == 0xD9
         else { throw Failure.malformedSource("gain map picture is not a JPEG") }
-        // The gain map picture carries its own ISO 21496-1 metadata.
-        guard let mapSegments = try? JPEGSegments(picture),
-              mapSegments.segments.contains(where: { $0.isAPP2(starting: GainMapAttachment.isoIdentifier, in: picture) })
-        else { throw Failure.malformedSource("gain map picture has no ISO 21496-1 metadata") }
+        let mapSegments: JPEGSegments
+        do {
+            mapSegments = try JPEGSegments(picture)
+        } catch let error as JPEGSegments.Malformed {
+            throw Failure.malformedSource("gain map picture: \(error.reason)")
+        }
+        let mapISO = mapSegments.segments.contains { $0.isAPP2(starting: GainMapAttachment.isoIdentifier, in: picture) }
 
+        if !primaryISO.isEmpty || mapISO {
+            // ISO 21496-1: both halves, as before ruling 17.
+            guard let marker = primaryISO.first, marker.range.count <= GainMapAttachment.isoMarkerLimit
+            else { throw Failure.malformedSource("no ISO 21496-1 version marker") }
+            // The gain map picture carries its own ISO 21496-1 metadata.
+            guard mapISO else { throw Failure.malformedSource("gain map picture has no ISO 21496-1 metadata") }
+            versionMarker = Data(data[marker.range])
+            form = .iso
+        } else {
+            // No ISO data at all: the picture's XMP must describe the gain map, and nothing else is in it.
+            try Self.checkXMPPicture(picture, mapSegments)
+            versionMarker = Data()
+            form = .xmp
+        }
         index = segment
-        versionMarker = Data(data[marker.range])
         gainMap = picture
         bigEndian = reader.bigEndian
         entriesOffset = entries
+    }
+
+    /// AC19 in the XMP form: the gain map picture holds exactly one XMP
+    /// packet, which describes the gain map and nothing else
+    /// (`GainMapXMP`), its color profile, and the segments that code its
+    /// pixels. Any other segment (Exif, IPTC, another APPn, a comment,
+    /// extended XMP) refuses it, so nothing about the photo can reach the
+    /// export through it.
+    private static func checkXMPPicture(_ picture: Data, _ segments: JPEGSegments) throws {
+        typealias Failure = GainMapAttachment.Failure
+        var packets = 0
+        for segment in segments.segments {
+            switch segment.marker {
+            // Frame headers (SOFn), Huffman and arithmetic coding tables, quantization tables, restart interval.
+            case 0xC0...0xC7, 0xC9...0xCF, 0xDB, 0xDD:
+                continue
+            case 0xE2 where segment.isAPP2(starting: GainMapAttachment.iccIdentifier, in: picture):
+                continue
+            case 0xE1 where segment.starts(with: GainMapXMP.identifier, in: picture):
+                packets += 1
+                guard packets == 1 else { throw Failure.malformedSource("gain map picture holds more than one XMP packet") }
+                let packet = picture[picture.startIndex + segment.payload.lowerBound + GainMapXMP.identifier.count
+                                     ..< picture.startIndex + segment.payload.upperBound]
+                if case .failure(let refusal) = GainMapXMP.read(Data(packet)) {
+                    throw Failure.malformedSource("gain map picture: \(refusal.reason)")
+                }
+            default:
+                throw Failure.malformedSource("gain map picture holds a segment other than its description: \(segment.name(in: picture))")
+            }
+        }
+        guard packets == 1 else {
+            throw Failure.malformedSource("neither ISO 21496-1 data nor XMP gain-map metadata")
+        }
     }
 
     /// `base + offset` when the result and 4 bytes after it lie within `limit`.
@@ -190,9 +262,30 @@ struct JPEGSegments {
         var payload: Range<Int>
 
         func isAPP2(starting prefix: Data, in data: Data) -> Bool {
-            marker == 0xE2 && payload.count >= prefix.count
+            marker == 0xE2 && starts(with: prefix, in: data)
+        }
+
+        /// Whether the payload starts with `prefix`.
+        func starts(with prefix: Data, in data: Data) -> Bool {
+            payload.count >= prefix.count
                 && data[data.startIndex + payload.lowerBound..<data.startIndex + payload.lowerBound + prefix.count]
                     .elementsEqual(prefix)
+        }
+
+        /// The marker and, for an APPn segment, the identifier its payload
+        /// starts with (printable ASCII up to the first NUL, at most 40
+        /// characters), for a reason or a test's message: `APP1 'Exif'`.
+        func name(in data: Data) -> String {
+            let kind: String
+            switch marker {
+            case 0xE0...0xEF: kind = "APP\(marker - 0xE0)"
+            case 0xFE: kind = "COM"
+            default: return "FF" + String(marker, radix: 16, uppercase: true)
+            }
+            let start = data.startIndex + payload.lowerBound
+            let bytes = data[start..<start + min(payload.count, 40)].prefix { $0 != 0 }
+            let identifier = bytes.allSatisfy { (0x20...0x7E).contains($0) } ? String(decoding: bytes, as: UTF8.self) : "?"
+            return "\(kind) '\(identifier)'"
         }
     }
 
