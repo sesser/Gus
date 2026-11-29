@@ -50,9 +50,9 @@ Set by the owner 2026-11-20 (replacing #219, #218 and #87, all done); #241 and #
 
 On 2026-11-25 the owner moved publishing (#28) into Now, ahead of #286, and cut it to its first slice, publishing to Immich; it shipped 2026-11-26 (branch `feature/publishing-engine`), so all three slots are free again.
 
-On 2026-11-28 the owner picked HDR export of gain-map photos (#286) as the next feature and it moved into Now; two slots are free.
+On 2026-11-28 the owner picked HDR export of gain-map photos (#286) as the next feature and it moved into Now; it shipped 2026-11-29 (branch `feature/gain-map-hdr-export`), so all three slots are free again.
 
-1. [#286](https://github.com/sesser/Gus/issues/286) `gain-map-hdr-export`: An HDR edit of a gain-map photo can't leave the app, since exports are SDR
+Nothing is in Now.
 
 ## Next
 

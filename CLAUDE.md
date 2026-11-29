@@ -1589,7 +1589,8 @@ HDR Failed, Offline); View ▸ Show / Hide HDR still wins and keeps the choices.
 The histogram describes the whole HDR version on a fixed +3 stop axis (the Tone
 Curve's stays SDR). Thumbnails, cached previews, exports, `photocli render` and
 automatic measurements are SDR, byte for byte the same with the choice on or off;
-the Export sheet says how many photos have HDR on. `photocli develop --set
+the Export sheet says how many photos have HDR on (exports can carry HDR since
+#286, below, when Include HDR is on). `photocli develop --set
 hdr.on=true|false` (refused for a file without a gain map or an unreadable
 original). HLG, PQ and floating-point DNG photos behave as before. In narrow
 windows the loupe caption drops items in a fixed order
@@ -1612,8 +1613,9 @@ map badge beside Offline at the minimum width (#291); a long file name cuts
 "copy" off the narrowest window title (#292); a photo that goes offline while
 open keeps its Adjust tab, so Undo, History and Reset All still act on the
 choice, and one opened offline needs reopening (#290); Show / Hide HDR and a
-display move return a zoomed loupe to 100% (older). Not built: HDR export
-(#286), a strength control (#288), background HDR suppression (#287). Shipped;
+display move return a zoomed loupe to 100% (older). Not built here: HDR export
+(#286, shipped since: below), a strength control (#288), background HDR
+suppression (#287). Shipped;
 the owner signed off 2026-11-25 at 84791f7, no check named as left open (P1 to
 P6 were not recorded one by one, `docs/features/gain-map-hdr-editing/qa.md`).
 VoiceOver and macOS 26 are left to CI; nothing checks macOS 15.
@@ -1705,13 +1707,75 @@ the owner signed off 2026-11-26 at e73cb45 and published to their own server
 one, `docs/features/publishing-engine/qa.md`). Covered by CI only: VoiceOver,
 macOS 15 and macOS 26.
 
+Export gain-map photos in HDR (`docs/features/gain-map-hdr-export/`, issue
+#286, branch `feature/gain-map-hdr-export`; spike
+`docs/features/gain-map-hdr-writing/`): the Export sheet has **Include HDR**,
+last under File Type, off by default (macOS 26 or later; earlier it is absent
+and a stored or preset value counts as off). With it on, each photo whose HDR
+choice is on is written as one JPEG: the SDR export's compressed picture and
+color profile byte for byte, plus an ISO 21496-1 gain map. Every other photo is
+written as with the setting off (a RAW+JPEG pair, exported from its raw, is
+SDR). The file's HDR version is the edited photo's at full brightness, whatever
+the display or View ▸ Hide HDR: the gain map follows Distortion, spots, turns,
+Straighten, crop and resizing, output sharpening applies to it, a watermark is
+not brightened, and the file states the original's headroom. A file with only
+Apple's kind of map can show up to about 0.07 stops brighter than the loupe on a
+display between SDR and the photo's headroom (owner, RI-E1). Quality sets the
+SDR picture only; the gain map stays at metadata None. Only sRGB and Display P3
+(a product choice): with TIFF, Adobe RGB or ProPhoto RGB the box is dimmed,
+keeps its value, the export is SDR, and the sheet and `photocli` say why. A line
+in the sheet's header says how many photos will be written in HDR and SDR. A
+photo that should be HDR and can't be fails with its reason in Activity and is
+never written in SDR instead. The setting is saved in export presets (older ones
+load off; default settings encode as before). `photocli export` honors it and
+prints an `hdr` object (`requested`, `written`, `files`, and `sdrReason` with a
+`message` when ruled out); `photocli render` stays SDR. Publishing stays SDR: no
+check box there, a line says a preset's setting applies to Export only, a server
+never published to starts with it off, and the publish record's picture and
+metadata digests ignore it. Writing: the app encodes today's export in memory,
+takes the gain map from a JPEG Core Image makes of the same pictures, attaches
+it with our own code (`Export/GainMapAttachment.swift`), writes the result once
+to the hidden name (exclusive create) and moves it into place, never reading
+back from the destination (security review L1). Metadata: the file holds the SDR
+export's fields, but macOS's ImageIO, Core Image and Spotlight may not report
+some that came from the original's IPTC (place names, headline, credit, source,
+instructions, category, supplemental categories, urgency, job identifier,
+caption writer, subject code, genre, and the IPTC dates ImageIO derives; in the
+cases measured, when the file also had an XMP packet of library fields), ImageIO
+reports no `{JFIF}` entry and Core Image no `{JPEG}` one, and after reading the
+file's properties macOS reports it as HEIC (owner, RI-E3 and Q7: accept and
+document; the capture date reads; ExifTool read the fields QA checked).
+`HDRExportJobTests` pins exactly what is missing, measured on macOS 27.2.1 with
+synthetic or ExifTool-tagged originals only; if macOS 26 reads differently
+those pins fail on CI, which is a requirements question, not a reason to loosen
+them on 27. Code: PhotoCore `Export/HDRExport.swift` (`HDRExportRule`,
+`HDRExportNotice`), `ExportRenderer`, `ExportJob`. Debug script: `export set
+hdr=on|off`, `export hdrfail on|nogainmap|off`, `publish preset apply <name>`.
+Opt-in: `ULTRAHDR_SAMPLE=path.jpg swift test --filter HDRExportFidelityTests`.
+No migration, no `PreviewCacheKey.currentPipelineVersion` bump (13), no golden
+moved, no rendering of an existing stack changed, no new package. Known: an HDR
+photo takes more time, memory and file size than its SDR export (the writing
+spike measured 0.17 s against 0.09 s and about 200 MB more for 12.5 MP with
+macOS writing the whole file, and a 19% larger file attached by hand; the time
+and memory of the app's own writing were not measured); no agent measured a real
+iPhone file; some rotated HEICs export
+cropped with a black band, in SDR too (#316, older); IPTC a gain-map JPEG
+original holds only in its IPTC block reaches no export (#317, older). Not
+built: HDR publishing (#312), HEIC output (#313), HDR export of HLG, PQ or
+floating-point DNG photos (#314), HDR TIFF, Adobe Ultra HDR or Apple-style gain
+map metadata. Shipped; the owner signed off 2026-11-29 at f50607d and then
+reported the look check (AC15) and the viewer check (AC18) done, naming no
+viewers, files or per-step results; the optional checks P3 and P4 were not
+reported and not named as open (`docs/features/gain-map-hdr-export/qa.md`).
+VoiceOver and macOS 26 are left to CI; nothing checks macOS 15.
+
 Not yet: publishing to Apple Photos (#299) or to servers other than Immich,
 Immich share links (#297), Published to and Changed since published filters
 (#298), named publish destinations, several servers or destinations in one run,
 replacing or syncing what was published (no update or delete is sent), keeping
 import links and publish records when a server's address changes (#300),
-keeping unfinished publish steps across launches, publishing videos or HDR,
-separate keys for importing and publishing, importing from servers other than
+keeping unfinished publish steps across launches, publishing videos or HDR
+(#312), separate keys for importing and publishing, importing from servers other than
 Immich, Apple Photos as a source, Immich in the standalone importer or
 `photocli`, importing videos, Live Photo motion, Immich's edits,
 favorites, tags, albums and people, archived photos, search, other users' and
@@ -1734,7 +1798,8 @@ hue/saturation and look tables are not applied), a Profile group or any
 Neutral or Flat base look (#219 removed it; the loss is accepted),
 a sharper X-Trans demosaic (#199),
 general (hand-made or burst) stacks, HDR export
-of gain-map photos (#286), an HDR strength control or any control for light above
+as HEIC (#313) or TIFF, HDR export of HLG, PQ or floating-point DNG photos
+(#314), Adobe Ultra HDR or Apple-style gain map metadata, an HDR strength control or any control for light above
 SDR white (#288), holding HDR back while the app is in the background (#287),
 HDR in the grid, film strip or cached previews, the HDR choice for a grid
 selection or app-wide, gain maps in raws (iPhone ProRAW included) or other file
