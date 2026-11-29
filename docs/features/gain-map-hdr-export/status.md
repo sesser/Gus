@@ -9,8 +9,10 @@ docs-only merge 5563f3b that brought in spike #311's
 Spec: the PRD (issue #286's body, approved and revised 2026-11-28 for RI-1 to
 RI-4), the owner's ruling on RI-E1 below, and `design.md`.
 
-**State: Done** (2026-11-28). Every criterion is built and tested except AC15 and
-AC18, the owner's by-eye checks (steps under **For the owner**).
+**State: Done** (2026-11-28, again after the first code review and the
+security review: every finding fixed, see **Code review, first pass, and
+security review**). Every criterion is built and tested except AC15 and AC18,
+the owner's by-eye checks (steps under **For the owner**).
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -50,9 +52,11 @@ PhotoCore:
   gain map placed over the same decode, resized with the base, applied last at
   full brightness after resize and output sharpening, the watermark drawn over
   both; `gainMapSource` has Core Image derive the gain map stating the
-  original's headroom; `write(…, attaching:)` attaches it with
-  `GainMapAttachment` (path B) into a second hidden name and moves that into
-  place. The `hdrFault` switch is now wired to the debug script.
+  original's headroom; `write(…, attaching:)` encodes the export to memory,
+  attaches the gain map there with `GainMapAttachment` (path B), writes the
+  result once to the hidden name (exclusive create) and moves it into place
+  (since security review L1; before, it re-read a first hidden file). The
+  `hdrFault` switch is now wired to the debug script.
 - `photocli export`: an `hdr` object (`requested`, `written`, `files`, and when
   the setting is on but ruled out, `sdrReason` (`format`, `colorSpace`,
   `formatAndColorSpace`, `system`) and a `message` saying what to choose).
@@ -107,14 +111,14 @@ Environment for every number: macOS 27.2.1, Apple M4 Pro. Tests in
 
 | AC | Status | Test or check |
 |---|---|---|
-| AC1 (R1, R3) | Done | Against the previous build: `develop` at ce5aaa2 built in a scratch copy (`swift build -c release --product photocli`) and this branch's `photocli` exported the same six photos of one scratch library (three gain-map photos, two with HDR on, one with an exposure edit; three plain JPEGs, one edited), long edge 800 with Standard sharpening, at metadata **None** and **All**: with Include HDR off, all 12 files **byte for byte equal** to the previous build's; with it on, the four photos without HDR on also byte for byte equal. Within one run: `HDRExportJobTests.onlyPhotosWithHDROnGetAGainMap` (metadata None and All). |
+| AC1 (R1, R3) | Done | Against the previous build: `develop` at ce5aaa2 built in a scratch copy (`swift build -c release --product photocli`) and this branch's `photocli` exported the same six photos of one scratch library (three gain-map photos, two with HDR on, one with an exposure edit; three plain JPEGs, one edited), long edge 800 with Standard sharpening, at metadata **None** and **All**: with Include HDR off, all 12 files were byte for byte equal to the previous build's in that run; with it on, the four photos without HDR on too. At All that equality is what happened, not something the export guarantees: the IPTC block's record order can differ between two exports, even in one process (code review C1, #302), so at All AC1's own terms (picture and profile byte for byte, the same fields and values) are what holds. Within one run: `HDRExportJobTests.onlyPhotosWithHDROnGetAGainMap` (metadata None: the whole files byte for byte; All: picture from the frame header to the end, profile and JFIF segments byte for byte, the same metadata blocks at the same sizes, the same ImageIO fields and values; library fields on three of the four photos, so the IPTC block has six records to reorder). |
 | AC2 (R2) | Done | `onlyPhotosWithHDROnGetAGainMap`: the two photos with HDR on read back with an ISO 21496-1 gain map and headroom above 1 (the original's within 1%), the others with none. `commandLine` (AC13) too. Debug script S2: `hdr 2`. |
-| AC3 (R4) | Done | `keepsTheSDRExport` (every metadata level, two qualities, Display P3, 240 ppi) and `onlyPhotosWithHDROnGetAGainMap`: the HDR file with its two inserted segments and its gain map taken out is the SDR export of the same run byte for byte. Also against the previous build's files (AC1's check): the same holds for both HDR photos at None and All. |
+| AC3 (R4) | Done | `keepsTheSDRExport` (every metadata level, two qualities, Display P3, 240 ppi) and `onlyPhotosWithHDROnGetAGainMap`: the HDR file with its two inserted segments and its gain map taken out has the SDR export's compressed picture (frame header, Huffman and quantization tables, restart interval, scan) and color profile byte for byte; at metadata None the whole stripped file is the SDR export byte for byte (no IPTC block is written there). Also against the previous build's files (AC1's check): the stripped files were byte for byte equal at None and All in that run. |
 | AC4 (R5) | Done | `readsBackAsTheReference`: 5 source kinds × 6 cases (the first pass's five and a full-size Display P3 case at metadata All), largest 0.0136 (limit 0.05). Tables below. |
 | AC5 (R5) | Done | No display, View setting or headroom of the screen reaches `ExportRenderer` or `ExportJob` (structural); `sameFileWhateverTheDisplay`: two HDR exports of one photo are the same file. Black & White: `blackAndWhiteStaysGray`, chroma 0.00000 for every kind. |
 | AC6 (R6) | Done | `watermarkKeepsItsBrightness`: 0.0022 to 0.0033 under the opaque parts. |
 | AC7 (R7) | Done | `ruledOutWritesSDR` (TIFF + P3, JPEG + Adobe RGB, JPEG + ProPhoto, TIFF + ProPhoto: no file with a gain map, `hdr.written` 0, `sdrReason` set), `commandLine` (TIFF: `sdrReason` `format`, message "…choose JPEG."), `commandLineObject` (each reason's words, never "can't"). Sheet: debug script S1 (dimmed, checked, each caption; header warning). S2: TIFF and Adobe RGB runs `hdr 0`. |
-| AC8 (R8) | Done, one reading to confirm | `keepsTheSDRExport`: every metadata level: same ImageIO fields and values, profile name, 240 ppi; nothing added. One difference **in ImageIO's report, not the file**: ImageIO lists no `{JFIF}` dictionary for any file it reads as having a gain map (measured: removing either inserted segment alone keeps it hidden; an unknown APP2 doesn't; Core Image's own gain-map JPEGs have no JFIF at all). The JFIF segment is in the file byte for byte (AC3) and its density is the resolution, which reads back the same. See Requirements issues, RI-E2 (non-blocking). |
+| AC8 (R8) | Done | `keepsTheSDRExport`, at every metadata level (both HDR photos now carry library fields: keywords, creator, copyright, caption, usage terms, title): the same ImageIO fields and values (dictionaries, so record order is not compared), the same metadata blocks at the same sizes, profile name and 240 ppi; nothing added but what describes the gain map. As the PRD words AC8 since RI-E2 was ruled: the SDR export's JFIF segment is in the HDR file byte for byte (`ExportParts.jfif`, asserted present in the SDR export, so the comparison is never of two absences), and ImageIO's `{JFIF}` entry is compared when it reports one and allowed to be absent (measured on macOS 27.2.1: it is absent for any file ImageIO reads as having a gain map). `onlyPhotosWithHDROnGetAGainMap` makes the same checks at None and All in sRGB. |
 | AC9 (R9) | Done | `mastersAndStop`: into the masters' folder with Replace, the master's name is numbered (`apple-2.jpg`, `protectedMasters` 1), the master unchanged, no hidden file left; a stopped export writes nothing and leaves nothing. `failedHDRWritesNothing`: no partial or hidden file, an existing file under Replace left as it was. The existing master-protection suites pass unchanged (the HDR file goes through the same `ExportNaming` plan and the same hidden-name-then-move write). |
 | AC10 (R10) | Done | `notice`: 2 HDR + 3 others gives "2 … in HDR, 3 in SDR"; off gives "2 photos have HDR on. This export is SDR."; only HDR photos; none; ruled out. Debug script S1 on two HDR photos and three others: `hdr notice info '2 photos will be written in HDR, 3 in SDR.'` with the setting on, `'2 photos have HDR on. This export is SDR.'` off, the warning with each caption when ruled out. |
 | AC11 (R11) | Done | `failedHDRWritesNothing` (both faults), `originalWithoutAGainMapFails` (a real file without its gain map now), `originalGoneIsUnreadable`; `activityReport` (the advice once, listed or not). Debug script S2: `export hdrfail on` and `nogainmap`: the two photos listed with §9's lines, the advice once, the three others written, no file for the two. |
@@ -123,7 +127,7 @@ Environment for every number: macOS 27.2.1, Apple M4 Pro. Tests in
 | AC14 (R14) | Done | `publishing` (rules): the picture digest with it on equals the digest with it off and the previous build's formula over the pinned JSON; the metadata digest ignores it; `firstRun` turns it off. `publishingStaysSDR`: a photo with HDR on published with it on uploads a file with no gain map and no MPF index; the record's picture digest is the one with it off. Debug script S3: the publish sheet's line appears with the HDR preset and goes with Plain; a new server starts without it; File Settings has no Include HDR (`hdr control absent`); published with the HDR preset, `GM_0001.jpg` uploaded 55,850 bytes, the SDR export's size (its HDR export is 83,158). |
 | AC15 (owner, by eye) | Open: the owner's | Steps under **For the owner**. |
 | AC16 (R5) | Done, as ruled (RI-E1) | `statesTheOriginalsHeadroom`: stated headroom equals the original's exactly for every kind; at display headroom 1 and at the photo's headroom every kind is within 0.05 (0.0016 to 0.0115); at 1.5 and 2, ISO-map kinds within 0.05 (ISO only 0.0016, both maps 0.0113, Ultra HDR 0.0025 in the first pass); Apple-only kinds 0.052 to 0.068, within the ruled allowance (0.075, "about 0.07"), and always brighter than the loupe, never darker (0.047 to 0.062 stops on average). `appleOnlyMapsAreFittedByAnotherRule` keeps the cause measured. User guide: one sentence. |
-| AC17 (R8) | Done | `keepsTheSDRExport`: at 0.9 and 0.5 the HDR file's quantization tables are the SDR export's, and differ between the two qualities. |
+| AC17 (R8) | Done | `keepsTheSDRExport`: at 0.9 and 0.5 the HDR file's quantization tables are the SDR export's, byte for byte, and differ between the two qualities (they are also inside the picture compared for AC3). |
 | AC18 (owner, by eye) | Open: the owner's | Steps under **For the owner**. |
 
 The PRD's open question on a healed spot: `spotAreaFollowsTheFix` measures the
@@ -194,15 +198,101 @@ Not checked by script: Tab order and Space with Keyboard Navigation, the
 VoiceOver hint and the announcement (VoiceOver isn't attached to scripted
 launches), Light appearance.
 
+## Code review, first pass, and security review
+
+Findings from `code-review.md` (C1 to C4), `review.md` (N1) and
+`security-review.md` (L1, and its "Not verified" gain map check).
+
+- **C1 (Blocker): fixed, test only.** `onlyPhotosWithHDROnGetAGainMap` and
+  `keepsTheSDRExport` no longer compare whole files byte for byte above metadata
+  None. They compare what AC1, AC3, AC8 and AC17 define, through two helpers in
+  `HDRExportJobTests`: `ExportParts` (the compressed picture from the first
+  segment that isn't APPn or a comment through the scan to the end, the ICC
+  profile's segments and the JFIF segment byte for byte; the metadata segments
+  by marker and size) and `expectSameMetadata` (ImageIO's fields and values,
+  only gain-map keys added, `{JFIF}` compared when ImageIO lists it). At None
+  the whole files are still compared byte for byte (nothing is reordered there:
+  no IPTC records). Nothing a criterion requires was dropped: AC17's tables are
+  compared byte for byte as before and are inside the picture too. To make the
+  comparison mean something, `makeLibrary` now puts library fields (two
+  keywords, creator, copyright, caption, usage terms, title) on both HDR photos
+  as well as the plain one, so at every level above None the IPTC block has
+  records to reorder. Evidence: see **Determinism** below. `status.md`'s AC1
+  line no longer claims byte equality within one run at All; AC3's says what
+  the test compares.
+- **C2 (Should fix): fixed.** `corruptedIndexIsRefused` uses `SplitMix64(seed:
+  286)`, and takes the position and value straight from the generator's words
+  (not `random(in:using:)`, whose mapping isn't promised across Swift
+  releases), so the same 300 corruptions run every time and a failure names
+  its trial, byte and value. Each outcome is asserted (`refusedOrReadable`):
+  either `GainMapAttachment.Failure` is thrown, or the result keeps the base's
+  bytes around the two inserted segments and ImageIO decodes it; any other
+  error fails the test; at least one is refused. The same weakness was in
+  `malformedInputsThrow`'s truncation loop (`_ = try?`): it now asserts the
+  same per case and that every truncation is refused (the gain map picture
+  ends the source, so every truncation cuts it short). The other tests this
+  branch added were checked for the same weakness: `HDRExportFidelityTests`
+  compares pixels within derived limits, `sameFileWhateverTheDisplay` is at
+  metadata None, the rest compare values, not file bytes.
+- **C3 (Nit): fixed, by L1's fix.** Nothing is read back from the
+  destination now, so a failing write or move reports the system's reason, as
+  an SDR export's does; only `GainMapAttachment` failing gives `hdrFailed`.
+- **C4 (Nit): fixed.** `PublishChoices.firstRun`'s two paragraphs are one.
+- **N1 (nit): fixed.** `ExportTargets.hdrCount`'s comment says the header line
+  counts the photos (`HDRExportNotice`), not that exports are SDR.
+- **L1 (Low): fixed.** `ExportRenderer.write`, for an HDR export only, encodes
+  the JPEG into memory (`CGImageDestinationCreateWithData`, the same
+  destination calls, image, XMP and properties as the file path), attaches the
+  gain map there and writes the result once to the hidden name with
+  `.withoutOverwriting` (an exclusive create, so never through a link planted
+  at that name), then moves it into place as before. The destination is never
+  read, and the second hidden file is gone. The SDR path is `develop`'s code
+  unchanged. AC1 and AC3 still hold: the base encoded to memory is the SDR
+  export's bytes (at None the stripped HDR file equals the SDR file byte for
+  byte, and above None the picture, profile and JFIF segment do, in
+  `onlyPhotosWithHDROnGetAGainMap` and `keepsTheSDRExport`).
+- **Security review, "Not verified": now tested.**
+  `gainMapPictureHoldsNoMetadata`: a master with GPS, Exif (lens), TIFF (make)
+  and IPTC (city) and the library fields, exported in HDR at every metadata
+  level: the appended gain map picture has no APP1 or APP13 segment and none
+  of those values' text; at No Location and None the primary has no GPS, at
+  None no IPTC and no lens. Result: see **Latest results**; no metadata found
+  in the gain map picture, so nothing in `GainMapParts` needed to reject it.
+
+### Determinism
+
+Structural argument: what the file tests compare (picture, profile and JFIF
+bytes, metadata block sizes, ImageIO dictionaries) doesn't depend on the order
+of records inside a block, the one difference two exports of a photo were seen
+to have (C1, #302). At None whole files are compared; there the export writes
+an APP13 block of 58 bytes with no IPTC records, the same every run (below).
+`GainMapAttachmentTests` is seeded or strided, with no shared state.
+
+Runs, as evidence the comparisons are both exercised and stable: the three
+suites (`HDRExportJobTests`, `HDRExportRuleTests`, `GainMapAttachmentTests`;
+the review's "four" counted the file `HDRExportTests.swift`, which holds
+`HDRExportRuleTests`) run alone, each run its own process: **100 of 100
+passed** with the code before the L1 change and **60 of 60 passed** after it.
+A temporary probe (a print, removed before the commit) counted how many of the
+24 export comparisons per run differed byte for byte: 973 of 2,400 and 621 of
+1,440, every run having at least 3, none at metadata None. So the old
+whole-file assertions would have failed in all 160 runs, and the new ones held
+in all 160. The reviewer saw the old test fail 4 of 5; 160 clean runs rule out
+a residual failure rate above about 2% (3/160) at roughly 95%, beside the
+structural argument. Commands:
+`swift test --skip-build --filter "HDRExportJobTests|GainMapAttachmentTests|HDRExportRuleTests"`
+in a loop, after `swift build --build-tests`.
+
 ## Latest results
 
 | What | Command | Result |
 |---|---|---|
-| Build | `swift build --build-tests` | clean, no new warnings |
-| Full suite | `swift test` | 1704 tests in 233 suites passed, 115 s (at 79e38cf) |
-| Fidelity | `swift test --filter HDRExportFidelityTests` | 6 tests (41 cases) passed, 55 s |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!` at 79e38cf (and at 173ea2c), no warning in the files this branch touches. `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run failed: the first pass's `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
-| Bundles | `Scripts/build-app.sh all` | both built and signed (`build/Gus.app`, `build/Gus Importer.app`) |
+| Build | `swift build --build-tests` | clean, no new warnings (after the review fixes) |
+| Full suite | `swift test` | 1705 tests in 233 suites passed, 111 s (after the review fixes; 1704 at 79e38cf) |
+| Fidelity | `swift test --filter HDRExportFidelityTests` | passed inside the full suite after the review fixes (111 s); 6 tests (41 cases), 55 s alone at 79e38cf |
+| New suites, repeated | the three suites alone, 160 processes | 160 of 160 passed (see **Determinism**) |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!` after the review fixes, no warning (also at 79e38cf and 173ea2c). `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run at the first pass failed: `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
+| Bundles | `Scripts/build-app.sh all` | both built and signed after the review fixes (`build/Gus.app`, `build/Gus Importer.app`) |
 | Previous-build comparison | `develop` at ce5aaa2, `photocli export` | AC1 above |
 
 ## For the owner (AC15, AC18)
@@ -266,7 +356,11 @@ Quit the app when done; `~/gus-qa286` can be deleted.
   export can show up to about 0.07 stops brighter in mid-tones than the loupe
   (RI-E1, accepted; in the user guide).
 - ImageIO reports no `{JFIF}` dictionary for the HDR file though the segment is
-  there (AC8, RI-E2).
+  there (AC8, RI-E2, accepted in the PRD).
+- At any metadata level but None, two exports of one photo, in one process or
+  two, can differ in the order of the IPTC block's records and in that block's
+  digest (#302; code review C1). Pictures, profiles and fields and values are
+  the same; only metadata None gives byte-identical files.
 - Viewers other than macOS's ImageIO and Core Image are untested until AC18.
 - The Ultra HDR sample and real iPhone files were not measured in this pass
   (none in the repository; the owner's files are AC15's).
@@ -277,7 +371,13 @@ Quit the app when done; `~/gus-qa286` can be deleted.
 
 ## Requirements issues
 
-### RI-E2 (non-blocking). AC8 and ImageIO's JFIF dictionary
+### RI-E2 (non-blocking). AC8 and ImageIO's JFIF dictionary: closed
+
+**Closed** (product manager, 2026-11-28, in the PRD's Revisions): AC8 is about
+the metadata the file holds; ImageIO leaving out its `{JFIF}` entry is accepted
+as long as the SDR export's JFIF segment, where it has one, is in the HDR file
+byte for byte. `keepsTheSDRExport` checks exactly that at every metadata level
+(see AC8 above). The question as it was raised:
 
 What I hit: read back by ImageIO, the HDR file lists the SDR export's fields
 and values except the `{JFIF}` dictionary (JFIF version and density). The file
