@@ -350,3 +350,134 @@ any `&#`. It runs after the UTF-8 and NUL checks and before parsing.
 Unchanged: the ASCII channels listed under "Not findings" (prefix names, the
 URN, digits, spacing patterns, bytes after the first scan) still pass. As
 before, each needs a writer that means to use it.
+
+## Third review, 2026-11-29: the restart-marker table and the scan walk
+
+Date: 2026-11-29. `git diff a0bac7b..1383ba8 -- Sources`, read at 1383ba8:
+`GainMapAttachment.swift` (`checkPicture`, the new `checkRestartTable` and
+`JPEGScan`). Probed the same way: the two parser files at 1383ba8 compiled on
+their own (swiftc 6.4.2 at `-O`) with probes and a fuzzer, on this Mac (macOS
+27.2.1), against Core Image's own `.hdrImage` files at 2000 × 1500, 4032 ×
+3024, 400 × 8201 and 8000 × 6000, and synthetic scans. Other readers:
+libjpeg-turbo 3.2.1 (`djpeg`) and ExifTool 13.55. Nothing in the worktree was
+built, run or changed except this file.
+
+### Verdict
+
+No findings at any severity. The table check and the walk are bounded,
+linear and trap-free on everything tried, and ImageIO's decode does not
+depend on the table. The commit closes the three after-the-scan hiding
+places this file listed. What still passes needs a writer that means to use
+it, and Core Image writes none of it.
+
+### Checked and sound
+
+- **Bounds.** `JPEGScan.init` (`:473-518`) checks `scanStart` and 4 bytes
+  before reading the scan header's length, the length against the data, and
+  `next < count` before every marker byte. The one sum before a check
+  (`scanStart + 4`) gets its value from `JPEGSegments`, so it is below the
+  data's size. `checkRestartTable` (`:295-344`) reads the count only with 10
+  bytes present. It compares the count with the marker count before
+  `10 + 4 * count` (no overflow on 64-bit), and checks `count <= last.count`
+  before indexing `last`. Every slice in the refusal messages lies within
+  those checks. The table's payload slice (`:244-245`) is the segment's
+  checked payload.
+- **Time and memory.** Each byte is read once, and a run of fill bytes is
+  skipped once. The kept offsets reach at most 2 × 16,384 during the walk
+  (`:506`, trimmed in batches, so each is moved once) and 16,384 after it
+  (`:474-476`). Measured: 120 MiB scans in 0.06 to 0.15 s (no FF, all
+  `FF 00`, 42 and 63 million restart markers, one 120 MiB fill run, runs of
+  4,095 fill bytes). The largest table a segment holds (65,533 bytes, 16,380
+  entries) checks in under 0.1 ms. A refusal builds its message in under
+  0.5 ms, at most about 340 characters. `attach` on Core Image's 8000 × 6000
+  file (50 MiB) takes 34 ms. The walk adds one transient copy of the gain map
+  picture, as the existing code makes. A Core Image picture can't reach the
+  keep limit: a JPEG side is at most 65,535 pixels, and Core Image writes one
+  restart interval per row of 8-pixel blocks, so at most 8,191 markers.
+- **No trap and no wrong acceptance.** The fuzzer ran 500,000 rounds on four
+  ImageIO-encoded gray pictures (5 to 149 restart markers), each with a table
+  laid out as Core Image's. Each round made one to four edits: byte flips,
+  deletions, length bytes, the table's count and entries, and inserted tokens
+  (`FF`, `FF 00`, RSTs, EOI, SOS, COM, APP1, APP10, DNL, TEM, `FF FF`,
+  `AROT`). Each round also called `JPEGScan` with an odd `scanStart`, and one
+  round in four checked a random payload against a real scan. 62,673 sources
+  were accepted. An independent re-walk passed every one: only stuffing,
+  restart markers, fill bytes and one final EOI; entries equal to the last
+  offsets; zero padding; the length bound. Nothing trapped.
+- **What the table can say.** Its header is fixed, its entries follow from
+  the scan, and its padding is zero. The writer chooses only the count (0 up
+  to the marker count) and the payload's length (zeros after the entries, at
+  most 30 bytes plus 4 per marker in all), a few bits each, like the digits
+  in the XMP. The entries tell nothing the scan's bytes don't.
+- **How other readers see it.** The walk splits the scan into tokens as
+  libjpeg does: `FF 00` is a data byte, `FF FF` is fill, `FF xx` is a marker.
+  One difference: libjpeg-turbo reads `FF FF 00` as a data byte, and the walk
+  refuses it, which is the safe direction. ImageIO ignores the table's
+  entries when decoding. Rotated, scrambled and zero-count tables gave the
+  same auxiliary gain map data and the same picture, byte for byte, at 2000 ×
+  1500 and 8000 × 6000. So no table the check accepts can make ImageIO see a
+  different gain map from other readers.
+
+### Writer-only hiding places: what this commit closes
+
+Closed. Each was refused on Core Image's own 2000 × 1500 picture, and the
+fuzzer's re-walk found none accepted:
+
+- a comment or an Exif APP1 before the final EOI;
+- a comment between scans (a second start-of-scan is refused);
+- text after an inner EOI (the EOI must be the picture's last two bytes);
+- also a comment between restart intervals, a DNL marker, and a second
+  `AROT` table.
+
+Still open. Core Image writes none of these. Its pictures at the three sizes
+had no fill bytes, a start-of-scan length of 8 for one component, and
+restart markers in order.
+
+- **Text inside the coded data**, after an interval's last block and before
+  its restart marker or the EOI. Accepted, with the text in the export once
+  per interval (187 copies at 2000 × 1500), and nothing limits its size but
+  the picture's. libjpeg-turbo decodes the same pixels and warns of
+  "extraneous bytes". ImageIO's auxiliary gain map data is byte-identical.
+  ImageIO's decode of the picture alone differs by at most 3 levels at 2000 ×
+  1500 (another decode path). ExifTool warns of nothing. Closing it needs a
+  Huffman decode of every interval, a larger parser for a writer-only
+  channel. Not recommended.
+- **Fill-byte counts**: any number of `FF` before each restart marker and
+  before the EOI. Accepted and decoded identically everywhere, with no
+  warning. A probe carried one byte of text per marker as counts. Cheap to
+  close: refuse `FF FF` in the scan, and before header markers in
+  `JPEGSegments`.
+- **Restart numbers.** Markers out of order are accepted, at 3 bits each, and
+  the gain map then decodes differently. Cheap to close: marker *k* must be
+  `D0 + k mod 8`.
+- **Header lengths.** The walk trusts the start-of-scan length, so text past
+  its fields is skipped and carried. The same holds for the frame header and
+  the restart interval, and for the quantization and Huffman segments (all
+  probed). The code also accepts a second frame header (read, not probed).
+  ImageIO and libjpeg-turbo refuse such a picture ("Bogus marker length"),
+  so the export ships with the text and a gain map no reader decodes. A
+  frame marker changed from `C0` to `C2` is accepted the same way. Cheap to
+  close: require `Ls = 6 + 2·Ns`, `Lf = 8 + 3·Nf`, `Lr = 4` and one baseline
+  frame. Or read the attached gain map back through ImageIO before writing,
+  which catches this item but not the first two.
+- Unchanged: the ICC profile, the quantization and Huffman tables, the ISO
+  segment (at most 256 bytes), the index past its two entries, and the XMP's
+  ASCII channels.
+
+**Refusal reasons in the log.** They are still logged as public
+(`ExportRenderer.swift:249`), and the new ones add hex. They hold up to 26
+bytes of the table, 8 after a nonzero padding byte, 8 around an unexpected
+marker in the scan (four characters of a comment's text, say), and marker
+offsets. They are bounded and only ever Core Image's bytes. Logging the
+reason as private remains the fix, if wanted.
+
+### Not verified (no finding)
+
+- macOS 26's Core Image: whether it writes the table, fill bytes or other
+  restart intervals there.
+- Whether another ImageIO decode path, or another release, uses the table's
+  entries. Only the decodes these probes asked for were compared.
+- A 150-million-pixel file from Core Image. Synthetic 120 MiB scans and Core
+  Image's 48 MP file stood in.
+- Readers other than ImageIO, libjpeg-turbo and ExifTool.
+- The package was not built, and the repository's tests were not run.

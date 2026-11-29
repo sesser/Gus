@@ -706,3 +706,169 @@ what 26.7.2 or 27.2.1 writes on the evidence, and nothing blocks QA once CI for
 a0bac7b on macOS 26 is green. The working tree has an uncommitted edit to
 `security-review.md` that is not mine. Whether L2 is closed in that file is
 the security reviewer's call.
+
+### Tenth pass, QA Q9 and Q10 (a0bac7b..1383ba8)
+
+2026-11-29. Reviewed: 1383ba8, the one code commit since the ninth pass (6c252fe
+and 9a3cab1 are docs): `GainMapAttachment.swift` (`checkRestartTable`, the new
+`JPEGScan`, `checkPicture`, doc comments), `GainMapAttachmentTests.swift`,
+`HDRExportJobTests.swift` and `status.md` (step 6). Read against `qa.md`'s Q9 and
+Q10. Passes seven to nine missed Q9: they checked every claim on pictures of at
+most 1600 x 1200, and the ninth said "nothing refuses what 26.7.2 or 27.2.1
+writes on the evidence". That was wrong for any picture of 3,000,000 pixels or
+more. So this pass checked behavior at real sizes itself and did not rely on the
+engineer's small-file measurements.
+
+Build and tests, macOS 27.2.1 (M4 Pro): `swift build --build-tests` clean. The CI
+toolchain build (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/… --scratch-path
+.build-xcode26.3`) printed `Build complete!`. It was already up to date at this
+code. `swift test --filter "GainMap|HDRExport"`: 76 tests in 9 suites passed
+(64 s). The seven new and changed tests passed 10 of 10 times (4.5 to 4.8 s each).
+CI run 46320101992 (1383ba8, macOS 26) was still running at the end of this pass
+and I did not wait for it. It is the first measurement of a large picture on
+macOS 26: the first time the XMP-only form meets whatever 26.7.2 writes at 12 MP
+and 48 MP, and the first 48 MP export on the runner's memory and virtual GPU.
+
+| # | Result | Commit | Note |
+|---|---|---|---|
+| Q9 (QA) | Fixed, confirmed here | 1383ba8 | See "Core Image's real output" below. Every picture Core Image wrote here from 2000 x 1500 to 150 MP is accepted, its table checked entry by entry, and the gain map picture is carried byte for byte. |
+| Q10 (QA) | Fixed, confirmed here | 1383ba8 | Real-size tests through `attach` and through `ExportJob` (12 MP ISO HEIC, 3025 x 4033 Apple-only JPEG, 400 x 8201 both-maps JPEG, 48 MP ISO HEIC; Display P3 at 0.9, sRGB at 0.5). Each export is checked for AC2, AC3 byte for byte and AC19, the table must be present on 27 or later, and the other form is checked on the same real picture. These tests fail with a0bac7b's rule: see below. One gap is C13. |
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C13 | Nit | `Tests/PhotoCoreTests/GainMapAttachmentTests.swift:61-97` (`realSizesAttach`, the `(400, 8201)` case), `HDRExportJobTests.swift:343-366` (`tall.jpg`) | Both tests' titles say "a tall one with over 1,024 restart markers", and status.md calls 400 x 8201 "the modulo case". Nothing asserts that Core Image's real file has more than 1,024 markers, or that its table lists fewer markers than the scan holds. The only checks that assert the modulo layout are the byte-built `restartTableIsAccepted` and `scanWalkIsBounded`, and those tables follow the engineer's model of the layout, not Core Image's bytes. | My probe of Core Image's file at 400 x 8201 on 27.2.1 found 1,025 markers with a count of 1, so the case is covered today. Two changes could stop that while every test still passes: a fixture or the export resizing the tall photo, or Core Image setting restarts every 16 rows. Then the "table that doesn't list every marker" path would no longer run on real Core Image output. Suggested fix: in the `(400, 8201)` case, assert `JPEGScan(…).restartCount > 1024`, and on macOS 27 or later assert that the table's count is less than that. | Tests check what they claim |
+
+**Core Image's real output, measured here.** I wrote a scratch probe:
+`GainMapAttachment.swift` and `GainMapXMP.swift` as committed, compiled with
+`swiftc -O` beside a driver. It makes Core Image's `.hdrImage` JPEG the way
+`ExportRenderer.gainMapSource` does: the Metal context, the extended linear
+Rec. 2020 working space, RGBAh, and no quality option, so the export's quality
+never reaches this file. It then runs `GainMapParts` on that JPEG. I ran 36
+pictures on top of the engineer's 70:
+
+- **Sizes:** 2000 x 1500, 1733 x 1732, 4032 x 3024, 4031 x 3023, 3025 x 4033,
+  8064 x 6048, 6048 x 8064, 14142 x 10607 and 10607 x 14142 (150 MP), 12000 x 250
+  and 250 x 12000.
+- **Around multiples of 1,024 markers:** 400 x 8192, 8193, 8200, 8201, 16384,
+  16385, 16393, 24577 and 40000, and 400 x 65000, the tallest a JPEG allows,
+  with 8,124 markers.
+- **Pixels and headroom:** sRGB and Display P3; noise, flat, and strongly colored
+  at headroom 8; headroom 1.5, 3 and 8.
+
+Results:
+
+- **Accepted, and the table is the documented one.** All accepted, in the ISO
+  form. Every one of 3,000,000 pixels or more has exactly one APP10 `AROT`
+  (1732 x 1732 and 1999 x 1500 have none). The segment is 16 x ceil((14 + 4 x
+  markers) / 16) bytes in every case. The count is the markers modulo 1,024 every
+  time, through four wraps: 1023→1023, 1024→0, 1025→1, 2047→1023, 2048→0,
+  2049→1, 3072→0, 4999→903, 8124→956.
+- **One scan, then the end.** In every file the scan ends at the picture's last
+  two bytes, and nothing follows.
+- **One restart marker per row of 8 x 8 blocks** of a full-size gain map.
+- **Every case fits the payload bound.** The bound holds with room: Core Image's
+  payload is at most 25 + 4m bytes, and the bound is 30 + 4m.
+
+The JFIF pictures (1 x 1, 3 x 100, 6 x 2, 17 x 1) are RI-E4, refused as at
+a0bac7b and not changed by this commit. The ruling on them is separate.
+
+**Hostile input, time and memory.**
+
+- **Time.** `GainMapParts` takes 0.045 s on the 82 MB gain map picture of a
+  150 MP noise picture (real photos' maps are far smaller). On a hand-built
+  200 MB scan of nothing but `FF Dn` pairs (100 million markers), `JPEGScan`
+  takes 0.24 s and keeps 16,384 offsets. On 200 MB of `FF` fill bytes it takes
+  0.08 s. A 16,380-entry table is checked in 34 µs.
+- **The walk.** It is linear: the fill loop and `at = next + 1` never revisit a
+  byte. Every index is checked before it is read. Trimming in batches keeps the
+  offsets array below 32,768 entries.
+- **Integer arithmetic.** `count` is a 32-bit value compared with `markers`
+  before `10 + 4 * count` is formed, and `markers` is at most half the picture's
+  size, so nothing overflows `Int`. `count <= last.count` can't be reached past
+  the payload bound, but it is a correct guard.
+- **Memory.** The walk copies the picture into an array once more (`[UInt8](data)`,
+  as `JPEGSegments` already does). That is a transient copy the size of the gain
+  map picture: 82 MB at worst here, next to an export that already holds
+  gigabytes.
+
+**Can the table or the scan carry text (AC19)?**
+
+- **The table.** The header is fixed. Each entry must equal the offset of a
+  marker in the picture's own scan, and every byte after the entries must be
+  zero. That leaves two free numbers, the count (0 to the number of markers) and
+  the zero padding's length (bounded), about 20 bits in all. That is not text,
+  and nothing about the photo.
+- **After the coded data.** The walk now refuses anything after the coded data
+  but restart markers and a final end of image: Exif, a comment, a second scan,
+  bytes after an early EOI. Before this commit that region was carried unread.
+- **Inside the coded data.** The entropy-coded data itself can hold any bytes.
+  That is the gain map's own pixels, which Core Image encodes from our render,
+  as before; AC19 is about metadata segments.
+- **Logging.** A refusal now logs (`privacy: .public`) up to 26 bytes of the
+  payload, or 8 bytes after a stray marker, as hex. `name(in:)` already logs up
+  to 40 characters of an APPn identifier, so this is the existing practice. The
+  security review may weigh it.
+
+**Equal to f50607d at large sizes, and SDR unchanged.**
+
+- **By structure.** From f50607d to 1383ba8 the product changes are refusal
+  checks that either throw or pass, the XMP-only branch (never taken on 27.2.1,
+  where Core Image writes ISO), and the test-only `HDRFault.gainMapSource` hook.
+  `attach`, `patch` and the ranges copied are as they were: `versionMarker` is
+  the first primary ISO segment, as before, and `index` and `gainMap` come from
+  the same ranges. So every accepted source gives f50607d's bytes.
+- **Measured.** The engineer's 66 of 66 files are equal to f50607d's, with 30
+  large HDR files among them, 150 MP excluded.
+- **SDR.** The SDR path never calls `attach` (`ExportRenderer.write`, the `else`
+  branch), so SDR output can't change. That agrees with QA's B12.
+
+**Do the new tests fail at a0bac7b?** Yes. I checked in a scratch copy (`git
+archive` of 1383ba8). `GainMapAttachment.swift` there had a0bac7b's
+`checkPicture`, with no `AROT` case and no scan walk. `JPEGScan` and
+`checkRestartTable` were kept but not called, so `scanWalkIsBounded` compiles. I
+ran the new and changed tests: 14 tests in 3 suites, 32 issues, which matches
+status.md's count.
+
+- `restartTableIsAccepted`: 8 issues, each table refused.
+- `refusesEverythingElse`: 14 issues, the 5 scan sources accepted and 9 table
+  sources refused for another reason.
+- `realSizesAttach`: 3 issues, one per size.
+- `realSizesAreWrittenInHDR`, `largePhotoIsWrittenInHDR` and
+  `otherFormAtRealSizeThroughTheJob`: `hdrFailed`.
+- `scanWalkIsBounded` passed, as expected.
+
+Every refusal pins its reason as a substring, so a mutation that drops one check
+makes that case either accepted or refused for another reason. Either way it
+fails.
+
+**No weakened test.** The test diff adds 417 lines and removes none.
+`refusesEverythingElse` grows from 69 to 84 cases. No pin, tolerance, gate or
+golden changed, and nothing is skipped.
+
+**Determinism.** The structural argument holds. The inputs are Core Image's
+encode of fixed generator images, fixtures with fixed seeds and byte-built
+sources. Acceptance is a function of the bytes, and the job comparisons are
+within one run at metadata None, so the #302 record order can't apply. There is
+no timing, randomness or shared state. Ten clean runs rule out only a flake
+rate above about 1 in 3, so the structural argument carries the claim.
+
+**Checked and fine, otherwise:**
+
+- **Restart markers with fill bytes.** `JPEGScan` measures such a marker at the
+  `FF` just before it; Core Image writes none.
+- **`FF FF 00`.** It is refused as a stray `FF00`, which is correct.
+- **Indices.** The refusal's indices stay within the bytes.
+- **Comments.** The doc comments now say what the code does (3,000,000 pixels,
+  the modulo, the bounds). status.md's step 4 and step 5 claims ("No byte of
+  27.2.1's output changed", "inside the rule") are marked false as worded and
+  corrected in step 6.
+- **Scope of the change.** No UI string, no concurrency change, no new package,
+  no migration, no pipeline bump, no golden.
+
+New findings: one nit (C13). Verdict: Q9 and Q10 are fixed. Nothing I could make
+Core Image write on 27.2.1 is refused, from 2000 x 1500 to 150 MP and to the
+tallest JPEG, apart from RI-E4's tiny pictures. Large HDR exports are again byte
+for byte f50607d's. Nothing blocks QA once CI run 46320101992 on macOS 26 is
+green. A red run there is a finding for the engineer, not a test to loosen. If
+26.7.2 writes the table in another layout, the refusal names it. Fixing C13 is
+the engineer's choice.
