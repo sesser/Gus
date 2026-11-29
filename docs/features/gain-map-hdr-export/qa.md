@@ -8,13 +8,15 @@ scratch copy outside the checkout.
 
 ## Verdict
 
-**Passes as far as an agent can check: 16 of 18 criteria pass and none fails.
-The owner signed off on 2026-11-29 at f50607d** (step 5), naming no check as
-left open and reporting no problem. AC15 and AC18, the owner's by-eye criteria,
-have no result of their own beyond that sign-off: P1 and P2 were not reported
-(**Follow-up**). Q7 is fixed (AC8 revised by the owner's ruling; the test and
-the user guide meet it), Q2 to Q5 stay fixed, Q1 is closed by RI-E3, and Q6 and
-Q8, neither this branch's, are #316 and #317. Next: Ship (step 6).
+**Passes: 18 of 18 criteria pass and none fails. The owner signed off on
+2026-11-29 at f50607d** (step 5), naming no check as left open and reporting no
+problem. AC15 and AC18, the owner's by-eye criteria, pass on the owner's word,
+given after the sign-off was recorded: asked about the look check (P1) and the
+viewer check (P2), he answered "Both done. ✅". He named no viewers or files and
+gave no per-step results (**Follow-up**). Q7 is fixed (AC8 revised by the
+owner's ruling; the test and the user guide meet it), Q2 to Q5 stay fixed, Q1 is
+closed by RI-E3, and Q6 and Q8, neither this branch's, are #316 and #317. Next:
+Ship (step 6).
 
 No product code changed since 5a20e94: `git diff 5a20e94..HEAD --
 Sources/PhotoCore Sources/PhotoApp Sources/PhotoUI Sources/PhotoCLI Scripts
@@ -57,14 +59,13 @@ Test suites are in `Tests/PhotoCoreTests/`: Fidelity =
 | AC12 | Test | Rules `presets`. S6, S8: a preset saved by develop's app loads with it off; one saved on restores it, also after a relaunch | Pass |
 | AC13 | Test | Job `commandLine`. B2, B8 (`--preset`, an override, `photocli render` SDR) | Pass |
 | AC14 | Script | S6, S7: develop's app and this build (defaults, and a preset with HDR on) published the same 5 photos from copies of one library: picture and metadata digests identical in all three. No gain map: Job `publishingStaysSDR`; Rules `publishing`. Sheet: S7 | Pass |
-| AC15 | Person | P1. Not reported on its own; the owner signed off without naming it (**Follow-up**) | Open |
+| AC15 | Person | P1. Owner, 2026-11-29, after sign-off: "Both done. ✅"; no per-step results (**Follow-up**) | Pass (owner's report) |
 | AC16 | Test | Fidelity `statesTheOriginalsHeadroom`: stated headroom equals the original's for all 5 kinds; ISO kinds within 0.05 at 1.5 and 2; Apple only 0.052 to 0.068, always brighter, within the owner's ruling (RI-E1; numbers from the first pass). `appleOnlyMapsAreFittedByAnotherRule`. B2 | Pass |
 | AC17 | Test | Job `keepsTheSDRExport` (0.9 and 0.5, tables equal and differing between qualities). B2 | Pass |
-| AC18 | Person | P2. Not reported on its own, and no viewer named; the owner signed off without naming it (**Follow-up**) | Open |
+| AC18 | Person | P2. Owner, 2026-11-29, after sign-off: "Both done. ✅"; no viewers or files named (**Follow-up**) | Pass (owner's report) |
 
-By test 14 (AC2 to AC13, AC16, AC17), by script 2 (AC1, AC14), for a person 2
-with no result recorded (AC15, AC18; "Open" here means that, since the sign-off
-named no check as left open), failed 0.
+Passed by test 14 (AC2 to AC13, AC16, AC17), by script 2 (AC1, AC14), by a
+person 2 (AC15, AC18, on the owner's report); open 0, failed 0.
 
 ### AC8, condition by condition (third pass, at 9904807, wording of 2026-11-29)
 
@@ -391,10 +392,11 @@ wait 3; selectall; export window; export print; export close; quit
 
 ## For a person
 
-**Status at sign-off (2026-11-29, f50607d).** The owner was given this list and
-signed off. P1 to P4 were not reported one by one, none is recorded as done or
-passed, and none was named as left open (**Follow-up**). The list is kept as it
-was given.
+**Status (2026-11-29, after the sign-off at f50607d).** P1 and P2: **done**, as
+the owner reported after the sign-off ("Both done. ✅"), with no viewers, files
+or per-step results given. P3 and P4 (optional): not reported, and not named as
+left open. Nothing on this list is named as open (**Follow-up**). The list below
+is kept as it was given before the sign-off.
 
 For sign-off, most important first. P1 and P2 are AC15 and AC18 and the only
 evidence for what a viewer shows: no agent looked at a file in any viewer. P3
@@ -555,7 +557,9 @@ folder was only read.
 
 ### Owner's sign-off, 2026-11-29, f50607d
 
-Relayed by the main session. **The owner signed off** (step 5).
+Relayed by the main session. **The owner signed off** (step 5). This entry is
+what was known when the sign-off was recorded; what it says about P1, P2, AC15
+and AC18 is brought up to date by the next section.
 
 - **What was asked.** The owner was given the **For a person** list (AC15 and
   AC18 by eye; P1 and P2 marked needed, P3 and P4 optional) with the command to
@@ -579,3 +583,42 @@ Relayed by the main session. **The owner signed off** (step 5).
 
 Not covered by this sign-off, and unchanged by it: CI has not run on this
 branch (**Watch on CI**), and #316 and #317 stay open as issues of their own.
+
+### Owner's answer on P1 and P2, 2026-11-29, after the sign-off record
+
+Relayed by the main session, after the entry above was recorded (bbcb49f).
+
+- **What was asked.** Whether the owner did the look check (exports in Preview or
+  Photos against the app, AC15 / P1) and the viewer check (the `-mux` sample
+  files in his viewers, AC18 / P2). The choices given were "Both done, fine"
+  (naming the viewers tried, if remembered), "Not done" (recorded as open
+  checks) and "Partly".
+- **Answer, in full:** "Both done. ✅"
+- **Recorded:** P1 done and AC15 Pass; P2 done and AC18 Pass. Both rest on this
+  answer alone: no agent saw the owner's checks or looked at a file in any
+  viewer.
+- **Not given:**
+  - No viewer, device or service was named. The question asked for them if
+    remembered; AC18's text speaks of the viewers the owner cares about and
+    which ones those were is not recorded.
+  - No files were named. AC18 asks for the check to be confirmed on the build's
+    own files at sign-off, in addition to the samples if they still exist; the
+    question named the `-mux` samples, and the answer does not mention the
+    build's own files. It was also given after the sign-off, and does not say
+    when the checks were done or with which build.
+  - No per-step results: nothing separately on the likeness to the loupe, the
+    place of the brightening, the watermark, the upright photo, the viewer
+    without HDR (AC15's second half), or the `-hdr.jpg` files beside the
+    `-mux.jpg` ones, or any app that treats one as a HEIC.
+- **P3 and P4** (optional) were not asked about again: not reported, and not
+  named as left open.
+- **Checks left open:** none named.
+- **Problems:** none reported.
+- **Ruling 14 (path B):** no problem was reported, so nothing calls for the
+  switch to path A. The branch's writer stays as built.
+- **The sign-off** is the one above, at f50607d; this answer adds no new one.
+  Product code is still unchanged since 286ea5e
+  (`git diff --stat 286ea5e..bbcb49f -- Sources Scripts Package.swift` is empty,
+  run for this record).
+
+For Ship: the PRD's AC18 still reads "not yet reported".
