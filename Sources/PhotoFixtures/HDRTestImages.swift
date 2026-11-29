@@ -104,11 +104,14 @@ public enum HDRTestImages {
     /// decode of the file, not with these numbers. The gain map is half the
     /// picture's size, as an iPhone's, and stored unturned under EXIF
     /// `orientation`.
+    /// `picture`, when given, replaces the seed's picture (it must be
+    /// `width` × `height`).
     public static func writeAppleGainMap(to url: URL, width: Int, height: Int, seed: UInt64,
                                          orientation: Int32 = 1, bright: Double = 4, dim: Double = 1.5,
                                          brightRegion: CGRect = CGRect(x: 0, y: 0, width: 0.5, height: 1.0 / 3),
-                                         container: Container = .heic) throws {
-        guard let picture = SyntheticImages.makeImage(width: width, height: height, seed: seed) else {
+                                         container: Container = .heic, picture: CGImage? = nil) throws {
+        guard let picture = picture ?? SyntheticImages.makeImage(width: width, height: height, seed: seed),
+              picture.width == width, picture.height == height else {
             throw CocoaError(.fileWriteUnknown)
         }
         let type = container == .heic ? "public.heic" : "public.jpeg"
@@ -183,6 +186,73 @@ public enum HDRTestImages {
         ]
         CGImageDestinationAddImage(destination, picture, properties as CFDictionary)
         CGImageDestinationAddAuxiliaryDataInfo(destination, kCGImageAuxiliaryDataTypeHDRGainMap, apple)
+        CGImageDestinationAddAuxiliaryDataInfo(destination, kCGImageAuxiliaryDataTypeISOGainMap, iso)
+        guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    /// `writePatternedGainMap`'s file with an ISO 21496-1 gain map, written
+    /// by ImageIO under EXIF `orientation` (issue #286). A HEIC Core Image
+    /// writes with an orientation other than 1 decodes in its unturned frame,
+    /// cropped (#316), so a test of where a turned photo's brightening lands
+    /// needs this one: Core Image writes the upright file, ImageIO writes its
+    /// picture and gain map again with the orientation.
+    public static func writeISOGainMapThroughImageIO(to url: URL, width: Int, height: Int, seed: UInt64,
+                                                     orientation: Int32, bright: Double = 4, dim: Double = 1.5,
+                                                     brightRegion: CGRect = CGRect(x: 0, y: 0, width: 0.5, height: 1.0 / 3),
+                                                     container: Container = .heic) throws {
+        try writePatternedGainMap(to: url, width: width, height: height, seed: seed, bright: bright, dim: dim,
+                                  brightRegion: brightRegion, container: container, kind: .iso)
+        try rewriteISOGainMap(url, orientation: orientation, container: container)
+    }
+
+    /// A mid-gray picture with one blue rectangle, `region` (unit coordinates
+    /// of the stored image, origin at the top left), and a gain map of `kind`
+    /// that brightens that rectangle `bright` times and nothing else (issue
+    /// #286, QA Q2). Where an export's brightening lands can then be told
+    /// from the export's own SDR picture, without the renderer's help.
+    /// Written by ImageIO under EXIF `orientation` (see
+    /// `writeISOGainMapThroughImageIO`).
+    public static func writeMarkedGainMap(to url: URL, width: Int, height: Int, region: CGRect, bright: Double = 4,
+                                          orientation: Int32 = 1, container: Container = .heic,
+                                          kind: GainMapKind = .iso) throws {
+        let space = CGColorSpace(name: CGColorSpace.displayP3)!
+        let frame = CGRect(x: 0, y: 0, width: width, height: height)
+        // Core Image's y axis points up: the stored image's top is at the top of the extent.
+        let rect = CGRect(x: region.minX * Double(width), y: (1 - region.maxY) * Double(height),
+                          width: region.width * Double(width), height: region.height * Double(height))
+        let gray = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5, colorSpace: space)!).cropped(to: frame)
+        let blue = CIImage(color: CIColor(red: 0.1, green: 0.2, blue: 0.8, colorSpace: space)!).cropped(to: rect)
+        let sdr = blue.composited(over: gray)
+        if kind == .apple {
+            guard let picture = context.createCGImage(sdr, from: frame, format: .RGBA8, colorSpace: space) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try writeAppleGainMap(to: url, width: width, height: height, seed: 0, orientation: orientation,
+                                  bright: bright, dim: 1, brightRegion: region, container: container, picture: picture)
+            return
+        }
+        let lifted = scaled(sdr, by: bright).cropped(to: rect).composited(over: sdr).cropped(to: frame)
+        let options: [CIImageRepresentationOption: Any] = [.hdrImage: lifted]
+        let data: Data? = switch container {
+        case .heic: context.heifRepresentation(of: sdr, format: .RGBA8, colorSpace: space, options: options)
+        case .jpeg: context.jpegRepresentation(of: sdr, colorSpace: space, options: options)
+        }
+        guard let data else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: url)
+        try rewriteISOGainMap(url, orientation: orientation, container: container)
+    }
+
+    /// Writes the file at `url` again with ImageIO: its picture and its ISO
+    /// 21496-1 gain map, under EXIF `orientation`.
+    private static func rewriteISOGainMap(_ url: URL, orientation: Int32, container: Container) throws {
+        guard let source = CGImageSourceCreateWithData(try Data(contentsOf: url) as CFData, nil),
+              let picture = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let iso = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kCGImageAuxiliaryDataTypeISOGainMap),
+              let destination = CGImageDestinationCreateWithURL(url as CFURL,
+                                                                (container == .heic ? "public.heic" : "public.jpeg") as CFString,
+                                                                1, nil)
+        else { throw CocoaError(.fileWriteUnknown) }
+        CGImageDestinationAddImage(destination, picture, [kCGImagePropertyOrientation: orientation] as CFDictionary)
         CGImageDestinationAddAuxiliaryDataInfo(destination, kCGImageAuxiliaryDataTypeISOGainMap, iso)
         guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
     }

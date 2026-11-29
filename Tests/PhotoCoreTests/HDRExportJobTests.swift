@@ -41,8 +41,9 @@ struct HDRExportJobTests {
     static func makeLibrary(_ root: URL) async throws -> Library {
         let folder = root.appending(path: "Shoot")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try HDRTestImages.writePatternedGainMap(to: folder.appending(path: "iso.heic"), width: 320, height: 240, seed: 1,
-                                                orientation: 6, kind: .iso)
+        // Written by ImageIO, so it decodes upright (a turned HEIC Core Image writes doesn't, #316).
+        try HDRTestImages.writeISOGainMapThroughImageIO(to: folder.appending(path: "iso.heic"), width: 320, height: 240,
+                                                        seed: 1, orientation: 6)
         try HDRTestImages.writePatternedGainMap(to: folder.appending(path: "apple.jpg"), width: 320, height: 240, seed: 2,
                                                 container: .jpeg, kind: .apple)
         try HDRTestImages.writePatternedGainMap(to: folder.appending(path: "off.heic"), width: 320, height: 240, seed: 3,
@@ -476,6 +477,168 @@ struct HDRExportJobTests {
             let second = try await library.run(["iso.heic"], Self.settings { $0.metadata = .none }, to: "B")
             let a = try #require(first.writtenInHDR.first), b = try #require(second.writtenInHDR.first)
             #expect(try Data(contentsOf: a) == Data(contentsOf: b))
+        }
+    }
+
+    /// The app's export renders with the library's own `PreviewGenerator`,
+    /// the one the loupe renders with (`ExportModel`), and takes no display
+    /// headroom or View setting as an input: the only way the screen could
+    /// reach an export is through what that shared generator kept from the
+    /// loupe's renders. So the loupe's three states are rendered through it
+    /// between exports: SDR (an SDR display, or HDR hidden by View ▸ Hide
+    /// HDR: the SDR version), and HDR fitted to a display of 2 and of 4
+    /// times SDR white.
+    @Test("AC5, R5: exports made after the loupe rendered the photo for an SDR display, an HDR display and with HDR hidden, through the same generator, are the same file")
+    func sameFileWhateverTheLoupeShowed() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await Self.makeLibrary(root)
+            let source = library.folder.appending(path: "apple.jpg")
+            let stack = Self.hdrOn
+            let generator = PreviewGenerator()
+            let renderer = ExportRenderer(generator: generator)
+            let settings = Self.settings { $0.metadata = .none }
+            func export(_ name: String) throws -> Data {
+                let url = root.appending(path: "\(name).jpg")
+                try renderer.export(source: source, stack: stack, values: SidecarValues(), settings: settings, to: url,
+                                    replacing: false, hdr: true)
+                return try Data(contentsOf: url)
+            }
+            let first = try export("first")
+            #expect(Self.gainMap(root.appending(path: "first.jpg"))?.iso == true)
+            // What the loupe renders for an SDR display or with HDR hidden: the SDR version.
+            _ = try generator.image(source: source, stack: stack, longEdge: nil)
+            let afterSDR = try export("afterSDR")
+            for display: Float in [2, 4] {
+                _ = try #require(try generator.gainMapHDRImage(source: source, stack: stack, longEdge: nil,
+                                                               displayHeadroom: display))
+                #expect(try export("afterHDR\(display)") == first, "after an HDR render for a display of \(display)")
+            }
+            #expect(afterSDR == first)
+        }
+    }
+
+    // MARK: AC9 with HDR on
+
+    @Test("AC9, R9: with HDR on, Replace through a link to the masters' folder and over a copy of a master leaves both as they were")
+    func mastersByLinkAndByContent() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await Self.makeLibrary(root)
+            let names = ["iso.heic", "apple.jpg"]
+            func contents(_ folder: URL) throws -> [String: Data] {
+                var result: [String: Data] = [:]
+                for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
+                    result[name] = try Data(contentsOf: folder.appending(path: name))
+                }
+                return result
+            }
+            let masters = try contents(library.folder)
+
+            // The masters' folder through a symbolic link: apple.jpg is a master's name there.
+            let link = root.appending(path: "Link")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: library.folder)
+            let throughLink = try await library.run(names, Self.settings(), to: "Link", policy: .overwrite)
+            #expect(throughLink.failures.isEmpty && throughLink.protectedMasters == 1, "\(throughLink)")
+            #expect(Set(throughLink.writtenInHDR.map(\.lastPathComponent)) == ["iso.jpg", "apple-2.jpg"])
+            #expect(try contents(library.folder).filter { masters[$0.key] != nil } == masters)
+
+            // A folder holding apple.jpg's master, renamed iso.jpg: iso.heic's export name.
+            let backup = root.appending(path: "Backup")
+            try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: true)
+            let copy = try #require(masters["apple.jpg"])
+            try copy.write(to: backup.appending(path: "iso.jpg"))
+            let overCopy = try await library.run(["iso.heic"], Self.settings(), to: "Backup", policy: .overwrite)
+            #expect(overCopy.failures.isEmpty && overCopy.protectedMasters == 1, "\(overCopy)")
+            #expect(overCopy.writtenInHDR.map(\.lastPathComponent) == ["iso-2.jpg"])
+            #expect(try Data(contentsOf: backup.appending(path: "iso.jpg")) == copy)
+            for folder in [library.folder, backup] { #expect(Self.hiddenFiles(in: folder).isEmpty) }
+        }
+    }
+
+    @Test("AC9, R9: an export of HDR photos stopped while it runs leaves only whole files, each with its gain map, and nothing hidden")
+    func stoppedMidwayLeavesOnlyWholeFiles() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let folder = root.appending(path: "Shoot")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let names = (1...6).map { "g\($0).heic" }
+            for (index, name) in names.enumerated() {
+                try HDRTestImages.writePatternedGainMap(to: folder.appending(path: name), width: 640, height: 480,
+                                                        seed: UInt64(60 + index), kind: .iso)
+            }
+            let catalog = try Catalog.makeInMemory()
+            _ = try await Importer(catalog: catalog, metadataReader: ImageIOMetadataReader()).importFolder(folder)
+            let library = Library(root: root, folder: folder, catalog: catalog,
+                                  job: ExportJob(catalog: catalog, renderer: ExportRenderer(), maxConcurrentRenders: 2))
+            for name in names {
+                try await catalog.setEditStack(Self.hdrOn, forVersion: try await library.version(name), historyLabel: "Turn On HDR")
+            }
+            let request = ExportRequest(versionIDs: try await library.versions(names), settings: Self.settings(),
+                                        destination: root.appending(path: "Out"))
+            let job = library.job
+            // Stop as soon as the first file is done: the other render already started goes on to
+            // its end or stops, and nothing more starts. Stop is the run's task being cancelled.
+            let summary = await Task {
+                await job.run(request) { done, _ in
+                    if done >= 1 { withUnsafeCurrentTask { $0?.cancel() } }
+                }
+            }.value
+            #expect(summary.cancelled && summary.failures.isEmpty)
+            #expect((1..<names.count).contains(summary.written.count), "\(summary.written.count) written")
+            #expect(summary.writtenInHDR == summary.written)
+            let left = try FileManager.default.contentsOfDirectory(atPath: request.destination.path)
+            #expect(Set(left) == Set(summary.written.map(\.lastPathComponent)), "\(left)")
+            for url in summary.written {
+                // Whole: the gain map picture parses to its end, and ImageIO reads it as one.
+                let data = try Data(contentsOf: url)
+                #expect(throws: Never.self, "\(url.lastPathComponent)") { _ = try GainMapParts(data) }
+                #expect(Self.gainMap(url)?.iso == true, "\(url.lastPathComponent)")
+            }
+        }
+    }
+
+    // MARK: Security review L1
+
+    /// Runs `/bin/chmod` with `arguments`; true when it succeeded.
+    static func chmod(_ arguments: [String]) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
+    }
+
+    /// Security review L1: an HDR export never reads back a file it wrote in
+    /// the destination folder (a symbolic link renamed over it in between
+    /// would be followed by that read). Every file made in the folder here
+    /// inherits an access control entry that denies reading it, so any read
+    /// of the hidden file between its write and its move fails the export,
+    /// as the code before the fix did. Writing, an exclusive create, and the
+    /// move need no read.
+    @Test("Security review L1: an HDR export into a folder whose new files can't be read succeeds, so it never reads back what it wrote")
+    func neverReadsBackTheDestination() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await Self.makeLibrary(root)
+            let output = root.appending(path: "Out")
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            try #require(Self.chmod(["+a", "everyone deny read,file_inherit,only_inherit", output.path]))
+            // The entry works here: a new file in the folder can't be read.
+            let probe = output.appending(path: "probe")
+            try Data("probe".utf8).write(to: probe)
+            #expect(throws: (any Error).self) { _ = try Data(contentsOf: probe) }
+            try FileManager.default.removeItem(at: probe)
+
+            let summary = await library.job.run(ExportRequest(versionIDs: try await library.versions(["iso.heic", "apple.jpg"]),
+                                                              settings: Self.settings(), destination: output))
+            #expect(summary.failures.isEmpty, "\(summary.failures)")
+            #expect(Set(summary.writtenInHDR.map(\.lastPathComponent)) == ["iso.jpg", "apple.jpg"])
+            #expect(Self.hiddenFiles(in: output).isEmpty)
+            // The files are the exports: readable once the entry is taken off, each with its gain map.
+            for url in summary.written {
+                #expect(Self.chmod(["-N", url.path]))
+                #expect(Self.gainMap(url)?.iso == true, "\(url.lastPathComponent)")
+            }
         }
     }
 

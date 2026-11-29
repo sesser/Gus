@@ -132,13 +132,16 @@ struct HDRExportFidelityTests {
 
     /// A gain-map photo of `kind` in `folder`: 1600 × 1200 stored, turned by
     /// EXIF 6 for the HEICs, a bright patch (× 4) in a dimmer (× 1.5) picture.
+    /// Every turned source is written by ImageIO, so it decodes upright,
+    /// 1200 × 1600 (`turnedSourcesDecodeUpright`): a HEIC Core Image writes
+    /// with an orientation decodes in its unturned frame, cropped (#316).
     static func source(_ kind: Kind, in folder: URL) throws -> URL {
         let size = (width: 1600, height: 1200)
         switch kind {
         case .iso:
             let url = folder.appending(path: "iso.heic")
-            try HDRTestImages.writePatternedGainMap(to: url, width: size.width, height: size.height, seed: 2861,
-                                                    orientation: 6, kind: .iso)
+            try HDRTestImages.writeISOGainMapThroughImageIO(to: url, width: size.width, height: size.height, seed: 2861,
+                                                            orientation: 6)
             return url
         case .appleHEIC:
             let url = folder.appending(path: "apple.heic")
@@ -422,6 +425,136 @@ struct HDRExportFidelityTests {
             let other = mode == .clone ? beside : atSource
             #expect(abs(inSpot - follows) < 0.1, "\(mode): \(inSpot) stops in the spot, \(follows) expected")
             #expect(abs(inSpot - other) > 1, "\(mode): \(inSpot) stops in the spot, close to \(other)")
+        }
+    }
+
+    @Test("The turned sources decode upright, so the cases above measure turned photos (#316)",
+          .enabled(if: Self.isAvailable), arguments: [Kind.iso, .appleHEIC, .both])
+    func turnedSourcesDecodeUpright(_ kind: Kind) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let url = try Self.source(kind, in: root)
+            let rendered = try PreviewGenerator().image(source: url, stack: EditStack(), longEdge: nil).extent
+            #expect(rendered.size == CGSize(width: 1200, height: 1600), "\(kind): \(rendered.size)")
+        }
+    }
+
+    // MARK: Where the brightening lands (R5; QA Q2)
+
+    /// Sources whose brightening marks one blue rectangle and nothing else
+    /// (`HDRTestImages.writeMarkedGainMap`): 800 × 600 stored, the rectangle
+    /// off center, upright or turned by EXIF 6.
+    enum Marked: String, CaseIterable, CustomStringConvertible, Sendable {
+        case isoUpright, isoTurned, appleTurnedJPEG
+        var description: String { rawValue }
+    }
+
+    static func markedSource(_ kind: Marked, in folder: URL) throws -> URL {
+        let region = CGRect(x: 0.15, y: 0.2, width: 0.3, height: 0.25)
+        let url = folder.appending(path: kind == .appleTurnedJPEG ? "marked.jpg" : "marked.heic")
+        switch kind {
+        case .isoUpright:
+            try HDRTestImages.writeMarkedGainMap(to: url, width: 800, height: 600, region: region)
+        case .isoTurned:
+            try HDRTestImages.writeMarkedGainMap(to: url, width: 800, height: 600, region: region, orientation: 6)
+        case .appleTurnedJPEG:
+            try HDRTestImages.writeMarkedGainMap(to: url, width: 800, height: 600, region: region, orientation: 6,
+                                                 container: .jpeg, kind: .apple)
+        }
+        return url
+    }
+
+    struct Geometry: Sendable, CustomStringConvertible {
+        var name: String
+        var values: @Sendable () -> Adjustments
+        var description: String { name }
+    }
+
+    static let geometries: [Geometry] = [
+        Geometry(name: "unedited") { Adjustments() },
+        Geometry(name: "crop, a quarter turn, Straighten 3°, Distortion 60") {
+            var values = Adjustments()
+            values.distortion = LensDistortion(isOn: true, source: .manual, amount: 60, constrain: false)
+            values.crop = Crop(rect: CropRect(x: 0.05, y: 0.08, width: 0.85, height: 0.84), quarterTurns: 1, angle: 3)
+            return values
+        },
+        Geometry(name: "crop, three quarter turns, Straighten −4°, Distortion −40 constrained") {
+            var values = Adjustments()
+            values.distortion = LensDistortion(isOn: true, source: .manual, amount: -40, constrain: true)
+            values.crop = Crop(rect: CropRect(x: 0, y: 0.1, width: 0.9, height: 0.85), quarterTurns: 3, angle: -4)
+            return values
+        },
+    ]
+
+    /// Where the file's own SDR picture shows the blue rectangle and where
+    /// its HDR reading is brighter than its SDR reading by more than one
+    /// stop: how much the two agree (intersection over union), and how many
+    /// pixels are in one and not the other farther than `margin` pixels from
+    /// the rectangle's edge. Only the exported file is read: the picture's
+    /// geometry and the gain map's are made by different code (the render
+    /// and `GainMap.placed`), so a gain map placed wrong shows here, while it
+    /// would be wrong in `pictures().hdr` as well and AC4 would not see it.
+    static func overlap(_ file: URL, margin: Int) throws -> (blue: Int, iou: Double, far: Int, size: CGSize) {
+        let sdr = Linear(try sdrReading(file)), hdr = Linear(try hdrReading(file))
+        let (w, h) = (sdr.width, sdr.height)
+        var blue = [Bool](repeating: false, count: w * h), lifted = blue
+        for i in 0..<w * h {
+            let (r, b) = (sdr.rgb[i * 4], sdr.rgb[i * 4 + 2])
+            blue[i] = b > 2 * r && b > 0.08
+            let low = sdr.luminance(i)
+            lifted[i] = low > 0.01 && hdr.luminance(i) / low > 2
+        }
+        var both = 0, either = 0, far = 0, count = 0
+        for y in 0..<h {
+            for x in 0..<w {
+                let i = y * w + x
+                if blue[i] { count += 1 }
+                if blue[i] && lifted[i] { both += 1 }
+                if blue[i] || lifted[i] { either += 1 }
+                guard blue[i] != lifted[i] else { continue }
+                // Near the edge when both blue and not blue lie within `margin`.
+                var seen = (blue: false, other: false)
+                for yy in max(0, y - margin)...min(h - 1, y + margin) {
+                    for xx in max(0, x - margin)...min(w - 1, x + margin) {
+                        if blue[yy * w + xx] { seen.blue = true } else { seen.other = true }
+                    }
+                }
+                if !(seen.blue && seen.other) { far += 1 }
+            }
+        }
+        return (count, Double(both) / Double(max(either, 1)), far, CGSize(width: w, height: h))
+    }
+
+    @Test("R5: the brightening lands on the same picture content under crop, quarter turns, Straighten, Distortion and resizing, read from the file alone",
+          .enabled(if: Self.isAvailable), arguments: Marked.allCases, geometries)
+    func brighteningFollowsThePicture(_ kind: Marked, _ geometry: Geometry) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let url = try Self.markedSource(kind, in: root)
+            for resized in [false, true] {
+                let settings = Self.settings {
+                    if resized {
+                        $0.sizing = .longEdge
+                        $0.edgeLength = 400
+                        $0.sharpening = .standard
+                    }
+                }
+                let out = root.appending(path: "out-\(resized).jpg")
+                try ExportRenderer().export(source: url, stack: geometry.values().editStack, values: SidecarValues(),
+                                            settings: settings, to: out, replacing: false, hdr: true)
+                let result = try Self.overlap(out, margin: 4)
+                print("measure geometry \(kind) | \(geometry.name) | \(resized ? "400 px" : "full") | \(result.size)"
+                      + " | blue \(result.blue) px | IoU \(String(format: "%.3f", result.iou)) | far \(result.far)")
+                // A turned source comes out upright: portrait when no quarter turn is added.
+                if geometry.name == "unedited", kind != .isoUpright {
+                    #expect(result.size.height > result.size.width, "\(kind): \(result.size)")
+                }
+                // The rectangle is there to compare with: at least 2% of the picture.
+                #expect(Double(result.blue) > 0.02 * result.size.width * result.size.height, "\(kind), \(geometry.name)")
+                // A one-pixel band around the rectangle is about 4% of it at 400 px (measured 0.960 to
+                // 0.983); a gain map left unturned or uncropped overlaps it far less, and `far` counts
+                // any shift of more than `margin` pixels.
+                #expect(result.iou >= 0.9, "\(kind), \(geometry.name), resized \(resized): IoU \(result.iou)")
+                #expect(result.far == 0, "\(kind), \(geometry.name), resized \(resized): \(result.far) px away from the edge")
+            }
         }
     }
 
