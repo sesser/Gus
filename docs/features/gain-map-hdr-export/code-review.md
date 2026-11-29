@@ -107,4 +107,24 @@ product code.
 
 ## Follow-up
 
-(Second pass.)
+Second pass, 2026-11-28: 273e80c..2f89680 (45ec3ac, 8c049a4, 1e04ace, a5ace81,
+2f89680). Build and tests, macOS 27.2.1: `swift build --build-tests` clean; full
+`swift test` once, 1705 tests in 233 suites passed (115 s); the three suites
+(`HDRExportJobTests`, `GainMapAttachmentTests`, `HDRExportRuleTests`) alone, each
+run its own process, **60 of 60 passed**; the CI toolchain build
+(`DEVELOPER_DIR=/Applications/Xcode_26.3.app/… --scratch-path .build-xcode26.3`)
+is up to date at this tree, `Build complete!`.
+
+| # | State | Commit | Note |
+|---|---|---|---|
+| C1 | Fixed | 8c049a4 | The two tests now compare as AC1, AC3, AC8 and AC17 define it: whole files byte for byte only at metadata None (no IPTC records there); above None the compressed picture (first non-APPn, non-COM segment to the end), ICC and JFIF segments byte for byte, the metadata blocks by marker and size, and ImageIO's fields and values as dictionaries (`ExportParts`, `expectSameMetadata`). All three photos with library fields now carry six IPTC records, and the test asserts the twin's keywords and copyright are there, so the comparison runs against a block that can reorder rather than passing on an empty one. Nothing a criterion requires was dropped: AC17's tables are still compared byte for byte, and the AC8 JFIF check now asserts the segment is present in the SDR export, so it never compares two absences. status.md's AC1 and AC3 lines no longer claim byte equality at All within a run. **Determinism**: accepted, by both kinds of evidence `docs/WORKFLOW.md` names. Structural: what is compared (picture, profile and JFIF bytes, block sizes, dictionaries) does not depend on record order inside a block, the one difference seen (C1, #302); reordering records keeps a block's size. Runs: the engineer's 160 of 160 (100 before L1's change, 60 after) with a probe showing the old whole-file assertion would have failed in every one of them, and my 60 of 60; 220 clean runs bound any residual rate below about 1.4% at roughly 95%, against the old test's 4 of 5. |
+| C2 | Fixed | 8c049a4 | `SplitMix64(seed: 286)`, position and value taken from the generator's raw words, so the same 300 cases run every time and a failure names trial, byte and value. Each outcome is asserted (`refusedOrReadable`: `GainMapAttachment.Failure`, or a result that keeps the base's bytes around the inserted segments and decodes through ImageIO; any other error fails), and at least one case is refused. The same `_ = try?` in `malformedInputsThrow`'s truncation loop was fixed the same way (every truncation refused). Index arithmetic in the helper is sound: `attach` returns a fresh `Data` from 0, and `inputs()` gives 0-based data. |
+| C3 | Fixed | 45ec3ac | Settled by L1's fix: nothing is read back. The only `do`/`catch` that maps to `hdrFailed` now wraps `GainMapAttachment.attach` alone; `combined.write` and the move throw the system's error, which `ExportJob` reports as `writeFailed(localizedDescription)`, as for an SDR export. |
+| C4 | Fixed | 1e04ace | `firstRun`'s comment is one paragraph and says Include HDR is off. |
+| L1 (security review) | Fixed | 45ec3ac | For an HDR export `ExportRenderer.write` encodes with `CGImageDestinationCreateWithData` into an `NSMutableData` (the same `AddImageAndMetadata` call, image, XMP and properties as the file path, through one local `encode`), attaches in memory, and writes once to the hidden `.<name>.<UUID>.partial` with `.withoutOverwriting` (O_EXCL, which refuses an existing entry, a planted link included). The destination folder is never read, and the second hidden file is gone; the one `defer` removes the hidden name on every path (it removes a link, never its target). The SDR path is `develop`'s write unchanged apart from the shared `encode` helper. Memory is the same order as before (encoded data plus the combined file, where it was the re-read plus the combined file). AC1 and AC3 still hold with the in-memory base: `keepsTheSDRExport` and `onlyPhotosWithHDROnGetAGainMap` compare it against the URL-written SDR export, byte for byte at None. The remaining window (a link renamed over the hidden file between the write and the move, which the move then renames into place without following) is the SDR path's and `develop`'s, and reads nothing. |
+| Security review "Not verified" | Tested | 8c049a4 | `gainMapPictureHoldsNoMetadata`: a master with GPS, Exif lens, TIFF make, IPTC city and library fields, exported in HDR at all four levels; the appended gain map picture has no APP1 or APP13 segment and none of those values' text, and the primary follows the level (no GPS at No Location and None, no IPTC or lens at None). The test first checks the master really holds GPS and Exif, so it can't pass vacuously. The fixture's new `metadata` parameter is refused for Apple maps by a `precondition`, which is fine in a fixture. |
+
+New findings: none. The diff since the first pass changes one product function
+(`ExportRenderer.write`) and three doc comments; the rest is tests and docs.
+
+Verdict after the second pass: ready for QA. No open findings.
