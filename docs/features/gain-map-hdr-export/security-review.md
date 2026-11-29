@@ -155,3 +155,165 @@ nothing is read back. A smaller fix is to read through a descriptor opened with
   the hidden file's full path. That matches `ExportJob`'s existing public log
   of export names. The C3 fix in the working tree moves the read out, so the
   error goes to that existing log instead.
+
+## Second review, 2026-11-29: the XMP-only form
+
+Date: 2026-11-29. `git diff cfbb2e5..2f7055e -- Sources`, read at 2f7055e:
+the new `GainMapXMP.swift`, `GainMapAttachment.swift` (form detection and
+`checkPicture`) and `ExportRenderer.swift` (the `gainMapSource` test hook). The
+two parser files were also compiled on their own in a scratch folder (swiftc
+6.4.2 at `-O`, which keeps bounds and overflow checks) and probed on this Mac
+(macOS 27.2.1). Nothing in the worktree was built, run or changed except this
+file. L1 above was fixed before this diff: the export is encoded in memory and
+written once with `.withoutOverwriting` (`ExportRenderer.swift:242-252`).
+
+### Verdict
+
+No findings at High or Medium. One Low (L2): `XMLParser` drops a leading
+U+FEFF from the names it reports, so a crafted packet can hide one attribute's
+value from `GainMapXMP`, and that value is copied into the export. It is a hole
+in AC19's check, not a path from a photo. Only Core Image writes the packet,
+and nothing a photo or the library controls can make it write those bytes. The
+parser setup is sound. No entity, document type or encoding switch gets
+through, and 1.5 million mutated inputs caused no trap.
+
+### Findings
+
+#### L2. Low: a leading U+FEFF in an attribute name hides another attribute's value from the check
+
+`Sources/PhotoCore/Export/GainMapXMP.swift:279-284` (`x:xmpmeta`) and
+`:304-313` (`rdf:Description`), with the byte checks at `:85-96`.
+
+Foundation's `XMLParser` turns the names and strings libxml2 reports into
+`NSString`s, and that conversion drops a leading byte order mark. U+FEFF is a
+legal first character of an XML name. So libxml2 sees `\u{FEFF}HDRToneMap:GainMapMax`
+(the BOM written out here) as a separate attribute, but its key in the attribute dictionary is
+`HDRToneMap:GainMapMax`. When two attributes share a key, the dictionary keeps
+the first. In
+
+`<rdf:Description rdf:about="" \u{FEFF}HDRToneMap:GainMapMax="1.5" HDRToneMap:GainMapMax="Pat Doe, 12 Shore Rd, Probetown">`
+
+the reader sees only `1.5`. The second attribute is the real `GainMapMax`, and
+its value can be any text up to the segment's size. `checkPicture` accepts the
+packet, and the picture is appended unchanged. The same works for `x:xmptk`
+and `rdf:about`. `XMLParser` reports no error, even with the BOM-named prefix
+undeclared. Declaring that prefix, to the gain map namespace with a BOM in
+front, makes the packet namespace-well-formed as well. The byte checks miss it:
+U+FEFF is valid UTF-8, and the reader only ever sees the stripped string.
+
+Reproduced: each of those three sources went through `GainMapAttachment.attach`,
+and the text was in the export's bytes. ImageIO's XMP parser refuses such a
+packet. A reader of the export would then find a gain map whose metadata
+doesn't parse, and `strings` or a lenient reader would find the text.
+
+Exploit path: none from outside today. The packet is the one Core Image writes
+in its gain map picture, serialized by ImageIO, which puts no BOM inside a
+packet and writes no duplicate attributes. A photo reaches Core Image only as
+pixels and numbers, and the job tests show its metadata doesn't reach the gain
+map picture. The hole matters only if a later macOS writes such bytes, or if
+`GainMapXMP` is later used on a file from outside. Confidence: high that the
+check can be bypassed (reproduced). Low that it can be reached.
+
+Fix: refuse U+FEFF anywhere but the packet's first character and the standard
+`begin="\u{FEFF}"` value (a byte search for `EF BB BF` with those two taken
+out), with a refusal case. A stricter fix also closes code review C12 and the
+whitespace channel below: refuse any byte above 0x7F outside those two places,
+and any `&#` character reference. The packets the tests pin for 26.7.2 and
+27.2.1 are plain ASCII.
+
+### Checked and sound
+
+- **Parser settings.** `XMLParser` runs with namespaces on and external
+  entities off (`:97-100`). Before parsing, the packet is refused when it is
+  longer than one segment (65,504 bytes after the identifier), not valid
+  UTF-8, holds a NUL, has a declaration other than version 1.0 in UTF-8, or
+  holds `<!` anywhere (`:83-96`). In that order the `<!` search sees what
+  libxml2 parses. libxml2 leaves UTF-8 only for a UTF-16 or UTF-32 byte order
+  mark (invalid UTF-8), NULs (refused), an EBCDIC signature (invalid UTF-8) or
+  a declaration (only UTF-8 passes). Probes that were refused: a declaration
+  after whitespace or after two BOMs, U+00A0 or a combining mark after `<?xml`,
+  a combining mark on the declaration's closing quote, and `ENCODING=`. An
+  undeclared entity reference reaches `resolveExternalEntityName` and is
+  refused there. With no document type there is nothing to expand, so billion
+  laughs can't happen, and nothing is fetched or read.
+- **Budgets.** The size cap bounds all work. Depth is at most six frames, since
+  an unexpected element anywhere ends the parse (5,000 nested elements are
+  refused at the first). A list holds at most three items. The worst cases
+  tried took 1 to 4 ms each: 4,000 namespace declarations, 64 KiB of
+  whitespace, 10,000 character references, 2,000 empty descriptions.
+- **No trap on hostile bytes.** The Swift code has no force unwrap and no
+  unchecked arithmetic. The packet slice in `checkPicture`
+  (`GainMapAttachment.swift:223-224`) lies inside the segment's checked payload,
+  and `starts(with:)` checks the identifier fits first. A mutation fuzzer ran
+  500,000 rounds with no trap. Each round fed a token-mutated packet and a
+  byte-mutated packet to `GainMapXMP.read`, and a byte-mutated whole source to
+  `attach`, plus slices with a non-zero start index. Nine tokens tried at every
+  position of the packet found nothing accepted beyond L2 and the channels
+  listed below.
+- **Names.** `XMLParser` keeps namespace declarations out of the attribute
+  dictionary and keys attributes by qualified name, as `resolve` assumes
+  (checked). These were refused: `xml:lang`, `rdf:parseType`, an undeclared
+  prefix, a prefix bound to another of the four namespaces, `rdf:li` outside a
+  list, `rdf:Bag`, an attribute on `rdf:Seq`, a processing instruction inside
+  the root, text after the root, and U+FFFF.
+- **Form detection and bounds.** The index and picture reads are unchanged
+  (first review). The XMP form needs no ISO segment on either side. The ISO
+  form needs both, and `checkPicture` limits each form to its own description,
+  its profile and the coding segments. In the XMP form `attach` appends an
+  empty marker, and the offsets stay right because they count from the inserted
+  index. `name(in:)` reads at most 40 bytes of a checked payload.
+- **`HDRFault.gainMapSource`.** No shipped path can reach it. Only tests
+  construct it. The debug script's `export hdrfail` sets only `.hdrFailed`,
+  `.noUsableGainMap` or nil. `photocli export`, publishing, the export settings
+  editor and PhotoBench build `ExportRenderer` without a fault. The case is
+  `public` because the enum is. Its data still goes through
+  `GainMapAttachment.attach`.
+
+### Not findings: places a writer could hide data
+
+These pass both forms' checks. Each one needs the writer of the gain map
+picture to put the data there. Core Image writes none of them, and nothing a
+photo controls reaches them. Together they show what AC19's check can promise:
+it limits what Core Image may say, and it is not a sanitizer.
+
+- **In the XMP packet:** namespace prefix names
+  (`xmlns:Pat_Doe.Probetown-45.52N="http://ns.adobe.com/hdr-gain-map/1.0/"` is
+  accepted, and so are 200 unused prefixes). Unicode spaces between elements
+  and around values (Swift's `isWhitespace` and `.whitespacesAndNewlines` take
+  U+00A0, U+2003, U+3000 and others that XML treats as text). The
+  `AuxiliaryImageType` URN (`urn:PatDoe:Probetown:Oregon:beach:2026-11-29` is
+  accepted). Digits in the numbers. Combining marks in the toolkit version (code
+  review C12).
+- **In the other segments:** the gain map picture's ICC profile, its
+  quantization and Huffman tables (a quantization table redefined with text was
+  accepted), the ISO segment's content (code review C11), and the index
+  segment past its two entries.
+- **After the first scan.** `JPEGSegments` stops at the first start-of-scan,
+  and the picture is copied byte for byte. Each of these was attached with its
+  text in the export, and ImageIO still found the gain map: a comment or an
+  Exif APP1 before the final EOI, a comment between the scans of a progressive
+  picture, and text after an inner EOI. This matters only for a writer that
+  puts data there. Core Image's encoder writes its segments before a single
+  baseline scan. If wanted: walk the entropy-coded data to the end, allow only
+  `FF00`, restart markers and fill bytes, and refuse anything but one EOI as
+  the picture's last two bytes.
+- **Refusal reasons in the log.** `ExportRenderer.swift:249` logs the reason as
+  public. Reasons now name namespace URIs and element names from the packet,
+  and `name(in:)` quotes up to 40 printable characters of a segment, including
+  a comment's text. Only Core Image's file reaches that line, and the photo
+  then fails. Logging the reason as private would keep it out of shared logs.
+
+### Not verified (no finding)
+
+- **macOS 26.** This Mac writes the ISO form. The XMP-only path ran only on
+  built packets, never on Core Image's own. Whether `XMLParser` strips the BOM
+  the same way there was not checked; it is Foundation's string conversion, so
+  it most likely does.
+- **What Core Image copies.** `GainMap.receiving` sets the original's Apple
+  maker data on the picture the HDR version is built from. Whether any release
+  copies the properties of the pictures it is given into the gain map picture
+  was not checked beyond the job tests.
+- **Other readers.** ExifTool, browsers and other apps were not run against
+  the probe files.
+- The package was not built, and the repository's tests were not run. The
+  probes compiled the two parser files on their own.

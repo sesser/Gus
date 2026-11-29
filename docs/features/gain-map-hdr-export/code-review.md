@@ -534,3 +534,117 @@ goes to the engineer first and, under O2 and O3, to the owner. Fixing C9 or C10
 is the engineer's choice; if either is fixed, the change comes back here.
 `/security-review` should run again on this diff: it adds a parser of
 untrusted XML.
+
+### Eighth pass, C9, C10, AC19 in the ISO form, ruling 18 (4b38d70..2f7055e)
+
+2026-11-29. Reviewed: 2f7055e, the one commit since the seventh pass:
+`ExportRenderer.swift`, `GainMapAttachment.swift`, `GainMapXMP.swift`,
+`GainMapAttachmentTests.swift`, `HDRExportJobTests.swift`, `docs/USER_GUIDE.md`
+and `status.md` (step 4). Read against the PRD as revised the same day (R8, R11,
+AC8 with ruling 18, AC19, O3, O6).
+
+Build and tests, macOS 27.2.1: `swift build --build-tests` clean; the CI
+toolchain build (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/…
+--scratch-path .build-xcode26.3`) `Build complete!`. `swift test --filter
+"HDRExport|GainMap"`: 70 tests in 9 suites passed (63 s). CI run 46311290885 for
+2f7055e (macOS 26) was in progress when I looked, so nothing here says how the
+tightened reader or the `Headroom` value check behave there.
+
+| # | Result | Commit | Note |
+|---|---|---|---|
+| C9 | Fixed | 2f7055e | Each of my three probes is now refused with its own reason, and `refusesEverythingElse` has them (a wrapper `id` other than the standard one, text after `end`, `x:xmptk="Pat Doe, Probetown"`, UTF-16 with and without a byte order mark and a `SYSTEM` document type), plus a declaration naming UTF-7 or UTF-16, bytes that are not UTF-8 and a trailing NUL. The order is sound: UTF-8 validation and the NUL check come before the `<!` search, so the byte search sees what `XMLParser` parses. libxml2 can only switch away from UTF-8 on a byte order mark that is not UTF-8's (invalid UTF-8), on NULs (refused) or on a declaration (only `UTF-8` passes). EBCDIC's `<?xm` is invalid UTF-8, and a test covers it. The doc comment now lists what is checked. One gap in the toolkit check is C12. |
+| C10 | Fixed | 2f7055e | The constant is `macOS26CollapsedPacket`, documented as not verbatim, its 1,005 bytes pinned. ImageIO's indented form (`macOS27IndentedPacket`, 1,156 bytes, pinned) is accepted. `acceptsTheGainMapsOwnDescription` also reads whatever this Mac's `CGImageMetadataCreateXMPData` writes for the same twelve properties, so on CI it reads macOS 26's serialization. The 2 unexplained bytes are still unexplained. But CI run 46308386047 (54514a6) accepted the real packet, and status.md's argument holds that 2f7055e's extra checks can't refuse it: the collapsed print has no declaration, no `xpacket`, and the toolkit name `XMP Core 6.0.0`; a whitespace collapse can't hide any of those; and a NUL failed `XMLParser` before. A leading UTF-8 byte order mark is the one invisible prefix the print would keep, and it is allowed. |
+| PM ruling (AC19, ISO form) | Done | 2f7055e | `checkPicture` runs in both forms. In the ISO form the gain map picture may hold one ISO 21496-1 APP2, ICC APP2s and SOFn/DHT/DAC/DQT/DRI, and nothing else. Eight new refusals cover it, each for its named reason: XMP with only AC19's twelve, Exif, IPTC, a comment, JFIF, APP3, an index, a second ISO segment. `gainMapPictureBreakingAC19Fails` shows it through the real `ExportJob`: `iso.heic` and `apple.jpg` fail `hdrFailed`, `plain.jpg` is written, and nothing is hidden or left behind. Its control (the same built source without the extra segment) is written, with that exact gain map picture. Content inside the ISO segment is not checked (C11). |
+| Ruling 18 (`Headroom`) | Done, narrower than ruled | 2f7055e | See below. |
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C11 | Nit | `Sources/PhotoCore/Export/GainMapAttachment.swift:215-219` (and the doc comment `:18-20`, `:197-203`) | In the ISO form, AC19 is now enforced segment by segment, but the ISO 21496-1 segment in the gain map picture is checked by its identifier only. It has no size bound, unlike the primary's marker (`isoMarkerLimit`, 256), and its content is not checked. The XMP form, by contrast, checks every byte of its description since C9. | By code reading: a gain map picture whose ISO APP2 is `urn:iso:std:iso:ts:21496:-1\0` followed by 60 KB that includes "Pat Doe Probetown" passes `checkPicture(.iso)` and is appended to the export unchanged. Core Image writes 93 bytes today and gets no photo metadata on this path, so nothing leaks now. If a release did write such a segment, the export would carry it where AC19 says the export enforces "no value from the photo's metadata". ISO 21496-1 metadata is a fixed binary layout: a version header, flags, two headrooms, then at most three channels of five rationals, about 150 bytes in all. Suggested fix: refuse an ISO segment in the gain map picture over `isoMarkerLimit` (256 bytes), with a refusal case. Or let the comment say the segment's content is carried unchecked. | Untrusted input checked as claimed (R8, AC19) |
+| C12 | Nit | `Sources/PhotoCore/Export/GainMapXMP.swift:179-185` (`isToolkitName`), comment `:23-24` and `:176-178` | The version check compares `Character`s with `("0"..."9").contains`. That is a lexical range over grapheme clusters, so a digit followed by any number of combining marks counts as a digit. The comment says "a version of digits and dots". C9 suggested "printable ASCII". | Scratch probe of the function as committed: `XMP Core 6\u{301}.0.0` is accepted, and so is `XMP Core 1` followed by all 112 combining marks U+0300 to U+036F, then `.0` (236 UTF-8 bytes, `name.count` 12). A character reference (`6&#x301;`) gets the same marks in through `XMLParser`. Combining marks cannot spell a name or a place, so this is not a channel for the photo's text. But the check is wider than its comment says. Suggested fix: `$0.isASCII && $0.isNumber`, or compare unicode scalars, plus a test case. | Comments say what the code does |
+
+**Could the tightened reader refuse what macOS writes?**
+
+- **26.7.2, XMP-only form:** no, by the C10 argument above. The live
+  serialization test also feeds macOS 26's own ImageIO output through the reader
+  on CI.
+- **27.2.1, ISO form:** what Core Image writes in the gain map picture (ISO
+  segment, profile, DQT, DRI, SOF0, DHT) is inside the whitelist. Every job,
+  fidelity and attachment test passes here through `checkPicture(.iso)`,
+  `apple.jpg` (Apple maker data) and the GPS/Exif/IPTC master of
+  `gainMapPictureHoldsNoMetadata` included.
+- **Not checked:** real iPhone files. No `GAINMAP_SAMPLES` or `ULTRAHDR_SAMPLE`
+  path is set here. The gain map picture comes from Core Image's encode of our
+  own render, so its segments shouldn't depend on the original. If a real file
+  is refused, the photo fails loudly as `hdrFailed` (R11); it is never written
+  in SDR or carried wrong.
+
+**Is macOS 27 output unchanged?** Yes, by structure. The ISO branch adds only a
+check that throws. `versionMarker`, `index` and `gainMap` are taken from the
+same ranges as before, and `attach` is untouched. The engineer's before-and-after
+capture of 32 exports agrees.
+
+**Is the `HDRFault.gainMapSource` hook unreachable from shipped paths?** Yes.
+`ExportModel.hdrFault` is set only by `DebugExportCommands` (`on` gives
+`.hdrFailed`, `nogainmap` gives `.noUsableGainMap`, anything else gives nil).
+`photocli export` (`LibraryCommands.swift:387`), the publish paths and
+`ExportSettingsEditor` build `ExportRenderer` without a fault, and PhotoBench
+builds one with no fault. The case is `public` only because the enum is (PhotoApp
+uses it). The attached data still goes through `GainMapAttachment.attach`, so
+the test exercises the product's own refusal, not a shortcut.
+
+**Is `Headroom` accepted more widely than ruled?** No, more narrowly.
+
+- `unexpectedAdditions` allows `Headroom` only when `GainMapParts(file).form ==
+  .xmp`. That form occurs only where macOS writes no ISO data; on macOS 27 or
+  later `macOSFormIsAccepted` pins `.iso`, so it can't arise there. Any other
+  added key still fails. An unreadable form (nil) is strict, and so is an SDR
+  file, whose `GainMapParts` throws.
+- A macOS 26.x that wrote ISO and still reported `Headroom` would fail the test.
+  That is narrower than ruling 18's "on macOS 26", and under O3 such a failure
+  goes to the owner.
+- The key is removed from `read` only after the check, so nothing else is
+  hidden. `headroomOnlyInTheXMPForm` covers both branches on fixed dictionaries.
+
+**Could the value check fail on a legitimate value?** The check is a finite
+`NSNumber` of at least 1. The only run so far (46308386047) logged the key and
+not its value. The diagnostic read the fixtures' headrooms as 2, 2.35352 and 4.
+If ImageIO reports `Headroom` linearly, that is at least 2. If it reports it in
+stops, that is 1, 1.23 and 2. Either way the job fixtures pass. It could fail
+only for an XMP-form source with a headroom under 2 reported in stops, and the
+job tests have none. A `CFBoolean` would bridge to `NSNumber`. That could only
+let a value through, not refuse one, and ImageIO doesn't report this key that
+way. CI run 46311290885 is the first test against a real value. A failure there
+is an O3 question for the owner, not a test to loosen.
+
+Checked and fine in this pass:
+
+- **No weakened test.** The rename leaves every earlier refusal and acceptance
+  case in place with the same expected reason, and `refusesEverythingElse` grows
+  from 36 to 59 cases. `expectSameMetadata` in the ISO form is exactly the old
+  `added.isSubset(of: gainMapKeys)`. No tolerance, pin, gate or golden changed,
+  and nothing was skipped.
+- **`hasPlainDeclaration` and `pseudoAttributes`.** Whitespace before `<?xml`
+  makes libxml2 fail the parse, so it is refused. A declaration with no `?>` is
+  refused. `<?xml-…` falls to the PI check (refused). `pseudoAttributes` can't
+  loop forever, because every pass consumes input or returns.
+- **Wrapper state.** "Opening" means before the first element. A begin after
+  the XMP, an end before it, or a second of either is refused, and PIs inside
+  the root are still refused.
+- **Determinism.** The new `GainMapFormTests` cases are fixed bytes and ImageIO
+  encodes of a flat gray picture, as before. `gainMapPictureBreakingAC19Fails` is
+  the existing job harness with a fixed source, with no timing or shared state.
+  That structural argument carries the claim; I made no repeated runs this pass.
+- **User guide.** The added sentence matches R8, R11 and AC19 (the photo fails,
+  it is never written in SDR).
+- **Strings, concurrency, dependencies.** No UI string (refusals map to
+  `hdrFailed`), no main-actor work, no `@unchecked Sendable`, no new package. No
+  migration, no pipeline bump, no golden touched. `String(validating:as:)` needs
+  macOS 15, the app's minimum, and the CI toolchain builds it.
+
+New findings: two nits (C11, C12), no blocker. Verdict: C9 and C10 are fixed, the
+product manager's ISO-form ruling and ruling 18 are built as worded (ruling 18
+more narrowly), and nothing blocks QA once CI run 46311290885 on macOS 26 is
+green. A red run there goes to the engineer, and under O3 a `Headroom` value
+issue goes to the owner. Fixing C11 or C12 is the engineer's choice; either fix
+comes back here. The separate `/security-review` of this diff should look at
+C11 and C12 too: both are about what text an untrusted gain map picture can carry.
