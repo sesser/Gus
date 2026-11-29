@@ -128,3 +128,114 @@ New findings: none. The diff since the first pass changes one product function
 (`ExportRenderer.write`) and three doc comments; the rest is tests and docs.
 
 Verdict after the second pass: ready for QA. No open findings.
+
+### Third pass, after QA
+
+2026-11-28: 2f89680..aca7048. The source and test changes are in af932f5 and
+aca7048: the fixture `Sources/PhotoFixtures/HDRTestImages.swift`,
+`HDRExportFidelityTests.swift`, `HDRExportJobTests.swift` and
+`docs/USER_GUIDE.md`. No product code changed; the other commits touch
+`docs/features/` only. Build and tests, macOS 27.2.1: `swift build
+--build-tests` was clean. The four HDR export suites ran once: 34 tests passed,
+and the 18 geometry exports measured IoU 0.960 to 0.983 with 0 far pixels, the
+same as `status.md`. `HDRExportJobTests` with `brighteningFollowsThePicture` and
+`turnedSourcesDecodeUpright` ran 30 times, each in its own process: **30 of 30 passed**.
+The CI toolchain build (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/…
+--scratch-path .build-xcode26.3`) is up to date at this tree:
+`Build complete!`.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C5 | Nit | `Tests/PhotoCoreTests/HDRExportJobTests.swift:717` (doc comment `:690-697`, `status.md` AC5 row) | `sameFileWhateverTheLoupeShowed` says the loupe's SDR state is "rendered through" the shared generator. It isn't: `PreviewGenerator.image(source:stack:longEdge:)` returns "the lazy Core Image graph" (`PreviewGenerator.swift:31-35`), and the test throws that graph away. Only the two HDR legs render (`gainMapHDRImage` makes a `CGImage`). | Suppose an SDR render through the shared engine leaves state behind that changes a later export, for example a context cache keyed loosely. The SDR leg can't see it, because nothing went through the context. Yet the test title, and `status.md`'s AC5 row, say this case was covered. Rendering it (`generator.cgImage(source:stack:)`, the 1:1 path, which calls `makeSurfaceImage`) would make the claim true. | Tests assert what they claim |
+| C6 | Nit | `Tests/PhotoCoreTests/HDRExportJobTests.swift:793` | `stoppedMidwayLeavesOnlyWholeFiles` checks `(1..<names.count)`, which allows 1 to 5 files. Its comment and `status.md` argue for 1 or 2, and the argument holds: `progress` runs in the group body on the run's own task (`ExportJob.swift:253-259`), so the cancel reaches `startNext`'s `Task.isCancelled` before another photo is added. | Suppose a regression lets one more render start after Stop (say `startNext` checks cancellation after `addTask`). That writes 3 files, and the test still passes. `(1...2).contains(…)` is the bound the structural argument gives, and it holds for every order. | Tests assert what they claim |
+| C7 | Nit | `docs/USER_GUIDE.md:1227` | "Those fields are still in the file" follows a list that includes the IPTC date and time created and the digital creation date and time. Those four are in neither file: ImageIO works them out from Exif for the SDR export only. The new test asserts exactly that (`has(dataset:) == false` for `derivedDates` in both blocks). | A reader is told that four values are stored in the HDR file when they are not. Suggested wording: "The place names, headline, credit, source and instructions are still in the file, and the capture date the IPTC dates come from reads as usual." AC8's required sentences (place names, headline, credit, source and instructions may not show; the capture date is unaffected) are present. | Accuracy of the user guide |
+
+Questions:
+
+- For the main session, about CI. `iptcBlockKeptThoughImageIODoesNotReadIt` pins the
+  exact `{IPTC}` keys that ImageIO leaves out, as the PRD asks. The values were measured on macOS
+  27.2.1 only (the PRD's Known facts: "Not measured: … macOS 26"), and the
+  suite runs on any macOS 26 or later (`isAvailable`). CI on macOS 26 is the
+  first run there. If macOS 26's ImageIO reads a gain-map JPEG's IIM block, or
+  derives the IPTC dates under other conditions, the pin fails on CI. That
+  would happen even though AC8's own words ("What ImageIO **may** leave out …
+  and nothing more") would be met by a smaller set. Nothing to change before
+  the pull request. If CI fails there, it is a Requirements issue for the
+  product manager: exact on the version measured and a subset elsewhere, or
+  pinned per macOS version, as the RAW goldens are. It is not a reason to
+  loosen the pin on 27.
+
+Checked and fine in this pass:
+
+- **Fixtures and #282.** `writePatternedGainMap` is unchanged.
+  `writeAppleGainMap`'s new guard (`picture.width == width, picture.height ==
+  height`) holds for the default path, because `SyntheticImages.makeImage` draws
+  into a `width` × `height` `CGContext`. So every existing caller
+  (`writeBothGainMaps`, `writePatternedGainMap(kind: .apple)`, #282's suites)
+  gets the same file. The two new writers are used only by #286's tests.
+  `rewriteISOGainMap` reads the whole file into memory before it writes the same
+  URL again, and copies the ISO auxiliary dictionary as it is.
+  `turnedSourcesDecodeUpright` pins that the turned sources decode upright
+  (1200 × 1600).
+- **Q2, `brighteningFollowsThePicture`.** The test can't pass vacuously. The
+  rectangle has to cover more than 2% of every export. It is placed off center,
+  so a wrong turn or flip moves it. `blue` comes from the SDR picture and
+  `lifted` from the HDR reading divided by the SDR reading, two different paths.
+  The Apple branch passes the same unit rectangle to `writeAppleGainMap`, whose
+  convention is also top-left, so a mismatch between the conventions would fail
+  it. The thresholds (IoU 0.9 against 0.960 to 0.983 measured, `far == 0` at a
+  4 px margin) leave room for GPU rounding. The engineer's mutation of
+  `GainMap.placed` failed all 12 edited cases while AC4 passed, which is the gap
+  QA named.
+- **Q3, `neverReadsBackTheDestination`.** Before it relies on the access entry,
+  the test checks that the entry works: a probe file written there can't be
+  read. The entry is `only_inherit`, so the folder itself can still be listed
+  for naming, and the job's move and the test's cleanup need no read. Against
+  45ec3ac^ both photos fail as `hdrFailed` (engineer). `/bin/chmod` is started
+  with an argument array and no shell.
+- **Q4, master protection and Stop.** In `mastersByLinkAndByContent` both legs
+  run with HDR on (`writtenInHDR` asserted). The masters are compared byte for
+  byte afterwards, and the second leg exercises protection by content (a renamed
+  copy). In `stoppedMidwayLeavesOnlyWholeFiles`, Stop cancels the right task:
+  `withUnsafeCurrentTask` inside `progress` is the `Task {}` that runs the job,
+  not a child (C6 is about the bound only). Each written file parses to the end
+  of its gain map and reads as ISO.
+- **RI-E3, `IIMBlock`.** Every length and offset is checked before it is used:
+  the 8BIM header, the Pascal name padded to an even length, the 4-byte size,
+  each record's 5-byte header, and extended lengths refused. Records are compared
+  sorted, other resources byte for byte, and the 0x0425 digest by size. That
+  matches #302: order is the only difference. The search finds the primary's
+  APP13, and the appended gain map picture has none (R8 test). Nil equals nil
+  only where neither file has an IPTC block. Where the pin isn't empty, the test
+  requires records, and `has(dataset:) == stored` fails on a missing block.
+- **RI-E3, `expectSameMetadata`.** The comparison is exact in both directions.
+  `unread` must equal the pinned set. A key the HDR file adds fails through
+  `added ⊆ gainMapKeys`. Every other `{IPTC}` value is compared through the
+  dictionary. The pins are not vacuous: the **dated** pin would fail if the SDR
+  export didn't derive the four dates (the engineer saw it fail when two dates
+  were pinned for an original without the digitized date), and the **iptc**
+  fields are asserted in both blocks by dataset number. The pinned table matches
+  AC8 as revised: at All the four dates plus Headline, Credit, Source,
+  SpecialInstructions and the five place fields, at All except location the
+  place fields go, and at Copyright and None nothing. `keepsTheSDRExport` and
+  `onlyPhotosWithHDROnGetAGainMap` keep `unreadIPTC = []` and now also compare
+  `IIMBlock`.
+- **User guide.** It says what AC8 asks: macOS's readers may not show place
+  names, headline, credit, source and instructions from the original's IPTC data,
+  and the capture date is unaffected. It names the two readers checked. Contact
+  details "read as usual" is from the engineer's **library** measurement
+  (`status.md`, RI-E3 table). No committed test sets a contact, but contact
+  details travel only in the XMP packet (`ExportMetadata.swift:111`), which the
+  HDR file's other library fields show is read.
+- **Determinism, by the workflow's rule.** The engineer's structural argument holds:
+  each test uses fixed synthetic inputs in a folder of its own. The IPTC
+  comparisons don't depend on record order, and record order was shown to vary
+  (1 of 3 probe runs reordered the **iptc** block, and earlier 973 of 2,400
+  comparisons differed). The one timing-dependent test asserts only what holds
+  for every order. Runs: the engineer's 30 of 30 and my 30 of 30. Together, 60 clean runs rule out a failure rate above about 5% (3/60) at roughly 95%. Lower rates rest on the structural argument.
+- No tolerance loosened, no golden touched, no product code changed, no new
+  dependency.
+
+New findings: three nits (C5 to C7), none blocking. Verdict after the third
+pass: ready for QA to run again. Fixing the nits is the engineer's choice; if they are fixed,
+they come back here for a fourth pass.
