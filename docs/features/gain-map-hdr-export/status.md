@@ -9,7 +9,9 @@ docs-only merge 5563f3b that brought in spike #311's
 Spec: the PRD (issue #286's body, approved and revised 2026-11-28 for RI-1 to
 RI-4), the owner's ruling on RI-E1 below, and `design.md`.
 
-**State: Done** (2026-11-29, after the owner ruled QA's Q7: AC8's test and the
+**State: Done** (2026-11-29, after the fifth code review's nit C8, a test
+comment only; see **Code review, fifth pass**). Before that: Done (2026-11-29,
+after the owner ruled QA's Q7: AC8's test and the
 user guide brought up to the revised AC8, tests and docs only; see **QA
 findings, second pass**). Before that: Done (2026-11-28, after the third code
 review pass's nits C5 to C7 were fixed; see **Code review, third pass**), and
@@ -529,6 +531,21 @@ run its own process, **30 of 30 passed**, bounding a failure rate above about
 "HDRExportJobTests/(onlyPhotosWithHDROnGetAGainMap|keepsTheSDRExport|iptcBlockKeptThoughImageIODoesNotReadIt)"`
 in a loop, after `swift build --build-tests`.
 
+## Code review, fifth pass (`code-review.md`, at 21edae0)
+
+- **C8 (Nit): fixed, comment only.** The doc comment on `unreadIPTC`
+  (`HDRExportJobTests.swift`) no longer says a gain-map segment sends ImageIO
+  down a path that doesn't read the IIM block. It now says what was measured
+  (Q7 above): the HDR file holds the block; ImageIO leaves out the IIM-only
+  fields and the derived dates when the gain-map JPEG also has an XMP packet of
+  library fields (both originals there have one), and without a library field
+  it reads all sixteen back. No code, no assertion and no product change. The
+  test's name (`iptcBlockKeptThoughImageIODoesNotReadIt`) is kept, since status,
+  QA and the review name it; its title already says "leaves out exactly the
+  pinned fields". After the change: `swift build --build-tests` clean,
+  `swift test --skip-build --filter HDRExportJobTests` 16 tests passed, the CI
+  toolchain build `Build complete!` (2026-11-29).
+
 ## Latest results
 
 | What | Command | Result |
@@ -537,7 +554,7 @@ in a loop, after `swift build --build-tests`.
 | Full suite | `swift test` | 1712 tests in 233 suites passed, 120 s (after Q7's test; 113 s after the third review's fixes; 114 s after the RI-E3 test; 1711 after the QA fixes, 1705 after the review fixes) |
 | Fidelity | `swift test --filter HDRExportFidelityTests` | 8 tests passed alone, 62 s, numbers above (after the QA fixes; unchanged since) |
 | New and changed suites, repeated | see **Determinism** | 30 of 30 passed (after Q7, the three tests changed); 30 of 30 after the third review's fixes (the two tests changed); 30 of 30 after the RI-E3 test; 30 of 30 after the QA fixes; earlier 160 of 160 |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!` after Q7's test (2026-11-29), after the third review's fixes and after the RI-E3 test, no warning in this branch's files (the same `SmartAlbumTests` and `VirtualCopiesTests` ones); also after the QA fixes, and after the review fixes, at 79e38cf and 173ea2c. `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run at the first pass failed: `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!` after C8's comment fix (2026-11-29), after Q7's test (2026-11-29), after the third review's fixes and after the RI-E3 test, no warning in this branch's files (the same `SmartAlbumTests` and `VirtualCopiesTests` ones); also after the QA fixes, and after the review fixes, at 79e38cf and 173ea2c. `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run at the first pass failed: `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
 | Bundles | `Scripts/build-app.sh all` | both built and signed after the third review's fixes and after the RI-E3 test (`build/Gus.app`, `build/Gus Importer.app`); also after the QA fixes |
 | Previous-build comparison | `develop` at ce5aaa2, `photocli export` | AC1 above |
 

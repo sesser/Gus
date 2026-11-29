@@ -440,15 +440,19 @@ struct HDRExportJobTests {
     }
 
     /// RI-E3 (owner, 2026-11-28, option (a), accepted and documented) and Q7
-    /// (owner, 2026-11-29, extended to seven more fields): either segment that
-    /// makes a JPEG a gain-map one sends ImageIO down a path that doesn't read
-    /// the IPTC (IIM) block, though the block is in the HDR file as in the SDR
-    /// export. So the `{IPTC}` fields that reach the export only through that
-    /// block, and the four date fields ImageIO derives from Exif only for a
-    /// file whose block it reads, are reported for the SDR export and not for
-    /// the HDR file. Fields the export also writes as XMP still read.
-    /// Measured on macOS 27.2.1; pinned per original and level, so the test
-    /// fails if the set grows or shrinks.
+    /// (owner, 2026-11-29, extended to seven more fields): the HDR file holds
+    /// the SDR export's IPTC (IIM) block, but when the file is a gain-map JPEG
+    /// that also has an XMP packet (the export writes one when the photo has a
+    /// library field: a title, keyword, creator and the like), ImageIO doesn't
+    /// report that block's fields. So the `{IPTC}` fields that reach the export
+    /// only through the block, and the four date fields ImageIO derives from
+    /// Exif (both originals here have a library field), are reported for the
+    /// SDR export and not for the HDR file. Fields the export also writes as
+    /// XMP still read. Without a library field ImageIO reads all sixteen back
+    /// from the HDR file (see the `iptc` fixture below), so the block is read;
+    /// what is left out depends on the XMP packet. Measured on macOS 27.2.1;
+    /// pinned per original and level, so the test fails if the set grows or
+    /// shrinks.
     static let unreadIPTC: [String: [ExportSettings.Metadata: Set<String>]] = [
         "dated.heic": [
             .all: derivedDates, .noLocation: derivedDates, .copyright: [], .none: [],
