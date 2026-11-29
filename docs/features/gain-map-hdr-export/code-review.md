@@ -239,3 +239,29 @@ Checked and fine in this pass:
 New findings: three nits (C5 to C7), none blocking. Verdict after the third
 pass: ready for QA to run again. Fixing the nits is the engineer's choice; if they are fixed,
 they come back here for a fourth pass.
+
+### Fourth pass, C5 to C7 (3096d87..96d5ba3)
+
+Reviewed: one commit, 96d5ba3 (tests, the user guide and `status.md`; no
+product code). Build: `swift build --build-tests` clean. Tests: the two changed
+tests 30 of 30 runs passed, each in its own process; `HDRExportJobTests` 16 of
+16 once.
+
+| # | Result | Commit | Note |
+|---|---|---|---|
+| C5 | Fixed | 96d5ba3 | The SDR leg calls `generator.cgImage(source:stack:)`, which renders through `engine.makeSurfaceImage` before it returns (`PreviewGenerator.swift:182-186`), so the shared engine's context is used between exports. The size check makes the result used. The AC5 row says what changed. |
+| C6 | Fixed | 96d5ba3 | The test expects `(1...2)`. I checked the bound against `ExportJob.run` (`ExportJob.swift:241-262`). The test sets `maxConcurrentRenders: 2`, so two renders start. `progress` runs only in the group's loop, on the run's task, after an outcome counts. It cancels that task. The next `startNext` then fails on `Task.isCancelled` before `addTask`. Only an outcome that counts reaches `progress`, and the test asserts no failures. Skips can't happen into a fresh folder. So nothing starts after the first file, and 1 or 2 files are written in every order. |
+| C7 | Fixed | 96d5ba3 | `USER_GUIDE.md:1227-1230` no longer says the four IPTC date fields are in the file. It names the place names, headline, credit, source and instructions as stored, and the capture date as read. That matches `unreadIPTC`, and the AC8 sentences are still there. |
+
+**Determinism of the two changed tests.** `sameFileWhateverTheLoupeShowed`
+is structural: fixed synthetic inputs, its own generator and folder, and no
+timing. Rendering the SDR leg adds no order dependence.
+`stoppedMidwayLeavesOnlyWholeFiles` depends on timing only in whether it writes 1
+or 2 files. The structural argument above shows its assertions hold either way.
+Runs: the engineer's 30 of 30 and my 30 of 30. Together, 60 clean runs rule out
+a failure rate above about 5% at roughly 95%. Lower rates rest on the structural
+argument, which I accept. The engineer's further 30 runs all wrote 2, so the
+"1 file" branch has not been seen on this Mac. That is a coverage note, not a
+flake risk, because both values pass.
+
+No new findings. Verdict: C5 to C7 are closed and nothing is open. Ready for QA.
