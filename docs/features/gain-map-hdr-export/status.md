@@ -3,21 +3,26 @@ Issue: #286 · Complexity: Hard
 # Export gain-map photos in HDR: implementation status
 
 Owner: swift-macos-engineer. Branch `feature/gain-map-hdr-export`, from
-`develop` at ce5aaa2 (plus the roadmap move d430fc3 and the design b45f367).
+`develop` at ce5aaa2 (plus the roadmap move d430fc3, the design b45f367 and the
+docs-only merge 5563f3b that brought in spike #311's
+`docs/features/gain-map-hdr-writing/spike.md`).
 Spec: the PRD (issue #286's body, approved and revised 2026-11-28 for RI-1 to
-RI-4) and `design.md`; evidence from spike #311
-(`docs/features/gain-map-hdr-writing/spike.md`, pull request #315, not on this
-branch).
+RI-4), the owner's ruling on RI-E1 below, and `design.md`.
 
-**State: Blocked** (2026-11-28) on requirements issue RI-E1 below. The PRD's
-first step was to measure the unmeasured points before building the feature on
-them. AC4 and AC6 hold for every source kind with path B and the original's
-headroom stated, and the stated headroom is exact; AC16's fitted half fails for
-sources with Apple's gain map only (0.052 to 0.068 stops against a limit of
-0.05). As instructed, the work stops there: nothing beyond the measuring core
-(the renderer's HDR path, the path B writer, the setting's field) is built.
+**State: Done** (2026-11-28). Every criterion is built and tested except AC15 and
+AC18, the owner's by-eye checks (steps under **For the owner**).
 
 States: Not started · In progress · Done · Blocked · Deferred.
+
+## Rulings since the first pass
+
+- **RI-E1** (owner, 2026-11-28, option (a), accept as measured): AC16's fitted
+  half (display headroom 1.5 and 2) applies to sources with an ISO gain map.
+  For sources with Apple's map only, the export may show up to about 0.07 stops
+  brighter than the loupe between SDR and the photo's headroom (exact at SDR and
+  at full brightness), and the user guide says so in a sentence. AC16's headroom
+  half and AC4 apply to every source kind. The 0.05 limit is unchanged wherever
+  it applies. (The PRD on the issue may not carry this ruling yet.)
 
 ## Baseline
 
@@ -26,222 +31,280 @@ States: Not started · In progress · Done · Blocked · Deferred.
 | Build, tests included | `swift build --build-tests` | clean (pre-existing warnings in `SmartAlbumTests` and `VirtualCopiesTests` only) |
 | Full suite, before any change | `swift test` | 1678 tests in 229 suites passed, 105 s |
 
-## Step 1: the measurements the PRD asked for first
+## What was built
 
-Environment: macOS 27.2.1, Apple M4 Pro, this branch's code (not a probe). All
-numbers are the PRD's **difference**: stops RMS over means of 8 × 8 pixel
-blocks of linear Display P3 luminance, blocks under 0.005 of SDR white in either
-picture skipped. Files are written by the real export path
-(`ExportRenderer.export(…, hdr: true)`: today's SDR file, the gain map attached
-by our own code, path B) and read back by ImageIO / Core Image.
+PhotoCore:
 
-Sources (`HDRExportFidelityTests.source`): synthetic gain-map files 1600 × 1200
-with a × 4 patch in a × 1.5 picture: `iso` (ISO 21496-1 only, HEIC, EXIF 6,
-headroom 2.35, ceiling 4.00, so its gain map goes brighter than its stated
-headroom), `appleHEIC` (Apple's only, EXIF 6, headroom 4), `appleJPEG` (Apple's
-only, JPEG), `both` (Apple's and ISO, as iPhone files since iOS 18 carry them,
-HEIC, EXIF 6; new fixture `HDRTestImages.writeBothGainMaps`), and `ultraHDR`:
-the public Pixel 6 Pro Ultra HDR sample spike #311 used
-(`MishaalRahmanGH/Ultra_HDR_Samples`, `Originals/Ultra_HDR_Samples_Originals_01.jpg`,
-4080 × 3072, headroom 6.31), downloaded again to the session scratchpad, opt-in
-with `ULTRAHDR_SAMPLE=<path>`, never committed.
+- `Export/HDRExport.swift`: `HDRExportRule` (R1, R7: offered on macOS 26 or
+  later; available for JPEG in sRGB or Display P3; `writesHDR`, `sdrReason`)
+  and `HDRExportNotice` (R10, design §5.1: the header line's case from the
+  settings, the photos exported and those with HDR on). Pure functions; the
+  platform answer is a parameter, so tests cover "before macOS 26" (§6).
+- `ExportJob`: the export writes HDR when `HDRExportRule.writesHDR`; each photo
+  then follows its own choice (`EditStack.hdrChoice`). `ExportSummary` counts
+  `writtenInHDR`; `Failure.Reason` gains `hdrFailed` and `noUsableGainMap`
+  (R11, never written in SDR instead). `hdrOffered` is injectable for tests.
+- `ExportActivityReport.suggestsSDR`: a failure in HDR, listed or not, ends the
+  row with the SDR advice once (design §9).
+- `ExportRenderer` (from the first pass, reviewed again): the HDR picture is the
+  gain map placed over the same decode, resized with the base, applied last at
+  full brightness after resize and output sharpening, the watermark drawn over
+  both; `gainMapSource` has Core Image derive the gain map stating the
+  original's headroom; `write(…, attaching:)` attaches it with
+  `GainMapAttachment` (path B) into a second hidden name and moves that into
+  place. The `hdrFault` switch is now wired to the debug script.
+- `photocli export`: an `hdr` object (`requested`, `written`, `files`, and when
+  the setting is on but ruled out, `sdrReason` (`format`, `colorSpace`,
+  `formatAndColorSpace`, `system`) and a `message` saying what to choose).
+- Publishing (R14): `PublishJob.pictureDigest` sets `hdr` false before
+  encoding, so the setting never changes the digest; the upload calls the
+  renderer with `hdr: false` explicitly; `PublishChoices.firstRun` turns the
+  setting off for a server never published to (design §8, DQ-1).
 
-**The owner's iPhone files were not available**: the one path the repository
-records (`/Users/randy/gus-qa/heic-exposure-bright/photos/IMG_0546.HEIC`, in
-`docs/features/heic-exposure-bright/`) no longer exists; nothing else was
-searched. So no real iPhone file was measured.
+PhotoApp:
 
-### AC4: HDR reading against the reference (limit 0.05)
+- `ExportSettingsSections` takes a required `offersHDR` (Export true, the
+  publish sheet's File Settings false). **Include HDR**, last in File Type, a
+  system check box with its caption 4 pt below, dimmed with its stored value
+  and §4's caption when the format or color space rules HDR out, absent before
+  macOS 26 or where the host doesn't offer it. The caption is the box's
+  VoiceOver hint (the caption text itself is hidden from VoiceOver so it isn't
+  read twice). One function, `HDRText.includeHDRControl`, decides what the view
+  shows and what the debug script prints.
+- `ExportHeader`: the line from `ExportModel.hdrNotice` (information, or
+  `IssueText` with the triangle when the setting is on and ruled out),
+  announced at medium priority when it appears or its words change while the
+  sheet is up, not when it opens (design §12).
+- `ExportModel`: Activity lines for the two failures, the SDR advice once, and
+  `hdrFault` for the debug script.
+- Publish sheet: the information line under Files' Settings row while the
+  settings have Include HDR on (`PublishText.hdrSettingLine`).
+- `HDRText.checkboxHelp`: §10's new text (the Adjust tab's HDR check box help
+  tag and VoiceOver hint).
+- Strings (§11): 13 added, the two "Exports are SDR" strings replaced; plural
+  forms as the design gives.
+- Debug script (§13.2): `export set hdr=on|off`, `export hdrfail
+  on|nogainmap|off`, `export print` (`hdr control …` and `hdr notice
+  info|warning|none '…'`, replacing the old notice line), `export run` (adds
+  `hdr <n>`, each HDR file, and the SDR advice), `publish preset apply <name>`,
+  `publish print` (adds `hdrSettingLine '…'`), `publish settings open` (prints
+  `hdr control absent`).
 
-Reference: the renderer's own HDR picture, the gain map applied last at full
-brightness to the export's base before encoding (after resize and output
-sharpening). `edited` is exposure +0.4, contrast +20, a crop with a quarter
-turn and 3° of Straighten, Distortion 60 (manual) and one heal spot.
+Tests: `HDRExportRuleTests` and `HDRExportJobTests` (new),
+`HDRExportFidelityTests` (RI-E1 ruling, end points, all-metadata case, spot
+area), `GainMapAttachmentTests` (first pass).
 
-| Source | plain, full, P3 | plain, full, sRGB | edited, full, P3 | edited, 900 px, sharpened, sRGB | plain, 1000 px, sharpened, P3 |
-|---|---|---|---|---|---|
-| iso | 0.0017 | 0.0136 | 0.0094 | 0.0108 | 0.0111 |
-| appleHEIC | 0.0093 | 0.0025 | 0.0074 | 0.0063 | 0.0085 |
-| appleJPEG | 0.0108 | 0.0028 | 0.0084 | 0.0090 | 0.0114 |
-| both | 0.0112 | 0.0021 | 0.0109 | 0.0090 | 0.0127 |
-| ultraHDR | 0.0028 | 0.0093 | 0.0067 | 0.0107 | 0.0092 |
+`docs/USER_GUIDE.md`: Export's HDR item, the header line, failures in
+Activity, the Apple-only sentence (RI-E1), publishing's File Settings, the
+gain-map HDR section and `photocli export`'s `hdr` object.
 
-**Holds everywhere** (largest 0.0136). Stating the original's headroom clips
-nothing: the `iso` source states 2.35 while its gain map reaches 4.00; edited
-(+0.4 EV) its brightest pixel reads back at 3.17 against the reference's 3.11
-(0.0094), so pixels above the stated headroom survive. The brightest value
-read back is up to 14% over the reference's on the Ultra HDR file (7.0 against
-6.31 plain; JPEG overshoot under the gain, as the spike saw); on block means it
-does not show.
+## Acceptance criteria
 
-### AC6: watermark, HDR reading against SDR reading under its opaque parts (limit 0.05)
+Environment for every number: macOS 27.2.1, Apple M4 Pro. Tests in
+`Tests/PhotoCoreTests/`: `HDRExportFidelityTests` (fidelity),
+`HDRExportJobTests` (files through the job, `photocli`, publishing),
+`HDRExportRuleTests` (rules), `GainMapAttachmentTests` (the writer).
 
-A mark of three opaque bands (white, mid gray, red) and a white band at 50%,
-45% of the long edge, top left, over the bright part.
+| AC | Status | Test or check |
+|---|---|---|
+| AC1 (R1, R3) | Done | Against the previous build: `develop` at ce5aaa2 built in a scratch copy (`swift build -c release --product photocli`) and this branch's `photocli` exported the same six photos of one scratch library (three gain-map photos, two with HDR on, one with an exposure edit; three plain JPEGs, one edited), long edge 800 with Standard sharpening, at metadata **None** and **All**: with Include HDR off, all 12 files **byte for byte equal** to the previous build's; with it on, the four photos without HDR on also byte for byte equal. Within one run: `HDRExportJobTests.onlyPhotosWithHDROnGetAGainMap` (metadata None and All). |
+| AC2 (R2) | Done | `onlyPhotosWithHDROnGetAGainMap`: the two photos with HDR on read back with an ISO 21496-1 gain map and headroom above 1 (the original's within 1%), the others with none. `commandLine` (AC13) too. Debug script S2: `hdr 2`. |
+| AC3 (R4) | Done | `keepsTheSDRExport` (every metadata level, two qualities, Display P3, 240 ppi) and `onlyPhotosWithHDROnGetAGainMap`: the HDR file with its two inserted segments and its gain map taken out is the SDR export of the same run byte for byte. Also against the previous build's files (AC1's check): the same holds for both HDR photos at None and All. |
+| AC4 (R5) | Done | `readsBackAsTheReference`: 5 source kinds × 6 cases (the first pass's five and a full-size Display P3 case at metadata All), largest 0.0136 (limit 0.05). Tables below. |
+| AC5 (R5) | Done | No display, View setting or headroom of the screen reaches `ExportRenderer` or `ExportJob` (structural); `sameFileWhateverTheDisplay`: two HDR exports of one photo are the same file. Black & White: `blackAndWhiteStaysGray`, chroma 0.00000 for every kind. |
+| AC6 (R6) | Done | `watermarkKeepsItsBrightness`: 0.0022 to 0.0033 under the opaque parts. |
+| AC7 (R7) | Done | `ruledOutWritesSDR` (TIFF + P3, JPEG + Adobe RGB, JPEG + ProPhoto, TIFF + ProPhoto: no file with a gain map, `hdr.written` 0, `sdrReason` set), `commandLine` (TIFF: `sdrReason` `format`, message "…choose JPEG."), `commandLineObject` (each reason's words, never "can't"). Sheet: debug script S1 (dimmed, checked, each caption; header warning). S2: TIFF and Adobe RGB runs `hdr 0`. |
+| AC8 (R8) | Done, one reading to confirm | `keepsTheSDRExport`: every metadata level: same ImageIO fields and values, profile name, 240 ppi; nothing added. One difference **in ImageIO's report, not the file**: ImageIO lists no `{JFIF}` dictionary for any file it reads as having a gain map (measured: removing either inserted segment alone keeps it hidden; an unknown APP2 doesn't; Core Image's own gain-map JPEGs have no JFIF at all). The JFIF segment is in the file byte for byte (AC3) and its density is the resolution, which reads back the same. See Requirements issues, RI-E2 (non-blocking). |
+| AC9 (R9) | Done | `mastersAndStop`: into the masters' folder with Replace, the master's name is numbered (`apple-2.jpg`, `protectedMasters` 1), the master unchanged, no hidden file left; a stopped export writes nothing and leaves nothing. `failedHDRWritesNothing`: no partial or hidden file, an existing file under Replace left as it was. The existing master-protection suites pass unchanged (the HDR file goes through the same `ExportNaming` plan and the same hidden-name-then-move write). |
+| AC10 (R10) | Done | `notice`: 2 HDR + 3 others gives "2 … in HDR, 3 in SDR"; off gives "2 photos have HDR on. This export is SDR."; only HDR photos; none; ruled out. Debug script S1 on two HDR photos and three others: `hdr notice info '2 photos will be written in HDR, 3 in SDR.'` with the setting on, `'2 photos have HDR on. This export is SDR.'` off, the warning with each caption when ruled out. |
+| AC11 (R11) | Done | `failedHDRWritesNothing` (both faults), `originalWithoutAGainMapFails` (a real file without its gain map now), `originalGoneIsUnreadable`; `activityReport` (the advice once, listed or not). Debug script S2: `export hdrfail on` and `nogainmap`: the two photos listed with §9's lines, the advice once, the three others written, no file for the two. |
+| AC12 (R12) | Done | `presets`: a preset saved with it on restores it; the previous build's JSON (pinned) and a row written straight into `exportPreset` load with it off; the default settings encode exactly as before. Debug script S3: presets HDR and Plain saved and applied. |
+| AC13 (R13) | Done | `commandLine`: `photocli develop --set hdr.on=true`, then `export --settings '{"hdr": true}'`: `a.jpg` meets AC2, `hdr.written` 1, `files` names it; the plain JPEG is written SDR. |
+| AC14 (R14) | Done | `publishing` (rules): the picture digest with it on equals the digest with it off and the previous build's formula over the pinned JSON; the metadata digest ignores it; `firstRun` turns it off. `publishingStaysSDR`: a photo with HDR on published with it on uploads a file with no gain map and no MPF index; the record's picture digest is the one with it off. Debug script S3: the publish sheet's line appears with the HDR preset and goes with Plain; a new server starts without it; File Settings has no Include HDR (`hdr control absent`); published with the HDR preset, `GM_0001.jpg` uploaded 55,850 bytes, the SDR export's size (its HDR export is 83,158). |
+| AC15 (owner, by eye) | Open: the owner's | Steps under **For the owner**. |
+| AC16 (R5) | Done, as ruled (RI-E1) | `statesTheOriginalsHeadroom`: stated headroom equals the original's exactly for every kind; at display headroom 1 and at the photo's headroom every kind is within 0.05 (0.0016 to 0.0115); at 1.5 and 2, ISO-map kinds within 0.05 (ISO only 0.0016, both maps 0.0113, Ultra HDR 0.0025 in the first pass); Apple-only kinds 0.052 to 0.068, within the ruled allowance (0.075, "about 0.07"), and always brighter than the loupe, never darker (0.047 to 0.062 stops on average). `appleOnlyMapsAreFittedByAnotherRule` keeps the cause measured. User guide: one sentence. |
+| AC17 (R8) | Done | `keepsTheSDRExport`: at 0.9 and 0.5 the HDR file's quantization tables are the SDR export's, and differ between the two qualities. |
+| AC18 (owner, by eye) | Open: the owner's | Steps under **For the owner**. |
 
-| Source | Under the opaque parts | Blocks | Elsewhere (shows the test can tell) |
-|---|---|---|---|
-| iso | 0.0022 | 2838 | 0.774 |
-| appleHEIC | 0.0022 | 2838 | 1.038 |
-| appleJPEG | 0.0024 | 2838 | 0.646 |
-| both | 0.0022 | 2838 | 1.038 |
-| ultraHDR | 0.0033 | 19323 | 1.481 |
+The PRD's open question on a healed spot: `spotAreaFollowsTheFix` measures the
+spot's area alone. A Clone spot copied from the × 4 part is brightened 1.999
+stops (its source 1.999, beside it 0.588); a Heal spot there 0.596 (its
+surroundings 0.596), as Heal matches the fix to them; read back, the spot's
+blocks are within 0.0009 (Clone) and 0.0095 (Heal) of the reference.
 
-**Holds everywhere.**
+### Measurements (this pass, `swift test --filter HDRExportFidelityTests`)
 
-### AC5 (Black & White part)
+AC4, stops (limit 0.05):
 
-RMS of log2(R/G) and log2(B/G) of the HDR reading of a Black & White export:
-0.00000 for every source, with the HDR reading still above 1.2.
+| Source | plain, full, P3 | plain, full, sRGB | edited, full, P3 | edited, 900 px, sharpened, sRGB | plain, 1000 px, sharpened, P3 | plain, full, P3, all metadata |
+|---|---|---|---|---|---|---|
+| iso | 0.0017 | 0.0136 | 0.0094 | 0.0108 | 0.0111 | 0.0017 |
+| appleHEIC | 0.0093 | 0.0025 | 0.0074 | 0.0063 | 0.0085 | 0.0093 |
+| appleJPEG | 0.0108 | 0.0028 | 0.0084 | 0.0090 | 0.0114 | 0.0108 |
+| both | 0.0112 | 0.0021 | 0.0109 | 0.0090 | 0.0127 | 0.0112 |
 
-### AC16: stated headroom, and the fit to smaller displays (limit 0.05)
+(The Ultra HDR sample was measured in the first pass only, 0.0028 to 0.0107: it
+isn't in the repository and was not downloaded again.)
 
-| Source | Stated / original headroom | Fitted to 1.5 | Fitted to 2 |
-|---|---|---|---|
-| iso | 2.3535 / 2.3535 | 0.0016 | 0.0016 |
-| appleHEIC | 4.0 / 4.0 | **0.0516** | **0.0651** |
-| appleJPEG | 4.0 / 4.0 | **0.0548** | **0.0683** |
-| both | 2.3535 / 2.3535 | 0.0113 | 0.0113 |
-| ultraHDR | 6.3060 / 6.3060 | 0.0025 | 0.0026 |
+AC16, stops:
 
-"Fitted": the file's base with its gain map applied by Core Image
-(`applyingGainMap(_:headroom:)`) at the display's headroom and limited to it,
-against the app's HDR version for that display
-(`PreviewGenerator.gainMapHDRImage(…, displayHeadroom:)`, which the loupe
-shows), full size, no watermark or sharpening.
+| Source | Display 1 | Display 1.5 | Display 2 | Display = the photo's headroom |
+|---|---|---|---|---|
+| iso | 0.0016 | 0.0016 | 0.0016 | 0.0016 |
+| appleHEIC | 0.0093 | 0.0516 (brighter by 0.047) | 0.0651 (0.059) | 0.0094 |
+| appleJPEG | 0.0102 | 0.0548 (0.049) | 0.0683 (0.062) | 0.0109 |
+| both | 0.0115 | 0.0113 | 0.0113 | 0.0113 |
 
-**The stated headroom is exact for every source. The fit fails for sources
-with Apple's gain map only.** The cause, measured
-(`appleOnlyMapsAreFittedByAnotherRule`): Core Image fits an Apple gain map to a
-display of headroom D by a linear rule, gain 1 + (G − 1)(D − 1)/(H − 1), and an
-ISO 21496-1 one by a log rule, G^(log D / log H), from the same full-brightness
-gain G. Predicted from the app's own full-brightness HDR version (no export
-involved):
+## Debug-script checks
 
-| Source | D | App's fit against the log rule | against the linear rule |
-|---|---|---|---|
-| appleHEIC | 1.5 | 0.0510 | 0.0004 |
-| appleHEIC | 2 | 0.0642 | 0.0004 |
-| appleJPEG | 1.5 | 0.0510 | 0.0004 |
-| appleJPEG | 2 | 0.0641 | 0.0003 |
-| iso | 1.5 | 0.0003 | 0.0435 |
-| iso | 2 | 0.0002 | 0.0248 |
+A copy of `build/Gus.app` with the identifier `me.sesser.gus.debugtest.qa286`
+(ad hoc signed again), run as `<copy>/Contents/MacOS/Gus --library-root
+<scratch>/dslib --debug-script "…"`, never activated. `dslib`: `photobench
+import` of five files written by a scratch generator (Core Image, ISO gain
+maps): `GM_0001.heic`, `GM_0002.heic`, `GM_0003.jpg` and two plain JPEGs; HDR
+turned on for `GM_0001` and `GM_0003` with `photocli develop --set
+hdr.on=true`. Every export went to scratch folders (`export set dest=…`).
 
-The two rules agree only at D = 1 (SDR) and D = H (full brightness). An ISO
-21496-1 file (ruling 2: ISO only) is always fitted by the log rule, so no ISO
-export whose full-brightness version matches (AC4) can match the loupe's fit of
-an Apple-only photo at a partial headroom. This is independent of path A or B
-and of the stated headroom. In a × 1.5 region of a headroom-4 photo the gap is
-0.07 stops at D = 2 (the export about 5% brighter there than the loupe).
-Photos with both maps (iPhone, iOS 18 and later) are fitted by the ISO rule in
-the loupe too, and pass (0.011).
+- **S1** (R1, R7, AC7, AC10, design §3 to §5): `selectall; export window;
+  export print`, then `export set hdr=on`, `color=adobe`, `color=prophoto`,
+  `format=tiff`, `color=p3`, `format=jpeg`, `hdr=off`, printing after each.
+  Fresh: `hdr control enabled checked false`, the description, `notice info '2
+  photos have HDR on. This export is SDR.'`. On: `'2 photos will be written in
+  HDR, 3 in SDR.'`. Adobe RGB and ProPhoto RGB: `dimmed checked true caption
+  'To export HDR, choose sRGB or Display P3.'`, `notice warning '2 photos have
+  HDR on. This export is SDR. To export HDR, choose sRGB or Display P3.'`;
+  TIFF with ProPhoto: "…choose JPEG and sRGB or Display P3."; TIFF with P3:
+  "…choose JPEG.". Snapshots (`export windowshot`): the box checked with its
+  caption under Color space; dimmed with the ProPhoto banding line above it and
+  the header's warning wrapping to two lines. Pass.
+- **S2** (AC2, AC7, AC11): `export run` with the setting on: 5 written, `hdr
+  2` (`GM_0001.jpg`, `GM_0003.jpg`; read back with an ISO gain map and their
+  originals' headroom); `export hdrfail on`: 3 written, the two listed with
+  "…the HDR version could not be made, so no file was written.", the advice
+  once, Activity "Exported 3 of 5 photos. 2 could not be written." as a warning
+  with those lines; `hdrfail nogainmap`: the same with "…the original has no
+  usable gain map…"; TIFF and Adobe RGB runs: 5 written, `hdr 0`. Pass.
+- **S3** (AC12, AC14, design §8): presets HDR and Plain saved; with Export's
+  remembered setting on, a new server's sheet prints `hdrSettingLine '-'`;
+  `publish preset apply HDR`: the line; `publish settings open`: `hdr control
+  absent`; `apply Plain`: `-`. Published 5 photos with the HDR preset to the
+  fake server (permissions `all`): every upload SDR (sizes above). Pass.
 
-The test keeps the 0.05 limit; the Apple-only cases of its fitted half are
-wrapped in `withKnownIssue("RI-E1 …")` so the suite stays usable while the
-ruling is open (a known issue that stops failing is reported, so it can't go
-stale). That wrapper is to be removed or changed by the ruling.
-
-## Built so far (the measuring core only)
-
-- `Sources/PhotoCore/Export/GainMapAttachment.swift`: path B. `JPEGSegments`
-  walks marker segments from SOI to the first SOS only (fill bytes skipped,
-  every length bounds-checked, scan data never walked: spike trap 6);
-  `GainMapParts` takes from Core Image's JPEG its MPF index (byte order, IFD,
-  NumberOfImages = 2, MPEntry of 32 bytes, gain map offset and size checked
-  against the data, the gain map picture checked to start with SOI, end with
-  EOI and hold its own ISO 21496-1 segment) and the ISO version marker (at most
-  256 bytes); `attach` refuses a base without its EOI at the end or that
-  already holds an index, inserts the patched index and the marker after APP0
-  and APP1, appends the gain map, and refuses a result past 32-bit offsets.
-- `ExportRenderer`: one `pictures` function makes the base (the same graph as
-  before) and, with a gain map, the HDR picture (gain map placed over the same
-  decode, resized with the base, `GainMap.fullHDR` after resize and output
-  sharpening, the watermark drawn over both); `export(…, hdr:)` throws
-  `noUsableGainMap` or `hdrFailed` rather than write SDR; `gainMapSource` has
-  Core Image derive the gain map stating the original's headroom (macOS 26);
-  `write(…, attaching:)` writes today's file to its hidden temporary name,
-  attaches into a second hidden name and moves that into place, removing both
-  on every path. The SDR path's calls are unchanged. `hdrFault` is the debug
-  script's failure switch (design §13.2), not yet wired.
-- `PreviewGenerator.rendering(…, placing:)`: the gain map placed over the same
-  decode as the render (`Rendering.placedGainMap`, internal).
-- `ExportSettings.hdr` (key `hdr`), decoded with a default of off and encoded
-  only when on. Checked: `develop`'s `ExportSettings.swift` and this branch's,
-  compiled side by side, encode default and customized settings to identical
-  JSON (so presets and publishing's picture digest are unchanged with it off).
-- `HDRTestImages.writeBothGainMaps` (fixture).
-- Tests: `HDRExportFidelityTests` (AC4, AC5's Black & White part, AC6, AC16,
-  RI-E1), `GainMapAttachmentTests` (bytes kept, reads back, malformed and
-  randomly corrupted inputs refused).
-
-## Not built yet (waits for RI-E1)
-
-Everything else in the PRD and design: R1 and R7 availability rule and its
-captions, R3/AC1 and AC3 and AC8 and AC17 checks, R9/AC9 job integration
-(naming, existing files, Stop), R10/AC10 header counts, R11/AC11 Activity lines
-and the debug-script fault, R12/AC12 presets, R13/AC13 `photocli`, R14/AC14
-publishing (setting kept out of the digest and the render, the publish line,
-DQ-1), the Adjust tab help tag (§10), the strings (§11), keyboard and
-VoiceOver (§12), the user guide and debug-script commands (§13), and the
-healed-spot area check the PRD's open questions ask for.
+Not checked by script: Tab order and Space with Keyboard Navigation, the
+VoiceOver hint and the announcement (VoiceOver isn't attached to scripted
+launches), Light appearance.
 
 ## Latest results
 
 | What | Command | Result |
 |---|---|---|
 | Build | `swift build --build-tests` | clean, no new warnings |
-| Fidelity, with the Ultra HDR sample | `ULTRAHDR_SAMPLE=<path> swift test --filter HDRExportFidelityTests` | AC4, AC5, AC6, RI-E1 pass; AC16 passes with 4 known issues (RI-E1) |
-| Writer | `swift test --filter GainMapAttachmentTests` | 3 passed |
-| Export, publish, gain map suites | `swift test --filter "ExportJobTests\|ExportTests\|ExportMasterProtection\|ExportRequest\|Publish\|GainMap\|HDRChoice"` | 202 tests in 28 suites passed |
+| Full suite | `swift test` | 1704 tests in 233 suites passed, 115 s (at 79e38cf) |
+| Fidelity | `swift test --filter HDRExportFidelityTests` | 6 tests (41 cases) passed, 55 s |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!`, no warning in the files this branch touches. `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run failed: the first pass's `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
+| Bundles | `Scripts/build-app.sh all` | both built and signed (`build/Gus.app`, `build/Gus Importer.app`) |
+| Previous-build comparison | `develop` at ce5aaa2, `photocli export` | AC1 above |
 
-The full suite, the bundle build and the Xcode 26.3 build are not run yet:
-they belong to Done.
+## For the owner (AC15, AC18)
+
+Build the bundle and run it on a scratch library made from copies of your own
+iPhone photos (HEIC and, if you have them, JPEG; ideally one from before iOS 18,
+which carries only Apple's gain map). Copy the photos into
+`~/gus-qa286/photos` in the Finder first; nothing reads your library.
+
+```zsh
+cd /Users/randy/Projects/Gus/.claude/worktrees/nostalgic-snyder-2098cb
+```
+
+```zsh
+Scripts/build-app.sh
+```
+
+```zsh
+mkdir -p ~/gus-qa286/photos ~/gus-qa286/exports
+```
+
+```zsh
+swift run -c release photobench import --library-root ~/gus-qa286/library --source ~/gus-qa286/photos
+```
+
+```zsh
+build/Gus.app/Contents/MacOS/Gus --library-root ~/gus-qa286/library
+```
+
+In the app:
+
+1. Open a gain-map photo in the loupe, check **HDR** in the Adjust tab, edit it
+   (exposure, a crop with Straighten, a spot). Do the same for one or two more;
+   leave one gain-map photo with HDR off and include a plain photo.
+2. Select them all, **File ▸ Export…**: JPEG, Display P3 (then sRGB), check
+   **Include HDR**; the header should say how many will be HDR. Set the folder
+   to `~/gus-qa286/exports` and export. Try once with a watermark and a long
+   edge with output sharpening.
+3. **AC15**: open the exported HDR files in Preview and in Photos on this Mac's
+   HDR display, beside the loupe's HDR version of the same photo: they should
+   look alike (the export is at full brightness; with the screen dimmed both
+   are fitted). Open the same files where HDR isn't shown (a viewer or app
+   without HDR, or the files on an SDR screen): they should look like the SDR
+   export (export again with Include HDR off to compare).
+4. **AC18**: send the HDR files to the phones, browsers and services you care
+   about (Messages, mail, a share, Immich through its web upload, not the app's
+   Publish, which is SDR): each should show HDR or the SDR picture, never a
+   damaged one. Spike #311's path B samples lived in a session scratchpad and
+   are not expected to exist any more, so this check is on the build's own
+   files. Ruling 14 applies if a viewer shows them only in SDR or damaged where
+   it shows macOS's own HDR files in HDR.
+5. Optionally: TIFF or Adobe RGB with the box checked (dimmed, the caption,
+   SDR files), a preset saved with it on, and **File ▸ Publish…** with that
+   preset (the line under Settings; uploads are SDR).
+
+Quit the app when done; `~/gus-qa286` can be deleted.
+
+## Known limits
+
+- Apple-only gain maps: on a display between SDR and the photo's headroom the
+  export can show up to about 0.07 stops brighter in mid-tones than the loupe
+  (RI-E1, accepted; in the user guide).
+- ImageIO reports no `{JFIF}` dictionary for the HDR file though the segment is
+  there (AC8, RI-E2).
+- Viewers other than macOS's ImageIO and Core Image are untested until AC18.
+- The Ultra HDR sample and real iPhone files were not measured in this pass
+  (none in the repository; the owner's files are AC15's).
+- An HDR export encodes the picture a second time to derive the gain map
+  (Core Image's JPEG, of which only the gain map is kept): more time and
+  memory per HDR photo, as spike #311 measured for path A (0.17 s against 0.09
+  s, about 200 MB more, for 12.5 MP). Not measured again here.
 
 ## Requirements issues
 
-### RI-E1. AC16's fit can't be met for sources with Apple's gain map only
+### RI-E2 (non-blocking). AC8 and ImageIO's JFIF dictionary
 
-What I hit: AC16 asks the export, fitted by the system's gain map rule to
-displays of 1.5 and 2, to be within 0.05 of the app's HDR version fitted to the
-same headroom, for each source kind. For Apple-only sources it is 0.052 to
-0.068 (tables above). The loupe fits an Apple map by Apple's linear rule (Core
-Image's, measured to 0.0004); any ISO 21496-1 file is fitted by the log rule.
-The PRD rules out Apple-style gain map metadata (non-goals, ruling 2). AC4 and
-AC16's headroom half hold for every kind.
+What I hit: read back by ImageIO, the HDR file lists the SDR export's fields
+and values except the `{JFIF}` dictionary (JFIF version and density). The file
+holds the JFIF segment byte for byte (AC3); ImageIO leaves the dictionary out
+for any file it reads as having a gain map (measured: either inserted segment
+alone hides it; an unknown APP2 segment doesn't). Its density is the
+resolution, which reads back the same (`DPIWidth`, `DPIHeight`).
 
-Options:
+Options: (a) read AC8 as being about the file's metadata, met (the test checks
+the segment is kept and the dictionary's absence, and compares everything
+else); (b) treat it as a removal and change the writer: nothing in the file
+can be changed to make ImageIO list it, short of dropping the gain map.
 
-- (a) **Accept as measured for Apple-only sources**: AC16's fitted half applies
-  to sources with an ISO map (ISO only, both kinds, Ultra HDR); for Apple-only
-  ones the export's fit is recorded as up to about 0.07 stops brighter in mid
-  gains than the loupe's on displays between SDR and the photo's headroom,
-  exact at SDR and at full brightness. Cost: none in code; the AC16 test drops
-  its known-issue wrapper for a recorded expectation, and the user guide says
-  so in one sentence.
-- (b) State another headroom for Apple-only sources, chosen to bring the fit
-  closer. Breaks AC16's headroom half and R5's "states the original photo's
-  headroom", moves the full-brightness point, and no single value fixes both
-  1.5 and 2. Cost: more measuring; likely still not within both halves.
-- (c) Also write Apple's gain map, so viewers that read it fit like the loupe.
-  A non-goal today; viewers given both maps were seen to use the ISO one (the
-  `both` source), so it may not help. Cost: high (a second auxiliary picture
-  and maker tags in our writer), untested in viewers.
-- (d) Change the loupe (#282) to fit Apple-only maps by the ISO log rule, so
-  the export matches what the loupe shows. Changes shipped behavior for those
-  photos at partial headroom (0.05 to 0.07 stops in mid gains). Cost: medium,
-  a #282 change with its own review.
-
-Recommendation: (a). The gap comes from the format the PRD requires, not from
-this writer; it is small (about 4 to 5% in mid-gain areas), is zero at SDR and
-at full brightness, and does not touch photos with both maps, which is what
-iPhones have written since iOS 18.
+Recommendation: (a). Confirm, or say what AC8 should read.
 
 ## Design questions
 
-None so far. I read the PRD as revised for RI-1 to RI-4 against `design.md`
-and found no conflict in what the measuring core touches; the rest is checked
-when it is built.
+None. Two implementation choices for the designer's review: the caption under
+**Include HDR** is hidden from VoiceOver because it is the box's hint (§12), so
+it is not read twice; and the header's warning wraps to two lines, so the form
+moves down by one line when it appears (seen in the snapshot; §13.2 lists this
+for a person to judge).
 
 ## README
 
-Nothing yet.
+Nothing: no requirement, build command or repository layout changed.
+
+## Follow-ups (proposed issues)
+
+None new from this pass.
