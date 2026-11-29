@@ -8,11 +8,13 @@ scratch copy outside the checkout.
 
 ## Verdict
 
-**Passes as far as an agent can check: 16 of 18 criteria pass and none fails;
-AC15 and AC18 are the owner's, by eye, and are open.** Q7 is fixed (AC8 revised
-by the owner's ruling; the test and the user guide meet it), Q2 to Q5 stay
-fixed, Q1 is closed by RI-E3, and Q6 and Q8, neither this branch's, are #316
-and #317. Next: the owner's checks and sign-off (step 5).
+**Passes as far as an agent can check: 16 of 18 criteria pass and none fails.
+The owner signed off on 2026-11-29 at f50607d** (step 5), naming no check as
+left open and reporting no problem. AC15 and AC18, the owner's by-eye criteria,
+have no result of their own beyond that sign-off: P1 and P2 were not reported
+(**Follow-up**). Q7 is fixed (AC8 revised by the owner's ruling; the test and
+the user guide meet it), Q2 to Q5 stay fixed, Q1 is closed by RI-E3, and Q6 and
+Q8, neither this branch's, are #316 and #317. Next: Ship (step 6).
 
 No product code changed since 5a20e94: `git diff 5a20e94..HEAD --
 Sources/PhotoCore Sources/PhotoApp Sources/PhotoUI Sources/PhotoCLI Scripts
@@ -55,13 +57,14 @@ Test suites are in `Tests/PhotoCoreTests/`: Fidelity =
 | AC12 | Test | Rules `presets`. S6, S8: a preset saved by develop's app loads with it off; one saved on restores it, also after a relaunch | Pass |
 | AC13 | Test | Job `commandLine`. B2, B8 (`--preset`, an override, `photocli render` SDR) | Pass |
 | AC14 | Script | S6, S7: develop's app and this build (defaults, and a preset with HDR on) published the same 5 photos from copies of one library: picture and metadata digests identical in all three. No gain map: Job `publishingStaysSDR`; Rules `publishing`. Sheet: S7 | Pass |
-| AC15 | Person | P1 | Open |
+| AC15 | Person | P1. Not reported on its own; the owner signed off without naming it (**Follow-up**) | Open |
 | AC16 | Test | Fidelity `statesTheOriginalsHeadroom`: stated headroom equals the original's for all 5 kinds; ISO kinds within 0.05 at 1.5 and 2; Apple only 0.052 to 0.068, always brighter, within the owner's ruling (RI-E1; numbers from the first pass). `appleOnlyMapsAreFittedByAnotherRule`. B2 | Pass |
 | AC17 | Test | Job `keepsTheSDRExport` (0.9 and 0.5, tables equal and differing between qualities). B2 | Pass |
-| AC18 | Person | P2. Not reported; stays an open check | Open |
+| AC18 | Person | P2. Not reported on its own, and no viewer named; the owner signed off without naming it (**Follow-up**) | Open |
 
-By test 14 (AC2 to AC13, AC16, AC17), by script 2 (AC1, AC14), open for a
-person 2, failed 0.
+By test 14 (AC2 to AC13, AC16, AC17), by script 2 (AC1, AC14), for a person 2
+with no result recorded (AC15, AC18; "Open" here means that, since the sign-off
+named no check as left open), failed 0.
 
 ### AC8, condition by condition (third pass, at 9904807, wording of 2026-11-29)
 
@@ -388,6 +391,11 @@ wait 3; selectall; export window; export print; export close; quit
 
 ## For a person
 
+**Status at sign-off (2026-11-29, f50607d).** The owner was given this list and
+signed off. P1 to P4 were not reported one by one, none is recorded as done or
+passed, and none was named as left open (**Follow-up**). The list is kept as it
+was given.
+
 For sign-off, most important first. P1 and P2 are AC15 and AC18 and the only
 evidence for what a viewer shows: no agent looked at a file in any viewer. P3
 and P4 are small and can be left open by name. No metadata check is asked of
@@ -545,4 +553,29 @@ instance was running and neither the owner's library folder nor
 `~/Pictures/Exports` held a file newer than the start of the pass. The samples
 folder was only read.
 
-The owner's sign-off: none yet.
+### Owner's sign-off, 2026-11-29, f50607d
+
+Relayed by the main session. **The owner signed off** (step 5).
+
+- **What was asked.** The owner was given the **For a person** list (AC15 and
+  AC18 by eye; P1 and P2 marked needed, P3 and P4 optional) with the command to
+  run the copy of the app in `~/gus-qa286`, and asked to sign off, naming any
+  checks left open, or to say what problems were found.
+- **Answer, in full:** "Sign off".
+- **Commit signed off:** f50607d. Product code is unchanged since 286ea5e
+  (`git diff --stat 286ea5e..f50607d -- Sources Scripts Package.swift` is
+  empty, run for this record). From 9904807, the third pass's commit, to
+  f50607d only this file changed.
+- **Checks:** P1 to P4 were not reported one by one, and the owner did not say
+  which viewers were tried. No check is recorded here as performed or passed.
+  AC15 (P1) and AC18 (P2) have no result of their own beyond this sign-off.
+  The PRD's AC18 says that a check not done is named as an open check; the
+  answer does not say whether it was done.
+- **Checks left open:** none named.
+- **Problems:** none reported.
+- **Ruling 14 (path B)** was conditional on the viewer check, AC18. The
+  sign-off raised nothing against path B, and no viewer result that calls for
+  the switch to path A was reported. The branch's writer stays as built.
+
+Not covered by this sign-off, and unchanged by it: CI has not run on this
+branch (**Watch on CI**), and #316 and #317 stay open as issues of their own.
