@@ -9,7 +9,9 @@ docs-only merge 5563f3b that brought in spike #311's
 Spec: the PRD (issue #286's body, approved and revised 2026-11-28 for RI-1 to
 RI-4), the owner's ruling on RI-E1 below, and `design.md`.
 
-**State: Done** (2026-11-29, after the fifth code review's nit C8, a test
+**State: In progress** (2026-11-29): CI on macOS 26 fails every HDR export;
+see **CI failure on macOS 26** below. Before that: **Done** (2026-11-29, after
+the fifth code review's nit C8, a test
 comment only; see **Code review, fifth pass**). Before that: Done (2026-11-29,
 after the owner ruled QA's Q7: AC8's test and the
 user guide brought up to the revised AC8, tests and docs only; see **QA
@@ -26,6 +28,36 @@ built and tested except AC15 and AC18, the owner's by-eye checks (steps under
 **For the owner**).
 
 States: Not started · In progress · Done · Blocked · Deferred.
+
+## CI failure on macOS 26 (PR #319, run 46300911569)
+
+Job "Build and test (macos-26)", runner macOS 26.7.2, Xcode 26.3: 1712 tests,
+76 issues, all in the three HDR export suites. Every one traces to one cause:
+`GainMapAttachmentTests` (2 issues) throw `malformedSource("no ISO 21496-1
+version marker")` on Core Image's `.hdrImage` JPEG, and the other 74 are
+`hdrFailed` from the same attach or what follows from it (empty
+`writtenInHDR`, failures listing `hdrFailed`, photocli's `written` 0). No
+other cause in the log; the XMP pins of `qa.md`'s "Watch on CI" never ran (the
+exports failed first). That JPEG still has an MPF index there
+(`corruptedIndexIsRefused` passed), and reading gain maps works on 26 (the
+#282 suites passed). So as built the feature writes no HDR file on macOS 26.
+
+Step 1, ruling out the toolchain (2026-11-29): `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+swift test --scratch-path .build-xcode26.3 --filter GainMapAttachmentTests`
+passes here (macOS 27.2.1; the test binary records SDK 26.2, as CI's), and the
+diagnostic below prints byte-for-byte the same under both toolchains. The
+difference is the OS's Core Image or ImageIO.
+
+**Temporary diagnostic, to delete before merge:**
+`Tests/PhotoCoreTests/TemporaryGainMapWriteDiagnosticTests.swift` prints, from
+synthetic files only, every segment of Core Image's `.hdrImage` JPEG (made as
+the export makes it, per original kind) and of its gain map picture, the MPF
+entries, the XMP, what ImageIO and Core Image read back, and alternatives:
+Core Image option variants, ImageIO auxiliary-data writes (path A) with path B
+fed from ImageIO's file, ImageIO encode requests, and Core Image's file with a
+version marker we insert. Lines start `DIAG286`; it records no expectations.
+The 27.2.1 output is kept beside the CI log in the session scratchpad for
+comparison. No product code changed.
 
 ## Rulings since the first pass
 
