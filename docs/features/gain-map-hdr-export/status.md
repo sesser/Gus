@@ -201,7 +201,7 @@ launches), Light appearance.
 | Build | `swift build --build-tests` | clean, no new warnings |
 | Full suite | `swift test` | 1704 tests in 233 suites passed, 115 s (at 79e38cf) |
 | Fidelity | `swift test --filter HDRExportFidelityTests` | 6 tests (41 cases) passed, 55 s |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!`, no warning in the files this branch touches. `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run failed: the first pass's `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!` at 79e38cf (and at 173ea2c), no warning in the files this branch touches. `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run failed: the first pass's `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
 | Bundles | `Scripts/build-app.sh all` | both built and signed (`build/Gus.app`, `build/Gus Importer.app`) |
 | Previous-build comparison | `develop` at ce5aaa2, `photocli export` | AC1 above |
 
