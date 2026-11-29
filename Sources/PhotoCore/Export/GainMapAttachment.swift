@@ -16,8 +16,10 @@ import Foundation
 ///
 /// - **ISO 21496-1** (macOS 27.2.1): a version marker in the primary picture
 ///   and ISO metadata in the gain map picture. Both are carried over. The
-///   picture may hold only that one ISO metadata segment, its color profile
-///   and what codes its pixels (AC19: no XMP, Exif, IPTC or anything else).
+///   picture may hold only that one ISO metadata segment (at most
+///   `isoMetadataLimit` bytes; its binary content is not read), its color
+///   profile and what codes its pixels (AC19: no XMP, Exif, IPTC or anything
+///   else).
 /// - **XMP only** (macOS 26.7.2): no ISO data at all, and the gain map
 ///   picture describes itself in XMP gain-map metadata. The index and the
 ///   picture are carried over and no marker is added. The picture may hold
@@ -49,6 +51,11 @@ public enum GainMapAttachment {
     /// Larger than any version marker (34 bytes as Core Image writes it):
     /// a longer one is not the marker.
     static let isoMarkerLimit = 256
+    /// Larger than any ISO 21496-1 metadata segment (93 bytes as macOS 27.2.1
+    /// writes it; the layout is a version header, flags, two headrooms and
+    /// at most three channels of five rationals, about 150 bytes): a longer
+    /// one could carry more than the gain map's parameters (code review C11).
+    static let isoMetadataLimit = 256
     /// The payload that starts a color profile segment.
     static let iccIdentifier = Data("ICC_PROFILE\u{0}".utf8)
 
@@ -216,6 +223,10 @@ struct GainMapParts {
                 descriptions += 1
                 guard descriptions == 1 else {
                     throw Failure.malformedSource("gain map picture holds more than one ISO 21496-1 segment")
+                }
+                guard segment.range.count <= GainMapAttachment.isoMetadataLimit else {
+                    throw Failure.malformedSource("gain map picture's ISO 21496-1 segment is \(segment.range.count) bytes, "
+                                                  + "longer than its parameters take")
                 }
             case 0xE1 where form == .xmp && segment.starts(with: GainMapXMP.identifier, in: picture):
                 descriptions += 1

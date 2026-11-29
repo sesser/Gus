@@ -9,7 +9,10 @@ docs-only merge 5563f3b that brought in spike #311's
 Spec: the PRD (issue #286's body, approved and revised 2026-11-28 for RI-1 to
 RI-4), the owner's ruling on RI-E1 below, and `design.md`.
 
-**State: Done** (2026-11-29, after the seventh code review's C9 and C10 and
+**State: Done** (2026-11-29, after the second security review's L2 and the
+eighth code review's C11 and C12; see **Step 5** below). CI run 46311290885
+(2f7055e, macOS 26.7.2) was green.
+Before that: Done (2026-11-29, after the seventh code review's C9 and C10 and
 the product manager's ruling that AC19 is enforced in the ISO form too; see
 **Step 4** below). CI run 46308386047 (54514a6, macOS 26.7.2): the XMP-only
 export works; its 28 issues were all `added ["Headroom"]`, which the owner
@@ -223,6 +226,63 @@ revised):
   logged), so the next CI run on macOS 26 is its first test against a real
   value.
 
+Step 5, the second security review (L2) and the eighth code review (C11,
+C12) (2026-11-29, on 2f7055e; its CI run 46311290885 on macOS 26.7.2 was
+green, so 2f7055e's reader took the real packet and the real `Headroom`):
+
+- **L2: ASCII only.** `XMLParser` drops a leading U+FEFF from the names it
+  reports, so an attribute named with one hid its twin's real text from
+  `GainMapXMP` and that text reached the export. `GainMapXMP.nonASCII` now
+  refuses, after the UTF-8 and NUL checks and before the declaration and `<!`
+  checks, any byte above 0x7F except a byte order mark as the packet's first
+  character or right after `<?xpacket begin="` (or `'`), and any character
+  reference (`&#`). Those bytes always open the wrapper: a `<` can't stand in
+  a value or in text. The refusal names the offset and up to four bytes from
+  it (`non-ASCII byte at offset 61: c2 a0 3c 72`), so a release that writes
+  something else is explained by one CI run. This also closes the whitespace
+  channel the review lists (U+00A0 and other non-ASCII spaces, written or as
+  references) and C12 through a reference.
+- **Whether ASCII-only could refuse what 26.7.2 writes.** It can't, on the
+  evidence. The diagnostic of run 46304172577 printed the real packet decoded
+  as UTF-8 and split only on space, line feed, carriage return and tab (its
+  `collapsed`; a CR LF pair is one Swift `Character` and would have stayed,
+  breaking the log line, which is whole). All five full prints of the gain map
+  packet in that log are 1,005 bytes with no byte above 0x7F (checked in the
+  downloaded log; the log's only non-ASCII bytes are the "…" that function
+  added to one cut-short print of another packet). So the real 1,158-byte packet
+  is those ASCII characters plus 153 bytes of ASCII whitespace, and the 2
+  bytes not explained against ImageIO's indented form here are ASCII
+  whitespace too. Nothing else was refused on that release by 2f7055e's
+  reader (run 46311290885).
+- **C12.** `isToolkitName` compares the version by Unicode scalar against
+  ASCII `0` to `9`, so `6` with a combining mark is no digit (and the packet
+  rule above refuses the mark's bytes and `&#x301;` anyway).
+- **C11.** The ISO 21496-1 segment in the gain map picture is refused over
+  `isoMetadataLimit`, 256 bytes for the whole segment as for the marker (macOS
+  27.2.1 writes 93; the layout takes about 150). Its binary content is still
+  not read; the doc comment says so.
+- **Tests.** `refusesEverythingElse` has 69 sources now; the 10 new ones
+  each refused for their own reason, with the offset and bytes pinned: a byte
+  order mark before a property attribute (the review's probe), before the
+  toolkit name, before `rdf:about`, as the second character; a no-break space
+  between elements; a combining mark in the toolkit version; a character
+  reference in the toolkit version and between elements; an ISO segment of
+  60,109 bytes holding text, and one of 257. `acceptsTheGainMapsOwnDescription`
+  adds a byte order mark first and as the wrapper's `begin` with single quotes,
+  an ISO segment of exactly 256 bytes, and `isToolkitName` on `6\u{301}` and an
+  Arabic-Indic digit (refused) and `XMP Core 6.0.0` (accepted).
+- **Fail without the change** (`GainMapXMP.swift` and `GainMapAttachment.swift`
+  from 2f7055e, with only the name `isoMetadataLimit` added so the tests
+  compile): 9 of the 10 new sources accepted, the tenth (a byte order mark
+  second) refused by `XMLParser` for another reason, and the combining-mark
+  toolkit name accepted: 11 issues in 2 tests.
+- **No byte of 27.2.1's output changed.** The same 32 exports as step 4,
+  captured again (temporary test, deleted) and compared with the captures
+  made before step 4: every file that is stable between runs is
+  byte-identical (21 of 32 this time), and the 8 HDR files at All and No
+  Location have the same index, marker, gain map picture and length. Not
+  checked on real files (no opt-in sample path set here).
+
 ## Rulings since the first pass
 
 - **RI-E1** (owner, 2026-11-28, option (a), accept as measured): AC16's fitted
@@ -353,7 +413,7 @@ Environment for every number: macOS 27.2.1, Apple M4 Pro. Tests in
 | AC16 (R5) | Done, as ruled (RI-E1) | `statesTheOriginalsHeadroom`: stated headroom equals the original's exactly for every kind; at display headroom 1 and at the photo's headroom every kind is within 0.05 (0.0014 to 0.0115); at 1.5 and 2, ISO-map kinds within 0.05 (ISO only 0.0014, both maps 0.0113, Ultra HDR 0.0025 in the first pass); Apple-only kinds 0.052 to 0.068, within the ruled allowance (0.075, "about 0.07"), and always brighter than the loupe, never darker (0.047 to 0.062 stops on average). `appleOnlyMapsAreFittedByAnotherRule` keeps the cause measured. User guide: one sentence. |
 | AC17 (R8) | Done | `keepsTheSDRExport`: at 0.9 and 0.5 the HDR file's quantization tables are the SDR export's, byte for byte, and differ between the two qualities (they are also inside the picture compared for AC3). |
 | AC18 (owner, by eye) | Reported done by the owner 2026-11-29 (ISO form only; ruling 17 scopes it) | Steps under **For the owner**. No file in the XMP-only form was checked in any viewer, and none is required (O5). |
-| AC19 (R8) | Done; the XMP-only export through the job passed on CI (run 46308386047, macOS 26.7.2) | Product, both forms (step 4): `GainMapParts.checkPicture` refuses a source whose gain map picture holds anything but its one description (the ISO 21496-1 segment in the ISO form, the XMP packet in the XMP-only form), color profile and coding segments; `GainMapXMP` refuses any other property, namespace or construct, a packet that is not UTF-8 or holds a NUL, an XML declaration naming another encoding, wrapper data other than the standard, and a toolkit name other than `XMP Core <version>` (steps 3 and 4). `GainMapFormTests.refusesEverythingElse`: 59 sources, each refused for its named reason: step 3's 36 (O4's partial ISO data and neither form; Exif, IPTC, JFIF, APP3, a comment, extended XMP, a second packet, an index in the picture; another namespace used or only declared, another property as element or attribute, an attribute with no namespace, text in a number, a pixel format or the picture's type, a repeated property, no headroom, another resource, nesting, a list for a single value, four channels, a comment, document types and entities, a processing instruction, CDATA, cut short, not XML, empty), C9's 15 (six bad wrapper forms, two toolkit names, UTF-16 with and without a byte order mark and a document type, bytes not UTF-8, declarations naming UTF-7 or UTF-16 or holding another attribute, a trailing NUL) and the ISO form's 8 (XMP with only AC19's properties, Exif, IPTC, a comment, JFIF, APP3, an index, a second ISO segment, each beside ISO data). Without step 4's product change 23 of those 23 fail: 17 accepted, 6 refused for another reason (run 2026-11-29, `GainMapXMP.swift` and `GainMapAttachment.swift` from 4b38d70). `acceptsTheGainMapsOwnDescription`: ImageIO's indented form (pinned, 1,156 bytes) and this Mac's live serialization, macOS 26.7.2's packet whitespace-collapsed (C10), the wrapper, a UTF-8 mark or declaration, other whitespace, values as attributes, a three-channel list, no profile segment, no or a spaced toolkit name. Through the job: `gainMapPictureBreakingAC19Fails` (step 4: a purpose-built source with XMP or Exif beside ISO data, or text in an XMP-only toolkit name, fails those photos with `hdrFailed` and writes no file for them; the control is written), and `gainMapPictureHoldsNoMetadata` (every metadata level, a master with GPS, Exif, IPTC and library fields, on this Mac's Core Image file): no IPTC; ISO form: no APP1; XMP-only form: exactly one APP1, the XMP packet, no other APPn or comment but the profile, its properties as ImageIO's own XMP parser reads them within AC19's twelve; none of the master's or library's values in the picture. |
+| AC19 (R8) | Done; the XMP-only export through the job passed on CI (run 46308386047, macOS 26.7.2) | Product, both forms (step 4): `GainMapParts.checkPicture` refuses a source whose gain map picture holds anything but its one description (the ISO 21496-1 segment in the ISO form, the XMP packet in the XMP-only form), color profile and coding segments; `GainMapXMP` refuses any other property, namespace or construct, a packet that is not UTF-8 or holds a NUL, an XML declaration naming another encoding, wrapper data other than the standard, a toolkit name other than `XMP Core <ASCII version>`, any non-ASCII byte but the two byte order mark places, and any character reference (steps 3 to 5); an ISO segment over 256 bytes is refused (step 5). `GainMapFormTests.refusesEverythingElse`: 69 sources, each refused for its named reason: step 5's 10 (L2's byte order marks before names and as the second character, a no-break space, a combining mark, character references, two ISO segments over 256 bytes), and step 3's 36 (O4's partial ISO data and neither form; Exif, IPTC, JFIF, APP3, a comment, extended XMP, a second packet, an index in the picture; another namespace used or only declared, another property as element or attribute, an attribute with no namespace, text in a number, a pixel format or the picture's type, a repeated property, no headroom, another resource, nesting, a list for a single value, four channels, a comment, document types and entities, a processing instruction, CDATA, cut short, not XML, empty), C9's 15 (six bad wrapper forms, two toolkit names, UTF-16 with and without a byte order mark and a document type, bytes not UTF-8, declarations naming UTF-7 or UTF-16 or holding another attribute, a trailing NUL) and the ISO form's 8 (XMP with only AC19's properties, Exif, IPTC, a comment, JFIF, APP3, an index, a second ISO segment, each beside ISO data). Without step 4's product change 23 of those 23 fail: 17 accepted, 6 refused for another reason (run 2026-11-29, `GainMapXMP.swift` and `GainMapAttachment.swift` from 4b38d70). `acceptsTheGainMapsOwnDescription`: ImageIO's indented form (pinned, 1,156 bytes) and this Mac's live serialization, macOS 26.7.2's packet whitespace-collapsed (C10), the wrapper, a UTF-8 mark or declaration, other whitespace, values as attributes, a three-channel list, no profile segment, no or a spaced toolkit name. Through the job: `gainMapPictureBreakingAC19Fails` (step 4: a purpose-built source with XMP or Exif beside ISO data, or text in an XMP-only toolkit name, fails those photos with `hdrFailed` and writes no file for them; the control is written), and `gainMapPictureHoldsNoMetadata` (every metadata level, a master with GPS, Exif, IPTC and library fields, on this Mac's Core Image file): no IPTC; ISO form: no APP1; XMP-only form: exactly one APP1, the XMP packet, no other APPn or comment but the profile, its properties as ImageIO's own XMP parser reads them within AC19's twelve; none of the master's or library's values in the picture. |
 
 The PRD's open question on a healed spot: `spotAreaFollowsTheFix` measures the
 spot's area alone. A Clone spot copied from the × 4 part is brightened 1.999
@@ -744,6 +804,18 @@ in a loop, after `swift build --build-tests`.
   toolchain build `Build complete!` (2026-11-29).
 
 ## Latest results
+
+After step 5 (L2, C11, C12; 2026-11-29, macOS 27.2.1):
+
+| What | Command | Result |
+|---|---|---|
+| Build | `swift build --build-tests` | clean; only the earlier `SmartAlbumTests` and `VirtualCopiesTests` warnings |
+| Full suite | `swift test` | 1719 tests in 234 suites passed, 118 s |
+| HDR suites | `swift test --filter "HDRExport\|GainMap"` | 70 tests in 9 suites passed, 63 s |
+| New cases fail without the change | see step 5 | 11 issues in 2 tests; restored after |
+| Output unchanged | temporary capture test, `cmp` | as step 5 says |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!`, no new warning; `swift test --skip-build` there, `GainMapAttachmentTests\|GainMapFormTests\|headroomOnlyInTheXMPForm`: 9 tests passed |
+| Bundle | `Scripts/build-app.sh` | built and signed (`build/Gus.app`) |
 
 After step 4 (C9, C10, AC19 in the ISO form, O3; 2026-11-29, macOS 27.2.1):
 

@@ -9,11 +9,16 @@ import Foundation
 /// The packet is untrusted (Core Image's output). What is checked, so that
 /// no text from the photo or the library can reach the export through it:
 ///
-/// - It is at most one APP1 segment long and UTF-8 text with no NUL byte (a
-///   leading UTF-8 byte order mark allowed). An XML declaration, if there is
-///   one, names version 1.0 and UTF-8 or no encoding. So the parser reads
-///   the bytes as UTF-8 and nothing else (no UTF-16, UTF-7 or EBCDIC), and
-///   the next check sees what it parses.
+/// - It is at most one APP1 segment long and UTF-8 text with no NUL byte. An
+///   XML declaration, if there is one, names version 1.0 and UTF-8 or no
+///   encoding. So the parser reads the bytes as UTF-8 and nothing else (no
+///   UTF-16, UTF-7 or EBCDIC), and the next checks see what it parses.
+/// - It is ASCII but for a byte order mark (U+FEFF) as its first character
+///   or as the value of the packet wrapper's `begin`, and holds no character
+///   reference (`&#`). `XMLParser` drops a leading U+FEFF from the names it
+///   reports, so one elsewhere could hide an attribute from these checks
+///   (security review L2); and no non-ASCII character, written or referred
+///   to, can ride in whitespace, a name or the toolkit name.
 /// - It holds no markup declaration (`<!`: no document type, entity, comment
 ///   or CDATA section), so no entity is ever expanded or resolved. It is read
 ///   with Foundation's `XMLParser` with external entities off.
@@ -88,6 +93,7 @@ enum GainMapXMP {
         }
         // UTF-16 or UTF-32 without a byte order mark is valid UTF-8 with NULs in it.
         guard !packet.contains(0) else { return .failure(Refusal("XMP packet holds a NUL byte")) }
+        if let refusal = nonASCII(packet) { return .failure(refusal) }
         guard hasPlainDeclaration(text) else {
             return .failure(Refusal("XMP packet has an XML declaration other than version 1.0 in UTF-8"))
         }
@@ -111,6 +117,43 @@ enum GainMapXMP {
             return .failure(Refusal("XMP packet lacks \(missing.map(\.name).sorted().joined(separator: ", "))"))
         }
         return .success(reader.properties)
+    }
+
+    /// The UTF-8 byte order mark (U+FEFF).
+    static let byteOrderMark: [UInt8] = [0xEF, 0xBB, 0xBF]
+
+    /// Why `packet` is refused for a byte above 0x7F or a character
+    /// reference, or nil. A byte order mark is allowed as the first character
+    /// and right after `<?xpacket begin="` (or `'`): a `<` can't be written
+    /// inside a value or text, so those bytes always open the wrapper. The
+    /// reason gives the offset and up to four bytes from it, so one run on a
+    /// release that writes something else says what.
+    static func nonASCII(_ packet: Data) -> Refusal? {
+        let bytes = [UInt8](packet)
+        let wrapper = Array("<?xpacket begin=".utf8)
+        func hex(at offset: Int) -> String {
+            bytes[offset..<min(offset + 4, bytes.count)].map { String(format: "%02x", $0) }.joined(separator: " ")
+        }
+        var at = 0
+        while at < bytes.count {
+            let byte = bytes[at]
+            if byte == UInt8(ascii: "&"), at + 1 < bytes.count, bytes[at + 1] == UInt8(ascii: "#") {
+                return Refusal("XMP packet holds a character reference at offset \(at)")
+            }
+            if byte < 0x80 {
+                at += 1
+                continue
+            }
+            let isMark = bytes[at...].starts(with: byteOrderMark)
+            let opensWrapper = at >= wrapper.count + 1
+                && bytes[(at - wrapper.count - 1)..<(at - 1)].elementsEqual(wrapper)
+                && (bytes[at - 1] == UInt8(ascii: "\"") || bytes[at - 1] == UInt8(ascii: "'"))
+            guard isMark, at == 0 || opensWrapper else {
+                return Refusal("XMP packet holds a non-ASCII byte at offset \(at): \(hex(at: at))")
+            }
+            at += byteOrderMark.count
+        }
+        return nil
     }
 
     /// The packet wrapper's identifier (XMP Part 1, 7.3.2).
@@ -174,13 +217,14 @@ enum GainMapXMP {
     }
 
     /// Whether `name` is a toolkit name as Apple's XMP writes it: `XMP Core`
-    /// and a version of digits and dots (`XMP Core 6.0.0` on macOS 26.7.2
+    /// and a version of ASCII digits and dots (compared by Unicode scalar, so
+    /// a combining mark is no digit) (`XMP Core 6.0.0` on macOS 26.7.2
     /// and 27.2.1), at most 32 characters.
     static func isToolkitName(_ name: String) -> Bool {
         let words = name.split(whereSeparator: \.isWhitespace)
         guard name.count <= 32, words.count == 3, words[0] == "XMP", words[1] == "Core" else { return false }
         let version = words[2]
-        return version.allSatisfy { $0 == "." || ("0"..."9").contains($0) }
+        return version.unicodeScalars.allSatisfy { $0 == "." || ("0"..."9").contains($0) }
             && version.first != "." && version.last != "." && !version.contains("..")
     }
 

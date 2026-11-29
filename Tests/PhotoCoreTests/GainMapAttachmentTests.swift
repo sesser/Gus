@@ -523,6 +523,33 @@ struct GainMapFormTests {
             Refused(name: "a declaration with another attribute",
                     source: try packetSource(#"<?xml version="1.0" note="Pat Doe"?>"# + macOS26CollapsedPacket)),
             Refused(name: "a trailing NUL", source: try packetSource(macOS26CollapsedPacket + "\u{0}")),
+            // Security review L2: XMLParser drops a leading U+FEFF from a name, so its twin hides real text.
+            Refused(name: "a byte order mark before a property attribute",
+                    source: try packetSource(packet(replacing: gainMapMax, with: "").replacingOccurrences(
+                        of: description, with: description + "\u{FEFF}HDRToneMap:GainMapMax=\"1.5\" "
+                            + #"HDRToneMap:GainMapMax="Pat Doe, 12 Shore Rd, Probetown" "#))),
+            Refused(name: "a byte order mark before the toolkit name",
+                    source: try packetSource(packet(replacing: toolkit, with: "\u{FEFF}" + toolkit + #" x:xmptk="Pat Doe""#))),
+            Refused(name: "a byte order mark before rdf:about",
+                    source: try packetSource(packet(replacing: #"rdf:about="""#,
+                                                    with: "\u{FEFF}rdf:about=\"\" " + #"rdf:about="file:///Shore.jpg""#))),
+            Refused(name: "a byte order mark as the second character", source: try packetSource(" \u{FEFF}" + macOS26CollapsedPacket)),
+            Refused(name: "a no-break space between elements",
+                    source: try packetSource(packet(replacing: "> <rdf:RDF", with: ">\u{00A0}<rdf:RDF"))),
+            Refused(name: "a combining mark in the toolkit version",
+                    source: try packetSource(packet(replacing: toolkit, with: "x:xmptk=\"XMP Core 6\u{301}.0.0\""))),
+            // Code review C12 through a reference, and the whitespace channel.
+            Refused(name: "a character reference in the toolkit version",
+                    source: try packetSource(packet(replacing: toolkit, with: #"x:xmptk="XMP Core 6&#x301;.0.0""#))),
+            Refused(name: "a character reference between elements",
+                    source: try packetSource(packet(replacing: "> <rdf:RDF", with: ">&#xA0;<rdf:RDF"))),
+            // Code review C11: the ISO segment is bounded like the marker.
+            Refused(name: "an ISO segment longer than its parameters take",
+                    source: try isoSource([segment(0xE2, GainMapAttachment.isoIdentifier + Data(count: 60)
+                                                   + Data("Pat Doe Probetown".utf8) + Data(count: 60_000)), profile])),
+            Refused(name: "an ISO segment one byte over the limit",
+                    source: try isoSource([segment(0xE2, GainMapAttachment.isoIdentifier
+                                                   + Data(count: GainMapAttachment.isoMetadataLimit - 4 - GainMapAttachment.isoIdentifier.count + 1))])),
             // AC19 in the ISO 21496-1 form (product manager's ruling of 2026-11-29): beside the ISO
             // metadata, only the color profile and what codes the pixels.
             Refused(name: "XMP with only the gain map's own properties beside ISO data",
@@ -593,6 +620,16 @@ struct GainMapFormTests {
         "a declaration naming UTF-16": "XML declaration other than version 1.0 in UTF-8",
         "a declaration with another attribute": "XML declaration other than version 1.0 in UTF-8",
         "a trailing NUL": "packet holds a NUL byte",
+        "a byte order mark before a property attribute": "non-ASCII byte at offset 158: ef bb bf 48",
+        "a byte order mark before the toolkit name": "non-ASCII byte at offset 36: ef bb bf 78",
+        "a byte order mark before rdf:about": "non-ASCII byte at offset 145: ef bb bf 72",
+        "a byte order mark as the second character": "non-ASCII byte at offset 1: ef bb bf 3c",
+        "a no-break space between elements": "non-ASCII byte at offset 61: c2 a0 3c 72",
+        "a combining mark in the toolkit version": "non-ASCII byte at offset 55: cc 81 2e 30",
+        "a character reference in the toolkit version": "character reference at offset 55",
+        "a character reference between elements": "character reference at offset 61",
+        "an ISO segment longer than its parameters take": "ISO 21496-1 segment is 60109 bytes, longer than its parameters take",
+        "an ISO segment one byte over the limit": "ISO 21496-1 segment is 257 bytes",
         "XMP with only the gain map's own properties beside ISO data":
             "other than its ISO 21496-1 metadata: APP1 'http://ns.adobe.com/xap/1.0/'",
         "Exif beside ISO data": "other than its ISO 21496-1 metadata: APP1 'Exif'",
@@ -643,6 +680,7 @@ struct GainMapFormTests {
             "\r\n\t" + Self.macOS26CollapsedPacket.replacingOccurrences(of: "> <", with: ">\r\n\t<") + "\n\n",
             Self.packet(replacing: #"x:xmptk="XMP Core 6.0.0""#, with: ""),
             Self.packet(replacing: #"x:xmptk="XMP Core 6.0.0""#, with: #"x:xmptk="XMP  Core 6.1""#),
+            "\u{FEFF}<?xpacket begin='\u{FEFF}' id='W5M0MpCehiHzreSzNTczkc9d'?>" + Self.macOS27IndentedPacket + "<?xpacket end='w'?>",
             Self.packet(replacing: gainMapMax, with: "").replacingOccurrences(
                 of: #"rdf:about="" "#, with: #"rdf:about="" HDRToneMap:GainMapMax="1.5" "#),
             Self.packet(replacing: gainMapMax, with: "<HDRToneMap:GainMapMax> <rdf:Seq> <rdf:li>1.0</rdf:li> <rdf:li>0.9</rdf:li> <rdf:li>1e0</rdf:li> </rdf:Seq> </HDRToneMap:GainMapMax>"),
@@ -652,6 +690,16 @@ struct GainMapFormTests {
             let source = try Self.source(primary: base, marker: nil, gainMap: Self.gainMap([Self.xmp(packet)], pixels: pixels))
             #expect(throws: Never.self, "\(packet)") { _ = try GainMapAttachment.attach(base: base, from: source) }
         }
+        // C11's bound is inclusive: an ISO segment of exactly `isoMetadataLimit` bytes is the ISO form.
+        let longest = Self.segment(0xE2, GainMapAttachment.isoIdentifier
+                                   + Data(count: GainMapAttachment.isoMetadataLimit - 4 - GainMapAttachment.isoIdentifier.count))
+        #expect(longest.count == GainMapAttachment.isoMetadataLimit)
+        let isoSource = try Self.source(primary: base, marker: Self.isoMarker, gainMap: Self.gainMap([longest, Self.profile], pixels: pixels))
+        #expect(throws: Never.self) { _ = try GainMapAttachment.attach(base: base, from: isoSource) }
+        // C12: the toolkit version's digits are ASCII digits, compared by scalar.
+        #expect(GainMapXMP.isToolkitName("XMP Core 6.0.0"))
+        #expect(!GainMapXMP.isToolkitName("XMP Core 6\u{301}.0.0"))
+        #expect(!GainMapXMP.isToolkitName("XMP Core \u{0666}.0"))
         let values = try GainMapXMP.read(Data(Self.packet(replacing: gainMapMax, with: "<HDRToneMap:GainMapMax><rdf:Seq><rdf:li>1</rdf:li><rdf:li>2</rdf:li></rdf:Seq></HDRToneMap:GainMapMax>").utf8)).get()
         #expect(values[GainMapXMP.Property(namespace: GainMapXMP.gainMapNamespace, name: "GainMapMax")] == "1,2")
         #expect(values.count == 12)
