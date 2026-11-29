@@ -15,12 +15,17 @@ import Foundation
 /// ruling 17):
 ///
 /// - **ISO 21496-1** (macOS 27.2.1): a version marker in the primary picture
-///   and ISO metadata in the gain map picture. Both are carried over.
+///   and ISO metadata in the gain map picture. Both are carried over. The
+///   picture may hold only that one ISO metadata segment, its color profile
+///   and what codes its pixels (AC19: no XMP, Exif, IPTC or anything else).
 /// - **XMP only** (macOS 26.7.2): no ISO data at all, and the gain map
 ///   picture describes itself in XMP gain-map metadata. The index and the
 ///   picture are carried over and no marker is added. The picture may hold
 ///   only its XMP description (`GainMapXMP`, AC19), its color profile and
-///   what codes its pixels; anything else refuses the source.
+///   what codes its pixels.
+///
+/// In both forms anything else in the gain map picture refuses the source,
+/// so the export fails rather than carry it (R8, R11).
 ///
 /// Part of the ISO data without the rest, or neither ISO nor valid XMP,
 /// refuses the source (PRD O4). The two inputs are read as untrusted: every
@@ -174,11 +179,12 @@ struct GainMapParts {
             else { throw Failure.malformedSource("no ISO 21496-1 version marker") }
             // The gain map picture carries its own ISO 21496-1 metadata.
             guard mapISO else { throw Failure.malformedSource("gain map picture has no ISO 21496-1 metadata") }
+            try Self.checkPicture(picture, mapSegments, form: .iso)
             versionMarker = Data(data[marker.range])
             form = .iso
         } else {
             // No ISO data at all: the picture's XMP must describe the gain map, and nothing else is in it.
-            try Self.checkXMPPicture(picture, mapSegments)
+            try Self.checkPicture(picture, mapSegments, form: .xmp)
             versionMarker = Data()
             form = .xmp
         }
@@ -188,15 +194,17 @@ struct GainMapParts {
         entriesOffset = entries
     }
 
-    /// AC19 in the XMP form: the gain map picture holds exactly one XMP
-    /// packet, which describes the gain map and nothing else
-    /// (`GainMapXMP`), its color profile, and the segments that code its
-    /// pixels. Any other segment (Exif, IPTC, another APPn, a comment,
-    /// extended XMP) refuses it, so nothing about the photo can reach the
-    /// export through it.
-    private static func checkXMPPicture(_ picture: Data, _ segments: JPEGSegments) throws {
+    /// AC19, R8: the gain map picture holds exactly one description of the
+    /// gain map, of the file's form (the ISO 21496-1 metadata segment, or an
+    /// XMP packet that describes the gain map and nothing else: `GainMapXMP`),
+    /// its color profile, and the segments that code its pixels. Any other
+    /// segment (XMP beside ISO data, Exif, IPTC, JFIF, another APPn, a
+    /// comment, extended XMP, an index) refuses it, so nothing about the
+    /// photo can reach the export through it.
+    private static func checkPicture(_ picture: Data, _ segments: JPEGSegments, form: GainMapAttachment.Form) throws {
         typealias Failure = GainMapAttachment.Failure
-        var packets = 0
+        let description = form == .iso ? "its ISO 21496-1 metadata" : "its description"
+        var descriptions = 0
         for segment in segments.segments {
             switch segment.marker {
             // Frame headers (SOFn), Huffman and arithmetic coding tables, quantization tables, restart interval.
@@ -204,19 +212,25 @@ struct GainMapParts {
                 continue
             case 0xE2 where segment.isAPP2(starting: GainMapAttachment.iccIdentifier, in: picture):
                 continue
-            case 0xE1 where segment.starts(with: GainMapXMP.identifier, in: picture):
-                packets += 1
-                guard packets == 1 else { throw Failure.malformedSource("gain map picture holds more than one XMP packet") }
+            case 0xE2 where form == .iso && segment.isAPP2(starting: GainMapAttachment.isoIdentifier, in: picture):
+                descriptions += 1
+                guard descriptions == 1 else {
+                    throw Failure.malformedSource("gain map picture holds more than one ISO 21496-1 segment")
+                }
+            case 0xE1 where form == .xmp && segment.starts(with: GainMapXMP.identifier, in: picture):
+                descriptions += 1
+                guard descriptions == 1 else { throw Failure.malformedSource("gain map picture holds more than one XMP packet") }
                 let packet = picture[picture.startIndex + segment.payload.lowerBound + GainMapXMP.identifier.count
                                      ..< picture.startIndex + segment.payload.upperBound]
                 if case .failure(let refusal) = GainMapXMP.read(Data(packet)) {
                     throw Failure.malformedSource("gain map picture: \(refusal.reason)")
                 }
             default:
-                throw Failure.malformedSource("gain map picture holds a segment other than its description: \(segment.name(in: picture))")
+                throw Failure.malformedSource("gain map picture holds a segment other than \(description): \(segment.name(in: picture))")
             }
         }
-        guard packets == 1 else {
+        // The ISO form found its metadata before coming here.
+        guard descriptions == 1 else {
             throw Failure.malformedSource("neither ISO 21496-1 data nor XMP gain-map metadata")
         }
     }

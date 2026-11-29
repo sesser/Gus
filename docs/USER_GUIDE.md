@@ -1220,7 +1220,10 @@ from its RAW; videos are not exported. A sheet on the library window sets:
   The gain map is described the way macOS writes it on your Mac. On releases
   where macOS writes no ISO 21496-1 gain map (seen on macOS 26.7.2), the file
   describes it in XMP only, and apps outside Apple's may show such an export in
-  SDR; this is untested.
+  SDR; this is untested. Either way the gain map carries nothing about the
+  photo: if macOS ever writes anything else with it (information about the
+  photo, say), the export doesn't pass that on, and the photo fails as an HDR
+  photo that can't be written (below).
   An HDR file holds the same metadata as the SDR export, but Apple's apps and
   macOS may not show or report all of it, depending on the photo. What may be
   missing came from the original's IPTC fields: the place names (city,
@@ -1266,8 +1269,9 @@ in the background, with progress and Stop in the toolbar's Activity item. When i
 ends, Activity reports the result; there is no alert. If any photos could not
 be exported (an offline volume, for instance), the report is a warning that
 lists up to ten of them with the reason for each. A photo that should be
-written in HDR and can't be (its HDR version couldn't be made, or its original
-no longer has a usable gain map) is never written in SDR instead: it is listed
+written in HDR and can't be (its HDR version couldn't be made, macOS wrote its
+gain map with something the export doesn't carry, or its original no longer has
+a usable gain map) is never written in SDR instead: it is listed
 as failed, no file is written for it (a file you chose to replace is left as it
 was), and the report ends by saying that turning off **Include HDR** exports it
 in SDR. Photos skipped because you

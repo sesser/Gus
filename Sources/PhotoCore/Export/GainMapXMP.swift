@@ -4,16 +4,29 @@ import Foundation
 /// has no ISO 21496-1 data (issue #286, ruling 17: macOS 26.7.2's Core Image
 /// writes only this). AC19 limits it to what describes the gain map itself:
 /// the nine `http://ns.adobe.com/hdr-gain-map/1.0/` parameters and Apple's
-/// three `http://ns.apple.com/pixeldatainfo/1.0/` tags. Anything else, a
-/// property, a namespace, a comment, a document type or entity, fails, so
-/// nothing from the photo or the library can reach the export through it.
+/// three `http://ns.apple.com/pixeldatainfo/1.0/` tags.
 ///
-/// The packet is untrusted (Core Image's output): it is at most one APP1
-/// segment long, refused outright if it holds a markup declaration (`<!`:
-/// no document type, entity, comment or CDATA section, so no entity is ever
-/// expanded or resolved), and read with Foundation's `XMLParser` with
-/// external entities off. Values are checked by form (numbers, a Boolean, a
-/// URN), so they can carry no text.
+/// The packet is untrusted (Core Image's output). What is checked, so that
+/// no text from the photo or the library can reach the export through it:
+///
+/// - It is at most one APP1 segment long and UTF-8 text with no NUL byte (a
+///   leading UTF-8 byte order mark allowed). An XML declaration, if there is
+///   one, names version 1.0 and UTF-8 or no encoding. So the parser reads
+///   the bytes as UTF-8 and nothing else (no UTF-16, UTF-7 or EBCDIC), and
+///   the next check sees what it parses.
+/// - It holds no markup declaration (`<!`: no document type, entity, comment
+///   or CDATA section), so no entity is ever expanded or resolved. It is read
+///   with Foundation's `XMLParser` with external entities off.
+/// - Processing instructions: only the packet wrapper, outside the XMP, each
+///   once, with the standard data and nothing else (`begin` empty or a byte
+///   order mark and `id="W5M0MpCehiHzreSzNTczkc9d"`; `end="w"` or `end="r"`).
+/// - Elements and attributes: `x:xmpmeta` (with at most the toolkit name
+///   `x:xmptk`, which must read `XMP Core` and a version of digits and
+///   dots), `rdf:RDF`, `rdf:Description` with an empty `rdf:about`, and
+///   AC19's properties, each once, as elements or attributes; only four
+///   namespaces may be declared.
+/// - Values by form (numbers, a Boolean, a pixel format code, a URN), so
+///   they can carry no text; between elements there may only be whitespace.
 enum GainMapXMP {
     /// The payload that starts an XMP APP1 segment.
     static let identifier = Data("http://ns.adobe.com/xap/1.0/\u{0}".utf8)
@@ -69,6 +82,15 @@ enum GainMapXMP {
     static func read(_ packet: Data) -> Result<[Property: String], Refusal> {
         guard !packet.isEmpty else { return .failure(Refusal("XMP packet is empty")) }
         guard packet.count <= limit else { return .failure(Refusal("XMP packet is longer than a segment")) }
+        // UTF-8 only, so the byte search below sees what the parser reads.
+        guard let text = String(validating: packet, as: UTF8.self) else {
+            return .failure(Refusal("XMP packet is not UTF-8"))
+        }
+        // UTF-16 or UTF-32 without a byte order mark is valid UTF-8 with NULs in it.
+        guard !packet.contains(0) else { return .failure(Refusal("XMP packet holds a NUL byte")) }
+        guard hasPlainDeclaration(text) else {
+            return .failure(Refusal("XMP packet has an XML declaration other than version 1.0 in UTF-8"))
+        }
         guard packet.range(of: Data("<!".utf8)) == nil else {
             return .failure(Refusal("XMP packet holds a markup declaration"))
         }
@@ -89,6 +111,77 @@ enum GainMapXMP {
             return .failure(Refusal("XMP packet lacks \(missing.map(\.name).sorted().joined(separator: ", "))"))
         }
         return .success(reader.properties)
+    }
+
+    /// The packet wrapper's identifier (XMP Part 1, 7.3.2).
+    static let packetID = "W5M0MpCehiHzreSzNTczkc9d"
+
+    /// Whether `text` has no XML declaration, or one naming version 1.0 and
+    /// at most the encoding UTF-8 and `standalone`. Another encoding would
+    /// make the parser read the bytes as something other than UTF-8.
+    static func hasPlainDeclaration(_ text: String) -> Bool {
+        var text = Substring(text)
+        if text.hasPrefix("\u{FEFF}") { text = text.dropFirst() }
+        guard text.hasPrefix("<?xml"), let after = text.dropFirst(5).first, after.isWhitespace else {
+            // `<?xml-…` is a processing instruction, which the parse refuses.
+            return true
+        }
+        guard let end = text.range(of: "?>"),
+              let pairs = pseudoAttributes(text[text.index(text.startIndex, offsetBy: 5)..<end.lowerBound])
+        else { return false }
+        var rest = pairs[...]
+        guard rest.first?.name == "version", rest.removeFirst().value == "1.0" else { return false }
+        if rest.first?.name == "encoding" {
+            guard rest.removeFirst().value.lowercased() == "utf-8" else { return false }
+        }
+        if rest.first?.name == "standalone" {
+            guard ["yes", "no"].contains(rest.removeFirst().value) else { return false }
+        }
+        return rest.isEmpty
+    }
+
+    /// The `name="value"` (or `name='value'`) pairs of a processing
+    /// instruction's data, in order, separated by whitespace; nil when the
+    /// data is anything else.
+    static func pseudoAttributes(_ data: Substring) -> [(name: String, value: String)]? {
+        var rest = data
+        var pairs: [(name: String, value: String)] = []
+        while true {
+            rest = rest.drop(while: \.isWhitespace)
+            guard !rest.isEmpty else { return pairs }
+            let name = rest.prefix { $0.isASCII && $0.isLetter }
+            guard !name.isEmpty else { return nil }
+            rest = rest.dropFirst(name.count).drop(while: \.isWhitespace)
+            guard rest.first == "=" else { return nil }
+            rest = rest.dropFirst().drop(while: \.isWhitespace)
+            guard let quote = rest.first, quote == "\"" || quote == "'" else { return nil }
+            rest = rest.dropFirst()
+            guard let close = rest.firstIndex(of: quote) else { return nil }
+            pairs.append((String(name), String(rest[..<close])))
+            rest = rest[rest.index(after: close)...]
+            guard rest.first.map(\.isWhitespace) ?? true else { return nil }
+        }
+    }
+
+    /// Whether `data` is the packet wrapper's standard begin (`opening`) or end.
+    static func isPacketWrapper(_ data: String, opening: Bool) -> Bool {
+        guard let pairs = pseudoAttributes(Substring(data)) else { return false }
+        if opening {
+            return pairs.count == 2 && pairs[0].name == "begin" && ["", "\u{FEFF}"].contains(pairs[0].value)
+                && pairs[1].name == "id" && pairs[1].value == packetID
+        }
+        return pairs.count == 1 && pairs[0].name == "end" && ["w", "r"].contains(pairs[0].value)
+    }
+
+    /// Whether `name` is a toolkit name as Apple's XMP writes it: `XMP Core`
+    /// and a version of digits and dots (`XMP Core 6.0.0` on macOS 26.7.2
+    /// and 27.2.1), at most 32 characters.
+    static func isToolkitName(_ name: String) -> Bool {
+        let words = name.split(whereSeparator: \.isWhitespace)
+        guard name.count <= 32, words.count == 3, words[0] == "XMP", words[1] == "Core" else { return false }
+        let version = words[2]
+        return version.allSatisfy { $0 == "." || ("0"..."9").contains($0) }
+            && version.first != "." && version.last != "." && !version.contains("..")
     }
 
     struct Refusal: Error, Equatable {
@@ -128,6 +221,10 @@ enum GainMapXMP {
         var sawRDF = false
         var properties: [Property: String] = [:]
         var refusal: Refusal?
+        /// Whether an element has started, and the packet wrapper's begin and end seen.
+        private var sawElement = false
+        private var sawBegin = false
+        private var sawEnd = false
         /// Prefixes in scope, innermost last.
         private var prefixes: [String: [String]] = [:]
         private var text = ""
@@ -167,6 +264,7 @@ enum GainMapXMP {
         func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
                     qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
             guard refusal == nil else { return }
+            sawElement = true
             let element = Property(namespace: namespaceURI ?? "", name: elementName)
             guard text.allSatisfy(\.isWhitespace) else { return refuse(parser, "XMP has text outside a value") }
             text = ""
@@ -179,9 +277,10 @@ enum GainMapXMP {
             case nil:
                 if element == Property(namespace: metaNamespace, name: "xmpmeta") {
                     for (name, value) in attributeDict {
-                        guard resolve(name) == Property(namespace: metaNamespace, name: "xmptk"), value.count <= 64 else {
+                        guard resolve(name) == Property(namespace: metaNamespace, name: "xmptk") else {
                             return refuse(parser, "XMP wrapper has attribute \(name)")
                         }
+                        guard isToolkitName(value) else { return refuse(parser, "XMP toolkit name is not Apple's form") }
                     }
                     stack.append(.xmpmeta)
                 } else if element == Property(namespace: rdfNamespace, name: "RDF"), !sawRDF {
@@ -270,6 +369,12 @@ enum GainMapXMP {
         func parser(_ parser: XMLParser, foundProcessingInstructionWithTarget target: String, data: String?) {
             // The packet wrapper (`<?xpacket begin…?>`, `<?xpacket end…?>`), outside the XMP only.
             guard target == "xpacket", stack.isEmpty else { return refuse(parser, "XMP holds a processing instruction") }
+            // The begin before the XMP, the end after it, each once, with the standard data only.
+            let opening = !sawElement
+            guard opening ? !sawBegin : !sawEnd, isPacketWrapper(data ?? "", opening: opening) else {
+                return refuse(parser, "XMP packet wrapper holds something other than its standard data")
+            }
+            if opening { sawBegin = true } else { sawEnd = true }
         }
 
         func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {

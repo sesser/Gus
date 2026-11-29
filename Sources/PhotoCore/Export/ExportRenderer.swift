@@ -28,6 +28,10 @@ public struct ExportRenderer: Sendable {
     public enum HDRFault: Sendable, Equatable {
         case hdrFailed
         case noUsableGainMap
+        /// The gain map is attached from this file instead of the one Core
+        /// Image writes (tests only: AC19's refusal of a source built for the
+        /// purpose, whatever the Mac running them writes).
+        case gainMapSource(Data)
     }
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "export")
@@ -107,7 +111,7 @@ public struct ExportRenderer: Sendable {
     /// decoder did with a machine learning request.
     ///
     /// `hdr` (issue #286): the photo is written as one JPEG with the base and
-    /// an ISO 21496-1 gain map (R2): the SDR export's file, unchanged, with
+    /// a gain map in the form macOS writes (R2): the SDR export's file, unchanged, with
     /// the gain map attached (`GainMapAttachment`). Only for a JPEG in sRGB
     /// or Display P3 on macOS 26 or later (`HDRExportRule`); the caller
     /// decides. Throws `noUsableGainMap` or `hdrFailed` rather than write SDR
@@ -127,11 +131,15 @@ public struct ExportRenderer: Sendable {
         else { throw Failure.renderFailed }
         var gainMapSource: Data?
         if let gainMap {
-            guard hdrFault == nil, let picture = pictures.hdr,
-                  let data = Self.gainMapSource(base: pictures.base, hdr: picture, headroom: gainMap.headroom,
-                                                colorSpace: settings.colorSpace.cgColorSpace, engine: generator.engine)
-            else { throw Failure.hdrFailed }
-            gainMapSource = data
+            if case .gainMapSource(let data) = hdrFault {
+                gainMapSource = data
+            } else {
+                guard hdrFault == nil, let picture = pictures.hdr,
+                      let data = Self.gainMapSource(base: pictures.base, hdr: picture, headroom: gainMap.headroom,
+                                                    colorSpace: settings.colorSpace.cgColorSpace, engine: generator.engine)
+                else { throw Failure.hdrFailed }
+                gainMapSource = data
+            }
         }
         let sourceProperties = CGImageSourceCreateWithURL(source as CFURL, nil)
             .flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] } ?? [:]

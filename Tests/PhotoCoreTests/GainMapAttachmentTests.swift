@@ -213,20 +213,58 @@ struct GainMapFormTests {
     }()
 
     /// The XMP packet macOS 26.7.2's Core Image wrote in the gain map
-    /// picture of `GainMapAttachmentTests.inputs()` (CI run 46304172577),
-    /// verbatim.
-    static let macOS26Packet = """
+    /// picture of `GainMapAttachmentTests.inputs()`, as CI run 46304172577
+    /// printed it: whitespace collapsed (each run of spaces and line breaks
+    /// printed as one space, the ends trimmed), 1,005 bytes. Not verbatim: the
+    /// real packet is 1,158 bytes (its APP1 segment's length, 1,189, less
+    /// the length bytes and the identifier). The real bytes were read by
+    /// `GainMapXMP` first in CI run 46308386047 (macOS 26.7.2), which
+    /// accepted them; their exact whitespace is not known here.
+    static let macOS26CollapsedPacket = """
         <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core 6.0.0"> <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"> <rdf:Description rdf:about="" xmlns:apdi="http://ns.apple.com/pixeldatainfo/1.0/" xmlns:HDRToneMap="http://ns.adobe.com/hdr-gain-map/1.0/"> <apdi:NativeFormat>1278226488</apdi:NativeFormat> <apdi:AuxiliaryImageType>urn:com:apple:photo:2020:aux:hdrgainmap</apdi:AuxiliaryImageType> <apdi:StoredFormat>1278226488</apdi:StoredFormat> <HDRToneMap:GainMapMax>0.999300</HDRToneMap:GainMapMax> <HDRToneMap:Version>1</HDRToneMap:Version> <HDRToneMap:OffsetHDR>0.000010</HDRToneMap:OffsetHDR> <HDRToneMap:Gamma>1.000000</HDRToneMap:Gamma> <HDRToneMap:OffsetSDR>0.000010</HDRToneMap:OffsetSDR> <HDRToneMap:BaseRenditionIsHDR>0</HDRToneMap:BaseRenditionIsHDR> <HDRToneMap:BaseHeadroom>0.000000</HDRToneMap:BaseHeadroom> <HDRToneMap:AlternateHeadroom>1.000000</HDRToneMap:AlternateHeadroom> <HDRToneMap:GainMapMin>0.987970</HDRToneMap:GainMapMin> </rdf:Description> </rdf:RDF> </x:xmpmeta>
         """
 
+    /// The same twelve properties as ImageIO serializes them on macOS
+    /// 27.2.1 (`CGImageMetadataCreateXMPData` of `macOS26CollapsedPacket`,
+    /// and the gain map picture of an Apple gain map ImageIO writes there):
+    /// indented over several lines, ending with a line break, 1,156 bytes,
+    /// byte for byte.
+    static let macOS27IndentedPacket = """
+        <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core 6.0.0">
+           <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about=""
+                    xmlns:apdi="http://ns.apple.com/pixeldatainfo/1.0/"
+                    xmlns:HDRToneMap="http://ns.adobe.com/hdr-gain-map/1.0/">
+                 <apdi:NativeFormat>1278226488</apdi:NativeFormat>
+                 <apdi:AuxiliaryImageType>urn:com:apple:photo:2020:aux:hdrgainmap</apdi:AuxiliaryImageType>
+                 <apdi:StoredFormat>1278226488</apdi:StoredFormat>
+                 <HDRToneMap:GainMapMax>0.999300</HDRToneMap:GainMapMax>
+                 <HDRToneMap:Version>1</HDRToneMap:Version>
+                 <HDRToneMap:OffsetHDR>0.000010</HDRToneMap:OffsetHDR>
+                 <HDRToneMap:Gamma>1.000000</HDRToneMap:Gamma>
+                 <HDRToneMap:OffsetSDR>0.000010</HDRToneMap:OffsetSDR>
+                 <HDRToneMap:BaseRenditionIsHDR>0</HDRToneMap:BaseRenditionIsHDR>
+                 <HDRToneMap:BaseHeadroom>0.000000</HDRToneMap:BaseHeadroom>
+                 <HDRToneMap:AlternateHeadroom>1.000000</HDRToneMap:AlternateHeadroom>
+                 <HDRToneMap:GainMapMin>0.987970</HDRToneMap:GainMapMin>
+              </rdf:Description>
+           </rdf:RDF>
+        </x:xmpmeta>
+
+        """
+
     static func xmp(_ packet: String) -> Data {
-        segment(0xE1, GainMapXMP.identifier + Data(packet.utf8))
+        xmp(bytes: Data(packet.utf8))
     }
 
-    /// `macOS26Packet` with `old` replaced by `new` (which must be there).
+    static func xmp(bytes packet: Data) -> Data {
+        segment(0xE1, GainMapXMP.identifier + packet)
+    }
+
+    /// `macOS26CollapsedPacket` with `old` replaced by `new` (which must be there).
     static func packet(replacing old: String, with new: String) -> String {
-        precondition(macOS26Packet.contains(old), old)
-        return macOS26Packet.replacingOccurrences(of: old, with: new)
+        precondition(macOS26CollapsedPacket.contains(old), old)
+        return macOS26CollapsedPacket.replacingOccurrences(of: old, with: new)
     }
 
     /// A JPEG's segments up to its scan with every APPn and comment left out.
@@ -314,7 +352,7 @@ struct GainMapFormTests {
         let pixels = try pixels ?? grayPicture()
         switch form {
         case .iso: return try source(primary: base(), marker: isoMarker, gainMap: gainMap([isoMetadata, profile], pixels: pixels))
-        case .xmp: return try source(primary: base(), marker: nil, gainMap: gainMap([xmp(macOS26Packet), profile], pixels: pixels))
+        case .xmp: return try source(primary: base(), marker: nil, gainMap: gainMap([xmp(macOS26CollapsedPacket), profile], pixels: pixels))
         }
     }
 
@@ -348,7 +386,7 @@ struct GainMapFormTests {
         #expect(isoInPrimary == (form == .iso) && isoInMap == (form == .iso))
         // AC19's test reads the XMP-only form's packet with ImageIO: macOS 26.7.2's packet passes it.
         if form == .xmp {
-            let found = try #require(HDRExportJobTests.xmpProperties(Data(Self.macOS26Packet.utf8)))
+            let found = try #require(HDRExportJobTests.xmpProperties(Data(Self.macOS26CollapsedPacket.utf8)))
             #expect(found.count == 12 && Set(found) == HDRExportJobTests.gainMapXMPProperties, "\(found)")
         }
     }
@@ -377,36 +415,44 @@ struct GainMapFormTests {
             try source(primary: base, marker: nil, gainMap: gainMap(segments, pixels: pixels))
         }
         func packetSource(_ packet: String) throws -> Data { try xmpSource([xmp(packet), profile]) }
+        func bytesSource(_ packet: Data) throws -> Data { try xmpSource([xmp(bytes: packet), profile]) }
+        func isoSource(_ segments: [Data]) throws -> Data {
+            try source(primary: base, marker: isoMarker, gainMap: gainMap(segments, pixels: pixels))
+        }
+        let begin = "<?xpacket begin=\"\u{FEFF}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
+        let end = "<?xpacket end=\"w\"?>"
+        let toolkit = #"x:xmptk="XMP Core 6.0.0""#
+        let probeDTD = #"<!DOCTYPE x:xmpmeta SYSTEM "http://127.0.0.1:9/x.dtd">"#
         let gainMapMax = "<HDRToneMap:GainMapMax>0.999300</HDRToneMap:GainMapMax>"
         let description = #"<rdf:Description rdf:about="" "#
         let exif = segment(0xE1, Data("Exif\u{0}\u{0}".utf8) + Data("MM\u{0}*\u{0}\u{0}\u{0}\u{8}\u{0}\u{0}".utf8))
         return [
             // O4: part of the ISO data, or neither ISO nor XMP.
             Refused(name: "the version marker without ISO metadata",
-                    source: try source(primary: base, marker: isoMarker, gainMap: gainMap([xmp(macOS26Packet), profile], pixels: pixels))),
+                    source: try source(primary: base, marker: isoMarker, gainMap: gainMap([xmp(macOS26CollapsedPacket), profile], pixels: pixels))),
             Refused(name: "ISO metadata without the version marker",
                     source: try source(primary: base, marker: nil, gainMap: gainMap([isoMetadata, profile], pixels: pixels))),
             Refused(name: "ISO metadata without the marker, beside XMP",
-                    source: try source(primary: base, marker: nil, gainMap: gainMap([xmp(macOS26Packet), isoMetadata], pixels: pixels))),
+                    source: try source(primary: base, marker: nil, gainMap: gainMap([xmp(macOS26CollapsedPacket), isoMetadata], pixels: pixels))),
             Refused(name: "a version marker too long to be one",
                     source: try source(primary: base, marker: segment(0xE2, GainMapAttachment.isoIdentifier + Data(count: 300)),
                                        gainMap: gainMap([isoMetadata], pixels: pixels))),
             Refused(name: "neither ISO nor XMP", source: try xmpSource([profile])),
             Refused(name: "no segment at all in the gain map picture", source: try xmpSource([])),
             // AC19: another segment in the gain map picture.
-            Refused(name: "Exif beside the XMP", source: try xmpSource([xmp(macOS26Packet), exif])),
+            Refused(name: "Exif beside the XMP", source: try xmpSource([xmp(macOS26CollapsedPacket), exif])),
             Refused(name: "IPTC (APP13) beside the XMP",
-                    source: try xmpSource([xmp(macOS26Packet), segment(0xED, Data("Photoshop 3.0\u{0}8BIM".utf8))])),
-            Refused(name: "a comment beside the XMP", source: try xmpSource([xmp(macOS26Packet), segment(0xFE, Data("Pat Doe".utf8))])),
+                    source: try xmpSource([xmp(macOS26CollapsedPacket), segment(0xED, Data("Photoshop 3.0\u{0}8BIM".utf8))])),
+            Refused(name: "a comment beside the XMP", source: try xmpSource([xmp(macOS26CollapsedPacket), segment(0xFE, Data("Pat Doe".utf8))])),
             Refused(name: "JFIF beside the XMP",
-                    source: try xmpSource([segment(0xE0, Data("JFIF\u{0}\u{1}\u{1}\u{0}\u{0}\u{1}\u{0}\u{1}\u{0}\u{0}".utf8)), xmp(macOS26Packet)])),
-            Refused(name: "an APP3 beside the XMP", source: try xmpSource([xmp(macOS26Packet), segment(0xE3, Data("Meta".utf8))])),
+                    source: try xmpSource([segment(0xE0, Data("JFIF\u{0}\u{1}\u{1}\u{0}\u{0}\u{1}\u{0}\u{1}\u{0}\u{0}".utf8)), xmp(macOS26CollapsedPacket)])),
+            Refused(name: "an APP3 beside the XMP", source: try xmpSource([xmp(macOS26CollapsedPacket), segment(0xE3, Data("Meta".utf8))])),
             Refused(name: "extended XMP beside the XMP",
-                    source: try xmpSource([xmp(macOS26Packet),
+                    source: try xmpSource([xmp(macOS26CollapsedPacket),
                                            segment(0xE1, Data("http://ns.adobe.com/xmp/extension/\u{0}".utf8) + Data(count: 40))])),
-            Refused(name: "two XMP packets", source: try xmpSource([xmp(macOS26Packet), xmp(macOS26Packet)])),
+            Refused(name: "two XMP packets", source: try xmpSource([xmp(macOS26CollapsedPacket), xmp(macOS26CollapsedPacket)])),
             Refused(name: "an index in the gain map picture",
-                    source: try xmpSource([xmp(macOS26Packet), index(primarySize: 0, gainMapSize: 0, gainMapOffset: 0)])),
+                    source: try xmpSource([xmp(macOS26CollapsedPacket), index(primarySize: 0, gainMapSize: 0, gainMapOffset: 0)])),
             // AC19: another property, namespace or construct in the XMP.
             Refused(name: "a property of another namespace",
                     source: try packetSource(packet(replacing: gainMapMax, with: gainMapMax
@@ -440,15 +486,57 @@ struct GainMapFormTests {
                         + String(repeating: "<rdf:li>1</rdf:li>", count: 4) + "</rdf:Seq></HDRToneMap:GainMapMax>"))),
             Refused(name: "a comment", source: try packetSource(packet(replacing: gainMapMax, with: gainMapMax + "<!-- Pat Doe -->"))),
             Refused(name: "a document type with an entity",
-                    source: try packetSource(#"<!DOCTYPE x:xmpmeta [<!ENTITY a "Pat">]>"# + macOS26Packet)),
+                    source: try packetSource(#"<!DOCTYPE x:xmpmeta [<!ENTITY a "Pat">]>"# + macOS26CollapsedPacket)),
             Refused(name: "an external entity",
-                    source: try packetSource(#"<!DOCTYPE x:xmpmeta SYSTEM "file:///etc/passwd">"# + macOS26Packet)),
+                    source: try packetSource(#"<!DOCTYPE x:xmpmeta SYSTEM "file:///etc/passwd">"# + macOS26CollapsedPacket)),
             Refused(name: "a processing instruction inside", source: try packetSource(packet(replacing: gainMapMax,
                                                                                                with: gainMapMax + "<?x Pat?>"))),
             Refused(name: "a CDATA section", source: try packetSource(packet(replacing: "0.999300", with: "<![CDATA[0.5]]>"))),
-            Refused(name: "cut short", source: try packetSource(String(macOS26Packet.prefix(600)))),
+            Refused(name: "cut short", source: try packetSource(String(macOS26CollapsedPacket.prefix(600)))),
             Refused(name: "not XML", source: try packetSource("Pat Doe")),
             Refused(name: "empty", source: try packetSource("")),
+            // Code review C9: the packet wrapper, the toolkit name and the encoding carry no text.
+            Refused(name: "a wrapper id that is not the standard one",
+                    source: try packetSource("<?xpacket begin=\"\u{FEFF}\" id=\"Pat Doe Probetown\"?>" + macOS26CollapsedPacket + end)),
+            Refused(name: "text after the wrapper's end",
+                    source: try packetSource(begin + macOS26CollapsedPacket + "<?xpacket end=\"w\" Shore beach?>")),
+            Refused(name: "a wrapper begin with another attribute",
+                    source: try packetSource("<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\" note=\"Pat\"?>" + macOS26CollapsedPacket)),
+            Refused(name: "two wrapper begins", source: try packetSource(begin + begin + macOS26CollapsedPacket + end)),
+            Refused(name: "a wrapper end before the XMP", source: try packetSource(end + macOS26CollapsedPacket)),
+            Refused(name: "a wrapper begin after the XMP", source: try packetSource(macOS26CollapsedPacket + begin)),
+            Refused(name: "a toolkit name with text",
+                    source: try packetSource(packet(replacing: toolkit, with: #"x:xmptk="Pat Doe, Probetown""#))),
+            Refused(name: "a toolkit name with a word in its version",
+                    source: try packetSource(packet(replacing: toolkit, with: #"x:xmptk="XMP Core Shore""#))),
+            Refused(name: "UTF-16 with a byte order mark and a document type",
+                    source: try bytesSource(try #require((probeDTD + macOS26CollapsedPacket).data(using: .utf16)))),
+            Refused(name: "UTF-16 without a byte order mark",
+                    source: try bytesSource(try #require((probeDTD + macOS26CollapsedPacket).data(using: .utf16BigEndian)))),
+            Refused(name: "bytes that are not UTF-8",
+                    source: try bytesSource(Data([0x4C, 0x6F, 0xA7, 0x94]) + Data(macOS26CollapsedPacket.utf8))),
+            Refused(name: "a declaration naming UTF-7",
+                    source: try packetSource(#"<?xml version="1.0" encoding="UTF-7"?>+ADw-!DOCTYPE x:xmpmeta SYSTEM +ACI-http://127.0.0.1:9/x.dtd+ACI-+AD4-"#
+                                             + macOS26CollapsedPacket)),
+            Refused(name: "a declaration naming UTF-16",
+                    source: try packetSource("\u{FEFF}" + #"<?xml version="1.0" encoding="UTF-16"?>"# + macOS26CollapsedPacket)),
+            Refused(name: "a declaration with another attribute",
+                    source: try packetSource(#"<?xml version="1.0" note="Pat Doe"?>"# + macOS26CollapsedPacket)),
+            Refused(name: "a trailing NUL", source: try packetSource(macOS26CollapsedPacket + "\u{0}")),
+            // AC19 in the ISO 21496-1 form (product manager's ruling of 2026-11-29): beside the ISO
+            // metadata, only the color profile and what codes the pixels.
+            Refused(name: "XMP with only the gain map's own properties beside ISO data",
+                    source: try isoSource([isoMetadata, xmp(macOS26CollapsedPacket), profile])),
+            Refused(name: "Exif beside ISO data", source: try isoSource([isoMetadata, exif, profile])),
+            Refused(name: "IPTC (APP13) beside ISO data",
+                    source: try isoSource([isoMetadata, segment(0xED, Data("Photoshop 3.0\u{0}8BIM".utf8))])),
+            Refused(name: "a comment beside ISO data", source: try isoSource([isoMetadata, segment(0xFE, Data("Pat Doe".utf8))])),
+            Refused(name: "JFIF beside ISO data",
+                    source: try isoSource([segment(0xE0, Data("JFIF\u{0}\u{1}\u{1}\u{0}\u{0}\u{1}\u{0}\u{1}\u{0}\u{0}".utf8)), isoMetadata])),
+            Refused(name: "an APP3 beside ISO data", source: try isoSource([isoMetadata, segment(0xE3, Data("Meta".utf8))])),
+            Refused(name: "two ISO metadata segments", source: try isoSource([isoMetadata, isoMetadata, profile])),
+            Refused(name: "an index in the ISO gain map picture",
+                    source: try isoSource([isoMetadata, index(primarySize: 0, gainMapSize: 0, gainMapOffset: 0)])),
         ]
     }
 
@@ -490,9 +578,33 @@ struct GainMapFormTests {
         "cut short": "not well-formed",
         "not XML": "not well-formed",
         "empty": "packet is empty",
+        "a wrapper id that is not the standard one": "packet wrapper holds something other than its standard data",
+        "text after the wrapper's end": "packet wrapper holds something other than its standard data",
+        "a wrapper begin with another attribute": "packet wrapper holds something other than its standard data",
+        "two wrapper begins": "packet wrapper holds something other than its standard data",
+        "a wrapper end before the XMP": "packet wrapper holds something other than its standard data",
+        "a wrapper begin after the XMP": "packet wrapper holds something other than its standard data",
+        "a toolkit name with text": "toolkit name is not Apple's form",
+        "a toolkit name with a word in its version": "toolkit name is not Apple's form",
+        "UTF-16 with a byte order mark and a document type": "packet is not UTF-8",
+        "UTF-16 without a byte order mark": "packet holds a NUL byte",
+        "bytes that are not UTF-8": "packet is not UTF-8",
+        "a declaration naming UTF-7": "XML declaration other than version 1.0 in UTF-8",
+        "a declaration naming UTF-16": "XML declaration other than version 1.0 in UTF-8",
+        "a declaration with another attribute": "XML declaration other than version 1.0 in UTF-8",
+        "a trailing NUL": "packet holds a NUL byte",
+        "XMP with only the gain map's own properties beside ISO data":
+            "other than its ISO 21496-1 metadata: APP1 'http://ns.adobe.com/xap/1.0/'",
+        "Exif beside ISO data": "other than its ISO 21496-1 metadata: APP1 'Exif'",
+        "IPTC (APP13) beside ISO data": "other than its ISO 21496-1 metadata: APP13",
+        "a comment beside ISO data": "other than its ISO 21496-1 metadata: COM",
+        "JFIF beside ISO data": "other than its ISO 21496-1 metadata: APP0",
+        "an APP3 beside ISO data": "other than its ISO 21496-1 metadata: APP3",
+        "two ISO metadata segments": "more than one ISO 21496-1 segment",
+        "an index in the ISO gain map picture": "other than its ISO 21496-1 metadata: APP2 'MPF'",
     ]
 
-    @Test("O4, AC19: partial ISO data, neither form, and anything but the gain map's own description in the XMP-only form are refused")
+    @Test("O4, AC19, C9: partial ISO data, neither form, and anything but the gain map's own description in either form are refused")
     func refusesEverythingElse() throws {
         let base = try Self.base()
         let refusals = try Self.refusals()
@@ -510,12 +622,27 @@ struct GainMapFormTests {
         }
     }
 
-    @Test("AC19: what Core Image may write is accepted: the packet wrapper, values as attributes, three-channel lists, no profile")
+    @Test("AC19, C10: what Core Image may write is accepted: ImageIO's indented form, the packet wrapper, a UTF-8 mark or declaration, values as attributes, three-channel lists, no profile")
     func acceptsTheGainMapsOwnDescription() throws {
         let base = try Self.base(), pixels = try Self.grayPicture()
         let gainMapMax = "<HDRToneMap:GainMapMax>0.999300</HDRToneMap:GainMapMax>"
+        // The pinned serialization is the one this file names, byte for byte.
+        #expect(Self.macOS27IndentedPacket.utf8.count == 1_156)
+        #expect(Self.macOS26CollapsedPacket.utf8.count == 1_005)
+        // And however this Mac's ImageIO serializes the same twelve properties (on CI, macOS 26's).
+        let parsed = try #require(CGImageMetadataCreateFromXMPData(Data(Self.macOS26CollapsedPacket.utf8) as CFData))
+        let thisMac = try #require(CGImageMetadataCreateXMPData(parsed, nil) as Data?)
+        #expect(throws: Never.self, "\(String(decoding: thisMac, as: UTF8.self))") { _ = try GainMapXMP.read(thisMac).get() }
         let packets = [
-            "<?xpacket begin=\"\u{FEFF}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>" + Self.macOS26Packet + "<?xpacket end=\"w\"?>",
+            Self.macOS27IndentedPacket,
+            "<?xpacket begin=\"\u{FEFF}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>" + Self.macOS26CollapsedPacket + "<?xpacket end=\"w\"?>",
+            "<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?>\n" + Self.macOS27IndentedPacket
+                + String(repeating: " ", count: 100) + "\n<?xpacket end='r' ?>",
+            "\u{FEFF}" + Self.macOS27IndentedPacket,
+            #"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"# + "\n" + Self.macOS27IndentedPacket,
+            "\r\n\t" + Self.macOS26CollapsedPacket.replacingOccurrences(of: "> <", with: ">\r\n\t<") + "\n\n",
+            Self.packet(replacing: #"x:xmptk="XMP Core 6.0.0""#, with: ""),
+            Self.packet(replacing: #"x:xmptk="XMP Core 6.0.0""#, with: #"x:xmptk="XMP  Core 6.1""#),
             Self.packet(replacing: gainMapMax, with: "").replacingOccurrences(
                 of: #"rdf:about="" "#, with: #"rdf:about="" HDRToneMap:GainMapMax="1.5" "#),
             Self.packet(replacing: gainMapMax, with: "<HDRToneMap:GainMapMax> <rdf:Seq> <rdf:li>1.0</rdf:li> <rdf:li>0.9</rdf:li> <rdf:li>1e0</rdf:li> </rdf:Seq> </HDRToneMap:GainMapMax>"),

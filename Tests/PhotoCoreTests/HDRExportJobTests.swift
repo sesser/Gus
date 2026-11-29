@@ -304,7 +304,8 @@ struct HDRExportJobTests {
     /// AC1 and AC8: `file` reads back with `twin`'s metadata fields and
     /// values (ImageIO's dictionaries, so the order of records inside a
     /// block is not compared), profile name and resolution. An HDR file may
-    /// add only what describes its gain map, and ImageIO may leave out its
+    /// add only what describes its gain map (`gainMapKeys`, and in the
+    /// XMP-only form `xmpFormKeys`), and ImageIO may leave out its
     /// `{JFIF}` entry (RI-E2, ruled 2026-11-28): the segment itself is
     /// compared byte for byte in `ExportParts`. `unreadIPTC`: the `{IPTC}`
     /// keys ImageIO reports for `twin` and not for `file`, exactly (RI-E3,
@@ -319,7 +320,10 @@ struct HDRExportJobTests {
         var read = try properties(file)
         var expected = try properties(twin)
         let added = Set(read.keys).subtracting(expected.keys)
-        #expect(added.isSubset(of: gainMapKeys), "\(comment): added \(added)", sourceLocation: sourceLocation)
+        let form = (try? Data(contentsOf: file)).flatMap { try? GainMapParts($0).form }
+        let unexpected = unexpectedAdditions(read.filter { added.contains($0.key) }, form: form)
+        #expect(unexpected.isEmpty, "\(comment): added \(unexpected.map { "\($0) = \(read[$0] ?? "")" })",
+                sourceLocation: sourceLocation)
         for key in added { read[key] = nil }
         if read["{JFIF}"] == nil { expected["{JFIF}"] = nil }
         let iptcKey = kCGImagePropertyIPTCDictionary as String
@@ -793,6 +797,39 @@ struct HDRExportJobTests {
     /// without: they describe the gain map and its index.
     static let gainMapKeys: Set<String> = [kCGImagePropertyGroups as String, "{MPF}", "Groups"]
 
+    /// What ImageIO may also report for an HDR file in the XMP-only form and
+    /// not for its SDR export: a top-level `Headroom`, seen on macOS 26.7.2
+    /// (CI run 46308386047) and accepted by the owner under O3 on
+    /// 2026-11-29. It describes the gain map, nothing about the photo. Not
+    /// allowed in the ISO form, where 27.2.1 reports no such property.
+    static let xmpFormKeys: Set<String> = ["Headroom"]
+
+    /// The keys of `added` (properties an HDR file reads back with and its
+    /// SDR export doesn't) that AC8 doesn't allow for a file of `form`:
+    /// anything but `gainMapKeys`, and in the XMP-only form `Headroom` only
+    /// as a headroom (a finite number of at least 1). Sorted.
+    static func unexpectedAdditions(_ added: [String: Any], form: GainMapAttachment.Form?) -> [String] {
+        added.filter { key, value in
+            if gainMapKeys.contains(key) { return false }
+            guard form == .xmp, xmpFormKeys.contains(key) else { return true }
+            guard let headroom = (value as? NSNumber)?.doubleValue else { return true }
+            return !(headroom.isFinite && headroom >= 1)
+        }.keys.sorted()
+    }
+
+    @Test("AC8, O3: ImageIO's top-level Headroom is allowed only for a file in the XMP-only form, and only as a headroom")
+    func headroomOnlyInTheXMPForm() {
+        let groups = kCGImagePropertyGroups as String
+        #expect(Self.unexpectedAdditions(["Headroom": 2.0, "{MPF}": [:], groups: [:]], form: .xmp).isEmpty)
+        #expect(Self.unexpectedAdditions(["Headroom": 1], form: .xmp).isEmpty)
+        #expect(Self.unexpectedAdditions(["Headroom": 2.0], form: .iso) == ["Headroom"])
+        #expect(Self.unexpectedAdditions(["Headroom": 2.0], form: nil) == ["Headroom"])
+        #expect(Self.unexpectedAdditions(["Headroom": "Pat Doe"], form: .xmp) == ["Headroom"])
+        #expect(Self.unexpectedAdditions(["Headroom": 0.5], form: .xmp) == ["Headroom"])
+        #expect(Self.unexpectedAdditions(["Headroom": Double.infinity], form: .xmp) == ["Headroom"])
+        #expect(Self.unexpectedAdditions(["Headroom": 2.0, "{GPS}": [:], "Other": 1], form: .xmp) == ["Other", "{GPS}"])
+    }
+
     // MARK: AC7
 
     @Test("AC7, RI-3: with TIFF, Adobe RGB or ProPhoto RGB and the setting on, no file gets a gain map and photocli says why",
@@ -837,6 +874,54 @@ struct HDRExportJobTests {
             #expect(!FileManager.default.fileExists(atPath: output.appending(path: "apple.jpg").path))
             #expect(Self.hiddenFiles(in: output).isEmpty)
             #expect(ExportActivityReport(summary).suggestsSDR)
+        }
+    }
+
+    /// Gain map sources built for AC19's export-level check, each with the
+    /// one thing that must fail it.
+    static func ac19Sources() throws -> [(name: String, source: Data)] {
+        let base = try GainMapFormTests.base(), pixels = try GainMapFormTests.grayPicture()
+        func iso(_ segments: [Data]) throws -> Data {
+            try GainMapFormTests.source(primary: base, marker: GainMapFormTests.isoMarker,
+                                        gainMap: GainMapFormTests.gainMap(segments, pixels: pixels))
+        }
+        let exif = GainMapFormTests.segment(0xE1, Data("Exif\u{0}\u{0}".utf8) + Data("MM\u{0}*\u{0}\u{0}\u{0}\u{8}\u{0}\u{0}".utf8))
+        let xmpOnly = GainMapFormTests.xmp(GainMapFormTests.macOS26CollapsedPacket)
+        let toolkit = #"x:xmptk="XMP Core 6.0.0""#
+        let namedToolkit = GainMapFormTests.xmp(GainMapFormTests.packet(replacing: toolkit, with: #"x:xmptk="Pat Doe""#))
+        return [
+            ("XMP with only AC19's properties beside ISO data", try iso([GainMapFormTests.isoMetadata, xmpOnly, GainMapFormTests.profile])),
+            ("Exif beside ISO data", try iso([GainMapFormTests.isoMetadata, exif, GainMapFormTests.profile])),
+            ("text in the XMP-only form's toolkit name",
+             try GainMapFormTests.source(primary: base, marker: nil,
+                                         gainMap: GainMapFormTests.gainMap([namedToolkit, GainMapFormTests.profile], pixels: pixels))),
+        ]
+    }
+
+    @Test("AC19, R8, R11: a source whose gain map picture holds XMP or Exif beside ISO 21496-1 data, or text in its XMP, fails the photo and writes no file; the same source without it is written")
+    func gainMapPictureBreakingAC19Fails() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await Self.makeLibrary(root)
+            for (name, source) in try Self.ac19Sources() {
+                let job = ExportJob(catalog: library.catalog, renderer: ExportRenderer(hdrFault: .gainMapSource(source)))
+                let output = "Out-\(name)"
+                let summary = try await library.run(["iso.heic", "apple.jpg", "plain.jpg"], Self.settings(), to: output, job: job)
+                #expect(summary.failures.map(\.fileName).sorted() == ["apple.jpg", "iso.heic"], "\(name)")
+                #expect(summary.failures.allSatisfy { $0.reason == .hdrFailed }, "\(name)")
+                #expect(summary.written.map(\.lastPathComponent) == ["plain.jpg"] && summary.writtenInHDR.isEmpty, "\(name)")
+                let folder = root.appending(path: output)
+                #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["plain.jpg"], "\(name)")
+                #expect(Self.hiddenFiles(in: folder).isEmpty, "\(name)")
+            }
+            // The control: the same kind of source with only the ISO metadata and the profile is written,
+            // so the refusals above are for what was added, not for the purpose-built source.
+            let accepted = try GainMapFormTests.source(.iso)
+            let job = ExportJob(catalog: library.catalog, renderer: ExportRenderer(hdrFault: .gainMapSource(accepted)))
+            let summary = try await library.run(["iso.heic", "apple.jpg"], Self.settings(), to: "Out-control", job: job)
+            #expect(summary.failures.isEmpty && summary.writtenInHDR.count == 2)
+            for url in summary.writtenInHDR {
+                #expect(try GainMapParts(Data(contentsOf: url)).gainMap == GainMapParts(accepted).gainMap)
+            }
         }
     }
 
