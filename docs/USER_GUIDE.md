@@ -1217,6 +1217,18 @@ from its RAW; videos are not exported. A sheet on the library window sets:
   makes HDR files smaller by less than SDR ones. The gain map is kept at every
   metadata level, **None** included. File names, pixels per inch and the
   existing-file choices are as for SDR files.
+  An HDR file holds the same metadata as the SDR export, but macOS reads less of
+  it. macOS's image framework doesn't read an HDR file's IPTC block, so it
+  doesn't report the place names (city, sub-location, state or province,
+  country and its code), headline, credit, source and special instructions
+  that came from the original's own IPTC data, nor the IPTC date and time
+  created and digital creation date and time it otherwise works out from the
+  capture date; Spotlight likewise has no city, state or province, country,
+  headline, credit or instructions for the file. Those fields are still in the
+  file. The capture date itself, keywords, title, caption, creator, copyright,
+  usage terms and contact details read as usual. Only those two macOS readers
+  were checked; whether another app shows the missing fields depends on how it
+  reads the file.
 
 A line under the sheet's title says what the export does with photos that have
 HDR on: how many will be written in HDR and how many in SDR, or, with **Include
