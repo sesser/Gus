@@ -9,8 +9,9 @@ toolchain build.
 ## Verdict
 
 Passes. The bug reproduces on `develop` and is gone on the branch, the test still fails when a Stop during
-the check is not called off, and the app's connect still gives up at 30 s. One low, non-blocking finding
-(Q1, no test pins that 30 s) and code review's nit C1 are open for a decision. Nothing needs a person.
+the check is not called off, and the app's connect still gives up at 30 s. The owner signed off 38de974 on
+2026-11-28, accepting the one low finding (Q1, no test pins that 30 s) and code review's nit C1 as they are.
+Nothing needs a person and no check is left open.
 
 ## Acceptance criteria
 
@@ -29,7 +30,8 @@ outside the checkout; every temporary edit was made there.
 
 ## Findings
 
-**Q1 (low, non-blocking; missing test).** Nothing fails if the app's connect stops using the 30 s timeout.
+**Q1 (low, non-blocking; missing test; accepted as it is by the owner, 2026-11-28).** Nothing fails if the
+app's connect stops using the 30 s timeout.
 
 - Steps: in `Sources/PhotoCore/Remote/PublishRetry.swift`, make the public
   `connect(_:catalog:keys:readsAccount:)` pass `requestTimeout: 86_400` in place of
@@ -40,9 +42,9 @@ outside the checkout; every temporary edit was made there.
   before this branch either; the branch adds the one argument where the app's value could now be changed.
   A test that waits out the real 30 s would put 30 s into the suite, so accepting the gap is reasonable.
 
-**Code review C1 (nit, the owner's to decide), confirmed.** With M2 the old test on `develop` passes after
-30.7 s, blind to the lost cancellation (`status.md` reasoned this; here it was run). The new test hangs
-instead: run through the test helper, the log ends at "Test ... started" and the added marker "QA stop sent,
+**Code review C1 (nit; accepted as it is by the owner, 2026-11-28), confirmed.** With M2 the old test on
+`develop` passes after 30.7 s, blind to the lost cancellation (`status.md` reasoned this; here it was run).
+The new test hangs instead: run through the test helper, the log ends at "Test ... started" and the added marker "QA stop sent,
 awaiting the retry". For the decision: locally, with `swift test` writing to a file and killed, the log held
 no lines at all, so a CI log may not show even the "started" line. Not checked on CI.
 
@@ -112,4 +114,14 @@ design review for this fix, so no M-numbers.
 
 ## Follow-up
 
-(Reruns after fixes, and the owner's sign-off.)
+**Owner's sign-off (step 5), relayed by the main session.**
+
+- Date: 2026-11-28.
+- Commit signed off: 38de974 (`docs: QA of #308`). It differs from the tested 5257301 only by this file.
+- Asked "Do you sign off 38de974 with C1 and Q1 accepted as they are, or should they be fixed first?", the
+  owner replied "Sign off and create a pr".
+- Q1: accepted as it is. Not fixed.
+- Code review C1: accepted as it is. Not fixed.
+- Checks left open: none ("For a person" was empty).
+
+No fixes followed QA, so there were no reruns. QA ran nothing to record this sign-off.

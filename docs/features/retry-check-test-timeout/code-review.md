@@ -17,7 +17,7 @@ One nit: a regression in the request's cancellation now shows as a hang, not a n
 
 | # | Severity | Where | Finding | Failure | Rule |
 |---|---|---|---|---|---|
-| C1 | Nit | `Tests/PhotoCoreTests/PublishJobTests.swift:1185`, `:1187` | A broken cancellation path now hangs the test rather than failing it. `status.md` already records this (M2). Two ways in: `RemoteHTTPSession.perform`'s `onCancel { task.cancel() }` is lost, so the held request waits out the 86,400 s idle timer. Or the check fails before its request reaches the server (key read, catalog), so `while f.server.heldCheckCount == 0` spins for ever. The second is as before the fix: the old loop waited on `requests` the same way. | Remove `task.cancel()` from `perform`: `swift test` never ends. On CI the Test step stops at its 20-minute limit (`build.yml:69`). The log says the step timed out and names the test only as a "started" line with no result among parallel tests. Optional: a `.timeLimit(.minutes(…))` trait on this test would name it. That brings back a clock, but only on the scale of a hang. The owner should decide: the issue asked for "no time at all", and this is a trade-off, not a defect. | Tests (diagnosability) |
+| C1 | Nit (closed: accepted by the owner, 2026-11-28; see Follow-up) | `Tests/PhotoCoreTests/PublishJobTests.swift:1185`, `:1187` | A broken cancellation path now hangs the test rather than failing it. `status.md` already records this (M2). Two ways in: `RemoteHTTPSession.perform`'s `onCancel { task.cancel() }` is lost, so the held request waits out the 86,400 s idle timer. Or the check fails before its request reaches the server (key read, catalog), so `while f.server.heldCheckCount == 0` spins for ever. The second is as before the fix: the old loop waited on `requests` the same way. | Remove `task.cancel()` from `perform`: `swift test` never ends. On CI the Test step stops at its 20-minute limit (`build.yml:69`). The log says the step timed out and names the test only as a "started" line with no result among parallel tests. Optional: a `.timeLimit(.minutes(…))` trait on this test would name it. That brings back a clock, but only on the scale of a hang. The owner should decide: the issue asked for "no time at all", and this is a trade-off, not a defect. | Tests (diagnosability) |
 
 No Blocker or Should fix.
 
@@ -45,4 +45,14 @@ None for the designer or product manager.
 
 ## Follow-up
 
-(For the second pass, after the engineer's response to C1.)
+2026-11-28, owner ruling. Asked "Do you sign off 38de974 with C1 and Q1 accepted as they are, or
+should they be fixed first?", the owner answered "Sign off and create a pr".
+
+| # | State | Commit |
+|---|---|---|
+| C1 | Not fixed: accepted by the owner as it is (2026-11-28). A lost `task.cancel()` in `RemoteHTTPSession.perform`, or a check that never reaches the server, hangs `stopDuringRetryCheck` until CI's 20-minute step limit rather than failing it by name. No `.timeLimit` trait is added, in keeping with the issue's "no time at all". | None (no code change) |
+
+No second pass over code was needed. `git log 477d48f..38de974` shows only docs commits after the
+fix (8df3334 `status.md`, 5257301 this file, 38de974 `qa.md`). No commit touching `Sources/`, `Tests/`,
+`Scripts/` or `Package.swift` landed after the reviewed range, so the review of 477d48f stands for the
+signed-off commit 38de974. Nothing in this review is open.
