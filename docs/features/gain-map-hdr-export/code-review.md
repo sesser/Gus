@@ -872,3 +872,147 @@ for byte f50607d's. Nothing blocks QA once CI run 46320101992 on macOS 26 is
 green. A red run there is a finding for the engineer, not a test to loosen. If
 26.7.2 writes the table in another layout, the refusal names it. Fixing C13 is
 the engineer's choice.
+
+### Eleventh pass, RI-E4, C13 and CI run 46320101992 (fa54f05..0930a91)
+
+2026-11-29, claude-opus-5-5. Reviewed: 0930a91, the one commit since the tenth
+pass: `GainMapAttachment.swift` (`jfifIdentifier`, `coreImageJFIF`, the APP0
+case in `checkPicture`), `GainMapAttachmentTests.swift`, `HDRExportJobTests.swift`
+and `status.md` (step 7). Read against the PRD's AC19 and its RI-E4 revision
+(`gh issue view 286`). Also read, for the CI failure: `GainMap.read`,
+`eligibleSource`, `hasGainMap`, `PreviewGenerator.hasHDREncoding`,
+`ExportRenderer.export`, `ExportJob.export` and the run's log.
+
+Build and tests, macOS 27.2.1 (M4 Pro): `swift build --build-tests` clean.
+`swift test --filter "GainMap|HDRExport"`: 79 tests in 9 suites passed (64 s),
+the three new RI-E4 tests among them. The narrower filter passed 35 tests in 3
+suites.
+CI run 46323628703 (0930a91) was in progress when this pass ended; I did not
+wait for it.
+
+| # | Result | Commit | Note |
+|---|---|---|---|
+| RI-E4 | Done as ruled, confirmed here | 0930a91 | See "The JFIF rule" below. |
+| C13 | Fixed, confirmed here | 0930a91 | `expectTableListsFewerThanTheScan` counts the markers with the tests' own walk (`restartOffsets`), requires more than 1,024, and requires the table's count to be lower. On macOS 27 or later it runs in both places C13 named: `realSizesAttach` at 400 x 8201 and `tall.jpg` in `realSizesAreWrittenInHDR`. That is what I suggested. The titles now say "on macOS 27, checked there", which matches the gate. The count is read at `payload + 6..<10`. That is in bounds, because the picture already passed `checkRestartTable`, which needs at least 10 bytes. |
+
+**The JFIF rule (`GainMapAttachment.swift:253-264`).**
+
+- **The constant matches AC19.** `coreImageJFIF` is `FF E0 00 10`, `JFIF\0`,
+  then `01 02 01 00 48 00 48 00 00`: 18 bytes, a length of 16, version 1.02,
+  units 1 (dots per inch), 72 x 72, and a 0 x 0 thumbnail. AC19 says "exactly
+  version 1.02, 72 x 72 dots per inch, no thumbnail and nothing after those
+  fields". Nothing else is allowed.
+- **It must be first, and only once.** The case applies only to an APP0
+  whose payload starts with `JFIF\0`. `range.lowerBound == 2` means straight
+  after the start-of-image marker with no fill bytes. `FF D8 FF FF E0` puts
+  the segment at byte 3, and it is refused. A second copy cannot be at byte 2,
+  so it is refused too. Any other APP0 (`JFXX`, or a payload shorter than 5
+  bytes) still goes to `default` and is refused.
+- **Bounds.** The comparison reads `picture[segment.range]`, a range that
+  `JPEGSegments` has already checked to lie within the picture. The refusal
+  shows at most 24 bytes of that slice. It adds no loop over input, no
+  allocation sized by input and no arithmetic on input values.
+- **Before this commit.** At fa54f05, `checkPicture` had no `0xE0` case, so
+  every APP0 went to `default` and was refused. `coreImageJFIFHeaderIsAccepted`,
+  `tinySizesAttach` (on 27, where Core Image writes the header) and
+  `tinyExportIsWrittenInHDR` therefore fail without the fix. I showed this by
+  reading the code, not by running the old build. status.md reports the same
+  result from f50607d's segment rule.
+- **What the refusal logs.** It logs at most 24 bytes of the JFIF segment as
+  hex. That is less than the 26 bytes of an `AROT` payload already logged, and
+  this picture is Core Image's encoding of our own render. It follows the
+  practice the security review has already seen.
+- **The refusal list.** The 10 new sources each pin their reason: the place,
+  the length and the bytes. Mutations I tried by reasoning: drop the position
+  check, and the three "after"/"twice" sources are accepted; compare the
+  prefix only, and the "byte after", "text after" and "thumbnail" sources are
+  accepted. Either way the test fails. No earlier pin was changed. The test
+  diff removes 10 lines and weakens no assertion. They are two titles, a doc
+  comment and `describe`'s APP0 formatting, which are reworded, three failure
+  messages, now `explain`, and the refusal list's end, which is extended.
+- **`expectOnlyItsOwnSegments`.** It now allows exactly the header, first,
+  through the test's own copy of the 18 bytes, not the product's constant.
+  `coreImageJFIFHeaderIsAccepted` checks that the two copies are equal.
+- **Determinism.** The inputs are byte-built or are Core Image's encoding of
+  fixed generator images. Acceptance is a function of the bytes, and the job
+  comparison is within one run at metadata None. There is no timing,
+  randomness or shared state, so the structural argument holds for the new
+  tests.
+- **A note for the product manager, not a finding.** The RI-E4 revision says
+  "seen up to 5 x 2". The engineer measured the header at 6 x 2, 17 x 1, 50 x 1
+  and 2000 x 1 too (step 7), and the code comment says 6 x 2. The rule does not
+  depend on size, so nothing follows from this. The PRD's wording could be
+  corrected at the next revision.
+
+**CI run 46320101992: one `noUsableGainMap`, my reading.**
+
+- **Where it comes from.** I agree with step 7. With `hdrFault =
+  .gainMapSource(…)`, the only source of `noUsableGainMap` in
+  `ExportRenderer.export` (line 125) is `GainMap.read(source)` of the original
+  returning nil. That call comes before any render and before the attach
+  source is used.
+- **Nothing in this branch explains it.**
+  - The test's library is new and in its own temporary folder.
+  - The suite is `.serialized`, and the export writes elsewhere.
+    `ExportNaming` never gives a master's name.
+  - `GainMap.read` keeps no cache by URL. Its `CGImageSource` is made with
+    `kCGImageSourceShouldCache: false`.
+  - The only shared object is the static `ceilingContext`. `CIContext` is
+    thread-safe, and `ceiling` returns `headroom` on any failure, never nil.
+  - `hasHDREncoding` can only return false on a failure. That keeps the file
+    eligible, so it cannot cause the nil.
+  - The export job has no step that could swallow an error into this reason.
+    `ExportJob.export` maps only `ExportRenderer.Failure.noUsableGainMap`.
+  - So I find no concurrency, caching or job cause in the branch.
+- **What makes it possible: `GainMap.read` folds read failures into "no gain
+  map".** This is in `GainMap.read` (from #282), not in this branch. Its
+  `guard` returns nil whenever the file passes `isReadableFile` but any of
+  these gives nothing:
+  - the image source, its type or its count. A process out of file
+    descriptors, for example, gives a source with no type, while `access()`
+    still says the file is readable.
+  - either `CGImageSourceCopyAuxiliaryDataInfoAtIndex`, which decodes the gain
+    map's pixels (HEVC for this HEIC).
+  - `CIImage(contentsOf:)` of the map.
+  - `CIImage(contentsOf:)` with `.expandToHDR`.
+
+  The `headroom > 1` guard does the same. If the HDR decode's own gain map
+  read failed and it fell back to the SDR picture, its `contentHeadroom` would
+  be 1, and `read` would return nil. Any transient failure in one of these
+  four decodes, on a runner already loaded, is reported as "this photo has no
+  usable gain map". Possible causes include an allocation or decoder session
+  refused, or descriptor exhaustion. The log shows the failure came after the
+  48 MP export, with `HDRExportFidelityTests`' full-size decodes running beside
+  it. That fits, but the log cannot show which step failed. So the cause
+  remains unknown, and the engineer's diagnostic (`explain`/`readReport`,
+  which reads again after the job) is the right next step. It tells a
+  transient failure from a permanent one, but not which step failed inside
+  the job.
+- **Can users hit it?** Probably rarely, and safely. On a Mac under memory or
+  descriptor pressure, an HDR export can fail a photo that has a gain map,
+  with a misleading reason: "no usable gain map", which suggests turning off
+  Include HDR. R11 holds: no SDR file is written in its place, and exporting
+  again works. The same nil reaches the loupe through `GainMap.load`
+  (`LiveRenderSession`, `LiveRegionRenderer`) and shows that visit in SDR,
+  without HDR Failed. That is #282's behavior, also older than this branch.
+- **Merge.** It does not block the merge, as long as CI on 0930a91 is green
+  (or green on the workflow's one rerun). If it recurs, it becomes a finding,
+  and the diagnostic's line goes with it. A follow-up issue is proposed in the
+  report: "A gain map that fails to read is reported as 'no gain map'". The
+  engineer's 98 clean local runs rule out a local rate above about 3%. That
+  is stated correctly in status.md and says nothing about the runner.
+
+**Security.** This delta only narrows acceptance. One fixed 18-byte string is
+accepted at one fixed offset, compared on a range that is already
+bounds-checked, and everything else is refused as before. There is no new
+allocation, loop, arithmetic or path, and the refusal logs at most 24 bytes.
+My reading covers it, and I don't think it needs another `/security-review`
+pass. The three passes up to 1383ba8 cover the parser around it.
+
+**Scope.** No UI string, no concurrency change, no new package, no migration,
+no pipeline bump and no golden.
+
+New findings: none. Verdict: RI-E4 is built as ruled and C13 is fixed. The
+CI failure has no cause in this branch, and its likely enabler is in
+`GainMap.read` (#282), proposed as a follow-up. Ready for QA's second pass
+once CI on 0930a91 is green.
