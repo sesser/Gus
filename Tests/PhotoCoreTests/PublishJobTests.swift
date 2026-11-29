@@ -1141,6 +1141,12 @@ struct PublishJobTests {
         try? await Task.sleep(for: .seconds(3600))
     }
 
+    /// The client's idle timeout while the server holds a check's answer
+    /// until the test's Stop: a day, far past CI's 20-minute Test step, so a
+    /// slow Stop can't lose the race to it; it could end only a test whose
+    /// Stop never came, and the step's limit ends that first (issue #308).
+    static let heldCheckTimeout: TimeInterval = 86_400
+
     @Test("A Stop while a retry checks its server sends nothing and leaves the run as it was; the next retry still covers the unreached (AC21, D-10)")
     func stopDuringRetryCheck() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
@@ -1165,23 +1171,24 @@ struct PublishJobTests {
                            temporaryRoot: temporary, timeZone: .gmt)
             }
             let writesBefore = f.writes
-            let requestsBefore = f.server.requests.count
 
-            // Stop while the server is being asked (its answer held), by the real check.
-            f.server.add(.slowCheck(.seconds(30)))
+            // Stop while the server is being asked, by the real check: its
+            // answer is held until after the Stop, and the client's idle timer
+            // is out of reach, so the Stop may come at any time (#308).
+            f.server.add(.holdCheck)
             let retry = Task {
                 await PublishRetry.perform(run, check: {
-                    await PublishConnection.connect(service, catalog: catalog, keys: keys, readsAccount: false)
+                    await PublishConnection.connect(service, catalog: catalog, keys: keys, readsAccount: false,
+                                                    requestTimeout: Self.heldCheckTimeout)
                 }, makeJob: makeJob)
             }
-            while !f.server.requests.dropFirst(requestsBefore).contains(where: { $0.path == "/api/server/version" }) {
-                await Task.yield()
-            }
+            while f.server.heldCheckCount == 0 { await Task.yield() }
             retry.cancel()
             let stopped = await retry.value
             #expect(stopped.ended(stopAsked: true) == nil, "\(stopped)")
             if case .calledOff = stopped {} else { Issue.record("not called off: \(stopped)") }
             f.server.clearFaults()
+            f.server.releaseHeldChecks()
 
             // A Stop wins over a check result the app hasn't acted on (a fault found in the same instant).
             let started = AsyncStream<Void>.makeStream()

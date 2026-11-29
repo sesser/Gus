@@ -143,6 +143,10 @@ public final class FakeImmichServer: Sendable {
         /// `/server/version`, the first request of a check, is answered in
         /// two pieces with this pause between them (a check caught running).
         case slowCheck(Duration)
+        /// `/server/version` is answered only at `releaseHeldChecks()`: a
+        /// check caught running for as long as a test needs, with no pause
+        /// to outlast (issue #308).
+        case holdCheck
         /// The answer at `path` (without `/api`) is `bytes` long, whatever it
         /// should be.
         case huge(path: String, bytes: Int)
@@ -203,6 +207,8 @@ public final class FakeImmichServer: Sendable {
         var answerLeft: [String: Int] = [:]
         /// Held upload answers, with the uploaded file's name.
         var held: [(fileName: String, send: @Sendable () -> Void)] = []
+        /// Held `/server/version` answers (`holdCheck`).
+        var heldChecks: [@Sendable () -> Void] = []
         var uploads: [Upload] = []
         /// Stack id to its primary.
         var stacks: [String: String] = [:]
@@ -337,6 +343,20 @@ public final class FakeImmichServer: Sendable {
         }
         for send in held { send() }
     }
+
+    /// Sends the `/server/version` answers `holdCheck` held (to connections
+    /// the client may have closed). `clearFaults()` holds no new ones but
+    /// leaves these held.
+    public func releaseHeldChecks() {
+        let held = state.withLock { state -> [@Sendable () -> Void] in
+            defer { state.heldChecks = [] }
+            return state.heldChecks
+        }
+        for send in held { send() }
+    }
+
+    /// `/server/version` answers held now.
+    public var heldCheckCount: Int { state.withLock { $0.heldChecks.count } }
 
     /// Sends the held answer to the upload of the file named `fileName` (its
     /// `filename` field), so a test decides the order uploads finish in.
@@ -553,6 +573,15 @@ public final class FakeImmichServer: Sendable {
             return true
         }
         if lose { return connection.cancel() }
+        if route == "GET /server/version", snapshot.faults.contains(.holdCheck) {
+            let answered = snapshot.onAnswered
+            let path = request.path
+            let held = response
+            state.withLock { state in
+                state.heldChecks.append { [weak self] in self?.send(held, on: connection) { answered?(path) } }
+            }
+            return
+        }
         if route == "POST /assets", snapshot.faults.contains(.holdUploadAnswer), (200..<300).contains(response.status) {
             let answered = snapshot.onAnswered
             let path = request.path
