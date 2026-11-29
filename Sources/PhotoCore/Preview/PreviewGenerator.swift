@@ -43,6 +43,9 @@ public struct PreviewGenerator: Sendable {
         public var demosaic: LibRawDecoder.Demosaic?
         /// What the file says about correcting its lens (issue #87).
         public var lens: CameraLensState?
+        /// The gain map placed over the same decode (`GainMap.placed`), when
+        /// asked for (an HDR export, issue #286); at full size only.
+        var placedGainMap: CIImage?
     }
 
     /// As `image`, with the machine learning outcome of the decode.
@@ -51,16 +54,24 @@ public struct PreviewGenerator: Sendable {
     }
 
     /// `forSizeOnly`: the graph is only measured, never rendered, so a
-    /// full-size decode stays lazy (`decode`).
-    func rendering(source: URL, stack: EditStack, longEdge: Int?, draft: Bool, forSizeOnly: Bool) throws -> Rendering {
+    /// full-size decode stays lazy (`decode`). `placing`: a gain map to
+    /// place over the decode (`Rendering.placedGainMap`); the rendered image
+    /// is the same graph with it or without.
+    func rendering(source: URL, stack: EditStack, longEdge: Int?, draft: Bool, forSizeOnly: Bool,
+                   placing gainMap: GainMap? = nil) throws -> Rendering {
         let decoded = try Self.decode(source, longEdge: decodeLongEdge(source, stack: stack, longEdge: longEdge),
                                       draft: draft, settings: renderer.decodeSettings(for: stack), forSizeOnly: forSizeOnly)
         var image = try renderer.apply(stack, to: decoded.image, context: decoded.context)
         if let longEdge {
             image = image.scaledToFit(longEdge: longEdge)
         }
-        return Rendering(image: image, machineLearning: decoded.machineLearning, decoder: decoded.decoder,
-                         demosaic: decoded.demosaic, lens: decoded.context.lens)
+        var rendering = Rendering(image: image, machineLearning: decoded.machineLearning, decoder: decoded.decoder,
+                                  demosaic: decoded.demosaic, lens: decoded.context.lens)
+        if let gainMap, longEdge == nil {
+            rendering.placedGainMap = gainMap.placed(over: decoded.image.extent, values: Adjustments(stack: stack),
+                                                     context: decoded.context)
+        }
+        return rendering
     }
 
     /// Encoded rendition for the disk cache.

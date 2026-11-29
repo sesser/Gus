@@ -127,6 +127,14 @@ public struct ExportSettings: Codable, Hashable, Sendable {
     /// Kept while the watermark is turned off, so turning it back on restores it.
     public var watermark: Watermark?
 
+    /// Include HDR (issue #286): photos whose HDR choice is on are written as
+    /// one JPEG with the SDR picture and an ISO 21496-1 gain map, where HDR
+    /// export is available (`HDRExportRule`); the stored value is kept where it
+    /// is not. Off by default. Encoded only when on, so settings without it
+    /// (every preset saved before it, publishing's picture digest) encode as
+    /// they did.
+    public var hdr = false
+
     public init() {}
 
     public var bitsPerComponent: Int {
@@ -143,7 +151,7 @@ public struct ExportSettings: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case naming, fileNameTemplate, format, jpegQuality, tiffBitDepth, tiffCompression, colorSpace
         case sizing, boxWidth, boxHeight, edgeLength, percent, ppi, sharpening, sharpeningTarget, metadata
-        case watermarkEnabled, watermark
+        case watermarkEnabled, watermark, hdr
     }
 
     public init(from decoder: any Decoder) throws {
@@ -171,6 +179,31 @@ public struct ExportSettings: Codable, Hashable, Sendable {
         metadata = value(.metadata, defaults.metadata)
         watermarkEnabled = value(.watermarkEnabled, defaults.watermarkEnabled)
         watermark = value(.watermark, defaults.watermark)
+        hdr = value(.hdr, defaults.hdr)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(naming, forKey: .naming)
+        try container.encode(fileNameTemplate, forKey: .fileNameTemplate)
+        try container.encode(format, forKey: .format)
+        try container.encode(jpegQuality, forKey: .jpegQuality)
+        try container.encode(tiffBitDepth, forKey: .tiffBitDepth)
+        try container.encode(tiffCompression, forKey: .tiffCompression)
+        try container.encode(colorSpace, forKey: .colorSpace)
+        try container.encode(sizing, forKey: .sizing)
+        try container.encode(boxWidth, forKey: .boxWidth)
+        try container.encode(boxHeight, forKey: .boxHeight)
+        try container.encode(edgeLength, forKey: .edgeLength)
+        try container.encode(percent, forKey: .percent)
+        try container.encode(ppi, forKey: .ppi)
+        try container.encode(sharpening, forKey: .sharpening)
+        try container.encode(sharpeningTarget, forKey: .sharpeningTarget)
+        try container.encode(metadata, forKey: .metadata)
+        try container.encode(watermarkEnabled, forKey: .watermarkEnabled)
+        // As the synthesized encoder wrote it: an absent watermark is no key.
+        try container.encodeIfPresent(watermark, forKey: .watermark)
+        if hdr { try container.encode(hdr, forKey: .hdr) }
     }
 
     public func jsonString() throws -> String {

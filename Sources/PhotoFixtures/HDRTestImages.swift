@@ -151,6 +151,39 @@ public enum HDRTestImages {
         guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
     }
 
+    /// The picture of `writePatternedGainMap` with both kinds of gain map, as
+    /// iPhone photos since iOS 18 carry them (issue #286, AC4): the ISO
+    /// 21496-1 one Core Image writes for the picture and Apple's of
+    /// `writeAppleGainMap`, with the Apple maker tags, in one file written by
+    /// ImageIO.
+    public static func writeBothGainMaps(to url: URL, width: Int, height: Int, seed: UInt64,
+                                         orientation: Int32 = 1, bright: Double = 4, dim: Double = 1.5,
+                                         brightRegion: CGRect = CGRect(x: 0, y: 0, width: 0.5, height: 1.0 / 3),
+                                         container: Container = .heic) throws {
+        try writePatternedGainMap(to: url, width: width, height: height, seed: seed, orientation: orientation,
+                                  bright: bright, dim: dim, brightRegion: brightRegion, container: container, kind: .iso)
+        guard let isoSource = CGImageSourceCreateWithData(try Data(contentsOf: url) as CFData, nil),
+              let iso = CGImageSourceCopyAuxiliaryDataInfoAtIndex(isoSource, 0, kCGImageAuxiliaryDataTypeISOGainMap)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        try writeAppleGainMap(to: url, width: width, height: height, seed: seed, orientation: orientation,
+                              bright: bright, dim: dim, brightRegion: brightRegion, container: container)
+        guard let appleSource = CGImageSourceCreateWithData(try Data(contentsOf: url) as CFData, nil),
+              let picture = CGImageSourceCreateImageAtIndex(appleSource, 0, nil),
+              let apple = CGImageSourceCopyAuxiliaryDataInfoAtIndex(appleSource, 0, kCGImageAuxiliaryDataTypeHDRGainMap),
+              let destination = CGImageDestinationCreateWithURL(url as CFURL,
+                                                                (container == .heic ? "public.heic" : "public.jpeg") as CFString,
+                                                                1, nil)
+        else { throw CocoaError(.fileWriteUnknown) }
+        let properties: [CFString: Any] = [
+            kCGImagePropertyOrientation: orientation,
+            kCGImagePropertyMakerAppleDictionary: ["33": 1.0, "48": 1.0],
+        ]
+        CGImageDestinationAddImage(destination, picture, properties as CFDictionary)
+        CGImageDestinationAddAuxiliaryDataInfo(destination, kCGImageAuxiliaryDataTypeHDRGainMap, apple)
+        CGImageDestinationAddAuxiliaryDataInfo(destination, kCGImageAuxiliaryDataTypeISOGainMap, iso)
+        guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
+    }
+
     /// A 10-bit HEIC whose own encoding is HDR (PQ or HLG Display P3): the
     /// lifted picture itself, with a gain map toward the SDR picture when
     /// `gainMap` (Core Image writes one only when the encoder supports it).
