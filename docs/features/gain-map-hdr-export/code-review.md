@@ -648,3 +648,61 @@ green. A red run there goes to the engineer, and under O3 a `Headroom` value
 issue goes to the owner. Fixing C11 or C12 is the engineer's choice; either fix
 comes back here. The separate `/security-review` of this diff should look at
 C11 and C12 too: both are about what text an untrusted gain map picture can carry.
+
+### Ninth pass, C11, C12 and security review L2 (84feeea..a0bac7b)
+
+2026-11-29. Reviewed: a0bac7b, the one commit since the eighth pass:
+`GainMapXMP.swift` (`nonASCII`, `isToolkitName`, the doc comment),
+`GainMapAttachment.swift` (`isoMetadataLimit` in `checkPicture`),
+`GainMapAttachmentTests.swift` and `status.md` (step 5). Read against
+`security-review.md`'s second review (L2) and my predecessor's C11 and C12.
+
+Build and tests, macOS 27.2.1: `swift build --build-tests` clean. `swift test
+--skip-build --filter "HDRExport|GainMap"`: 70 tests in 9 suites passed (63 s).
+CI for a0bac7b (macOS 26) was running and I did not wait for it.
+
+| # | Result | Commit | Note |
+|---|---|---|---|
+| C11 | Fixed | a0bac7b | `checkPicture(.iso)` refuses an ISO 21496-1 segment longer than `isoMetadataLimit` (256 bytes, the whole segment, measured as `isoMarkerLimit` measures the marker). From the layout: a version header (4), flags (1), two headrooms (16) and five rationals per channel (40). With the 28-byte identifier and 4 bytes of marker and length, that is 93 bytes for one channel, which is what 27.2.1 writes and what the test's `isoMetadata` pins, and 173 bytes for three. Both are under the bound. Two refusals have pinned reasons (a 60,109-byte segment holding text, and 257 bytes). One acceptance runs exactly 256 bytes through `attach`, so the bound is inclusive. The doc comment says the content is not read. 26.7.2 writes no ISO data, so the bound can't apply there. |
+| C12 | Fixed | a0bac7b | `isToolkitName` compares unicode scalars against ASCII `0` to `9`. My scratch probe of the committed function: `XMP Core 6.0.0` and `XMP Core 10.12` are accepted. Refused: `6\u{301}`, a trailing `\u{301}`, U+0666 and the fullwidth U+FF16. The same probe against 2f7055e accepted both combining-mark forms. The packet rule below also refuses the mark's bytes and `&#x301;` before the parse. |
+| L2 (security review) | Fixed, confirmed here | a0bac7b | `GainMapXMP.nonASCII` runs after the UTF-8 and NUL checks and before the declaration and `<!` checks. It refuses any `&#` and any byte above 0x7F, except a UTF-8 byte order mark at offset 0 or right after `<?xpacket begin=` and a quote. I compiled the reader alone (`swiftc -O`, scratch folder) and re-ran the security review's probes. Each U+FEFF-prefixed twin is now refused, and each was accepted (12 properties) by 2f7055e's reader: `GainMapMax` (offset 158), `x:xmptk` (36) and `rdf:about` (145). So is the namespace-well-formed variant, with the BOM-prefixed prefix declared (offset 164). Attempts to use the two allowed BOM places are refused too, though not always by this function. A begin PI after the XMP is refused by the wrapper state, the bytes inside an attribute value fail the parse (111), and inside text they are a PI. Two leading BOMs are refused at offset 3, and a second BOM inside `begin` at offset 20. A `&#x31;` that would have parsed as the digit `1` is refused. A `<` can't stand in a value or in text, so the wrapper exception can't hide a name, which matches the comment. The comment says what the code does. |
+
+**Could ASCII-only refuse what macOS 26.7.2 writes?** No. I checked status.md's
+argument against the log itself (`gh run view 46304172577 --log`). The
+diagnostic's `collapsed` (55289f4) splits on the four `Character`s space, LF, CR
+and tab, so it removes only ASCII bytes. A CR LF pair, a space with a combining
+mark, or U+00A0 would have been kept, and an invalid byte would print as U+FFFD.
+The five gain-map packet prints (log lines 5434, 5738, 5843, 5929, 6026) are
+1,005 bytes each. They have no byte above 0x7F, no `&` at all, no `xpacket`
+wrapper and no declaration, and the toolkit name is `XMP Core 6.0.0`. The log
+keeps non-ASCII bytes: every GitHub log line starts with an EF BB BF, which also
+shows that a BOM in the packet would have survived. The one non-ASCII print is the
+416-byte cut-short print of another packet, and its bytes are the "…". The
+packet's APP1 length printed beside it is 1,189, so the real packet is 1,158
+bytes: those 1,005 ASCII bytes plus ASCII whitespace. The argument holds, and the
+live-serialization case in `acceptsTheGainMapsOwnDescription` feeds macOS 26's
+own `CGImageMetadataCreateXMPData` output through the reader on CI. The CI run of
+a0bac7b is the first to run this reader there. A red run goes back to the
+engineer and is not to be loosened.
+
+**Is macOS 27 output unchanged?** Yes, by structure. The commit adds only checks
+that refuse. `attach`, the ranges it copies and `patch` are untouched. The 27.2.1
+packet (indented, CR LF and tab variants in my probe) and its 93-byte ISO segment
+pass, and every job and fidelity test passes here through both new checks.
+
+**No weakened test.** The test diff is 48 added lines and none removed. Every
+earlier refusal keeps its pinned reason, `refusesEverythingElse` grows from 59
+to 69, and no tolerance, pin, gate or golden changed. The new cases are fixed
+bytes with no timing or shared state, so the structural argument carries
+determinism and I made no repeated runs.
+
+Checked and fine: `nonASCII`'s indexing (`at >= 17` before the wrapper slice;
+a cut-short BOM is refused), its cost (one linear pass over at most 65,504
+bytes), and the refusal's offset and hex. No UI string, no concurrency change,
+no new package.
+
+New findings: none. Verdict: C11, C12 and L2 are closed, nothing refuses
+what 26.7.2 or 27.2.1 writes on the evidence, and nothing blocks QA once CI for
+a0bac7b on macOS 26 is green. The working tree has an uncommitted edit to
+`security-review.md` that is not mine. Whether L2 is closed in that file is
+the security reviewer's call.

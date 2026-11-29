@@ -317,3 +317,36 @@ it limits what Core Image may say, and it is not a sanitizer.
   the probe files.
 - The package was not built, and the repository's tests were not run. The
   probes compiled the two parser files on their own.
+
+### L2 fix confirmed (a0bac7b)
+
+2026-11-29. `git diff 84feeea..a0bac7b -- Sources Tests`, probed the same way
+(the two parser files at a0bac7b compiled on their own). **L2 is fixed.**
+`GainMapXMP.nonASCII` refuses any byte above 0x7F except a byte order mark as
+the packet's first character or right after `<?xpacket begin="` (or `'`), and
+any `&#`. It runs after the UTF-8 and NUL checks and before parsing.
+
+- **The three bypasses are refused.** The `GainMapMax`, `rdf:about` and
+  `x:xmptk` twins, and the form with the BOM-named prefix declared, all fail
+  through `attach` as a non-ASCII byte at the BOM's offset.
+- **The two exceptions hide nothing.** `<` can't appear in a start tag, an
+  attribute value or text, and `<!` is refused, so the allowed BOM can only
+  sit in processing instruction data. `XMLParser` reports that data whole,
+  `isPacketWrapper` checks it exactly, and a PI inside the root is refused. A
+  BOM inserted at every byte offset of a wrapped packet was accepted only at
+  offset 0. Also refused: a second BOM after `begin="`, `begin = "` with spaces,
+  the wrapper text inside a value, inside text, inside another PI and inside
+  the root, and a character reference (an `&amp;#49;` spelling reads as the
+  text `&#49;` and fails the value check).
+- **Nothing else collides in ASCII.** Two prefixes bound to one namespace are
+  refused as a repeat, and the same qualified name twice fails the parse.
+  `isToolkitName` compares scalars now, and C11's 256-byte bound on the ISO
+  segment holds at 256, 257 and 65,535 bytes.
+- **No trap, and no byte outside the rule.** A fuzzer ran 300,000 rounds
+  inserting BOMs, no-break and em spaces, U+0085, combining marks, emoji,
+  `&#` forms and wrapper fragments. No input with a byte outside the rule was
+  accepted, and nothing trapped.
+
+Unchanged: the ASCII channels listed under "Not findings" (prefix names, the
+URN, digits, spacing patterns, bytes after the first scan) still pass. As
+before, each needs a writer that means to use it.
