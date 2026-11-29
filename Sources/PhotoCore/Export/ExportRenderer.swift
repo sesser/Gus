@@ -198,24 +198,24 @@ public struct ExportRenderer: Sendable {
     }
 
     /// `attaching`: a JPEG Core Image wrote with the gain map for this
-    /// picture (`gainMapSource`); the file written as without it then has the
-    /// gain map attached (`GainMapAttachment`) before it is moved into place.
-    /// A failure to attach throws `hdrFailed` and leaves nothing.
+    /// picture (`gainMapSource`). The export is then encoded to memory as it
+    /// would be to the file, the gain map attached there (`GainMapAttachment`),
+    /// and the result written once to the hidden name with
+    /// `.withoutOverwriting` (an exclusive create, so never through a link
+    /// planted at that name) before it is moved into place. Nothing is read
+    /// back from the destination folder (security review L1), and a write or
+    /// move that fails reports the system's reason, as an SDR export's does
+    /// (code review C3). A failure to attach throws `hdrFailed` and leaves
+    /// nothing.
     static func write(_ image: CGImage, metadata: ExportMetadata, settings: ExportSettings, to url: URL,
                       replacing: Bool, attaching gainMapSource: Data? = nil) throws {
         let fileManager = FileManager.default
-        let directory = url.deletingLastPathComponent()
         // A hidden name next to the target, so the move is a rename on the same volume.
-        func hiddenName() -> URL {
-            directory.appending(path: ".\(url.lastPathComponent).\(UUID().uuidString).partial", directoryHint: .notDirectory)
-        }
-        var temporary = hiddenName()
-        let written = temporary
-        defer { try? fileManager.removeItem(at: written) }
+        let temporary = url.deletingLastPathComponent()
+            .appending(path: ".\(url.lastPathComponent).\(UUID().uuidString).partial", directoryHint: .notDirectory)
+        defer { try? fileManager.removeItem(at: temporary) }
 
-        let type: UTType = settings.format == .jpeg ? .jpeg : .tiff
-        guard let destination = CGImageDestinationCreateWithURL(temporary as CFURL, type.identifier as CFString, 1, nil)
-        else { throw Failure.writeFailed }
+        let type = (settings.format == .jpeg ? UTType.jpeg : UTType.tiff).identifier as CFString
         var properties = metadata.properties
         switch settings.format {
         case .jpeg:
@@ -225,27 +225,26 @@ public struct ExportRenderer: Sendable {
             tiff[kCGImagePropertyTIFFCompression] = settings.tiffCompression.tagValue
             properties[kCGImagePropertyTIFFDictionary] = tiff
         }
-        CGImageDestinationAddImageAndMetadata(destination, image, metadata.xmp, properties as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { throw Failure.writeFailed }
+        func encode(into destination: CGImageDestination?) throws {
+            guard let destination else { throw Failure.writeFailed }
+            CGImageDestinationAddImageAndMetadata(destination, image, metadata.xmp, properties as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { throw Failure.writeFailed }
+        }
 
         if let gainMapSource {
+            let encoded = NSMutableData()
+            try encode(into: CGImageDestinationCreateWithData(encoded as CFMutableData, type, 1, nil))
             let combined: Data
             do {
-                combined = try GainMapAttachment.attach(base: Data(contentsOf: written), from: gainMapSource)
+                combined = try GainMapAttachment.attach(base: encoded as Data, from: gainMapSource)
             } catch {
                 log.error("Attaching a gain map failed: \(String(describing: error), privacy: .public)")
                 throw Failure.hdrFailed
             }
-            let attached = hiddenName()
-            do {
-                try combined.write(to: attached, options: .withoutOverwriting)
-            } catch {
-                try? fileManager.removeItem(at: attached)
-                throw error
-            }
-            temporary = attached
+            try combined.write(to: temporary, options: .withoutOverwriting)
+        } else {
+            try encode(into: CGImageDestinationCreateWithURL(temporary as CFURL, type, 1, nil))
         }
-        defer { if temporary != written { try? fileManager.removeItem(at: temporary) } }
 
         if replacing, fileManager.fileExists(atPath: url.path) {
             _ = try fileManager.replaceItemAt(url, withItemAt: temporary)
