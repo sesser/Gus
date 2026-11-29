@@ -265,3 +265,116 @@ argument, which I accept. The engineer's further 30 runs all wrote 2, so the
 flake risk, because both values pass.
 
 No new findings. Verdict: C5 to C7 are closed and nothing is open. Ready for QA.
+
+### Fifth pass, Q7 (286ea5e..e3bbc14)
+
+2026-11-29. Reviewed: e3bbc14, the only commit since the fourth pass that
+touches tests (9ac6ff6 is QA's `qa.md` only). `git diff 286ea5e..HEAD --
+Sources Scripts Package.swift` is empty: **no product code changed**. Read
+against AC8 as revised for Q7 (`gh issue view 286`), `qa.md`'s Q7 and B10, and
+`status.md`'s Q7 notes.
+
+Build and tests, macOS 27.2.1. The test file was touched (mtime only) so both
+toolchains really recompiled it, not a cached object: `swift build
+--build-tests` clean, and the CI toolchain (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/…
+swift build --build-tests --scratch-path .build-xcode26.3`) printed
+`Compiling PhotoCoreTests HDRExportJobTests.swift` and `Build complete!`. Both
+`HDRExportJobTests.dia` files hold no diagnostics, so the SourceKit "unable to
+type-check" and "cannot find in scope" messages are stale index noise, not the
+compiler's. `HDRExportJobTests` once: 16 of 16 passed. The three tests that call
+`expectSameExport` (`onlyPhotosWithHDROnGetAGainMap`, `keepsTheSDRExport`,
+`iptcBlockKeptThoughImageIODoesNotReadIt`), each run in its own process:
+**30 of 30 passed**.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C8 | Nit | `Tests/PhotoCoreTests/HDRExportJobTests.swift:442-451` (also the test's name and title, `:538-540`) | The RI-E3 doc comment still says a gain-map segment "sends ImageIO down a path that doesn't read the IPTC (IIM) block". The fixture's own comment ten lines later (`:556-561`), `status.md`'s Q7 mutation and QA's B10 say otherwise: without a library field, ImageIO reads all sixteen fields back from the HDR file's block. So ImageIO does read the block. It leaves those fields out only when the export also writes an XMP packet of library fields. | A maintainer who trusts `:442-447` concludes that every gain-map export loses these fields. Then they may "simplify" the fixture by dropping Object Name, or pin the fields for an original with no library field. The test would catch either change (the title `#expect` and the exact pins), so this is documentation only. Suggested wording: "…ImageIO doesn't report the fields of a gain-map JPEG's IIM block when the file also has an XMP packet (measured: a library field such as a title, keyword or creator makes one)…". The user guide already gets this right ("depending on the photo"). | Comments say what the code and measurements show |
+
+Checked and fine in this pass:
+
+- **Against AC8 as revised.** The `{IPTC}` pins match AC8's list exactly:
+  the four derived dates (**dated**, All and All except location). For
+  **iptc**: RI-E3's nine plus Q7's seven at All, the same without the five
+  place fields at All except location, and nothing at Copyright only or None.
+  The XMP pins are the tags AC8 names for Q7's seven, the tags ImageIO makes
+  from RI-E3's nine, and `iio:hasIIM`. The IIM 4.2 dataset numbers added for
+  the seven are right (2:04, 2:10, 2:12, 2:15, 2:20, 2:103, 2:122). For each
+  of them the test asserts the record is in both the HDR file's and the SDR
+  export's block.
+- **It can't pass while something else differs.** `expectSameMetadata`
+  compares ImageIO's properties and its XMP view, and both comparisons are
+  exact in each direction. Nothing may be added (the XMP view allows nothing,
+  the properties only gain-map keys). The missing set must equal the pin, and
+  every remaining value must be equal. The pins are not vacuous. `iptcImage.title`
+  and `dc:title` in the SDR export's view prove the condition Q7 needs (a
+  library field, so an XMP packet). At All and All except location the SDR
+  export reads back the original's value of every field left out (lists
+  compared sorted, a missing value fails). `status.md` lists the engineer's
+  mutations, and each one fails the test where it should: a field or tag
+  dropped from a pin, Object Name dropped, wrong values, the marker taken out
+  at Copyright only, a same-size byte change in the XMP segment, a renamed tag.
+  I read those assertions and agree they fail on those mutations. I did not
+  repeat the mutations.
+- **`xmpView` / `xmpText`.** Enumerating with nil options gives the top-level
+  tags, keyed `prefix:name`, so no key collides. Nested values, structure
+  fields and qualifiers (`xml:lang`) all become part of the compared text, so
+  a change inside an array or an alt-text item is seen. `unsafeDowncast`
+  traps on a wrong type in this debug-built target and never passes silently.
+  Ordered arrays (`dc:creator` Seq, alt-text) keep their order. Those values
+  come from the export's own XMP packet, and with one creator in the fixtures
+  there is nothing to reorder.
+- **Determinism (#302).** The structural argument holds. The view is a
+  dictionary keyed by tag, compared with `==`. Bag items and structure fields
+  are sorted before they are joined. The `Set` iterations (`for key in
+  unread`) don't affect any outcome. The export sets no XMP date or instance
+  ID (`ExportMetadata.swift` and `ExportRenderer.swift` hold no `Date()`,
+  `MetadataDate` or `InstanceID`; the one `UUID` is the hidden file name). The
+  tags ImageIO makes from the reorderable IIM records are set aside by the pin
+  before values are compared. Runs: the engineer's 30 of 30 and my 30 of 30.
+  The earlier measurement found IIM records reordered in about 40% of
+  comparisons (973 of 2,400). An order-sensitive tag would therefore fail most
+  runs, and 60 clean runs (several such comparisons in each) rule that out far
+  past the workflow's 3/p bound. Any lower rate rests on the structural
+  argument, which I accept.
+- **Xcode 26.3 type checker.** It compiled the file without a diagnostic (see
+  above). That includes the long interpolation in `name(_:)` and the
+  `iptcFields` literal of `[String: Any]`.
+- **User guide (`USER_GUIDE.md:1220-1233`) against AC8's last sentence.** The
+  guide says Apple's apps and macOS "may not show or report" the place names,
+  headline, credit, source, special instructions, category, supplemental
+  categories, urgency, job identifier, caption writer, subject code and genre
+  from the original's IPTC fields. It says the capture date is unaffected. It
+  adds Spotlight's caption writer and the derived dates, and it keeps C7's
+  fix (the worked-out dates are in neither file). "Depending on the photo"
+  matches the measurement. It names the two readers that were checked.
+- No tolerance loosened, no golden touched, no new dependency, no product code
+  changed.
+
+Questions, for the main session to relay:
+
+- **`iio:hasIIM` at Copyright only** (the product manager's ruling is pending;
+  not waited on). `unreadXMPWithLibraryFields[.copyright] = [iimMarker]` pins
+  the marker as missing at Copyright only for `makeLibrary`'s photos, which
+  carry a creator and copyright. The test reads AC8's XMP sentence as having
+  no level. The **dated** and **iptc** originals pin nothing there, because
+  neither has a creator or copyright, so neither gets an IPTC block at that
+  level. If the ruling puts the marker outside AC8 at Copyright only, the fix
+  is not in the test: the measured file lacks the marker, so it is a product
+  or requirements question. If the ruling accepts it, nothing changes here.
+- For the product manager, a wording note only. AC8 opens its third exception
+  with "macOS's readers … skip the IPTC (IIM) block of an HDR file". Its own
+  Known facts and the measurements say the skip depends on the file also
+  carrying library XMP (C8 is the same point in the test's comment). If AC8 is
+  revised again for the ruling above, that clause could say so. Nothing in
+  the code depends on it.
+
+Coverage note: the claim that an original with no library field reads all
+sixteen fields back rests on the engineer's mutation run and QA's B10, both on
+macOS 27.2.1. No committed test pins it, and AC8 doesn't ask for one. The
+earlier CI note (third pass) applies to the new pins too: they were measured
+on 27.2.1 only, and macOS 26 on CI is the first run there.
+
+New findings: one nit (C8), documentation only. Verdict after the fifth pass:
+Q7's test and the user guide meet AC8 as revised. Nothing blocks. Ready for
+QA's next pass. Fixing C8 is the engineer's choice; if it is fixed, the change
+comes back here.
