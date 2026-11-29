@@ -58,12 +58,19 @@ struct HDRExportJobTests {
         for name in ["iso.heic", "apple.jpg"] {
             try await catalog.setEditStack(Self.hdrOn, forVersion: try await library.version(name), historyLabel: "Turn On HDR")
         }
-        let plain = try await library.version("plain.jpg")
-        let image = try #require(try await catalog.details(forVersion: plain)?.image.id)
-        try await catalog.applySidecarValues(SidecarValues(keywords: ["dog"], creator: "Pat Doe", rights: "© Pat Doe"),
-                                             toImage: image)
+        // Library fields on the plain photo and on both HDR photos, so the exports at every metadata
+        // level but None carry an IPTC block with several records (whose order can differ between
+        // two exports, #302) and an XMP packet: the comparisons below must hold with them.
+        for name in ["plain.jpg", "iso.heic", "apple.jpg"] {
+            let version = try await library.version(name)
+            let image = try #require(try await catalog.details(forVersion: version)?.image.id)
+            try await catalog.applySidecarValues(Self.libraryFields, toImage: image)
+        }
         return library
     }
+
+    static let libraryFields = SidecarValues(keywords: ["dog", "beach"], creator: "Pat Doe", rights: "© Pat Doe",
+                                             caption: "At the shore", usageTerms: "Ask first", title: "Shore")
 
     /// Exposure +0.3 with the HDR choice on.
     static var hdrOn: EditStack {
@@ -118,6 +125,85 @@ struct HDRExportJobTests {
         return try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any])
     }
 
+    /// A JPEG export taken apart as AC1, AC3 and AC8 compare it. The
+    /// compressed picture: from the first segment that is not APPn or a
+    /// comment (frame header, Huffman and quantization tables, restart
+    /// interval) through the scan to the end of the data. The color
+    /// profile's segments (none for sRGB) and the JFIF segment. The
+    /// metadata segments by marker and size only: the order of records
+    /// inside a block can differ between two exports of one photo (#302:
+    /// the IPTC block's records and its digest), so their bytes are not
+    /// compared; their fields and values are, through ImageIO
+    /// (`expectSameMetadata`).
+    struct ExportParts: Equatable {
+        struct Block: Equatable {
+            var marker: UInt8
+            var size: Int
+        }
+
+        var picture: Data
+        var profile: Data
+        var jfif: Data?
+        var metadataBlocks: [Block]
+
+        /// `data`: a whole SDR export, or an HDR export's primary picture
+        /// with its two inserted segments taken out (`strippedOfGainMap`).
+        init(_ data: Data) throws {
+            let data = Data(data) // indices from 0, as `JPEGSegments` counts them
+            let segments = try JPEGSegments(data).segments
+            let start = segments.first { !(0xE0...0xEF).contains($0.marker) && $0.marker != 0xFE }?.range.lowerBound
+            let pictureStart = try #require(start, "no segment after the metadata")
+            picture = data[pictureStart...]
+            let iccIdentifier = Data("ICC_PROFILE\u{0}".utf8)
+            profile = segments.filter { $0.isAPP2(starting: iccIdentifier, in: data) }
+                .reduce(into: Data()) { $0.append(data[$1.range]) }
+            let jfifIdentifier = Data("JFIF\u{0}".utf8)
+            jfif = segments.first { $0.marker == 0xE0 && data[$0.payload].starts(with: jfifIdentifier) }
+                .map { Data(data[$0.range]) }
+            metadataBlocks = segments.filter { $0.range.upperBound <= pictureStart }
+                .map { Block(marker: $0.marker, size: $0.range.count) }
+        }
+    }
+
+    /// AC1 and AC8: `file` reads back with `twin`'s metadata fields and
+    /// values (ImageIO's dictionaries, so the order of records inside a
+    /// block is not compared), profile name and resolution. An HDR file may
+    /// add only what describes its gain map, and ImageIO may leave out its
+    /// `{JFIF}` entry (RI-E2, ruled 2026-11-28): the segment itself is
+    /// compared byte for byte in `ExportParts`.
+    static func expectSameMetadata(_ file: URL, as twin: URL, _ comment: String,
+                                   sourceLocation: SourceLocation = #_sourceLocation) throws {
+        var read = try properties(file)
+        var expected = try properties(twin)
+        let added = Set(read.keys).subtracting(expected.keys)
+        #expect(added.isSubset(of: gainMapKeys), "\(comment): added \(added)", sourceLocation: sourceLocation)
+        for key in added { read[key] = nil }
+        if read["{JFIF}"] == nil { expected["{JFIF}"] = nil }
+        #expect(NSDictionary(dictionary: read).isEqual(to: expected), "\(comment)", sourceLocation: sourceLocation)
+    }
+
+    /// AC1 (two SDR exports) and AC3 with AC8 (an HDR export with its gain
+    /// map taken out against the SDR export): at metadata None the whole
+    /// files are byte for byte equal (no IPTC block is written there, so
+    /// nothing can be reordered); at every other level the picture, the
+    /// profile and the JFIF segment are byte for byte equal, the same
+    /// metadata blocks are there at the same sizes, and the metadata reads
+    /// back with the same fields and values.
+    static func expectSameExport(_ data: Data, of file: URL, as twin: URL, metadata: ExportSettings.Metadata,
+                                 _ comment: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let twinData = try Data(contentsOf: twin)
+        if metadata == .none {
+            #expect(data == twinData, "\(comment): byte for byte", sourceLocation: sourceLocation)
+        }
+        let parts = try ExportParts(data), twinParts = try ExportParts(twinData)
+        #expect(parts.picture == twinParts.picture, "\(comment): picture", sourceLocation: sourceLocation)
+        #expect(parts.profile == twinParts.profile, "\(comment): profile", sourceLocation: sourceLocation)
+        #expect(parts.jfif == twinParts.jfif, "\(comment): JFIF segment", sourceLocation: sourceLocation)
+        #expect(parts.metadataBlocks == twinParts.metadataBlocks, "\(comment): metadata blocks",
+                sourceLocation: sourceLocation)
+        try expectSameMetadata(file, as: twin, comment, sourceLocation: sourceLocation)
+    }
+
     static func hiddenFiles(in folder: URL) -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix(".") }
     }
@@ -139,17 +225,25 @@ struct HDRExportJobTests {
                 for url in hdr.written {
                     let name = url.lastPathComponent
                     let twin = root.appending(path: "SDR-\(metadata)/\(name)")
+                    if metadata == .all, name != "off.jpg" {
+                        // The comparison has records to reorder: an IPTC block with several.
+                        let iptc = try Self.properties(twin)[kCGImagePropertyIPTCDictionary as String] as? [String: Any]
+                        #expect(iptc?[kCGImagePropertyIPTCKeywords as String] as? [String] == ["beach", "dog"], "\(name)")
+                        #expect(iptc?[kCGImagePropertyIPTCCopyrightNotice as String] as? String == "© Pat Doe", "\(name)")
+                    }
                     if hdr.writtenInHDR.contains(url) {
                         let read = try #require(Self.gainMap(url), "\(name)")
                         let original = try #require(try GainMap.read(library.folder.appending(path: name == "iso.jpg" ? "iso.heic" : "apple.jpg")))
                         #expect(read.iso && read.headroom > 1, "\(name)")
                         #expect(abs(read.headroom / original.headroom - 1) <= 0.01, "\(name): \(read.headroom)")
-                        // AC3: the base is the SDR export of the same run, byte for byte.
-                        #expect(try Self.strippedOfGainMap(Data(contentsOf: url)) == Data(contentsOf: twin), "\(name), \(metadata)")
+                        // AC3, AC8: with its gain map taken out, the base is the SDR export of the same run.
+                        try Self.expectSameExport(Self.strippedOfGainMap(Data(contentsOf: url)), of: url, as: twin,
+                                                  metadata: metadata, "\(name), \(metadata)")
                     } else {
-                        // R3, AC1 within one run: a photo without HDR on is the same file either way.
+                        // R3, AC1 within one run: a photo without HDR on is the same export either way.
                         #expect(Self.gainMap(url) == nil, "\(name)")
-                        #expect(try Data(contentsOf: url) == Data(contentsOf: twin), "\(name), \(metadata)")
+                        try Self.expectSameExport(Data(contentsOf: url), of: url, as: twin, metadata: metadata,
+                                                  "\(name), \(metadata)")
                     }
                 }
             }
@@ -180,27 +274,21 @@ struct HDRExportJobTests {
                     }, to: "SDR-\(tag)")
                     let file = try #require(hdr.writtenInHDR.first), twin = try #require(sdr.written.first)
                     let data = try Data(contentsOf: file), sdrData = try Data(contentsOf: twin)
-                    // AC3: compressed picture, profile and every metadata block, byte for byte.
-                    #expect(try Self.strippedOfGainMap(data) == sdrData, "\(name) \(tag)")
+                    let stripped = try Self.strippedOfGainMap(data)
+                    // AC3: compressed picture and profile byte for byte; AC8: the same metadata
+                    // fields and values, and the SDR export's JFIF segment byte for byte (RI-E2).
+                    try Self.expectSameExport(stripped, of: file, as: twin, metadata: metadata, "\(name) \(tag)")
+                    // The fixture has what those comparisons need: a Display P3 profile and a JFIF
+                    // segment (an sRGB export carries no profile segment).
+                    let parts = try ExportParts(stripped), sdrParts = try ExportParts(sdrData)
+                    #expect(!sdrParts.profile.isEmpty && parts.profile == sdrParts.profile, "\(name) \(tag): profile")
+                    #expect(sdrParts.jfif != nil && parts.jfif == sdrParts.jfif, "\(name) \(tag): JFIF")
                     // AC17: the base's quality tables are the SDR export's at this quality.
                     let hdrTables = try Self.quantizationTables(data), sdrTables = try Self.quantizationTables(sdrData)
                     #expect(!hdrTables.isEmpty && hdrTables == sdrTables, "\(name) \(tag)")
                     tables[quality] = hdrTables
-                    // AC8: the same fields and values as read back, the same profile and resolution;
-                    // the only additions describe the gain map.
-                    var read = try Self.properties(file)
-                    var expected = try Self.properties(twin)
-                    let added = Set(read.keys).subtracting(expected.keys)
-                    #expect(added.isSubset(of: Self.gainMapKeys), "\(name) \(tag): added \(added)")
-                    for key in added { read[key] = nil }
-                    // ImageIO lists no JFIF dictionary for a file it reads as having a gain map
-                    // (Core Image's own files have none to list), though the file keeps the
-                    // segment: AC3 above holds it byte for byte, and its density is the
-                    // resolution, compared below. Measured on macOS 27.2.1 (status.md, AC8).
-                    #expect(read["{JFIF}"] == nil)
-                    #expect(try JPEGSegments(data).segments.first?.marker == 0xE0)
-                    expected["{JFIF}"] = nil
-                    #expect(NSDictionary(dictionary: read).isEqual(to: expected), "\(name) \(tag)")
+                    // AC8: the same profile and resolution as read back.
+                    let read = try Self.properties(file), expected = try Self.properties(twin)
                     #expect(read[kCGImagePropertyDPIWidth as String] as? Int == 240)
                     #expect(read[kCGImagePropertyDPIHeight as String] as? Int == 240)
                     #expect(read[kCGImagePropertyProfileName as String] as? String
@@ -209,6 +297,64 @@ struct HDRExportJobTests {
             }
             // The two qualities compress differently, so the comparison above can tell.
             #expect(tables[0.9] != tables[0.5])
+        }
+    }
+
+    @Test("R8: the appended gain map picture carries no Exif, XMP or IPTC at any metadata level, from a master with GPS, Exif and library fields")
+    func gainMapPictureHoldsNoMetadata() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let folder = root.appending(path: "Shoot")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let master: [String: Any] = [
+                kCGImagePropertyGPSDictionary as String: [
+                    kCGImagePropertyGPSLatitude as String: 45.5, kCGImagePropertyGPSLatitudeRef as String: "N",
+                    kCGImagePropertyGPSLongitude as String: 122.6, kCGImagePropertyGPSLongitudeRef as String: "W",
+                ],
+                kCGImagePropertyExifDictionary as String: [
+                    kCGImagePropertyExifDateTimeOriginal as String: "2024:05:01 10:00:00",
+                    kCGImagePropertyExifLensModel as String: "Probe Lens 23mm",
+                ],
+                kCGImagePropertyTIFFDictionary as String: [kCGImagePropertyTIFFMake as String: "Probe Maker"],
+                kCGImagePropertyIPTCDictionary as String: [kCGImagePropertyIPTCCity as String: "Probetown"],
+            ]
+            try HDRTestImages.writePatternedGainMap(to: folder.appending(path: "gps.heic"), width: 320, height: 240,
+                                                    seed: 5, kind: .iso, metadata: master)
+            // The master holds what the check looks for, or the check proves nothing.
+            let masterProperties = try Self.properties(folder.appending(path: "gps.heic"))
+            #expect(masterProperties[kCGImagePropertyGPSDictionary as String] != nil)
+            #expect(masterProperties[kCGImagePropertyExifDictionary as String] != nil)
+            let catalog = try Catalog.makeInMemory()
+            _ = try await Importer(catalog: catalog, metadataReader: ImageIOMetadataReader()).importFolder(folder)
+            let library = Library(root: root, folder: folder, catalog: catalog,
+                                  job: ExportJob(catalog: catalog, renderer: ExportRenderer()))
+            let version = try await library.version("gps.heic")
+            try await catalog.setEditStack(Self.hdrOn, forVersion: version, historyLabel: "Turn On HDR")
+            let image = try #require(try await catalog.details(forVersion: version)?.image.id)
+            try await catalog.applySidecarValues(Self.libraryFields, toImage: image)
+
+            for metadata in ExportSettings.Metadata.allCases {
+                let summary = try await library.run(["gps.heic"], Self.settings { $0.metadata = metadata },
+                                                    to: "Out-\(metadata)")
+                let file = try #require(summary.writtenInHDR.first, "\(metadata)")
+                let data = try Data(contentsOf: file)
+                let gainMap = try GainMapParts(data).gainMap
+                let markers = try JPEGSegments(gainMap).segments.map(\.marker)
+                // APP1 is Exif or XMP, APP13 IPTC: neither is in the gain map picture.
+                #expect(!markers.contains(0xE1) && !markers.contains(0xED), "\(metadata): \(markers)")
+                for text in ["Probe Lens", "Probe Maker", "Probetown", "Pat Doe", "Shore", "beach"] {
+                    #expect(gainMap.range(of: Data(text.utf8)) == nil, "\(metadata): \(text)")
+                }
+                // The primary picture follows the level: no location at No Location or None, nothing at None.
+                let read = try Self.properties(file)
+                if metadata == .noLocation || metadata == .none {
+                    #expect(read[kCGImagePropertyGPSDictionary as String] == nil, "\(metadata)")
+                }
+                if metadata == .none {
+                    #expect(read[kCGImagePropertyIPTCDictionary as String] == nil, "\(metadata)")
+                    #expect((read[kCGImagePropertyExifDictionary as String] as? [String: Any])?[
+                        kCGImagePropertyExifLensModel as String] == nil, "\(metadata)")
+                }
+            }
         }
     }
 

@@ -67,22 +67,59 @@ struct GainMapAttachmentTests {
         long[5] = 0xFF
         #expect(throws: GainMapAttachment.Failure.self) { try GainMapAttachment.attach(base: long, from: source) }
         // Every truncation of the source either throws or yields a readable file, never a crash.
-        for length in stride(from: 0, to: source.count, by: max(1, source.count / 97)) {
-            _ = try? GainMapAttachment.attach(base: base, from: source.prefix(length))
+        let lengths = Array(stride(from: 0, to: source.count, by: max(1, source.count / 97)))
+        var refused = 0
+        for length in lengths {
+            if try Self.refusedOrReadable(base: base, from: source.prefix(length), "truncated to \(length)") {
+                refused += 1
+            }
         }
+        // The gain map picture ends the source, so every truncation cuts it short: all refused.
+        #expect(refused == lengths.count)
     }
 
-    @Test("Random bytes in the gain map index's offsets are refused, never read past the data")
+    @Test("Corrupt bytes in the gain map index are refused or give a file that still reads; never a read past the data (the same 300 every run)")
     func corruptedIndexIsRefused() throws {
         let (base, source) = try Self.inputs()
         let parsed = try JPEGSegments(source)
         let index = try #require(parsed.segments.first { $0.isAPP2(starting: GainMapAttachment.mpfIdentifier, in: source) })
-        var generator = SystemRandomNumberGenerator()
-        for _ in 0..<300 {
+        // Seeded, and positions and values taken straight from the generator's words (not
+        // `random(in:using:)`, whose mapping may change between Swift releases): a failure
+        // names the case, and the same case fails again.
+        var generator = SplitMix64(seed: 286)
+        var refused = 0
+        for trial in 0..<300 {
             var corrupt = source
-            let at = Int.random(in: index.payload, using: &generator)
-            corrupt[at] = UInt8.random(in: 0...255, using: &generator)
-            _ = try? GainMapAttachment.attach(base: base, from: corrupt)
+            let at = index.payload.lowerBound + Int(generator.next() % UInt64(index.payload.count))
+            let value = UInt8(truncatingIfNeeded: generator.next())
+            corrupt[at] = value
+            if try Self.refusedOrReadable(base: base, from: corrupt, "trial \(trial): byte \(at) = \(value)") {
+                refused += 1
+            }
         }
+        // Most bytes of the index are its offsets, sizes, counts and identifiers: some are refused.
+        #expect(refused > 0)
+    }
+
+    /// True when attaching throws `GainMapAttachment.Failure`. Otherwise the
+    /// result must keep the base's bytes around the two inserted segments
+    /// and read back through ImageIO as a picture; any other error fails.
+    static func refusedOrReadable(base: Data, from source: Data, _ comment: String,
+                                  sourceLocation: SourceLocation = #_sourceLocation) throws -> Bool {
+        let file: Data
+        do {
+            file = try GainMapAttachment.attach(base: base, from: source)
+        } catch is GainMapAttachment.Failure {
+            return true
+        }
+        let at = try #require(try JPEGSegments(base).segments.first { $0.marker != 0xE0 && $0.marker != 0xE1 }).range.lowerBound
+        let inserted = try GainMapParts(source)
+        let tail = at + inserted.index.count + inserted.versionMarker.count
+        #expect(file.prefix(at) == base.prefix(at), "\(comment)", sourceLocation: sourceLocation)
+        #expect(file[tail..<tail + base.count - at] == base[at...], "\(comment)", sourceLocation: sourceLocation)
+        let read = CGImageSourceCreateWithData(file as CFData, nil)
+        #expect(read.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } != nil, "\(comment): unreadable",
+                sourceLocation: sourceLocation)
+        return false
     }
 }

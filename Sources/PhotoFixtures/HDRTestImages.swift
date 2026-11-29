@@ -52,7 +52,9 @@ public enum HDRTestImages {
     public static func writePatternedGainMap(to url: URL, width: Int, height: Int, seed: UInt64,
                                              orientation: Int32 = 1, bright: Double = 4, dim: Double = 1.5,
                                              brightRegion: CGRect = CGRect(x: 0, y: 0, width: 0.5, height: 1.0 / 3),
-                                             container: Container = .heic, kind: GainMapKind = .iso) throws {
+                                             container: Container = .heic, kind: GainMapKind = .iso,
+                                             metadata: [String: Any] = [:]) throws {
+        precondition(metadata.isEmpty || kind != .apple, "metadata is written for ISO gain maps only")
         if kind == .apple {
             try writeAppleGainMap(to: url, width: width, height: height, seed: seed, orientation: orientation,
                                   bright: bright, dim: dim, brightRegion: brightRegion, container: container)
@@ -64,7 +66,8 @@ public enum HDRTestImages {
                             width: brightRegion.width * Double(width), height: brightRegion.height * Double(height))
         let lifted = scaled(sdr, by: bright).cropped(to: region).composited(over: scaled(sdr, by: dim))
             .cropped(to: sdr.extent)
-        let tagged = sdr.settingProperties([kCGImagePropertyOrientation as String: orientation])
+        // `metadata`: more of the file's properties (Exif, GPS, TIFF and IPTC dictionaries).
+        let tagged = sdr.settingProperties(metadata.merging([kCGImagePropertyOrientation as String: orientation]) { $1 })
         let options: [CIImageRepresentationOption: Any] = [.hdrImage: lifted]
         let space = CGColorSpace(name: CGColorSpace.displayP3)!
         let data: Data? = switch container {
