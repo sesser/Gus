@@ -925,6 +925,134 @@ struct HDRExportJobTests {
         }
     }
 
+    // MARK: QA Q9, Q10: real sizes
+
+    /// QA Q9: the APPn segments a gain map picture may hold beside its
+    /// description and profile: Core Image's restart-marker table.
+    static let restartTableIdentifier = Data("AROT".utf8)
+
+    /// A library of gain-map photos of real size with HDR on: `iso.heic`
+    /// (12 MP, ISO 21496-1), `odd.jpg` (an odd portrait, 3025 x 4033, Apple's
+    /// map only), `tall.jpg` (400 x 8201, both maps: 3.3 MP and 1,026 rows
+    /// of blocks, so its gain map's scan has more than 1,024 restart
+    /// markers) and, with `large`, `large.heic` (48 MP, 8064 x 6048, ISO).
+    static func makeRealSizeLibrary(_ root: URL, large: Bool = false) async throws -> Library {
+        let folder = root.appending(path: "Shoot")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try HDRTestImages.writeISOGainMapThroughImageIO(to: folder.appending(path: "iso.heic"), width: 4032, height: 3024,
+                                                        seed: 11, orientation: 1)
+        try HDRTestImages.writePatternedGainMap(to: folder.appending(path: "odd.jpg"), width: 3025, height: 4033, seed: 12,
+                                                container: .jpeg, kind: .apple)
+        try HDRTestImages.writeBothGainMaps(to: folder.appending(path: "tall.jpg"), width: 400, height: 8201, seed: 13,
+                                            container: .jpeg)
+        if large {
+            try HDRTestImages.writePatternedGainMap(to: folder.appending(path: "large.heic"), width: 8064, height: 6048, seed: 14,
+                                                    kind: .iso)
+        }
+        let catalog = try Catalog.makeInMemory()
+        _ = try await Importer(catalog: catalog, metadataReader: ImageIOMetadataReader()).importFolder(folder)
+        let library = Library(root: root, folder: folder, catalog: catalog,
+                              job: ExportJob(catalog: catalog, renderer: ExportRenderer()))
+        for name in Self.realSizeNames + (large ? ["large.heic"] : []) {
+            try await catalog.setEditStack(Self.hdrOn, forVersion: try await library.version(name), historyLabel: "Turn On HDR")
+        }
+        return library
+    }
+
+    static let realSizeNames = ["iso.heic", "odd.jpg", "tall.jpg"]
+
+    /// AC19 at a real size: the gain map picture holds its description, its
+    /// profile and, where Core Image writes one, its restart-marker table,
+    /// and no other APPn or comment; on macOS 27 or later, where the table is
+    /// written from 3,000,000 pixels, it is there (so the check of it ran).
+    static func expectOnlyItsOwnSegments(_ data: Data, _ comment: String, pixels: Int,
+                                         sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let parts = try GainMapParts(data)
+        let picture = parts.gainMap
+        let segments = try JPEGSegments(picture).segments.filter { (0xE0...0xEF).contains($0.marker) || $0.marker == 0xFE }
+        let description = parts.form == .iso ? GainMapAttachment.isoIdentifier : Data("http://ns.adobe.com/xap/1.0/\u{0}".utf8)
+        let others = segments.filter {
+            !$0.starts(with: description, in: picture) && !$0.isAPP2(starting: GainMapAttachment.iccIdentifier, in: picture)
+                && !($0.marker == 0xEA && $0.starts(with: restartTableIdentifier, in: picture))
+        }
+        #expect(others.isEmpty, "\(comment): \(GainMapAttachmentTests.describe(data))", sourceLocation: sourceLocation)
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27, pixels >= 3_000_000 {
+            #expect(segments.contains { $0.marker == 0xEA && $0.starts(with: restartTableIdentifier, in: picture) },
+                    "\(comment): \(GainMapAttachmentTests.describe(data))", sourceLocation: sourceLocation)
+        }
+    }
+
+    @Test("QA Q9, Q10: gain-map photos of real size (12 MP, an odd portrait, a tall one with over 1,024 restart markers) are written in HDR in Display P3 and sRGB at two qualities, each the SDR export with a gain map picture that holds only its own segments")
+    func realSizesAreWrittenInHDR() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await Self.makeRealSizeLibrary(root)
+            let pixels = ["iso.jpg": 4032 * 3024, "odd.jpg": 3025 * 4033, "tall.jpg": 400 * 8201]
+            for (space, quality) in [(ExportSettings.ColorSpace.displayP3, 0.9), (.sRGB, 0.5)] {
+                let settings = Self.settings {
+                    $0.colorSpace = space
+                    $0.jpegQuality = quality
+                    $0.metadata = .none
+                }
+                let tag = "\(space)-\(quality)"
+                let hdr = try await library.run(Self.realSizeNames, settings, to: "HDR-\(tag)")
+                let sdr = try await library.run(Self.realSizeNames, Self.settings {
+                    $0 = settings
+                    $0.hdr = false
+                }, to: "SDR-\(tag)")
+                #expect(hdr.failures.isEmpty, "\(tag): \(hdr.failures)")
+                #expect(Set(hdr.writtenInHDR.map(\.lastPathComponent)) == Set(pixels.keys), "\(tag)")
+                #expect(sdr.failures.isEmpty && sdr.written.count == 3 && sdr.writtenInHDR.isEmpty, "\(tag)")
+                for url in hdr.writtenInHDR {
+                    let name = url.lastPathComponent, comment = "\(name) \(tag)"
+                    #expect(Self.meetsAC2(url), "\(comment): \(Self.explain(url))")
+                    let data = try Data(contentsOf: url)
+                    // AC3 (metadata None, so no IPTC record order to differ, #302): the SDR export, byte for byte.
+                    #expect(try Self.strippedOfGainMap(data) == Data(contentsOf: root.appending(path: "SDR-\(tag)/\(name)")),
+                            "\(comment)")
+                    try Self.expectOnlyItsOwnSegments(data, comment, pixels: pixels[name] ?? 0)
+                }
+            }
+        }
+    }
+
+    @Test("QA Q9, Q10: a 48 MP gain-map photo is written in HDR, the SDR export with a gain map picture that holds only its own segments")
+    func largePhotoIsWrittenInHDR() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await Self.makeRealSizeLibrary(root, large: true)
+            let settings = Self.settings { $0.metadata = .none }
+            let hdr = try await library.run(["large.heic"], settings, to: "HDR")
+            let sdr = try await library.run(["large.heic"], Self.settings { $0 = settings; $0.hdr = false }, to: "SDR")
+            #expect(hdr.failures.isEmpty, "\(hdr.failures)")
+            let url = try #require(hdr.writtenInHDR.first)
+            #expect(Self.meetsAC2(url), "\(Self.explain(url))")
+            let data = try Data(contentsOf: url)
+            #expect(try Self.strippedOfGainMap(data) == Data(contentsOf: try #require(sdr.written.first)))
+            try Self.expectOnlyItsOwnSegments(data, "large.jpg", pixels: 8064 * 6048)
+        }
+    }
+
+    @Test("QA Q9, Q10, ruling 17: a gain map in the form this Mac doesn't write, from Core Image's file for a 12 MP picture, goes through the job: both forms' checks at a real size on any Mac")
+    func otherFormAtRealSizeThroughTheJob() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await Self.makeRealSizeLibrary(root)
+            let (_, source) = try GainMapAttachmentTests.inputs(width: 4032, height: 3024)
+            let parts = try GainMapParts(source)
+            let other = try GainMapAttachmentTests.otherFormSource(parts)
+            for (name, source) in [("this Mac's form", source), ("the other form", other)] {
+                let expected = try GainMapParts(source)
+                let job = ExportJob(catalog: library.catalog, renderer: ExportRenderer(hdrFault: .gainMapSource(source)))
+                let summary = try await library.run(["iso.heic"], Self.settings(), to: "Out-\(name)", job: job)
+                #expect(summary.failures.isEmpty, "\(name): \(summary.failures)")
+                let url = try #require(summary.writtenInHDR.first, "\(name)")
+                let data = try Data(contentsOf: url)
+                let written = try GainMapParts(data)
+                #expect(written.form == expected.form && written.gainMap == expected.gainMap, "\(name)")
+                #expect(Self.gainMap(url).map { $0.headroom > 1 } == true, "\(name): \(Self.explain(url))")
+                try Self.expectOnlyItsOwnSegments(data, name, pixels: 4032 * 3024)
+            }
+        }
+    }
+
     @Test("R11: an original that lost its gain map since HDR was turned on fails as such, never written in SDR")
     func originalWithoutAGainMapFails() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in

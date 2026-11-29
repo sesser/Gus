@@ -9,9 +9,13 @@ docs-only merge 5563f3b that brought in spike #311's
 Spec: the PRD (issue #286's body, approved and revised 2026-11-28 for RI-1 to
 RI-4), the owner's ruling on RI-E1 below, and `design.md`.
 
-**State: Done** (2026-11-29, after the second security review's L2 and the
+**State: Done** (2026-11-29, after QA's fourth pass: Q9, a blocker, and Q10
+fixed; see **Step 6** below). One open Requirements issue, RI-E4, does not
+block (HDR exports only a few pixels across).
+Before that: Done (2026-11-29, after the second security review's L2 and the
 eighth code review's C11 and C12; see **Step 5** below). CI run 46311290885
-(2f7055e, macOS 26.7.2) was green.
+(2f7055e, macOS 26.7.2) was green, but from 2f7055e to a0bac7b every HDR
+export of a picture of 3,000,000 pixels or more failed on macOS 27.2.1 (Q9).
 Before that: Done (2026-11-29, after the seventh code review's C9 and C10 and
 the product manager's ruling that AC19 is enforced in the ISO form too; see
 **Step 4** below). CI run 46308386047 (54514a6, macOS 26.7.2): the XMP-only
@@ -190,7 +194,10 @@ revised):
   properties), Exif, IPTC, JFIF, another APPn, a comment, an index or a second
   ISO segment refuses the source: the photo fails with `hdrFailed`, nothing is
   written. What 27.2.1 writes there (ISO segment, profile, DQT, DRI, SOF0, DHT,
-  probed again today) is inside the rule.
+  probed again today) is inside the rule. **Corrected in step 6 (QA Q9): only
+  for pictures under 3,000,000 pixels, the only sizes probed.** From 3,000,000
+  pixels (2000 x 1500) 27.2.1 also writes an APP10 `AROT` segment there, which
+  this rule refused, so every larger HDR export failed with `hdrFailed`.
 - **A source built for the purpose through the job.** `ExportRenderer.HDRFault`
   gained `gainMapSource(Data)`, used by tests only (the debug script sets only
   the two existing faults): the job attaches the gain map from that file
@@ -200,16 +207,19 @@ revised):
   `hdrFailed`, `plain.jpg` is written, the folder holds only it and nothing
   hidden. Its control, the same purpose-built ISO source without the extra
   segment, is written in HDR with that gain map picture.
-- **No byte of 27.2.1's output changed.** Exports of the job fixtures
-  (`iso.heic`, `apple.jpg`, `off.heic`, `plain.jpg`) at the four metadata
-  levels and qualities 0.9 and 0.5, 32 files, captured before and after the
-  change by a temporary test (deleted): the 20 files that are byte-identical
-  between two runs of the old code are byte-identical after the change; the
-  other 12 (levels All and No Location, where the IPTC block's order varies
-  between runs, #302) have, for each HDR file, the same MPF index, ISO
-  version marker, appended gain map picture and length before and after.
-  Real files: no opt-in sample path is set in this environment, so not checked
-  on real files.
+- **No byte of 27.2.1's output changed** (**false as worded; corrected in step
+  6, QA Q9**). What was shown: exports of the job fixtures
+  (`iso.heic`, `apple.jpg`, `off.heic`, `plain.jpg`, all 320 x 240) at the four
+  metadata levels and qualities 0.9 and 0.5, 32 files, captured before and
+  after the change by a temporary test (deleted): the 20 files that are
+  byte-identical between two runs of the old code are byte-identical after the
+  change; the other 12 (levels All and No Location, where the IPTC block's order
+  varies between runs, #302) have, for each HDR file, the same MPF index, ISO
+  version marker, appended gain map picture and length before and after. That
+  holds for those small pictures only: this change made every HDR export of a
+  picture of 3,000,000 pixels or more fail on 27.2.1 (no file written), where
+  f50607d wrote one. Real files: no opt-in sample path was set, so not checked
+  on real files; the Ultra HDR sample would have shown it.
 - **O3, ImageIO's `Headroom`** (owner, 2026-11-29, "Accept it"; the product
   manager is revising AC8 and O3). On 26.7.2 ImageIO reports a top-level
   `Headroom` for an HDR export in the XMP-only form and not for its SDR twin
@@ -276,12 +286,158 @@ green, so 2f7055e's reader took the real packet and the real `Headroom`):
   compile): 9 of the 10 new sources accepted, the tenth (a byte order mark
   second) refused by `XMLParser` for another reason, and the combining-mark
   toolkit name accepted: 11 issues in 2 tests.
-- **No byte of 27.2.1's output changed.** The same 32 exports as step 4,
-  captured again (temporary test, deleted) and compared with the captures
-  made before step 4: every file that is stable between runs is
-  byte-identical (21 of 32 this time), and the 8 HDR files at All and No
-  Location have the same index, marker, gain map picture and length. Not
-  checked on real files (no opt-in sample path set here).
+- **No byte of 27.2.1's output changed** (**false as worded; corrected in step
+  6, QA Q9**). What was shown: the same 32 small exports as step 4, captured
+  again (temporary test, deleted) and compared with the captures made before
+  step 4: every file that is stable between runs is byte-identical (21 of 32
+  this time), and the 8 HDR files at All and No Location have the same index,
+  marker, gain map picture and length. Pictures of 3,000,000 pixels or more
+  still failed, as since step 4. Not checked on real files (no opt-in sample
+  path set here).
+
+Step 6, QA's fourth pass (Q9, blocker; Q10) (2026-11-29, on a0bac7b):
+
+- **Q9, the cause, confirmed.** For a picture of 3,000,000 pixels or more
+  (2000 x 1500 and 1733 x 1732 have it, 1999 x 1500, 2000 x 1499 and 1732 x
+  1732 don't), Core Image on 27.2.1 writes an APP10 segment starting `AROT` in
+  the gain map picture (and in its own primary picture, which is not carried).
+  Step 4's rule refused it, in both forms.
+- **What the segment holds**, measured with a scratch probe of Core Image's
+  `.hdrImage` JPEG (the export's call, the export's context options), 70 files
+  (29 sizes in sRGB and in Display P3; 3 sizes at Core Image quality 0.3 and
+  1.0, flat at headroom 1.5 and colored at 8) and more by hand:
+  2000 x 1500 to 14142 x 10607 (150 MP) and 10607 x 14142,
+  12, 24 and 48 MP landscape and portrait, odd sizes (4033 x 3025, 4031 x 3023,
+  4001 x 3001, 3025 x 4033), 1:48 and 48:1 (250 x 12000, 12000 x 250), tall
+  pictures around multiples of 1,024 rows of blocks (400 x 8192 to 400 x
+  40000), sRGB and Display P3, textured, flat and colored pictures, headroom
+  1.5 to 8, Core Image quality 0.3, default and 1.0. Always: `AROT`, two zero
+  bytes, a big-endian 32-bit count, that many little-endian 32-bit offsets,
+  zeros; the segment a multiple of 16 bytes (16 x ceiling((14 + 4 x markers) /
+  16)); each offset is a restart marker's FF measured from the first byte of
+  the scan's coded data (after the start-of-scan segment). The gain map has one
+  restart marker per row of 8 x 8 blocks. **QA's reading holds only below
+  1,024 markers**: at 1,024 or more the count is the number of markers modulo
+  1,024 and the entries are the last that many markers' offsets (400 x 8201:
+  1,025 markers, count 1, the last one listed; 250 x 12000: 1,499 markers,
+  count 475, markers 1,024 to 1,498 listed; 400 x 8193: 1,024 markers,
+  count 0; 150 MP landscape: 1,325 markers, count 301; portrait: 1,767, count
+  743), the rest zeros. So a gain map taller than 8,192 pixels (every 150 MP
+  photo, a 48 MP portrait is not) has a table that does not list every marker.
+  Every file had exactly one scan, the end-of-image marker as its last two
+  bytes, and nothing after it.
+- **The rule** (`GainMapParts.checkRestartTable`, `JPEGScan`, both forms): at
+  most one `AROT` segment; its entries must be the offsets of the scan's last
+  `count` restart markers, in order, each equal (so Core Image's table, or one
+  listing every marker, passes), every byte after them zero, and the payload no
+  longer than a table of every marker and one more plus 16 bytes. The count can
+  only name a number of the picture's own markers and the offsets their own
+  places: no text, nothing about the photo (AC19), so no PRD wording changes
+  (QA's reading; no Requirements issue). The table is carried unchanged.
+  Considered and not taken: requiring the count to be exactly the markers
+  modulo 1,024 (a fixed Core Image would then fail every tall photo, for no
+  gain: any count is a number of the picture's markers).
+- **The whole of what attach accepts was checked for the same class of miss.**
+  The source's primary picture: only its index and version marker are used,
+  checked as before. The SDR base: the export's own file (ImageIO's writer,
+  which writes no `AROT`, measured at 2000 x 1500 and 16 x 8400). The gain map
+  picture after its first start-of-scan was never read before: an APPn or
+  comment between the scan and the end, a second scan, or an end-of-image
+  marker before the last two bytes was carried unread. `JPEGScan` now walks the
+  scan (bounded, every index checked; stuffed bytes and restart markers only,
+  then the end of the picture as its last two bytes) and refuses anything else,
+  naming the marker, its offset and 8 bytes. It also gives the restart offsets
+  the table is checked against, keeping only the count, the first three and the
+  last 16,384 (more than an APP10 payload can list: 16,380), so memory is
+  bounded whatever the scan holds. Every file probed: one scan, nothing after
+  it. **One other structure found** (not by size up, by
+  size down): for a picture 1 to 3 pixels wide, 1 pixel high, or of a few
+  pixels (seen up to 5 x 2), Core Image writes a different gain map picture with an APP0 JFIF segment (version 1.02, 72 dpi, no
+  thumbnail), refused since step 4 (step 4's rule refuses JFIF), so such an HDR export
+  fails where f50607d wrote it (`photocli export` with a fit
+  box of 3: f50607d writes it, this build `hdrFailed`; box 4: both write it,
+  byte for byte equal). Left as it is: **RI-E4** below.
+- **If another release writes the table another way**, the refusal names the
+  reason, the payload's length and first 26 bytes, the number of restart
+  markers and the first and last three offsets, for example: `gain map
+  picture's APP10 'AROT' entry 5 of 377 is 101238 (bytes 76 8b 01 00), but
+  restart marker 5 is at 101239; payload 1532 bytes starting 41 52 4f 54 00 00
+  00 00 01 79 c7 42 …, 377 restart markers at [17095, 33759, 50869, …,
+  6229231, 6245820, 6262208]`. Whether macOS 26.7.2 writes the segment is not
+  known here: CI on the new tests is the first measurement (their messages list
+  the gain map picture's segments).
+- **Q10, tests at real sizes.** `GainMapAttachmentTests.realSizesAttach`: Core
+  Image's file on this Mac for 4032 x 3024, 3025 x 4033 and 400 x 8201 (3.3 MP,
+  1,025 markers: the modulo case) is accepted in the form this Mac writes, its
+  gain map picture carried byte for byte and read back with headroom above 1;
+  on macOS 27 or later the picture must hold the table (so the check of it
+  runs); the same picture in the other form (its description swapped) is
+  accepted too, so both forms' reader logic runs on real Core Image pictures on
+  any Mac. `HDRExportJobTests.realSizesAreWrittenInHDR` (through `ExportJob`):
+  12 MP ISO HEIC, 3025 x 4033 Apple-only JPEG and 400 x 8201 both-maps JPEG,
+  Full Size in Display P3 at 0.9 and sRGB at 0.5: every photo in HDR (AC2),
+  each the SDR export of the same run byte for byte once its gain map is taken
+  out (AC3, metadata None), its gain map picture holding only its description,
+  profile and table (AC19), the table present on 27 or later.
+  `largePhotoIsWrittenInHDR`: the same for 8064 x 6048 (48 MP).
+  `otherFormAtRealSizeThroughTheJob`: Core Image's 12 MP file and the same
+  picture in the other form, each attached through the job
+  (`HDRFault.gainMapSource`): written, in that form, with that gain map
+  picture, read back with headroom above 1. On CI these measure macOS 26's
+  form at real size for the first time. `GainMapFormTests`
+  (byte-built, any Mac): `restartTableIsAccepted` (both forms: 5 markers;
+  1,049 markers with the last 25 listed; exactly 1,024 with none; 1,049 all
+  listed), `scanWalkIsBounded` (a hand-built scan of 40,000 markers: the count,
+  the first three and the last 16,384 kept; Core Image's layout accepted, an
+  entry off by one refused, a count no payload holds refused with the whole
+  message pinned), and `refusesEverythingElse` has 84 sources now, the 15 new ones each
+  refused for its reason: a table entry off by one, text after the entries
+  (both forms), a count over the markers, a table cut short, one 100 bytes too
+  long, text in its header, a tall picture's first 25 markers listed instead
+  of its last, two tables, an APP10 that is not a table; Exif (both forms) or a
+  comment after the scan's coded data, a second scan, text after an
+  end-of-image marker inside the picture.
+- **Fail without the change** (`GainMapAttachment.swift` from a0bac7b, tests as
+  committed): 6 tests failed, 32 issues: `refusesEverythingElse` 14 (the 5 scan
+  sources accepted, the 9 table sources refused for another reason),
+  `restartTableIsAccepted` 8 (every table refused), `realSizesAttach` 3 (Core
+  Image's file refused at each size), `realSizesAreWrittenInHDR`,
+  `largePhotoIsWrittenInHDR` and `otherFormAtRealSizeThroughTheJob` (each photo
+  `hdrFailed`); restored after. `scanWalkIsBounded`, added after that run,
+  calls `JPEGScan` and `checkRestartTable`, which a0bac7b doesn't have.
+- **Output equal to f50607d's.** f50607d built in a scratch copy (`git
+  archive`, `swift build -c release --product photocli`), this tree likewise;
+  one scratch library (`photobench import`) of 10 synthetic gain-map photos
+  written by `PhotoFixtures` (ISO 1200 x 900, 2000 x 1500, 4032 x 3024, 6000 x
+  4000, 8064 x 6048 and 400 x 8201; Apple-only 1600 x 1200 and 4032 x 3024;
+  both maps 1900 x 1425 and 3025 x 4033) and the public Ultra HDR sample of
+  spike #311 (4080 x 3072, `~/gus-qa286/samples`, not downloaded again), HDR on
+  for all, copied for each build. `photocli export` of all 11 with six
+  settings (Display P3 at All and None, sRGB at All, quality 0.5, long edge
+  1600, and HDR off): **66 of 66 files byte for byte equal**; both builds wrote
+  all 55 HDR files; the 30 HDR files of 3,000,000 pixels or more carry the table
+  (counts 187 to 755, the tall photo 1, the Ultra HDR sample 383). The
+  product's `GainMapParts` (compiled into a scratch checker) over the probe's
+  70 files: 66 accepted (150 MP and the modulo cases included), the 4 refused
+  are 1 x 1 and 3 x 100 in both color spaces (RI-E4).
+- **The Ultra HDR sample through the fidelity tests**: `ULTRAHDR_SAMPLE=<copy of
+  00-source-pixel-ultrahdr.jpg> swift test --filter HDRExportFidelityTests`:
+  8 tests passed (116 s). AC4 for the sample 0.0028 (full, Display P3, plain
+  and with all metadata), 0.0093 (full, sRGB), 0.0067 (edited, full), 0.0107
+  (900 px), 0.0092 (1000 px); AC16 0.0025 to 0.0027; AC6 0.0033; AC5 chroma
+  0.00000. As in the first pass.
+- **Test time added**: the seven new and changed tests take 4.6 s alone
+  (nearly all of it the three job tests, which run serialized); the full
+  suite's wall clock is within its run-to-run spread (113 to 116 s against 115
+  to 118 s before).
+- **Determinism**: the new tests take fixed inputs (Core Image's encode of
+  fixed generator images, fixtures with fixed seeds, byte-built sources);
+  whether a source is accepted is a function of its bytes; the job
+  comparisons are within one run at metadata None, where exports are
+  byte-identical (no IPTC block, #302). No timing, randomness or shared
+  state. Also 10 of 10 runs of the six tests passed before `scanWalkIsBounded`
+  was added (that rules out only a frequent flake); `scanWalkIsBounded` is pure
+  computation on fixed bytes.
 
 ## Rulings since the first pass
 
@@ -396,8 +552,8 @@ Environment for every number: macOS 27.2.1, Apple M4 Pro. Tests in
 | AC | Status | Test or check |
 |---|---|---|
 | AC1 (R1, R3) | Done | Against the previous build: `develop` at ce5aaa2 built in a scratch copy (`swift build -c release --product photocli`) and this branch's `photocli` exported the same six photos of one scratch library (three gain-map photos, two with HDR on, one with an exposure edit; three plain JPEGs, one edited), long edge 800 with Standard sharpening, at metadata **None** and **All**: with Include HDR off, all 12 files were byte for byte equal to the previous build's in that run; with it on, the four photos without HDR on too. At All that equality is what happened, not something the export guarantees: the IPTC block's record order can differ between two exports, even in one process (code review C1, #302), so at All AC1's own terms (picture and profile byte for byte, the same fields and values) are what holds. Within one run: `HDRExportJobTests.onlyPhotosWithHDROnGetAGainMap` (metadata None: the whole files byte for byte; All: picture from the frame header to the end, profile and JFIF segments byte for byte, the same metadata blocks at the same sizes, the same ImageIO fields and values; library fields on three of the four photos, so the IPTC block has six records to reorder). |
-| AC2 (R2) | Done here; macOS 26 on CI (ruling 17) | Every HDR file is checked by `HDRExportJobTests.meetsAC2`: a gain map read back with headroom above 1, in the form this Mac's Core Image writes (`GainMapAttachmentTests.macOSForm`, taken from Core Image's own file for a test picture), and in the ISO form read by ImageIO as ISO 21496-1. `macOSFormIsAccepted`: Core Image's file is accepted, and on macOS 27 or later it must be the ISO form (the PRD's "on macOS 27.2.1 a file without it fails"). `onlyPhotosWithHDROnGetAGainMap`: the two photos with HDR on (headroom the original's within 1%), the others with none; `commandLine` (AC13), `sameFileWhateverTheLoupeShowed`, `stoppedMidwayLeavesOnlyWholeFiles`, `neverReadsBackTheDestination` too. The XMP-only form on any Mac: `GainMapFormTests` (both forms attach, the bytes as R2 and AC3 want them, no ISO data in the XMP-only form; `xmpFormReadsBack`: an XMP-only file built by hand, attached, reads back here with a gain map and headroom above 1). Here (27.2.1) every export is the ISO form; the XMP-only export through the job runs first on CI (macOS 26.7.2). Debug script S2: `hdr 2`. |
-| AC3 (R4) | Done | `keepsTheSDRExport` (every metadata level, two qualities, Display P3, 240 ppi) and `onlyPhotosWithHDROnGetAGainMap`: the HDR file with its two inserted segments and its gain map taken out has the SDR export's compressed picture (frame header, Huffman and quantization tables, restart interval, scan) and color profile byte for byte; at metadata None the whole stripped file is the SDR export byte for byte (no IPTC block is written there). Also against the previous build's files (AC1's check): the stripped files were byte for byte equal at None and All in that run. |
+| AC2 (R2) | Done here; macOS 26 on CI (ruling 17) | Every HDR file is checked by `HDRExportJobTests.meetsAC2`: a gain map read back with headroom above 1, in the form this Mac's Core Image writes (`GainMapAttachmentTests.macOSForm`, taken from Core Image's own file for a test picture), and in the ISO form read by ImageIO as ISO 21496-1. `macOSFormIsAccepted`: Core Image's file is accepted, and on macOS 27 or later it must be the ISO form (the PRD's "on macOS 27.2.1 a file without it fails"). `onlyPhotosWithHDROnGetAGainMap`: the two photos with HDR on (headroom the original's within 1%), the others with none; `commandLine` (AC13), `sameFileWhateverTheLoupeShowed`, `stoppedMidwayLeavesOnlyWholeFiles`, `neverReadsBackTheDestination` too. The XMP-only form on any Mac: `GainMapFormTests` (both forms attach, the bytes as R2 and AC3 want them, no ISO data in the XMP-only form; `xmpFormReadsBack`: an XMP-only file built by hand, attached, reads back here with a gain map and headroom above 1). Here (27.2.1) every export is the ISO form; the XMP-only export through the job runs first on CI (macOS 26.7.2). Debug script S2: `hdr 2`. At real sizes (QA Q9, Q10, step 6): `realSizesAttach` (Core Image's file at 4032 x 3024, 3025 x 4033 and 400 x 8201, in this Mac's form and the other), `realSizesAreWrittenInHDR` (12 MP, an odd portrait and a tall photo through the job, Display P3 and sRGB), `largePhotoIsWrittenInHDR` (48 MP), `otherFormAtRealSizeThroughTheJob`; against f50607d, 55 HDR files up to 48 MP and the public Ultra HDR sample written by both builds and byte for byte equal. |
+| AC3 (R4) | Done | `keepsTheSDRExport` (every metadata level, two qualities, Display P3, 240 ppi) and `onlyPhotosWithHDROnGetAGainMap`: the HDR file with its two inserted segments and its gain map taken out has the SDR export's compressed picture (frame header, Huffman and quantization tables, restart interval, scan) and color profile byte for byte; at metadata None the whole stripped file is the SDR export byte for byte (no IPTC block is written there). Also against the previous build's files (AC1's check): the stripped files were byte for byte equal at None and All in that run. At real sizes (step 6): `realSizesAreWrittenInHDR` (12 MP, 3025 x 4033 and 400 x 8201, Display P3 at 0.9 and sRGB at 0.5) and `largePhotoIsWrittenInHDR` (48 MP), metadata None, the stripped file is the SDR export byte for byte. |
 | AC4 (R5) | Done | `readsBackAsTheReference`: 5 source kinds × 6 cases (the first pass's five and a full-size Display P3 case at metadata All), largest 0.0134 (limit 0.05). Tables below. Where the brightening lands, independently of the renderer's own `pictures().hdr` (QA Q2): `brighteningFollowsThePicture` (3 sources × 3 geometries × full size and 400 px with sharpening, below). Turned sources decode upright (`turnedSourcesDecodeUpright`, QA Q6). |
 | AC5 (R5) | Done | No display, View setting or headroom of the screen reaches `ExportRenderer` or `ExportJob` (structural); the only shared state is the library's `PreviewGenerator`, which the app's export and the loupe both use: `sameFileWhateverTheLoupeShowed` renders the loupe's SDR version (SDR display, or HDR hidden; to a `CGImage` through the generator's engine since code review C5, before which only a lazy graph was built) and its HDR version fitted to displays of 2 and 4 through that generator between exports, and every export is the same file byte for byte (QA Q4). `sameFileWhateverTheDisplay`: two HDR exports of one photo are the same file. Black & White: `blackAndWhiteStaysGray`, chroma 0.00000 for every kind. |
 | AC6 (R6) | Done | `watermarkKeepsItsBrightness`: 0.0022 to 0.0033 under the opaque parts. |
@@ -413,7 +569,7 @@ Environment for every number: macOS 27.2.1, Apple M4 Pro. Tests in
 | AC16 (R5) | Done, as ruled (RI-E1) | `statesTheOriginalsHeadroom`: stated headroom equals the original's exactly for every kind; at display headroom 1 and at the photo's headroom every kind is within 0.05 (0.0014 to 0.0115); at 1.5 and 2, ISO-map kinds within 0.05 (ISO only 0.0014, both maps 0.0113, Ultra HDR 0.0025 in the first pass); Apple-only kinds 0.052 to 0.068, within the ruled allowance (0.075, "about 0.07"), and always brighter than the loupe, never darker (0.047 to 0.062 stops on average). `appleOnlyMapsAreFittedByAnotherRule` keeps the cause measured. User guide: one sentence. |
 | AC17 (R8) | Done | `keepsTheSDRExport`: at 0.9 and 0.5 the HDR file's quantization tables are the SDR export's, byte for byte, and differ between the two qualities (they are also inside the picture compared for AC3). |
 | AC18 (owner, by eye) | Reported done by the owner 2026-11-29 (ISO form only; ruling 17 scopes it) | Steps under **For the owner**. No file in the XMP-only form was checked in any viewer, and none is required (O5). |
-| AC19 (R8) | Done; the XMP-only export through the job passed on CI (run 46308386047, macOS 26.7.2) | Product, both forms (step 4): `GainMapParts.checkPicture` refuses a source whose gain map picture holds anything but its one description (the ISO 21496-1 segment in the ISO form, the XMP packet in the XMP-only form), color profile and coding segments; `GainMapXMP` refuses any other property, namespace or construct, a packet that is not UTF-8 or holds a NUL, an XML declaration naming another encoding, wrapper data other than the standard, a toolkit name other than `XMP Core <ASCII version>`, any non-ASCII byte but the two byte order mark places, and any character reference (steps 3 to 5); an ISO segment over 256 bytes is refused (step 5). `GainMapFormTests.refusesEverythingElse`: 69 sources, each refused for its named reason: step 5's 10 (L2's byte order marks before names and as the second character, a no-break space, a combining mark, character references, two ISO segments over 256 bytes), and step 3's 36 (O4's partial ISO data and neither form; Exif, IPTC, JFIF, APP3, a comment, extended XMP, a second packet, an index in the picture; another namespace used or only declared, another property as element or attribute, an attribute with no namespace, text in a number, a pixel format or the picture's type, a repeated property, no headroom, another resource, nesting, a list for a single value, four channels, a comment, document types and entities, a processing instruction, CDATA, cut short, not XML, empty), C9's 15 (six bad wrapper forms, two toolkit names, UTF-16 with and without a byte order mark and a document type, bytes not UTF-8, declarations naming UTF-7 or UTF-16 or holding another attribute, a trailing NUL) and the ISO form's 8 (XMP with only AC19's properties, Exif, IPTC, a comment, JFIF, APP3, an index, a second ISO segment, each beside ISO data). Without step 4's product change 23 of those 23 fail: 17 accepted, 6 refused for another reason (run 2026-11-29, `GainMapXMP.swift` and `GainMapAttachment.swift` from 4b38d70). `acceptsTheGainMapsOwnDescription`: ImageIO's indented form (pinned, 1,156 bytes) and this Mac's live serialization, macOS 26.7.2's packet whitespace-collapsed (C10), the wrapper, a UTF-8 mark or declaration, other whitespace, values as attributes, a three-channel list, no profile segment, no or a spaced toolkit name. Through the job: `gainMapPictureBreakingAC19Fails` (step 4: a purpose-built source with XMP or Exif beside ISO data, or text in an XMP-only toolkit name, fails those photos with `hdrFailed` and writes no file for them; the control is written), and `gainMapPictureHoldsNoMetadata` (every metadata level, a master with GPS, Exif, IPTC and library fields, on this Mac's Core Image file): no IPTC; ISO form: no APP1; XMP-only form: exactly one APP1, the XMP packet, no other APPn or comment but the profile, its properties as ImageIO's own XMP parser reads them within AC19's twelve; none of the master's or library's values in the picture. |
+| AC19 (R8) | Done; the XMP-only export through the job passed on CI (run 46308386047, macOS 26.7.2); at real sizes on 27.2.1 since step 6 (Q9), on CI next | Product, both forms (step 4, step 6): `GainMapParts.checkPicture` refuses a source whose gain map picture holds anything but its one description (the ISO 21496-1 segment in the ISO form, the XMP packet in the XMP-only form), color profile, coding segments and Core Image's restart-marker table (`AROT`, written from 3,000,000 pixels; accepted only when every entry is the offset of the scan's restart marker it stands for and every byte after them is zero, `checkRestartTable`), or anything after the scan's coded data but the end of the picture (`JPEGScan`); `GainMapXMP` refuses any other property, namespace or construct, a packet that is not UTF-8 or holds a NUL, an XML declaration naming another encoding, wrapper data other than the standard, a toolkit name other than `XMP Core <ASCII version>`, any non-ASCII byte but the two byte order mark places, and any character reference (steps 3 to 5); an ISO segment over 256 bytes is refused (step 5). `GainMapFormTests.refusesEverythingElse`: 84 sources, each refused for its named reason: step 6's 15 (a restart table with an entry off by one, text after its entries in both forms, a count over the markers, cut short, too long, text in its header, a tall picture's first markers listed, two tables, another APP10; Exif in both forms or a comment after the scan, a second scan, text after an end-of-image marker inside the picture; `restartTableIsAccepted` takes Core Image's layout below, at and above 1,024 markers, and a table of every marker), step 5's 10 (L2's byte order marks before names and as the second character, a no-break space, a combining mark, character references, two ISO segments over 256 bytes), and step 3's 36 (O4's partial ISO data and neither form; Exif, IPTC, JFIF, APP3, a comment, extended XMP, a second packet, an index in the picture; another namespace used or only declared, another property as element or attribute, an attribute with no namespace, text in a number, a pixel format or the picture's type, a repeated property, no headroom, another resource, nesting, a list for a single value, four channels, a comment, document types and entities, a processing instruction, CDATA, cut short, not XML, empty), C9's 15 (six bad wrapper forms, two toolkit names, UTF-16 with and without a byte order mark and a document type, bytes not UTF-8, declarations naming UTF-7 or UTF-16 or holding another attribute, a trailing NUL) and the ISO form's 8 (XMP with only AC19's properties, Exif, IPTC, a comment, JFIF, APP3, an index, a second ISO segment, each beside ISO data). Without step 4's product change 23 of those 23 fail: 17 accepted, 6 refused for another reason (run 2026-11-29, `GainMapXMP.swift` and `GainMapAttachment.swift` from 4b38d70). `acceptsTheGainMapsOwnDescription`: ImageIO's indented form (pinned, 1,156 bytes) and this Mac's live serialization, macOS 26.7.2's packet whitespace-collapsed (C10), the wrapper, a UTF-8 mark or declaration, other whitespace, values as attributes, a three-channel list, no profile segment, no or a spaced toolkit name. Through the job: `gainMapPictureBreakingAC19Fails` (step 4: a purpose-built source with XMP or Exif beside ISO data, or text in an XMP-only toolkit name, fails those photos with `hdrFailed` and writes no file for them; the control is written), and `gainMapPictureHoldsNoMetadata` (every metadata level, a master with GPS, Exif, IPTC and library fields, on this Mac's Core Image file): no IPTC; ISO form: no APP1; XMP-only form: exactly one APP1, the XMP packet, no other APPn or comment but the profile, its properties as ImageIO's own XMP parser reads them within AC19's twelve; none of the master's or library's values in the picture. |
 
 The PRD's open question on a healed spot: `spotAreaFollowsTheFix` measures the
 spot's area alone. A Clone spot copied from the × 4 part is brightened 1.999
@@ -805,6 +961,20 @@ in a loop, after `swift build --build-tests`.
 
 ## Latest results
 
+After step 6 (QA Q9, Q10; 2026-11-29, macOS 27.2.1, M4 Pro):
+
+| What | Command | Result |
+|---|---|---|
+| Build | `swift build --build-tests` | clean; only the earlier `SmartAlbumTests` and `VirtualCopiesTests` warnings |
+| Full suite | `swift test` | 1725 tests in 234 suites passed, 120 s (1724 in 113 and 116 s on runs before `scanWalkIsBounded` and the bounded walk) |
+| HDR suites | `swift test --filter "HDRExport\|GainMap"` | 76 tests in 9 suites passed, 63 s |
+| New tests fail without the change | `GainMapAttachment.swift` from a0bac7b | 6 tests failed, 32 issues (step 6); restored after |
+| Repeated | the six new and changed tests then, `--skip-build`, 10 runs | 10 of 10 passed, 4.5 to 4.6 s each |
+| Ultra HDR sample | `ULTRAHDR_SAMPLE=<copy of spike #311's 00-source-pixel-ultrahdr.jpg> swift test --filter HDRExportFidelityTests` | 8 tests passed, 116 s (step 6) |
+| Output against f50607d | `photocli export`, both builds, 11 photos × 6 settings | 66 of 66 byte for byte equal (step 6), run again on the final code |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | first run failed: "unable to type-check this expression in reasonable time" in `checkRestartTable`'s message; split into steps; then `Build complete!`, no warning in this branch's files; `swift test --skip-build` there, `GainMapAttachmentTests\|GainMapFormTests` and the three new job tests: 14 tests passed (final code). `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app` |
+| Bundle | `Scripts/build-app.sh` | built and signed (`build/Gus.app`) |
+
 After step 5 (L2, C11, C12; 2026-11-29, macOS 27.2.1):
 
 | What | Command | Result |
@@ -923,6 +1093,15 @@ reason to prefer either; only what each viewer shows is.
   whose XMP-only packet has a toolkit name other than `XMP Core <digits and
   dots>` or wrapper data other than the standard: `macOSFormIsAccepted` on that
   release says so.
+- Core Image's restart-marker table (`AROT`, step 6) is accepted as measured
+  on macOS 27.2.1 only: entries that are the scan's last restart markers, zeros
+  after. Whether macOS 26 writes it is unknown until CI runs the real-size
+  tests; a release that writes it another way fails every HDR export of 3,000,000
+  pixels or more, with the table's bytes in the reason (`realSizesAttach` on
+  that release shows it).
+- A gain map picture 1 to 3 pixels wide, 1 pixel high or of a few pixels (an
+  HDR export that small, e.g. a fit box of 3) has a JFIF segment, refused since
+  step 4: those exports fail, where f50607d wrote them (RI-E4, open).
 
 ### Watch on the first CI run on macOS 26 after ruling 17
 
@@ -955,6 +1134,36 @@ back to the owner, no pin or limit moved speculatively):
   s, about 200 MB more, for 12.5 MP). Not measured again here.
 
 ## Requirements issues
+
+### RI-E4 (non-blocking). JFIF in the gain map picture of a tiny export: open
+
+What I hit (step 6, looking for Q9's kind of miss): for a picture 1 to 3
+pixels wide, 1 pixel high, or of a few pixels (seen: 1 x 1, 3 x 3, 3 x 100,
+4 x 2, 5 x 2, 50 x 1, 2000 x 1; not: 4 x 4, 4 x 100, 100 x 2, 100 x 3,
+2000 x 2), Core Image's gain map picture is written by another encoder and opens
+with an APP0 JFIF segment: `JFIF\0`, version 1.02, units dpi, 72 x 72, no
+thumbnail (16 bytes in all; the density is Core Image's, not the export's
+pixels per inch). Step 4's rule refuses any APPn but the description and the
+profile, so such an HDR export fails with `hdrFailed`; f50607d wrote it. Only
+an export that small is affected (a fit box, a percentage or a crop a few
+pixels across).
+
+AC19 names Exif, IPTC, XMP and values from the photo or library; a JFIF
+header is none of them, but step 4's rule (reviewed, with JFIF in its refusal
+tests) refuses it. Options:
+
+- (a) Accept a JFIF segment in the gain map picture only when it is exactly
+  that header: 16 bytes, version 1.x, no thumbnail (any density, or exactly 72
+  x 72 dpi). Small code change and two test rows; the refusal tests "JFIF
+  beside the XMP" and "JFIF beside ISO data" keep refusing other JFIF bytes.
+- (b) Leave it: HDR exports that small fail with the existing message
+  and the advice to turn off Include HDR. No change; one line in Known limits
+  (there now).
+
+Recommendation: (b) unless the owner wants f50607d's behavior back exactly;
+nobody exports a 3-pixel HDR file, and every byte accepted is one more rule to
+review. Either way it is the product manager's call, as it is about what AC19
+lets through.
 
 ### RI-E3. Metadata macOS's readers don't read from the HDR file (QA Q1): closed
 

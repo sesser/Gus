@@ -76,6 +76,96 @@ struct GainMapAttachmentTests {
         }
     }
 
+    /// QA Q9, Q10: an SDR JPEG and Core Image's `.hdrImage` JPEG, as the
+    /// export asks for it, of a textured `width` × `height` picture brighter
+    /// toward its center: real sizes, where Core Image writes what it
+    /// doesn't for the small pictures above.
+    static func inputs(width: Int, height: Int) throws -> (base: Data, source: Data) {
+        let frame = CGRect(x: 0, y: 0, width: width, height: height)
+        let noise = try #require(CIFilter(name: "CIRandomGenerator")?.outputImage).cropped(to: frame)
+        let picture = noise.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 0.2, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0.2, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 0.2, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+            "inputBiasVector": CIVector(x: 0.3, y: 0.35, z: 0.25, w: 1),
+        ]).cropped(to: frame)
+        let lift = try #require(CIFilter(name: "CIRadialGradient", parameters: [
+            "inputCenter": CIVector(x: CGFloat(width) / 2, y: CGFloat(height) / 2), "inputRadius0": 0,
+            "inputRadius1": CGFloat(max(width, height)) / 2,
+            "inputColor0": CIColor(red: 3, green: 3, blue: 3), "inputColor1": CIColor(red: 1, green: 1, blue: 1),
+        ])?.outputImage).cropped(to: frame)
+        let brighter = picture.applyingFilter("CIMultiplyCompositing", parameters: ["inputBackgroundImage": lift]).cropped(to: frame)
+        let context = CIContext(options: [.workingColorSpace: RenderEngine.workingColorSpace, .workingFormat: CIFormat.RGBAh])
+        let space = CGColorSpace(name: CGColorSpace.displayP3)!
+        let base = try #require(context.jpegRepresentation(of: picture, colorSpace: space, options: [:]))
+        guard #available(macOS 26, *) else { throw CocoaError(.featureUnsupported) }
+        let source = try #require(context.jpegRepresentation(of: picture, colorSpace: space,
+                                                             options: [.hdrImage: brighter.settingContentHeadroom(3)]))
+        return (base, source)
+    }
+
+    /// `picture`, a gain map picture of `form`, described in the other form:
+    /// its ISO 21496-1 segment replaced by macOS 26.7.2's XMP packet, or its
+    /// XMP packet by macOS 27.2.1's ISO segment. Everything else, the
+    /// restart-marker table and the scan included, is kept byte for byte.
+    static func otherForm(of picture: Data, form: GainMapAttachment.Form) throws -> Data {
+        let picture = Data(picture)
+        let replacement = form == .iso ? GainMapFormTests.xmp(GainMapFormTests.macOS26CollapsedPacket) : GainMapFormTests.isoMetadata
+        var out = Data()
+        var at = 0
+        for segment in try JPEGSegments(picture).segments where form == .iso
+            ? segment.isAPP2(starting: GainMapAttachment.isoIdentifier, in: picture) : segment.marker == 0xE1 {
+            out.append(picture[at..<segment.range.lowerBound])
+            out.append(replacement)
+            at = segment.range.upperBound
+        }
+        out.append(picture[at...])
+        return out
+    }
+
+    /// A source in the form other than `parts.form`, with `parts`' gain map picture (`otherForm`).
+    static func otherFormSource(_ parts: GainMapParts) throws -> Data {
+        try GainMapFormTests.source(primary: GainMapFormTests.base(), marker: parts.form == .iso ? nil : GainMapFormTests.isoMarker,
+                                    gainMap: otherForm(of: parts.gainMap, form: parts.form))
+    }
+
+    @Test("QA Q9, Q10: Core Image's file for a picture of real size (12 MP, an odd portrait, a tall one with over 1,024 restart markers) is accepted with its gain map picture carried byte for byte, in the form this Mac writes and in the other",
+          arguments: [(4032, 3024), (3025, 4033), (400, 8201)])
+    func realSizesAttach(_ width: Int, _ height: Int) throws {
+        let size = "\(width) x \(height)"
+        let (base, source) = try Self.inputs(width: width, height: height)
+        let parts: GainMapParts
+        do {
+            parts = try GainMapParts(source)
+        } catch {
+            Issue.record("\(size): Core Image's file is refused: \(error); \(Self.describe(source))")
+            return
+        }
+        #expect(parts.form == Self.macOSForm, "\(size): \(Self.describe(source))")
+        // Where macOS 27.2.1 writes its restart-marker table (3,000,000 pixels or more), it is there, so the
+        // check of it runs here. Elsewhere the segments are in the message, for a log to say what was written.
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 {
+            let tables = try JPEGSegments(parts.gainMap).segments.filter { $0.marker == 0xEA }
+            #expect(tables.count == 1 && tables.allSatisfy { $0.starts(with: Data("AROT".utf8), in: parts.gainMap) },
+                    "\(size): \(Self.describe(source))")
+        }
+        let file = try GainMapAttachment.attach(base: base, from: source)
+        #expect(file.suffix(parts.gainMap.count) == parts.gainMap, "\(size)")
+        let read = try #require(CGImageSourceCreateWithData(file as CFData, nil))
+        let iso = CGImageSourceCopyAuxiliaryDataInfoAtIndex(read, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
+        let apple = CGImageSourceCopyAuxiliaryDataInfoAtIndex(read, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
+        #expect(parts.form == .iso ? iso : iso || apple, "\(size): \(Self.describe(file))")
+        #expect(try #require(CIImage(data: file, options: [.expandToHDR: true])).contentHeadroom > 1, "\(size)")
+        // The other form's checks on the same real picture.
+        let otherSource = try Self.otherFormSource(parts)
+        do {
+            let otherParts = try GainMapParts(otherSource)
+            let otherFile = try GainMapAttachment.attach(base: base, from: otherSource)
+            #expect(otherParts.form != parts.form && otherFile.suffix(otherParts.gainMap.count) == otherParts.gainMap, "\(size)")
+        } catch {
+            Issue.record("\(size), the other form: \(error)")
+        }
+    }
+
     @Test("The SDR export's bytes are kept, the segments inserted and the gain map appended; it reads back as a gain-map photo")
     func attachesAndReadsBack() throws {
         let (base, source) = try Self.inputs()
@@ -356,7 +446,133 @@ struct GainMapFormTests {
         }
     }
 
+    // MARK: QA Q9: Core Image's restart-marker table
+
+    /// The restart markers of a JPEG's first scan, each as the offset of its
+    /// FF from the first byte of the scan's coded data. A walk of its own, so
+    /// the tests don't take the product's word for where they are.
+    static func restartOffsets(_ jpeg: Data) throws -> [Int] {
+        let bytes = [UInt8](jpeg)
+        let scan = try JPEGSegments(Data(bytes)).scanStart
+        let start = scan + 2 + (Int(bytes[scan + 2]) << 8 | Int(bytes[scan + 3]))
+        var offsets: [Int] = []
+        var at = start
+        while at + 1 < bytes.count {
+            if bytes[at] == 0xFF, (0xD0...0xD7).contains(bytes[at + 1]) { offsets.append(at - start) }
+            at += bytes[at] == 0xFF ? 2 : 1
+        }
+        return offsets
+    }
+
+    /// The payload of Core Image's restart-marker table for `pixels` as
+    /// macOS 27.2.1 writes it in a gain map picture of 3,000,000 pixels or
+    /// more (QA Q9; measured from 2000 x 1500 to 14142 x 10607): `AROT`, two
+    /// zero bytes, the number of markers modulo 1,024 (big-endian), the
+    /// offsets of the last that many markers (little-endian), then zeros so
+    /// the segment is a multiple of 16 bytes. `count` lists another number
+    /// of the last markers.
+    static func restartTablePayload(for pixels: Data, count: Int? = nil) throws -> Data {
+        let offsets = try restartOffsets(pixels)
+        let count = count ?? offsets.count % 1024
+        func big(_ value: Int) -> [UInt8] { [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: value >> $0) } }
+        func little(_ value: Int) -> [UInt8] { [0, 8, 16, 24].map { UInt8(truncatingIfNeeded: value >> $0) } }
+        var payload = Data("AROT".utf8) + [0, 0] + big(count)
+        for offset in offsets.suffix(count) { payload.append(contentsOf: little(offset)) }
+        let size = (14 + 4 * offsets.count + 15) / 16 * 16
+        return payload + Data(count: max(0, size - 4 - payload.count))
+    }
+
+    static func restartTable(for pixels: Data, count: Int? = nil) throws -> Data {
+        segment(0xEA, try restartTablePayload(for: pixels, count: count))
+    }
+
+    /// `pixels` (a JPEG ending with its end-of-image marker) with `inserted`
+    /// between its scan's coded data and that marker.
+    static func afterTheScan(_ pixels: Data, _ inserted: Data) -> Data {
+        pixels.dropLast(2) + inserted + [0xFF, 0xD9]
+    }
+
+    /// A gray picture whose scan has 1,049 restart markers, one per row of
+    /// blocks: Core Image's table then lists only the last 25.
+    static func tallPicture(height: Int = 8400) throws -> Data {
+        try grayPicture(width: 16, height: height)
+    }
+
     // MARK: Tests
+
+    @Test("QA Q9: Core Image's restart-marker table is accepted in both forms and carried byte for byte: below 1,024 markers, at exactly 1,024 (an empty table), above (the last markers), and a table listing every marker",
+          arguments: [GainMapAttachment.Form.iso, .xmp])
+    func restartTableIsAccepted(_ form: GainMapAttachment.Form) throws {
+        let base = try Self.base()
+        let small = try Self.grayPicture(), tall = try Self.tallPicture(), exact = try Self.tallPicture(height: 8193)
+        #expect(try Self.restartOffsets(small).count == 5)
+        #expect(try Self.restartOffsets(tall).count == 1049)
+        #expect(try Self.restartOffsets(exact).count == 1024)
+        let cases: [(name: String, pixels: Data, table: Data)] = [
+            ("5 markers", small, try Self.restartTable(for: small)),
+            ("1,049 markers, the last 25 listed", tall, try Self.restartTable(for: tall)),
+            ("1,024 markers, none listed", exact, try Self.restartTable(for: exact)),
+            ("1,049 markers, all listed", tall, try Self.restartTable(for: tall, count: 1049)),
+        ]
+        #expect(Self.restartTableSegmentsAreAsMeasured(cases.map(\.table)))
+        for (name, pixels, table) in cases {
+            let description = form == .iso ? Self.isoMetadata : Self.xmp(Self.macOS26CollapsedPacket)
+            let picture = Self.gainMap([description, Self.profile, table], pixels: pixels)
+            let source = try Self.source(primary: base, marker: form == .iso ? Self.isoMarker : nil, gainMap: picture)
+            do {
+                let file = try GainMapAttachment.attach(base: base, from: source)
+                #expect(file.suffix(picture.count) == picture, "\(name)")
+                #expect(try GainMapParts(file).form == form, "\(name)")
+            } catch {
+                Issue.record("\(name): \(error)")
+            }
+        }
+    }
+
+    /// The tables built above have the measured layout: the segment a
+    /// multiple of 16 bytes, `AROT` and two zero bytes first.
+    static func restartTableSegmentsAreAsMeasured(_ tables: [Data]) -> Bool {
+        tables.allSatisfy { table in
+            table.count % 16 == 0 && table.prefix(2) == Data([0xFF, 0xEA]) && table.dropFirst(4).prefix(6) == Data("AROT\u{0}\u{0}".utf8)
+        }
+    }
+
+    @Test("QA Q9: the scan's walk keeps a bounded number of restart offsets however many markers it holds, and the table is checked against the last ones")
+    func scanWalkIsBounded() throws {
+        // A scan of 40,000 restart markers, three coded bytes and a stuffed FF before each: far more than
+        // any picture of Core Image's, and more than twice what the walk keeps.
+        let markers = 40_000
+        var scan = Data([0xFF, 0xD8]) + Self.hex("FFDA 0008 01 01 00 00 3F 00")
+        let dataStart = scan.count
+        var offsets: [Int] = []
+        for marker in 0..<markers {
+            scan.append(contentsOf: [0x12, 0xFF, 0x00, 0x34])
+            offsets.append(scan.count - dataStart)
+            scan.append(contentsOf: [0xFF, 0xD0 + UInt8(marker % 8)])
+        }
+        scan.append(contentsOf: [0x56, 0xFF, 0xD9])
+        let walked = try JPEGScan(scan, scanStart: 2)
+        #expect(walked.dataStart == dataStart && walked.restartCount == markers)
+        #expect(walked.firstRestarts == Array(offsets.prefix(3)))
+        #expect(walked.lastRestarts == Array(offsets.suffix(JPEGScan.keptRestarts)))
+        // Core Image's layout (40,000 modulo 1,024 = 64 entries) is accepted, an entry off by one is not.
+        var payload = Data("AROT".utf8) + [0, 0, 0, 0, 0, 64]
+        for offset in offsets.suffix(64) { payload.append(contentsOf: (0..<4).map { UInt8(truncatingIfNeeded: offset >> (8 * $0)) }) }
+        #expect(throws: Never.self) { try GainMapParts.checkRestartTable(payload, scan: walked) }
+        var wrong = payload
+        wrong[10] &+= 1
+        #expect(throws: GainMapAttachment.Failure.self) { try GainMapParts.checkRestartTable(wrong, scan: walked) }
+        // A count no payload can hold is refused as longer than the payload, before any entry is read.
+        var huge = payload
+        huge.replaceSubrange(6..<10, with: [0, 0, 0x9C, 0x40])
+        #expect(throws: GainMapAttachment.Failure.malformedSource(
+            "gain map picture's APP10 'AROT' is shorter than its 40000 entries; payload 266 bytes starting "
+                + Array(huge.prefix(26)).map { String(format: "%02x", $0) }.joined(separator: " ")
+                + ", 40000 restart markers at [\(offsets[0]), \(offsets[1]), \(offsets[2]), …, "
+                + "\(offsets[markers - 3]), \(offsets[markers - 2]), \(offsets[markers - 1])]")) {
+            try GainMapParts.checkRestartTable(huge, scan: walked)
+        }
+    }
 
     @Test("Ruling 17: both forms attach; the ISO form inserts the index and the marker, the XMP-only form the index alone",
           arguments: [GainMapAttachment.Form.iso, .xmp])
@@ -564,6 +780,62 @@ struct GainMapFormTests {
             Refused(name: "two ISO metadata segments", source: try isoSource([isoMetadata, isoMetadata, profile])),
             Refused(name: "an index in the ISO gain map picture",
                     source: try isoSource([isoMetadata, index(primarySize: 0, gainMapSize: 0, gainMapOffset: 0)])),
+        ] + (try qaQ9Refusals(base: base, pixels: pixels))
+    }
+
+    /// QA Q9: Core Image's restart-marker table holds where the scan's
+    /// markers are and nothing else, and nothing follows the scan's coded data
+    /// but the end of the picture.
+    static func qaQ9Refusals(base: Data, pixels: Data) throws -> [Refused] {
+        let payload = try restartTablePayload(for: pixels)
+        func table(_ edit: (inout Data) -> Void) -> Data {
+            var edited = payload
+            edit(&edited)
+            return segment(0xEA, edited)
+        }
+        func isoSource(_ segments: [Data], pixels: Data = pixels) throws -> Data {
+            try source(primary: base, marker: isoMarker, gainMap: gainMap(segments, pixels: pixels))
+        }
+        func xmpSource(_ segments: [Data], pixels: Data = pixels) throws -> Data {
+            try source(primary: base, marker: nil, gainMap: gainMap(segments, pixels: pixels))
+        }
+        let text = Data("Pat Doe".utf8)
+        let textAfterEntries = table { $0.replaceSubrange(30..<37, with: text) }
+        // A tall picture's table listing its first 25 markers where Core Image lists the last 25.
+        let tall = try tallPicture()
+        var firstListed = try restartTablePayload(for: tall)
+        for (entry, offset) in try restartOffsets(tall).prefix(25).enumerated() {
+            for byte in 0..<4 { firstListed[10 + 4 * entry + byte] = UInt8(truncatingIfNeeded: offset >> (8 * byte)) }
+        }
+        let exif = segment(0xE1, Data("Exif\u{0}\u{0}".utf8) + Data("MM\u{0}*\u{0}\u{0}\u{0}\u{8}\u{0}\u{0}".utf8))
+        return [
+            Refused(name: "a restart table with an entry off by one",
+                    source: try isoSource([isoMetadata, profile, table { $0[18] &+= 1 }])),
+            Refused(name: "a restart table with text after its entries",
+                    source: try isoSource([isoMetadata, profile, textAfterEntries])),
+            Refused(name: "a restart table counting more entries than the scan has markers",
+                    source: try isoSource([isoMetadata, profile, table { $0[9] = 6 }])),
+            Refused(name: "a restart table cut short", source: try isoSource([isoMetadata, profile, segment(0xEA, payload.prefix(22))])),
+            Refused(name: "a restart table longer than its markers take",
+                    source: try isoSource([isoMetadata, profile, segment(0xEA, payload + Data(count: 100))])),
+            Refused(name: "a restart table with text in its header",
+                    source: try isoSource([isoMetadata, profile, table { $0[4] = 0x50; $0[5] = 0x61 }])),
+            Refused(name: "a restart table listing a tall picture's first markers, not its last",
+                    source: try isoSource([isoMetadata, profile, segment(0xEA, firstListed)], pixels: tall)),
+            Refused(name: "two restart tables", source: try isoSource([isoMetadata, profile, table { _ in }, table { _ in }])),
+            Refused(name: "a restart table with text after its entries, XMP-only form",
+                    source: try xmpSource([xmp(macOS26CollapsedPacket), profile, textAfterEntries])),
+            Refused(name: "an APP10 that is not the restart table", source: try isoSource([isoMetadata, segment(0xEA, text)])),
+            Refused(name: "Exif after the scan's coded data",
+                    source: try isoSource([isoMetadata, profile], pixels: afterTheScan(pixels, exif))),
+            Refused(name: "a comment after the scan's coded data",
+                    source: try isoSource([isoMetadata, profile], pixels: afterTheScan(pixels, segment(0xFE, text)))),
+            Refused(name: "a second scan",
+                    source: try isoSource([isoMetadata, profile], pixels: afterTheScan(pixels, hex("FFDA 0008 01 01 00 00 3F 00") + text))),
+            Refused(name: "text after an end-of-image marker inside the picture",
+                    source: try isoSource([isoMetadata, profile], pixels: afterTheScan(pixels, Data([0xFF, 0xD9]) + text))),
+            Refused(name: "Exif after the scan's coded data, XMP-only form",
+                    source: try xmpSource([xmp(macOS26CollapsedPacket), profile], pixels: afterTheScan(pixels, exif))),
         ]
     }
 
@@ -639,6 +911,23 @@ struct GainMapFormTests {
         "an APP3 beside ISO data": "other than its ISO 21496-1 metadata: APP3",
         "two ISO metadata segments": "more than one ISO 21496-1 segment",
         "an index in the ISO gain map picture": "other than its ISO 21496-1 metadata: APP2 'MPF'",
+        "a restart table with an entry off by one": "APP10 'AROT' entry 2 of 5 is",
+        "a restart table with text after its entries":
+            "holds a byte other than zero after its 5 entries, at offset 30: 50 61 74 20 44 6f 65 00",
+        "a restart table counting more entries than the scan has markers":
+            "counts 6 entries, more than the scan's restart markers; payload 44 bytes starting 41 52 4f 54 00 00 00 00 00 06",
+        "a restart table cut short": "is shorter than its 5 entries; payload 22 bytes",
+        "a restart table longer than its markers take": "is longer than a table of the scan's restart markers; payload 144 bytes",
+        "a restart table with text in its header": "APP10 'AROT' has no table header; payload 44 bytes starting 41 52 4f 54 50 61",
+        "a restart table listing a tall picture's first markers, not its last": "entry 0 of 25 is",
+        "two restart tables": "more than one APP10 'AROT' segment",
+        "a restart table with text after its entries, XMP-only form": "holds a byte other than zero after its 5 entries, at offset 30",
+        "an APP10 that is not the restart table": "other than its ISO 21496-1 metadata: APP10 'Pat Doe'",
+        "Exif after the scan's coded data": "gain map picture: marker FFE1 at byte",
+        "a comment after the scan's coded data": "gain map picture: marker FFFE at byte",
+        "a second scan": "gain map picture: marker FFDA at byte",
+        "text after an end-of-image marker inside the picture": "gain map picture: marker FFD9 at byte",
+        "Exif after the scan's coded data, XMP-only form": "gain map picture: marker FFE1 at byte",
     ]
 
     @Test("O4, AC19, C9: partial ISO data, neither form, and anything but the gain map's own description in either form are refused")

@@ -18,16 +18,21 @@ import Foundation
 ///   and ISO metadata in the gain map picture. Both are carried over. The
 ///   picture may hold only that one ISO metadata segment (at most
 ///   `isoMetadataLimit` bytes; its binary content is not read), its color
-///   profile and what codes its pixels (AC19: no XMP, Exif, IPTC or anything
-///   else).
+///   profile, its restart-marker table and what codes its pixels (AC19: no
+///   XMP, Exif, IPTC or anything else).
 /// - **XMP only** (macOS 26.7.2): no ISO data at all, and the gain map
 ///   picture describes itself in XMP gain-map metadata. The index and the
 ///   picture are carried over and no marker is added. The picture may hold
-///   only its XMP description (`GainMapXMP`, AC19), its color profile and
-///   what codes its pixels.
+///   only its XMP description (`GainMapXMP`, AC19), its color profile, its
+///   restart-marker table and what codes its pixels.
 ///
-/// In both forms anything else in the gain map picture refuses the source,
-/// so the export fails rather than carry it (R8, R11).
+/// In both forms the gain map picture may also hold Core Image's table of
+/// its restart markers (an APP10 segment starting `AROT`, written for
+/// pictures of 3,000,000 pixels or more on macOS 27.2.1; QA Q9), checked
+/// entry by entry against the markers in its scan (`checkRestartTable`), and
+/// it must be one baseline scan of coded data with restart markers only,
+/// ending the picture. Anything else in the gain map picture refuses the
+/// source, so the export fails rather than carry it (R8, R11).
 ///
 /// Part of the ISO data without the rest, or neither ISO nor valid XMP,
 /// refuses the source (PRD O4). The two inputs are read as untrusted: every
@@ -58,6 +63,8 @@ public enum GainMapAttachment {
     static let isoMetadataLimit = 256
     /// The payload that starts a color profile segment.
     static let iccIdentifier = Data("ICC_PROFILE\u{0}".utf8)
+    /// The payload that starts Core Image's restart-marker table (APP10).
+    static let restartTableIdentifier = Data("AROT".utf8)
 
     /// How the gain map is described in the file.
     enum Form: Equatable, Sendable {
@@ -204,14 +211,24 @@ struct GainMapParts {
     /// AC19, R8: the gain map picture holds exactly one description of the
     /// gain map, of the file's form (the ISO 21496-1 metadata segment, or an
     /// XMP packet that describes the gain map and nothing else: `GainMapXMP`),
-    /// its color profile, and the segments that code its pixels. Any other
-    /// segment (XMP beside ISO data, Exif, IPTC, JFIF, another APPn, a
-    /// comment, extended XMP, an index) refuses it, so nothing about the
-    /// photo can reach the export through it.
+    /// its color profile, at most one table of its restart markers
+    /// (`checkRestartTable`), and the segments that code its pixels, then one
+    /// scan that ends the picture (`JPEGScan`). Any other segment (XMP beside
+    /// ISO data, Exif, IPTC, JFIF, another APPn, a comment, extended XMP, an
+    /// index) or any marker after the scan's data but the end of the picture
+    /// refuses it, so nothing about the photo can reach the export through
+    /// it.
     private static func checkPicture(_ picture: Data, _ segments: JPEGSegments, form: GainMapAttachment.Form) throws {
         typealias Failure = GainMapAttachment.Failure
+        let scan: JPEGScan
+        do {
+            scan = try JPEGScan(picture, scanStart: segments.scanStart)
+        } catch let error as JPEGSegments.Malformed {
+            throw Failure.malformedSource("gain map picture: \(error.reason)")
+        }
         let description = form == .iso ? "its ISO 21496-1 metadata" : "its description"
         var descriptions = 0
+        var restartTables = 0
         for segment in segments.segments {
             switch segment.marker {
             // Frame headers (SOFn), Huffman and arithmetic coding tables, quantization tables, restart interval.
@@ -219,6 +236,14 @@ struct GainMapParts {
                 continue
             case 0xE2 where segment.isAPP2(starting: GainMapAttachment.iccIdentifier, in: picture):
                 continue
+            case 0xEA where segment.starts(with: GainMapAttachment.restartTableIdentifier, in: picture):
+                restartTables += 1
+                guard restartTables == 1 else {
+                    throw Failure.malformedSource("gain map picture holds more than one APP10 'AROT' segment")
+                }
+                try checkRestartTable(Data(picture[picture.startIndex + segment.payload.lowerBound
+                                                  ..< picture.startIndex + segment.payload.upperBound]),
+                                      scan: scan)
             case 0xE2 where form == .iso && segment.isAPP2(starting: GainMapAttachment.isoIdentifier, in: picture):
                 descriptions += 1
                 guard descriptions == 1 else {
@@ -243,6 +268,78 @@ struct GainMapParts {
         // The ISO form found its metadata before coming here.
         guard descriptions == 1 else {
             throw Failure.malformedSource("neither ISO 21496-1 data nor XMP gain-map metadata")
+        }
+    }
+
+    /// QA Q9: the restart-marker table Core Image writes in a gain map
+    /// picture of 3,000,000 pixels or more (macOS 27.2.1), as its payload
+    /// (after the segment's length). Measured on every size tried, from
+    /// 2000 x 1500 to 14142 x 10607, portrait, odd and 1:48 sizes, sRGB and
+    /// Display P3: `AROT`, two zero bytes, a big-endian 32-bit count, that
+    /// many little-endian 32-bit offsets, then zeros (the segment padded to
+    /// a multiple of 16 bytes). The count is the number of restart markers
+    /// in the scan modulo 1024, and the offsets are those of the last that
+    /// many markers, each measured from the first byte of the scan's coded
+    /// data to the marker's FF, in order. Below 1,024 markers that is every
+    /// marker; at 1,024 or more only those after the last multiple of 1,024
+    /// (none at exactly 1,024).
+    ///
+    /// Accepted only when every entry is the offset of the marker it stands
+    /// for (the last `count` markers, so a table that lists them all is
+    /// accepted too), every byte after the entries is zero, and the payload
+    /// is no longer than a table with an entry for every marker and one more
+    /// plus 16 bytes of padding. So it holds nothing but where the picture's
+    /// own markers are: no text and nothing about the photo (AC19). A
+    /// refusal names the counts and the bytes, so a release that writes the
+    /// table another way is explained by one log.
+    static func checkRestartTable(_ payload: Data, scan: JPEGScan) throws {
+        let bytes = [UInt8](payload)
+        let markers = scan.restartCount, last = scan.lastRestarts
+        func hex<S: Sequence>(_ values: S) -> String where S.Element == UInt8 {
+            values.map { String(format: "%02x", $0) }.joined(separator: " ")
+        }
+        func refuse(_ why: String) -> GainMapAttachment.Failure {
+            // Every marker's offset, or the first and last three (Xcode 26.3's type checker wants these steps).
+            var shown: [String] = last.map { String($0) }
+            if markers > 6 {
+                let head: [String] = scan.firstRestarts.map { String($0) }, tail: [String] = last.suffix(3).map { String($0) }
+                shown = head + ["…"] + tail
+            }
+            let places: String = shown.joined(separator: ", ")
+            return .malformedSource("gain map picture's APP10 'AROT' \(why); payload \(bytes.count) bytes starting "
+                                    + "\(hex(bytes.prefix(26))), \(markers) restart markers at [\(places)]")
+        }
+        /// The 32-bit integer at `at`, of either byte order (`at` + 4 is within `bytes`).
+        func integer(at: Int, bigEndian: Bool) -> Int {
+            var value = 0
+            for index in 0..<4 {
+                let byte = Int(bytes[at + (bigEndian ? index : 3 - index)])
+                value = value << 8 | byte
+            }
+            return value
+        }
+        guard bytes.count >= 10, bytes.starts(with: GainMapAttachment.restartTableIdentifier), bytes[4] == 0, bytes[5] == 0
+        else { throw refuse("has no table header") }
+        let count = integer(at: 6, bigEndian: true)
+        guard count <= markers else { throw refuse("counts \(count) entries, more than the scan's restart markers") }
+        guard 10 + 4 * count <= bytes.count else { throw refuse("is shorter than its \(count) entries") }
+        guard bytes.count <= 10 + 4 * (markers + 1) + 16 else {
+            throw refuse("is longer than a table of the scan's restart markers")
+        }
+        // A payload holds at most 16,380 entries, fewer than the scan keeps (`JPEGScan.keptRestarts`).
+        guard count <= last.count else { throw refuse("counts \(count) entries, more than a table holds") }
+        let first = last.count - count
+        for entry in 0..<count {
+            let at = 10 + 4 * entry
+            let value = integer(at: at, bigEndian: false)
+            guard value == last[first + entry] else {
+                throw refuse("entry \(entry) of \(count) is \(value) (bytes \(hex(bytes[at..<at + 4]))), "
+                             + "but restart marker \(markers - count + entry) is at \(last[first + entry])")
+            }
+        }
+        if let nonzero = bytes[(10 + 4 * count)...].firstIndex(where: { $0 != 0 }) {
+            throw refuse("holds a byte other than zero after its \(count) entries, at offset \(nonzero): "
+                         + hex(bytes[nonzero..<min(nonzero + 8, bytes.count)]))
         }
     }
 
@@ -345,6 +442,79 @@ struct JPEGSegments {
                 at += 2 + length
             }
         }
+    }
+}
+
+/// The scan of a JPEG picture from its first start-of-scan marker
+/// (`JPEGSegments.scanStart`) to its end (QA Q9): the coded data may hold
+/// stuffed bytes (FF 00) and restart markers (FF D0 to FF D7), and must end
+/// with the end-of-image marker as the picture's last two bytes. Any other
+/// marker after the coded data (another scan, a table, an APPn, a comment)
+/// refuses it, as does data that runs out first. Every index is checked
+/// before it is read, and memory is bounded: only the first three and the
+/// last `keptRestarts` restart markers' offsets are kept, whatever the scan
+/// holds.
+struct JPEGScan {
+    /// More than a restart-marker table can list: an APP10 payload is at most
+    /// 65,533 bytes, 16,380 entries after its 10-byte header.
+    static let keptRestarts = 16_384
+
+    /// Where the coded data starts: the byte after the start-of-scan segment.
+    var dataStart = 0
+    /// How many restart markers the scan holds.
+    var restartCount = 0
+    /// The offsets from `dataStart` (to each marker's FF), in order, of the
+    /// last `keptRestarts` restart markers (all of them when there are no
+    /// more).
+    var lastRestarts: [Int] = []
+    /// The offsets of the first three, for a refusal's message.
+    var firstRestarts: [Int] = []
+
+    init(_ data: Data, scanStart: Int) throws {
+        defer {
+            if lastRestarts.count > Self.keptRestarts { lastRestarts.removeFirst(lastRestarts.count - Self.keptRestarts) }
+        }
+        let bytes = [UInt8](data)
+        guard scanStart >= 0, scanStart + 4 <= bytes.count, bytes[scanStart] == 0xFF, bytes[scanStart + 1] == 0xDA else {
+            throw JPEGSegments.Malformed(reason: "no start-of-scan marker at byte \(scanStart)")
+        }
+        let length = Int(bytes[scanStart + 2]) << 8 | Int(bytes[scanStart + 3])
+        guard length >= 2, scanStart + 2 + length <= bytes.count else {
+            throw JPEGSegments.Malformed(reason: "start-of-scan segment at byte \(scanStart) runs past the end")
+        }
+        dataStart = scanStart + 2 + length
+        var at = dataStart
+        while at < bytes.count {
+            guard bytes[at] == 0xFF else {
+                at += 1
+                continue
+            }
+            // Fill bytes: any number of FF before a marker.
+            var next = at + 1
+            while next < bytes.count, bytes[next] == 0xFF { next += 1 }
+            guard next < bytes.count else { throw JPEGSegments.Malformed(reason: "scan ends inside a marker") }
+            let marker = bytes[next]
+            switch marker {
+            case 0x00 where next == at + 1:
+                at = next + 1
+            case 0xD0...0xD7:
+                let offset = next - 1 - dataStart
+                restartCount += 1
+                if firstRestarts.count < 3 { firstRestarts.append(offset) }
+                lastRestarts.append(offset)
+                // Trimmed in batches, so each offset is moved at most once.
+                if lastRestarts.count >= 2 * Self.keptRestarts { lastRestarts.removeFirst(Self.keptRestarts) }
+                at = next + 1
+            case 0xD9 where next + 1 == bytes.count:
+                return
+            default:
+                let shown = bytes[(next - 1)..<min(next + 7, bytes.count)].map { String(format: "%02x", $0) }.joined(separator: " ")
+                throw JPEGSegments.Malformed(reason: "marker FF\(String(format: "%02X", marker)) at byte \(next - 1) "
+                                             + "after the scan's coded data, where only restart markers and the end of "
+                                             + "the picture may be (bytes \(shown))")
+            }
+        }
+        throw JPEGSegments.Malformed(reason: "scan has no end-of-image marker")
     }
 }
 
