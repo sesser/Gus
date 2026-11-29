@@ -400,3 +400,137 @@ sixteen IIM fields and inferred for the dates. The pins would catch any
 difference, so nothing needs to change.
 
 No new findings. Verdict: C8 is closed and nothing is open. Ready for QA.
+
+### Seventh pass, ruling 17: the XMP-only form (cfbb2e5..54514a6)
+
+2026-11-29. Reviewed: 55289f4 (the temporary diagnostic, now deleted) and
+54514a6 (the fix): `Sources/PhotoCore/Export/GainMapAttachment.swift`, the new
+`GainMapXMP.swift`, `GainMapAttachmentTests.swift` (with the new
+`GainMapFormTests`), `HDRExportJobTests.swift`, `docs/USER_GUIDE.md` and
+`status.md`. Nothing else under `Sources/`, `Scripts/` or `Package.swift`
+changed, and no diagnostic file or `DIAG286` line is left. Read against the
+PRD as revised for ruling 17 (R2, R8, AC2, AC8, AC19, O1 to O5) and CI run
+46304172577's `DIAG286` lines.
+
+Build and tests, macOS 27.2.1: `swift build --build-tests` clean; the CI
+toolchain build (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/…
+--scratch-path .build-xcode26.3`) up to date, `Build complete!`. `swift test
+--filter "HDRExport|GainMap"`: 68 tests in 9 suites passed (63 s).
+`GainMapFormTests|GainMapAttachmentTests` 10 of 10 runs passed, each in its own
+process. CI for 54514a6 (run 46308386047) was still in progress when I
+looked, so nothing here says how the XMP-only form behaves on macOS 26.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C9 | Nit | `Sources/PhotoCore/Export/GainMapXMP.swift:1-15` (and `:72`, `:270-273`, the `x:xmptk` check `:180-185`) | The doc comment overstates the guarantee. It says anything but AC19's properties fails "so nothing from the photo or the library can reach the export through it", and that the packet is "refused outright if it holds a markup declaration". Two text channels still pass. First, the data of an `xpacket` processing instruction outside the root, which is not checked at all. Second, the `x:xmptk` attribute: any 64 characters. Also, the `<!` refusal is a byte search, so it covers UTF-8 only. A UTF-16 packet with a `<!DOCTYPE … SYSTEM "…">` is accepted. | Scratch probe of the file as committed (a copy compiled alone). Each of these is **accepted** with all 12 properties: `<?xpacket begin="…" id="Pat Doe Probetown"?>…<?xpacket end="w" Shore beach?>`; `x:xmptk="Pat Doe, Probetown"`; a UTF-16 packet with `<!DOCTYPE x:xmpmeta SYSTEM "http://127.0.0.1:18765/x.dtd">`. Nothing was fetched: a local HTTP server on that port logged no request. Entity declarations in UTF-16, the billion-laughs form included, are still refused by the delegate ("XMP declares an entity"), and an external entity reference is refused. So nothing is resolved or read. But if a release's Core Image put text in those places, it would be appended to the export unrefused. Today Core Image writes no `xpacket` wrapper and a fixed toolkit name, and it gets no photo metadata on this path, so nothing leaks now. Suggested fix: refuse a packet that is not UTF-8 (a BOM, or an `encoding` other than UTF-8; XMP in JPEG is UTF-8). Allow only `begin="…" id="W5M0MpCehiHzreSzNTczkc9d"` and `end="w"` or `end="r"` as `xpacket` data, and a short printable-ASCII toolkit name. Add those cases to `refusesEverythingElse`. Or, at least, make the comment say what is and isn't checked. | Comments say what the code does; untrusted input checked as claimed |
+| C10 | Nit | `Tests/PhotoCoreTests/GainMapAttachmentTests.swift:215-220` (`macOS26Packet`), `status.md` step 3 and AC19 row ("verbatim") | The packet the tests call "macOS 26.7.2's packet … verbatim" is not verbatim. The diagnostic printed it through `collapsed`, which joins every run of whitespace into one space: 1,005 bytes. The real packet is 1,158 bytes (APP1 length 1189 − 2 − 29 for the identifier). | The tests show that the collapsed text is accepted, not the bytes Core Image writes. On this Mac, ImageIO serializes the same twelve properties as an indented, multi-line packet of 1,156 bytes. `GainMapXMP` accepts that (probe), so indentation is not a problem. The last 2 bytes are unexplained. A trailing NUL, which some writers add, is **refused** ("not well-formed (111)", probe). If that is what the 2 bytes are, every HDR export on macOS 26 fails as `hdrFailed`. CI would show it (`macOSFormIsAccepted`, and every job test through `meetsAC2`), so it can't slip through silently, but nothing run here rules it out. Suggested fix: call the constant "whitespace collapsed". Add ImageIO's indented serialization to `acceptsTheGainMapsOwnDescription`. If CI refuses the real packet, the fix is product code (for example, allow trailing NUL and whitespace after the root), and it comes back here (O2). | Tests assert what they claim |
+
+Questions, for the main session to relay:
+
+- **Product manager (AC19, ISO form).** The product enforces AC19 only in the
+  XMP-only form. In the ISO form it carries over whatever else Core Image put in
+  the gain map picture, as before ruling 17. "No XMP there" is checked by
+  `gainMapPictureHoldsNoMetadata` on the Mac that runs it, not by the export.
+  Suppose a later release writes ISO metadata **and** XMP in the gain map
+  picture, as iPhone files carry both. Then exports there would break AC19, and
+  only a test run on that release would notice. Should the export refuse such a
+  source (R11: the photo fails), as O4 does for half an ISO form? The engineer
+  proposes enforcing it (`status.md`). That would not change a byte of 27.2.1's
+  output, whose gain map picture holds only the ISO segment, a profile and
+  coding segments. I see no code reason against it.
+- **Owner, through O3 (already in `status.md`'s watch list).** On 26.7.2 ImageIO
+  reported a top-level `Headroom` property for Core Image's file. If it does the
+  same for the HDR export, `expectSameMetadata` fails with `added ["Headroom"]`.
+  That property describes the gain map, which AC8's wording seems to allow. It
+  is still a pin change for the owner, not something to adjust in the test
+  quietly.
+
+Checked and fine in this pass:
+
+- **Where ISO is written, output is unchanged.** The ISO branch requires the
+  same things as before: the first ISO 21496-1 APP2 in the primary at most 256
+  bytes, and ISO metadata in the gain map picture. It takes the same bytes
+  (index, marker, picture). `attach` appends an empty `versionMarker` only in
+  the XMP form, so on 27.2.1 the file is byte for byte what it was. The only
+  difference is the text of a refusal when the gain map picture doesn't parse.
+  `attachesAndReadsBack`, `keepsTheSDRExport` and `onlyPhotosWithHDROnGetAGainMap`
+  pass here.
+- **Form detection can't be fooled into half a form.** The XMP-only form needs no
+  ISO 21496-1 APP2 in the primary's or the gain map picture's header segments,
+  and a gain map picture that holds exactly one XMP APP1 that `GainMapXMP`
+  accepts. Any ISO segment on one side only, or a marker over 256 bytes, refuses
+  the source (O4's default). An ISO identifier in some other APPn falls to the
+  segment whitelist and is refused. `refusesEverythingElse` covers 36 sources,
+  each matched to its own reason. Status records that without the change 32 of
+  them were refused for the wrong reason, so the reasons are being tested.
+- **Gain map picture whitelist (`checkXMPPicture`).** SOFn (not C8), DHT, DAC,
+  DQT, DRI, ICC APP2 segments, and one XMP APP1. Everything else, JFIF, Exif,
+  IPTC, COM, APP3, extended XMP, a second packet and an MPF index included, is
+  refused. As in the first pass, segments after the first scan are not walked
+  (spike trap 6). A baseline gain map has one scan, and the job test's text
+  search covers the whole picture.
+- **`GainMapXMP` robustness.** It reads at most one segment. `XMLParser` runs
+  with namespaces processed and external entities off. The delegate refuses
+  entity declarations, external references, comments, CDATA and processing
+  instructions inside the root. Only four namespace URIs can be declared,
+  default prefix included. Unknown attributes are refused (`rdf:ID`,
+  `rdf:parseType`, `xml:lang`, unprefixed ones). Values are checked by form:
+  numbers are at most 32 characters from `0-9+-.eE` and finite; codes are
+  `UInt32`; URNs are ASCII alphanumerics and `:._-`. Each property may appear
+  once, a channel list holds at most three items, and Version, GainMapMax and
+  AlternateHeadroom are required. Text after the root, a cut-short packet and
+  an empty one are refused. The probes above confirmed each of these, plus the
+  UTF-16 entity and billion-laughs cases and that no external DTD is fetched.
+  The delegate is a local, single-use object kept alive past `parse()`, and the
+  two concurrent renders each make their own parser.
+- **AC2 in the tests is not weaker.** `meetsAC2` now requires the file's form to
+  equal `macOSForm`, headroom above 1, and, in the ISO form, ImageIO's ISO
+  reading. On macOS 27 or later `macOSFormIsAccepted` pins `.iso`, so every
+  call that used to check `iso && headroom > 1` checks that and the form. A
+  refused Core Image file makes `macOSForm` nil, and every HDR file then fails.
+  The XMP form's "no ISO 21496-1 data" is what `.xmp` means. Pinning ISO at
+  `>= 27`, wider than AC2's "27.2.1", fails loudly on a later release that
+  changes, which matches the PRD's "requirements go by what macOS writes".
+  `strippedOfGainMap` removes the MPF and any ISO segment, so AC3 and AC8 work
+  in both forms.
+- **AC19 through the job (`gainMapPictureHoldsNoMetadata`).** The ISO branch is
+  unchanged: no APP1 or APP13. The XMP branch requires exactly one APP1, the
+  packet, and no other APPn or COM except the profile. It reads the packet's
+  properties with ImageIO's parser (independent of the product's) and checks
+  them against AC19's twelve. The value text search runs in both forms.
+- **Tests not weakened.** No tolerance, pin, gate or skip changed.
+  `GainMapFormTests` has no availability gate (only `xmpFormReadsBack`'s
+  `#available(macOS 26, *)` around Core Image's HDR read). The two `return`s
+  after `Issue.record` record failures. No golden was touched.
+- **Determinism.** `GainMapFormTests` builds every input from fixed bytes and
+  ImageIO encodes of a flat gray picture, with no timing, randomness or shared
+  state. That structural argument holds, and I accept it. My 10 of 10 runs only
+  rule out a rate above about 30%, so the argument carries the claim.
+- **User guide (O1).** One sentence, as the default asks: on releases where
+  macOS writes no ISO 21496-1 gain map (seen on 26.7.2), the file describes it
+  in XMP only, and apps outside Apple's may show it in SDR, untested. Nothing
+  appears in the sheet, Activity or `photocli`. `status.md` records AC15 and
+  AC18 as ISO-only and O5 as untracked.
+- **Concurrency, strings, dependencies.** No new main-actor work, no
+  `@unchecked Sendable`, no UI string (refusal reasons never reach the UI:
+  `ExportRenderer` maps every attach failure to `hdrFailed`), no brand value or
+  persisted name, no migration, no pipeline bump, no new package
+  (`XMLParser` is Foundation).
+
+**Can the XMP-only form plausibly read back as a gain-map photo?** Yes, but it
+is not shown yet. Core Image's own primary on 26.7.2 holds JFIF, Exif, the MPF
+index and a profile, and no gain-map XMP. So ImageIO finds the map through the
+index and the gain map picture's own XMP (`apdi:AuxiliaryImageType …
+aux:hdrgainmap`), and path B keeps both. The diagnostic read Core Image's and
+ImageIO's own files of that form back on 26.7.2 with the stated headroom, and
+an ImageIO-written one within 0.0016 stops. `xmpFormReadsBack` reads a
+hand-built XMP-only file back here, on 27.2.1. Not measured anywhere: the
+assembled file on 26.7.2, where the primary also holds the export's XMP and
+IPTC. CI run 46308386047 is that measurement (O2: a miss goes to the owner).
+
+New findings: two nits (C9, C10), no blocker. Verdict: code review has nothing
+blocking. The branch can go to QA once CI on macOS 26 is green. A red run there
+goes to the engineer first and, under O2 and O3, to the owner. Fixing C9 or C10
+is the engineer's choice; if either is fixed, the change comes back here.
+`/security-review` should run again on this diff: it adds a parser of
+untrusted XML.
