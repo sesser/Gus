@@ -378,3 +378,25 @@ New findings: one nit (C8), documentation only. Verdict after the fifth pass:
 Q7's test and the user guide meet AC8 as revised. Nothing blocks. Ready for
 QA's next pass. Fixing C8 is the engineer's choice; if it is fixed, the change
 comes back here.
+
+### Sixth pass, C8 (21edae0..a4b0fc3)
+
+Reviewed: one commit, a4b0fc3 (`Tests/PhotoCoreTests/HDRExportJobTests.swift`
+and `status.md`). It changes comments only: every changed line in the test file
+is a `///` line of `unreadIPTC`'s doc comment, and nothing under `Sources/`,
+`Scripts/` or `Package.swift` changed. No code or assertion changed, so I ran no
+tests. The engineer reports `swift build --build-tests`, `HDRExportJobTests` (16
+passed) and the CI toolchain build clean after the change.
+
+| # | Result | Commit | Note |
+|---|---|---|---|
+| C8 | Fixed | a4b0fc3 | `HDRExportJobTests.swift:442-455` now says the HDR file holds the IIM block and that ImageIO leaves its fields out when the gain-map JPEG also has an XMP packet of library fields. It also says that without a library field all sixteen read back, and it points to the `iptc` fixture. This matches the fixture's comment (`:556-561`), `status.md`'s Q7 mutation and QA's B10. The parenthetical says both originals have a library field. That holds: `dated.heic` gets the keyword `dog` and `iptc.heic` gets the title, which the test asserts. The test's name is kept, and status.md says why. That's acceptable, because its title says "leaves out exactly the pinned fields". |
+
+One note, not a finding: the measured mutation removed Object Name from the
+**iptc** original only. Nobody has measured whether the **dated** original
+without its keyword would get its four derived dates back. So the comment's
+closing line, "what is left out depends on the XMP packet", is measured for the
+sixteen IIM fields and inferred for the dates. The pins would catch any
+difference, so nothing needs to change.
+
+No new findings. Verdict: C8 is closed and nothing is open. Ready for QA.
