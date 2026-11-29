@@ -281,6 +281,19 @@ struct HDRExportJobTests {
         }
     }
 
+    @Test("An original gone between the sheet and the export is reported as unreadable, as an SDR export's would be")
+    func originalGoneIsUnreadable() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await Self.makeLibrary(root)
+            let items = try await library.job.items(for: try await library.versions(["iso.heic"]))
+            try FileManager.default.removeItem(at: library.folder.appending(path: "iso.heic"))
+            let request = ExportRequest(versionIDs: [], settings: Self.settings(), destination: root.appending(path: "Out"))
+            let summary = await library.job.run(request, items: items)
+            #expect(summary.failures.map(\.reason) == [.unreadable] && summary.written.isEmpty)
+            #expect(!ExportActivityReport(summary).suggestsSDR)
+        }
+    }
+
     @Test("AC9, R9: with HDR on an export never takes a master's name or writes over one, and a stopped one leaves no partial file")
     func mastersAndStop() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in

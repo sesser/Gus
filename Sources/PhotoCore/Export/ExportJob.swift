@@ -320,6 +320,9 @@ public struct ExportJob: Sendable {
             return .failed(.init(fileName: name, reason: .noUsableGainMap))
         } catch PreviewGenerator.Failure.undecodable {
             return .failed(.init(fileName: name, reason: .unreadable))
+        } catch is GainMap.ReadFailure {
+            // An HDR export reads the original for its gain map first: gone since the check.
+            return .failed(.init(fileName: name, reason: .unreadable))
         } catch {
             return outcome(of: error, name: name)
         }
