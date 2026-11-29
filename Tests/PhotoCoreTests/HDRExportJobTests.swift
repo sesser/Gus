@@ -713,8 +713,11 @@ struct HDRExportJobTests {
             }
             let first = try export("first")
             #expect(Self.gainMap(root.appending(path: "first.jpg"))?.iso == true)
-            // What the loupe renders for an SDR display or with HDR hidden: the SDR version.
-            _ = try generator.image(source: source, stack: stack, longEdge: nil)
+            // What the loupe renders for an SDR display or with HDR hidden: the SDR version, rendered
+            // through the generator's engine (`cgImage` renders before it returns; `image` alone is a
+            // lazy graph that touches no context, code review C5).
+            let sdr = try generator.cgImage(source: source, stack: stack)
+            #expect(sdr.width > 0 && sdr.height > 0)
             let afterSDR = try export("afterSDR")
             for display: Float in [2, 4] {
                 _ = try #require(try generator.gainMapHDRImage(source: source, stack: stack, longEdge: nil,
@@ -784,13 +787,15 @@ struct HDRExportJobTests {
             let job = library.job
             // Stop as soon as the first file is done: the other render already started goes on to
             // its end or stops, and nothing more starts. Stop is the run's task being cancelled.
+            // `progress` runs on the run's own task, in the group's loop, before `startNext` checks
+            // `Task.isCancelled`, so whatever the order of the two renders, 1 or 2 files are written.
             let summary = await Task {
                 await job.run(request) { done, _ in
                     if done >= 1 { withUnsafeCurrentTask { $0?.cancel() } }
                 }
             }.value
             #expect(summary.cancelled && summary.failures.isEmpty)
-            #expect((1..<names.count).contains(summary.written.count), "\(summary.written.count) written")
+            #expect((1...2).contains(summary.written.count), "\(summary.written.count) written")
             #expect(summary.writtenInHDR == summary.written)
             let left = try FileManager.default.contentsOfDirectory(atPath: request.destination.path)
             #expect(Set(left) == Set(summary.written.map(\.lastPathComponent)), "\(left)")

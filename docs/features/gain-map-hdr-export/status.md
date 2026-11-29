@@ -9,8 +9,10 @@ docs-only merge 5563f3b that brought in spike #311's
 Spec: the PRD (issue #286's body, approved and revised 2026-11-28 for RI-1 to
 RI-4), the owner's ruling on RI-E1 below, and `design.md`.
 
-**State: Done** (2026-11-28, after the owner ruled RI-E3 option (a): AC8
-tested as ruled, the user guide says it; see **RI-E3** and the AC8 row).
+**State: Done** (2026-11-28, after the third code review pass's nits C5 to
+C7 were fixed; see **Code review, third pass**). Before that: Done after the
+owner ruled RI-E3 option (a): AC8 tested as ruled, the user guide says it; see
+**RI-E3** and the AC8 row.
 Before that: Done except AC8, Blocked on RI-E3, after QA at 5a20e94 (Q2 to Q5
 fixed, Q1 was RI-E3, Q6 is #316 and the fixtures it weakened were replaced; see
 **QA findings**); and Done after the first code review and the security review
@@ -127,7 +129,7 @@ Environment for every number: macOS 27.2.1, Apple M4 Pro. Tests in
 | AC2 (R2) | Done | `onlyPhotosWithHDROnGetAGainMap`: the two photos with HDR on read back with an ISO 21496-1 gain map and headroom above 1 (the original's within 1%), the others with none. `commandLine` (AC13) too. Debug script S2: `hdr 2`. |
 | AC3 (R4) | Done | `keepsTheSDRExport` (every metadata level, two qualities, Display P3, 240 ppi) and `onlyPhotosWithHDROnGetAGainMap`: the HDR file with its two inserted segments and its gain map taken out has the SDR export's compressed picture (frame header, Huffman and quantization tables, restart interval, scan) and color profile byte for byte; at metadata None the whole stripped file is the SDR export byte for byte (no IPTC block is written there). Also against the previous build's files (AC1's check): the stripped files were byte for byte equal at None and All in that run. |
 | AC4 (R5) | Done | `readsBackAsTheReference`: 5 source kinds × 6 cases (the first pass's five and a full-size Display P3 case at metadata All), largest 0.0134 (limit 0.05). Tables below. Where the brightening lands, independently of the renderer's own `pictures().hdr` (QA Q2): `brighteningFollowsThePicture` (3 sources × 3 geometries × full size and 400 px with sharpening, below). Turned sources decode upright (`turnedSourcesDecodeUpright`, QA Q6). |
-| AC5 (R5) | Done | No display, View setting or headroom of the screen reaches `ExportRenderer` or `ExportJob` (structural); the only shared state is the library's `PreviewGenerator`, which the app's export and the loupe both use: `sameFileWhateverTheLoupeShowed` renders the loupe's SDR version (SDR display, or HDR hidden) and its HDR version fitted to displays of 2 and 4 through that generator between exports, and every export is the same file byte for byte (QA Q4). `sameFileWhateverTheDisplay`: two HDR exports of one photo are the same file. Black & White: `blackAndWhiteStaysGray`, chroma 0.00000 for every kind. |
+| AC5 (R5) | Done | No display, View setting or headroom of the screen reaches `ExportRenderer` or `ExportJob` (structural); the only shared state is the library's `PreviewGenerator`, which the app's export and the loupe both use: `sameFileWhateverTheLoupeShowed` renders the loupe's SDR version (SDR display, or HDR hidden; to a `CGImage` through the generator's engine since code review C5, before which only a lazy graph was built) and its HDR version fitted to displays of 2 and 4 through that generator between exports, and every export is the same file byte for byte (QA Q4). `sameFileWhateverTheDisplay`: two HDR exports of one photo are the same file. Black & White: `blackAndWhiteStaysGray`, chroma 0.00000 for every kind. |
 | AC6 (R6) | Done | `watermarkKeepsItsBrightness`: 0.0022 to 0.0033 under the opaque parts. |
 | AC7 (R7) | Done | `ruledOutWritesSDR` (TIFF + P3, JPEG + Adobe RGB, JPEG + ProPhoto, TIFF + ProPhoto: no file with a gain map, `hdr.written` 0, `sdrReason` set), `commandLine` (TIFF: `sdrReason` `format`, message "…choose JPEG."), `commandLineObject` (each reason's words, never "can't"). Sheet: debug script S1 (dimmed, checked, each caption; header warning). S2: TIFF and Adobe RGB runs `hdr 0`. |
 | AC8 (R8) | Done, as ruled (RI-E3, QA Q1) | `iptcBlockKeptThoughImageIODoesNotReadIt` (every metadata level, Display P3): two originals with HDR on, **dated** (Exif capture and digitized dates with offsets, one library keyword, no IPTC of its own) and **iptc** (the original's IPTC City, Province/State, Country and its code, Sub-location, Headline, Credit, Source, Special Instructions, Object Name; no date, no library fields). For each, the HDR file against the SDR export: picture, profile and JFIF segment byte for byte, the same metadata blocks at the same sizes, and the same IPTC block (`IIMBlock`: the same records, compared sorted so their order is not, #302; the same other Photoshop resources byte for byte; the records' digest, which follows their order, by size). Then ImageIO's fields and values are the SDR export's except exactly the `{IPTC}` keys pinned in `unreadIPTC` per original and level (the test fails if that set grows or shrinks; every other key and value, including the rest of `{IPTC}`, must match, and nothing is added but the gain map's entries): **dated** at All and All except location: DateCreated, TimeCreated, DigitalCreationDate, DigitalCreationTime; **iptc** at All: City, Province/State, Country/PrimaryLocationName, Country/PrimaryLocationCode, SubLocation, Headline, Credit, Source, SpecialInstructions; at All except location: Headline, Credit, Source, SpecialInstructions; Copyright only and None: none for either. Each of those fields but the four dates has its record in the HDR file's (and the SDR export's) IPTC block; the four dates are in neither (ImageIO derives them from Exif). The Exif capture date reads the same from the HDR file. `keepsTheSDRExport`, at every metadata level (both HDR photos carry library fields: keywords, creator, copyright, caption, usage terms, title; no date, no IPTC of their own): nothing left out, the same IPTC block (as above), the same ImageIO fields and values (dictionaries, so record order is not compared), the same metadata blocks at the same sizes, profile name and 240 ppi; nothing added but what describes the gain map. As the PRD words AC8 since RI-E2 was ruled: the SDR export's JFIF segment is in the HDR file byte for byte (`ExportParts.jfif`, asserted present in the SDR export, so the comparison is never of two absences), and ImageIO's `{JFIF}` entry is compared when it reports one and allowed to be absent (measured on macOS 27.2.1: it is absent for any file ImageIO reads as having a gain map). `onlyPhotosWithHDROnGetAGainMap` makes the same checks at None and All in sRGB. |
@@ -299,6 +301,28 @@ Findings from `code-review.md` (C1 to C4), `review.md` (N1) and
   None no IPTC and no lens. Result: see **Latest results**; no metadata found
   in the gain map picture, so nothing in `GainMapParts` needed to reject it.
 
+## Code review, third pass (`code-review.md`, at 3096d87)
+
+Three nits, all fixed, tests and docs only.
+
+- **C5: fixed.** `sameFileWhateverTheLoupeShowed`'s SDR step now renders:
+  `generator.cgImage(source:stack:)` (the 1:1 path, `makeSurfaceImage`) in
+  place of `generator.image(…)`, whose lazy graph never reached the engine's
+  context. The AC5 row says so.
+- **C6: fixed.** `stoppedMidwayLeavesOnlyWholeFiles` expects 1 or 2 files
+  (`(1...2)`), not 1 to 5. The structural argument was checked against
+  `ExportJob.run`: `progress(0, total)` comes first and doesn't stop; two
+  renders start; the first outcome tallied makes `done` 1, `progress` cancels
+  the run's own task in the group's loop, and `startNext` then sees
+  `Task.isCancelled` before it adds a task, so only the render already running
+  can still write (or return cancelled). Nothing else is written whatever the
+  order. Runs below.
+- **C7: fixed.** The user guide no longer says the four IPTC date fields are
+  in the file: "The place names, headline, credit, source and instructions are
+  still in the file, and the capture date the IPTC dates come from reads as
+  usual…" (the reviewer's wording). `status.md` had no such claim (the AC8 row
+  and RI-E3 say the dates are in neither file).
+
 ## QA findings (`qa.md`, at 5a20e94)
 
 - **Q1 (AC8): RI-E3**, below, ruled (a) on 2026-11-28; closed, test and docs
@@ -416,16 +440,29 @@ the test failed naming the two keys. Command: `swift test --skip-build
 --filter "HDRExportJobTests/(iptcBlockKeptThoughImageIODoesNotReadIt|keepsTheSDRExport|onlyPhotosWithHDROnGetAGainMap)"`
 in a loop, after `swift build --build-tests`.
 
+After the third code review pass (C5, C6): `sameFileWhateverTheLoupeShowed`
+stays structural (fixed inputs, its own generator and folder, no timing).
+`stoppedMidwayLeavesOnlyWholeFiles` depends on timing only in which of 1 or 2
+it writes; the bound holds for every order (C6 above). Runs, the two tests,
+each run its own process: **30 of 30 passed**, bounding a failure rate above
+about 10% (3/30) at roughly 95%; the argument is the evidence below that. In a
+further 30 runs with a temporary print of the count (removed before the
+commit), every run wrote 2: the second render, already running, always
+finished before Stop could reach it on this Mac (M4 Pro), so the 1 case was not
+seen here. Command: `swift test --skip-build --filter
+"HDRExportJobTests/(sameFileWhateverTheLoupeShowed|stoppedMidwayLeavesOnlyWholeFiles)"`
+in a loop, after `swift build --build-tests`.
+
 ## Latest results
 
 | What | Command | Result |
 |---|---|---|
-| Build | `swift build --build-tests` | clean, no new warnings (after the RI-E3 test; the only warnings are the earlier ones in `SmartAlbumTests` and `VirtualCopiesTests`) |
-| Full suite | `swift test` | 1712 tests in 233 suites passed, 114 s (after the RI-E3 test; 1711 after the QA fixes, 1705 after the review fixes) |
+| Build | `swift build --build-tests` | clean, no new warnings (after the third review's fixes, C5 to C7, and the RI-E3 test; the only warnings are the earlier ones in `SmartAlbumTests` and `VirtualCopiesTests`) |
+| Full suite | `swift test` | 1712 tests in 233 suites passed, 113 s (after the third review's fixes; 114 s after the RI-E3 test; 1711 after the QA fixes, 1705 after the review fixes) |
 | Fidelity | `swift test --filter HDRExportFidelityTests` | 8 tests passed alone, 62 s, numbers above (after the QA fixes; unchanged since) |
-| New and changed suites, repeated | see **Determinism** | 30 of 30 passed (after the RI-E3 test); 30 of 30 after the QA fixes; earlier 160 of 160 |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!` after the RI-E3 test, no warning in this branch's files (the same `SmartAlbumTests` and `VirtualCopiesTests` ones); also after the QA fixes, and after the review fixes, at 79e38cf and 173ea2c. `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run at the first pass failed: `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
-| Bundles | `Scripts/build-app.sh all` | both built and signed after the RI-E3 test (`build/Gus.app`, `build/Gus Importer.app`); also after the QA fixes |
+| New and changed suites, repeated | see **Determinism** | 30 of 30 passed (after the third review's fixes, the two tests changed); 30 of 30 after the RI-E3 test; 30 of 30 after the QA fixes; earlier 160 of 160 |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!` after the third review's fixes and after the RI-E3 test, no warning in this branch's files (the same `SmartAlbumTests` and `VirtualCopiesTests` ones); also after the QA fixes, and after the review fixes, at 79e38cf and 173ea2c. `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run at the first pass failed: `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
+| Bundles | `Scripts/build-app.sh all` | both built and signed after the third review's fixes and after the RI-E3 test (`build/Gus.app`, `build/Gus Importer.app`); also after the QA fixes |
 | Previous-build comparison | `develop` at ce5aaa2, `photocli export` | AC1 above |
 
 ## For the owner (AC15, AC18)

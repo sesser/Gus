@@ -1224,9 +1224,10 @@ from its RAW; videos are not exported. A sheet on the library window sets:
   that came from the original's own IPTC data, nor the IPTC date and time
   created and digital creation date and time it otherwise works out from the
   capture date; Spotlight likewise has no city, state or province, country,
-  headline, credit or instructions for the file. Those fields are still in the
-  file. The capture date itself, keywords, title, caption, creator, copyright,
-  usage terms and contact details read as usual. Only those two macOS readers
+  headline, credit or instructions for the file. The place names, headline,
+  credit, source and instructions are still in the file, and the capture date
+  the IPTC dates come from reads as usual, as do keywords, title, caption,
+  creator, copyright, usage terms and contact details. Only those two macOS readers
   were checked; whether another app shows the missing fields depends on how it
   reads the file.
 
