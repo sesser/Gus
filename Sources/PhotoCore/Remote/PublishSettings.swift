@@ -38,11 +38,10 @@ public struct PublishChoices: Codable, Hashable, Sendable {
         self.stacking = stacking
     }
 
-    /// A server never published to (design §3.7): Export's current settings,
-    /// Album None, Timeline, stacking on.
-    /// A server never published to starts from Export's settings with
-    /// Include HDR off (issue #286, design §8, DQ-1): the publish sheet has no
-    /// such control, and publishing is SDR. A preset is the one way it arrives.
+    /// A server never published to (design §3.7): Export's current settings
+    /// with Include HDR off, Album None, Timeline, stacking on. Include HDR is
+    /// off because the publish sheet has no such control and publishing is SDR
+    /// (issue #286, design §8, DQ-1); a preset is the one way it arrives.
     public static func firstRun(exportSettings: ExportSettings) -> PublishChoices {
         var settings = exportSettings
         settings.hdr = false
