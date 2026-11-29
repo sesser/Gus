@@ -230,6 +230,49 @@ struct HDRExportJobTests {
         func has(dataset: UInt8) -> Bool { records.contains { $0[1] == 2 && $0[2] == dataset } }
     }
 
+    /// ImageIO's XMP view of a file (`CGImageSourceCopyMetadataAtIndex`, which
+    /// also holds the tags ImageIO makes from Exif and IPTC): each top-level
+    /// tag by its prefixed name, with its value, nested values and
+    /// qualifiers as text (an unordered array's items sorted). Empty when
+    /// ImageIO gives no view.
+    static func xmpView(_ url: URL) throws -> [String: String] {
+        let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+        guard let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil) else { return [:] }
+        var tags: [String: String] = [:]
+        CGImageMetadataEnumerateTagsUsingBlock(metadata, nil, nil) { path, tag in
+            tags[path as String] = xmpText(tag)
+            return true
+        }
+        return tags
+    }
+
+    /// One XMP tag as text: its value (items of an array, fields of a
+    /// structure, each with its name) and its qualifiers (`xml:lang`).
+    static func xmpText(_ tag: CGImageMetadataTag) -> String {
+        func tags(_ value: Any?) -> [CGImageMetadataTag] {
+            ((value as? [AnyObject]) ?? []).map { unsafeDowncast($0, to: CGImageMetadataTag.self) }
+        }
+        func name(_ tag: CGImageMetadataTag) -> String {
+            "\(CGImageMetadataTagCopyPrefix(tag).map { $0 as String } ?? ""):\(CGImageMetadataTagCopyName(tag).map { $0 as String } ?? "")"
+        }
+        let value = CGImageMetadataTagCopyValue(tag)
+        var text: String
+        switch CGImageMetadataTagGetType(tag) {
+        case .arrayUnordered:
+            text = "[" + tags(value).map(xmpText).sorted().joined(separator: ", ") + "]"
+        case .arrayOrdered, .alternateArray, .alternateText:
+            text = "[" + tags(value).map(xmpText).joined(separator: ", ") + "]"
+        case .structure:
+            let fields = ((value as? [String: AnyObject]) ?? [:]).values
+                .map { unsafeDowncast($0, to: CGImageMetadataTag.self) }
+            text = "{" + fields.map { "\(name($0))=\(xmpText($0))" }.sorted().joined(separator: ", ") + "}"
+        default:
+            text = value.map { "\($0)" } ?? ""
+        }
+        let qualifiers = tags(CGImageMetadataTagCopyQualifiers(tag)).map { "\(name($0))=\(xmpText($0))" }.sorted()
+        return qualifiers.isEmpty ? text : text + " (" + qualifiers.joined(separator: ", ") + ")"
+    }
+
     /// AC1 and AC8: `file` reads back with `twin`'s metadata fields and
     /// values (ImageIO's dictionaries, so the order of records inside a
     /// block is not compared), profile name and resolution. An HDR file may
@@ -237,9 +280,13 @@ struct HDRExportJobTests {
     /// `{JFIF}` entry (RI-E2, ruled 2026-11-28): the segment itself is
     /// compared byte for byte in `ExportParts`. `unreadIPTC`: the `{IPTC}`
     /// keys ImageIO reports for `twin` and not for `file`, exactly (RI-E3,
-    /// ruled 2026-11-28: ImageIO doesn't read a gain-map JPEG's IIM block);
-    /// every other key and value must match.
+    /// ruled 2026-11-28, and Q7, ruled 2026-11-29: ImageIO doesn't read a
+    /// gain-map JPEG's IIM block); every other key and value must match.
+    /// ImageIO's XMP view is compared the same way: `unreadXMP` are the tags
+    /// it has for `twin` and not for `file`, exactly; nothing may be added,
+    /// and every other tag has the same value.
     static func expectSameMetadata(_ file: URL, as twin: URL, _ comment: String, unreadIPTC: Set<String> = [],
+                                   unreadXMP: Set<String> = [],
                                    sourceLocation: SourceLocation = #_sourceLocation) throws {
         var read = try properties(file)
         var expected = try properties(twin)
@@ -256,6 +303,16 @@ struct HDRExportJobTests {
         for key in unread { expectedIPTC[key] = nil }
         expected[iptcKey] = expectedIPTC.isEmpty && read[iptcKey] == nil ? nil : expectedIPTC
         #expect(NSDictionary(dictionary: read).isEqual(to: expected), "\(comment)", sourceLocation: sourceLocation)
+
+        let readXMP = try xmpView(file)
+        var expectedXMP = try xmpView(twin)
+        let addedXMP = Set(readXMP.keys).subtracting(expectedXMP.keys)
+        #expect(addedXMP.isEmpty, "\(comment): XMP tags added \(addedXMP.sorted())", sourceLocation: sourceLocation)
+        let unreadTags = Set(expectedXMP.keys).subtracting(readXMP.keys)
+        #expect(unreadTags == unreadXMP, "\(comment): XMP tags ImageIO has only for the SDR export",
+                sourceLocation: sourceLocation)
+        for key in unreadTags { expectedXMP[key] = nil }
+        #expect(readXMP == expectedXMP, "\(comment): XMP values", sourceLocation: sourceLocation)
     }
 
     /// AC1 (two SDR exports) and AC3 with AC8 (an HDR export with its gain
@@ -267,7 +324,7 @@ struct HDRExportJobTests {
     /// same records (in any order) and resources, and the metadata reads
     /// back with the same fields and values (but `unreadIPTC`, RI-E3).
     static func expectSameExport(_ data: Data, of file: URL, as twin: URL, metadata: ExportSettings.Metadata,
-                                 _ comment: String, unreadIPTC: Set<String> = [],
+                                 _ comment: String, unreadIPTC: Set<String> = [], unreadXMP: Set<String> = [],
                                  sourceLocation: SourceLocation = #_sourceLocation) throws {
         let twinData = try Data(contentsOf: twin)
         if metadata == .none {
@@ -280,7 +337,8 @@ struct HDRExportJobTests {
         #expect(parts.metadataBlocks == twinParts.metadataBlocks, "\(comment): metadata blocks",
                 sourceLocation: sourceLocation)
         #expect(try IIMBlock(data) == IIMBlock(twinData), "\(comment): IPTC block", sourceLocation: sourceLocation)
-        try expectSameMetadata(file, as: twin, comment, unreadIPTC: unreadIPTC, sourceLocation: sourceLocation)
+        try expectSameMetadata(file, as: twin, comment, unreadIPTC: unreadIPTC, unreadXMP: unreadXMP,
+                               sourceLocation: sourceLocation)
     }
 
     static func hiddenFiles(in folder: URL) -> [String] {
@@ -317,7 +375,8 @@ struct HDRExportJobTests {
                         #expect(abs(read.headroom / original.headroom - 1) <= 0.01, "\(name): \(read.headroom)")
                         // AC3, AC8: with its gain map taken out, the base is the SDR export of the same run.
                         try Self.expectSameExport(Self.strippedOfGainMap(Data(contentsOf: url)), of: url, as: twin,
-                                                  metadata: metadata, "\(name), \(metadata)")
+                                                  metadata: metadata, "\(name), \(metadata)",
+                                                  unreadXMP: Self.unreadXMPWithLibraryFields[metadata] ?? [])
                     } else {
                         // R3, AC1 within one run: a photo without HDR on is the same export either way.
                         #expect(Self.gainMap(url) == nil, "\(name)")
@@ -356,7 +415,8 @@ struct HDRExportJobTests {
                     let stripped = try Self.strippedOfGainMap(data)
                     // AC3: compressed picture and profile byte for byte; AC8: the same metadata
                     // fields and values, and the SDR export's JFIF segment byte for byte (RI-E2).
-                    try Self.expectSameExport(stripped, of: file, as: twin, metadata: metadata, "\(name) \(tag)")
+                    try Self.expectSameExport(stripped, of: file, as: twin, metadata: metadata, "\(name) \(tag)",
+                                              unreadXMP: Self.unreadXMPWithLibraryFields[metadata] ?? [])
                     // The fixture has what those comparisons need: a Display P3 profile and a JFIF
                     // segment (an sRGB export carries no profile segment).
                     let parts = try ExportParts(stripped), sdrParts = try ExportParts(sdrData)
@@ -379,21 +439,37 @@ struct HDRExportJobTests {
         }
     }
 
-    /// RI-E3 (owner, 2026-11-28, option (a), accepted and documented): either
-    /// segment that makes a JPEG a gain-map one sends ImageIO down a path that
-    /// doesn't read the IPTC (IIM) block, though the block is in the HDR file
-    /// as in the SDR export. So the `{IPTC}` fields that reach the export only
-    /// through that block, and the four date fields ImageIO derives from Exif
-    /// only for a file whose block it reads, are reported for the SDR export
-    /// and not for the HDR file. Fields the export also writes as XMP still
-    /// read. Measured on macOS 27.2.1; pinned per original and level, so the
-    /// test fails if the set grows or shrinks.
+    /// RI-E3 (owner, 2026-11-28, option (a), accepted and documented) and Q7
+    /// (owner, 2026-11-29, extended to seven more fields): either segment that
+    /// makes a JPEG a gain-map one sends ImageIO down a path that doesn't read
+    /// the IPTC (IIM) block, though the block is in the HDR file as in the SDR
+    /// export. So the `{IPTC}` fields that reach the export only through that
+    /// block, and the four date fields ImageIO derives from Exif only for a
+    /// file whose block it reads, are reported for the SDR export and not for
+    /// the HDR file. Fields the export also writes as XMP still read.
+    /// Measured on macOS 27.2.1; pinned per original and level, so the test
+    /// fails if the set grows or shrinks.
     static let unreadIPTC: [String: [ExportSettings.Metadata: Set<String>]] = [
         "dated.heic": [
             .all: derivedDates, .noLocation: derivedDates, .copyright: [], .none: [],
         ],
         "iptc.heic": [
-            .all: iimOnlyPlaces.union(iimOnlyOthers), .noLocation: iimOnlyOthers, .copyright: [], .none: [],
+            .all: iimOnlyPlaces.union(iimOnlyOthers).union(iimOnlyMore),
+            .noLocation: iimOnlyOthers.union(iimOnlyMore), .copyright: [], .none: [],
+        ],
+    ]
+
+    /// The same in ImageIO's XMP view (`xmpView`): the tags ImageIO makes
+    /// from the IPTC fields above, and its marker that it read an IIM block.
+    /// The derived dates make no tag of their own there (ImageIO's
+    /// `photoshop:DateCreated` comes from Exif and reads from both files).
+    static let unreadXMP: [String: [ExportSettings.Metadata: Set<String>]] = [
+        "dated.heic": [
+            .all: [iimMarker], .noLocation: [iimMarker], .copyright: [], .none: [],
+        ],
+        "iptc.heic": [
+            .all: iimOnlyPlaceTags.union(iimOnlyOtherTags).union(iimOnlyMoreTags).union([iimMarker]),
+            .noLocation: iimOnlyOtherTags.union(iimOnlyMoreTags).union([iimMarker]), .copyright: [], .none: [],
         ],
     ]
 
@@ -411,19 +487,55 @@ struct HDRExportJobTests {
         kCGImagePropertyIPTCHeadline as String, kCGImagePropertyIPTCCredit as String,
         kCGImagePropertyIPTCSource as String, kCGImagePropertyIPTCSpecialInstructions as String,
     ]
+    /// Q7's seven.
+    static let iimOnlyMore: Set<String> = [
+        kCGImagePropertyIPTCCategory as String, kCGImagePropertyIPTCSupplementalCategory as String,
+        kCGImagePropertyIPTCUrgency as String, kCGImagePropertyIPTCOriginalTransmissionReference as String,
+        kCGImagePropertyIPTCWriterEditor as String, kCGImagePropertyIPTCSubjectReference as String,
+        kCGImagePropertyIPTCObjectAttributeReference as String,
+    ]
+
+    /// ImageIO's XMP tags for `iimOnlyPlaces` (Sub-location is
+    /// `Iptc4xmpCore:Location`), `iimOnlyOthers` (Headline twice) and
+    /// `iimOnlyMore`, and its IIM marker.
+    static let iimOnlyPlaceTags: Set<String> = [
+        "photoshop:City", "photoshop:State", "photoshop:Country", "Iptc4xmpCore:CountryCode", "Iptc4xmpCore:Location",
+    ]
+    static let iimOnlyOtherTags: Set<String> = [
+        "photoshop:Headline", "Iptc4xmpExt:Headline", "photoshop:Credit", "photoshop:Source", "photoshop:Instructions",
+    ]
+    static let iimOnlyMoreTags: Set<String> = [
+        "photoshop:Category", "photoshop:SupplementalCategories", "photoshop:Urgency",
+        "photoshop:TransmissionReference", "photoshop:CaptionWriter", "Iptc4xmpCore:SubjectCode",
+        "Iptc4xmpCore:IntellectualGenre",
+    ]
+    static let iimMarker = "iio:hasIIM"
+
+    /// What ImageIO's XMP view lacks for an HDR file of a photo with
+    /// library fields and no IPTC of its own (`makeLibrary`'s): only its IIM
+    /// marker, at every level that writes an IPTC block (all but None; at
+    /// Copyright only the creator and copyright). Measured on macOS 27.2.1.
+    static let unreadXMPWithLibraryFields: [ExportSettings.Metadata: Set<String>] = [
+        .all: [iimMarker], .noLocation: [iimMarker], .copyright: [iimMarker], .none: [],
+    ]
 
     /// IIM record 2 dataset numbers (IPTC IIM 4.2) of the fields above.
     static let iimDataset: [String: UInt8] = [
+        kCGImagePropertyIPTCObjectAttributeReference as String: 4, kCGImagePropertyIPTCUrgency as String: 10,
+        kCGImagePropertyIPTCSubjectReference as String: 12, kCGImagePropertyIPTCCategory as String: 15,
+        kCGImagePropertyIPTCSupplementalCategory as String: 20,
         kCGImagePropertyIPTCSpecialInstructions as String: 40, kCGImagePropertyIPTCDateCreated as String: 55,
         kCGImagePropertyIPTCTimeCreated as String: 60, kCGImagePropertyIPTCDigitalCreationDate as String: 62,
         kCGImagePropertyIPTCDigitalCreationTime as String: 63, kCGImagePropertyIPTCCity as String: 90,
         kCGImagePropertyIPTCSubLocation as String: 92, kCGImagePropertyIPTCProvinceState as String: 95,
         kCGImagePropertyIPTCCountryPrimaryLocationCode as String: 100,
-        kCGImagePropertyIPTCCountryPrimaryLocationName as String: 101, kCGImagePropertyIPTCHeadline as String: 105,
+        kCGImagePropertyIPTCCountryPrimaryLocationName as String: 101,
+        kCGImagePropertyIPTCOriginalTransmissionReference as String: 103, kCGImagePropertyIPTCHeadline as String: 105,
         kCGImagePropertyIPTCCredit as String: 110, kCGImagePropertyIPTCSource as String: 115,
+        kCGImagePropertyIPTCWriterEditor as String: 122,
     ]
 
-    @Test("AC8, RI-E3: from originals with a capture date or IPTC-only fields, the HDR file holds the SDR export's IPTC block and ImageIO leaves out exactly the pinned fields",
+    @Test("AC8, RI-E3, Q7: from originals with a capture date or IPTC-only fields, the HDR file holds the SDR export's IPTC block and ImageIO leaves out exactly the pinned fields and XMP tags",
           arguments: ExportSettings.Metadata.allCases)
     func iptcBlockKeptThoughImageIODoesNotReadIt(_ metadata: ExportSettings.Metadata) async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
@@ -441,22 +553,34 @@ struct HDRExportJobTests {
                                                             kCGImagePropertyExifOffsetTimeDigitized as String: "+02:00",
                                                         ],
                                                     ])
-            // iptc: IPTC-only fields of the original's own, no date and no library fields.
+            // iptc: the original's own IPTC fields that reach the export only through its IPTC block
+            // (RI-E3's nine and Q7's seven), and Object Name, which the import makes the library's
+            // title; no date. That library field is what makes ImageIO leave the sixteen out: the
+            // export then writes an XMP packet of the library's fields (checked below), and ImageIO
+            // reads them from the SDR export's IPTC block only. Measured on macOS 27.2.1: without
+            // Object Name the HDR file reads back all sixteen, its XMP view lacking only `iio:hasIIM`.
+            let iptcFields: [String: Any] = [
+                kCGImagePropertyIPTCCity as String: "Probetown",
+                kCGImagePropertyIPTCProvinceState as String: "Probe State",
+                kCGImagePropertyIPTCCountryPrimaryLocationName as String: "Probeland",
+                kCGImagePropertyIPTCCountryPrimaryLocationCode as String: "PRB",
+                kCGImagePropertyIPTCSubLocation as String: "Old Harbor",
+                kCGImagePropertyIPTCHeadline as String: "Probe headline",
+                kCGImagePropertyIPTCCredit as String: "Probe Credit",
+                kCGImagePropertyIPTCSource as String: "Probe Source",
+                kCGImagePropertyIPTCSpecialInstructions as String: "Probe instructions",
+                kCGImagePropertyIPTCObjectName as String: "Probe object",
+                kCGImagePropertyIPTCCategory as String: "ABC",
+                kCGImagePropertyIPTCSupplementalCategory as String: ["SuppOne", "SuppTwo"],
+                kCGImagePropertyIPTCUrgency as String: "5",
+                kCGImagePropertyIPTCOriginalTransmissionReference as String: "Job42",
+                kCGImagePropertyIPTCWriterEditor as String: ["Probe Writer"],
+                kCGImagePropertyIPTCSubjectReference as String: ["IPTC:01000000"],
+                kCGImagePropertyIPTCObjectAttributeReference as String: ["IPTC:011:Feature"],
+            ]
             try HDRTestImages.writePatternedGainMap(to: folder.appending(path: "iptc.heic"), width: 320, height: 240,
-                                                    seed: 7, kind: .iso, metadata: [
-                                                        kCGImagePropertyIPTCDictionary as String: [
-                                                            kCGImagePropertyIPTCCity as String: "Probetown",
-                                                            kCGImagePropertyIPTCProvinceState as String: "Probe State",
-                                                            kCGImagePropertyIPTCCountryPrimaryLocationName as String: "Probeland",
-                                                            kCGImagePropertyIPTCCountryPrimaryLocationCode as String: "PRB",
-                                                            kCGImagePropertyIPTCSubLocation as String: "Old Harbor",
-                                                            kCGImagePropertyIPTCHeadline as String: "Probe headline",
-                                                            kCGImagePropertyIPTCCredit as String: "Probe Credit",
-                                                            kCGImagePropertyIPTCSource as String: "Probe Source",
-                                                            kCGImagePropertyIPTCSpecialInstructions as String: "Probe instructions",
-                                                            kCGImagePropertyIPTCObjectName as String: "Probe object",
-                                                        ],
-                                                    ])
+                                                    seed: 7, kind: .iso,
+                                                    metadata: [kCGImagePropertyIPTCDictionary as String: iptcFields])
             let catalog = try Catalog.makeInMemory()
             _ = try await Importer(catalog: catalog, metadataReader: ImageIOMetadataReader()).importFolder(folder)
             let library = Library(root: root, folder: folder, catalog: catalog,
@@ -467,6 +591,8 @@ struct HDRExportJobTests {
             }
             let dated = try #require(try await catalog.details(forVersion: try await library.version("dated.heic"))?.image.id)
             try await catalog.applySidecarValues(SidecarValues(keywords: ["dog"]), toImage: dated)
+            let iptcImage = try #require(try await catalog.details(forVersion: try await library.version("iptc.heic"))?.image)
+            #expect(iptcImage.title == "Probe object", "iptc.heic: a library field, the title")
 
             for name in ["dated.heic", "iptc.heic"] {
                 let settings = Self.settings {
@@ -480,11 +606,28 @@ struct HDRExportJobTests {
                 }, to: "SDR-\(name)")
                 let file = try #require(hdr.writtenInHDR.first, "\(name)"), twin = try #require(sdr.written.first)
                 let unread = try #require(Self.unreadIPTC[name]?[metadata])
+                let unreadXMP = try #require(Self.unreadXMP[name]?[metadata])
                 let stripped = try Self.strippedOfGainMap(Data(contentsOf: file))
                 // AC3 and AC8 as `keepsTheSDRExport` checks them, with the IPTC block's records compared
-                // in any order (#302), and ImageIO leaving out exactly `unread`.
+                // in any order (#302), and ImageIO leaving out exactly `unread` from its properties and
+                // `unreadXMP` from its XMP view.
                 try Self.expectSameExport(stripped, of: file, as: twin, metadata: metadata, "\(name) \(metadata)",
-                                          unreadIPTC: unread)
+                                          unreadIPTC: unread, unreadXMP: unreadXMP)
+
+                if name == "iptc.heic", metadata == .all || metadata == .noLocation {
+                    // The fixture does what Q7 needs: the export writes the library's title as XMP,
+                    // and the SDR export reads back the original's values of the fields left out.
+                    let sdrXMP = try Self.xmpView(twin)
+                    #expect(sdrXMP["dc:title"]?.contains("Probe object") == true, "\(metadata): \(sdrXMP)")
+                    let sdrIPTC = try Self.properties(twin)[kCGImagePropertyIPTCDictionary as String] as? [String: Any]
+                    for key in unread {
+                        // A list's items in any order: the IPTC block's records can be (#302).
+                        let value = try #require(iptcFields[key], "\(key)"), read = sdrIPTC?[key]
+                        let same = (value as? [String]).map { $0.sorted() == (read as? [String])?.sorted() }
+                            ?? ((read as? NSObject)?.isEqual(value) == true)
+                        #expect(same, "\(metadata): \(key) \(String(describing: read))")
+                    }
+                }
 
                 // Where something is left out, the fields are in the HDR file's IPTC block (the SDR
                 // export's, compared above), but the derived dates, which are in neither.

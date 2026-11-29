@@ -1217,19 +1217,20 @@ from its RAW; videos are not exported. A sheet on the library window sets:
   makes HDR files smaller by less than SDR ones. The gain map is kept at every
   metadata level, **None** included. File names, pixels per inch and the
   existing-file choices are as for SDR files.
-  An HDR file holds the same metadata as the SDR export, but macOS reads less of
-  it. macOS's image framework doesn't read an HDR file's IPTC block, so it
-  doesn't report the place names (city, sub-location, state or province,
-  country and its code), headline, credit, source and special instructions
-  that came from the original's own IPTC data, nor the IPTC date and time
-  created and digital creation date and time it otherwise works out from the
-  capture date; Spotlight likewise has no city, state or province, country,
-  headline, credit or instructions for the file. The place names, headline,
-  credit, source and instructions are still in the file, and the capture date
-  the IPTC dates come from reads as usual, as do keywords, title, caption,
-  creator, copyright, usage terms and contact details. Only those two macOS readers
-  were checked; whether another app shows the missing fields depends on how it
-  reads the file.
+  An HDR file holds the same metadata as the SDR export, but Apple's apps and
+  macOS may not show or report all of it, depending on the photo. What may be
+  missing came from the original's IPTC fields: the place names (city,
+  sub-location, state or province, country and its code), headline, credit,
+  source, special instructions, category, supplemental categories, urgency,
+  job identifier, caption writer, subject code and genre. So may the IPTC date
+  and time created and digital creation date and time, which macOS otherwise
+  works out from the capture date. Spotlight, for one, may find no city, state
+  or province, country, headline, credit or instructions for the file, and may
+  not list the caption writer among its authors. Those fields are still in the
+  file (the worked-out dates never are, in either kind of file), so other apps
+  may show them. The capture date is unaffected and reads as usual, as do
+  keywords, title, caption, creator, copyright, usage terms and contact details.
+  Only macOS's own image reading and Spotlight were checked.
 
 A line under the sheet's title says what the export does with photos that have
 HDR on: how many will be written in HDR and how many in SDR, or, with **Include

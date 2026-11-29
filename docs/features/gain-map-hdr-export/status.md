@@ -9,8 +9,11 @@ docs-only merge 5563f3b that brought in spike #311's
 Spec: the PRD (issue #286's body, approved and revised 2026-11-28 for RI-1 to
 RI-4), the owner's ruling on RI-E1 below, and `design.md`.
 
-**State: Done** (2026-11-28, after the third code review pass's nits C5 to
-C7 were fixed; see **Code review, third pass**). Before that: Done after the
+**State: Done** (2026-11-29, after the owner ruled QA's Q7: AC8's test and the
+user guide brought up to the revised AC8, tests and docs only; see **QA
+findings, second pass**). Before that: Done (2026-11-28, after the third code
+review pass's nits C5 to C7 were fixed; see **Code review, third pass**), and
+Done after the
 owner ruled RI-E3 option (a): AC8 tested as ruled, the user guide says it; see
 **RI-E3** and the AC8 row.
 Before that: Done except AC8, Blocked on RI-E3, after QA at 5a20e94 (Q2 to Q5
@@ -38,6 +41,15 @@ States: Not started · In progress · Done · Blocked · Deferred.
   only through it and the IPTC dates it derives from Exif, is accepted. The
   test pins exactly those fields per original and level; the user guide says it
   in the Export HDR item. (The PRD's AC8 line may not carry this ruling yet.)
+- **Q7** (owner, 2026-11-29, "Yes, extend it"; the PRD's AC8 revised the same
+  day): RI-E3's option (a) extends to Category, Supplemental Category, Urgency,
+  Original Transmission Reference (job identifier), Writer/Editor (caption
+  writer), Subject Reference (subject code) and Object Attribute Reference
+  (genre), at All and All except location, with their XMP tags and the
+  `iio:hasIIM` marker; Spotlight may not list the caption writer among the
+  authors. No product change. The ruling covers the fields named only. By the
+  product manager, AC8 also allows Core Image's missing `{JPEG}` dictionary (no
+  new test asked for).
 
 ## Baseline
 
@@ -132,7 +144,7 @@ Environment for every number: macOS 27.2.1, Apple M4 Pro. Tests in
 | AC5 (R5) | Done | No display, View setting or headroom of the screen reaches `ExportRenderer` or `ExportJob` (structural); the only shared state is the library's `PreviewGenerator`, which the app's export and the loupe both use: `sameFileWhateverTheLoupeShowed` renders the loupe's SDR version (SDR display, or HDR hidden; to a `CGImage` through the generator's engine since code review C5, before which only a lazy graph was built) and its HDR version fitted to displays of 2 and 4 through that generator between exports, and every export is the same file byte for byte (QA Q4). `sameFileWhateverTheDisplay`: two HDR exports of one photo are the same file. Black & White: `blackAndWhiteStaysGray`, chroma 0.00000 for every kind. |
 | AC6 (R6) | Done | `watermarkKeepsItsBrightness`: 0.0022 to 0.0033 under the opaque parts. |
 | AC7 (R7) | Done | `ruledOutWritesSDR` (TIFF + P3, JPEG + Adobe RGB, JPEG + ProPhoto, TIFF + ProPhoto: no file with a gain map, `hdr.written` 0, `sdrReason` set), `commandLine` (TIFF: `sdrReason` `format`, message "…choose JPEG."), `commandLineObject` (each reason's words, never "can't"). Sheet: debug script S1 (dimmed, checked, each caption; header warning). S2: TIFF and Adobe RGB runs `hdr 0`. |
-| AC8 (R8) | Done, as ruled (RI-E3, QA Q1) | `iptcBlockKeptThoughImageIODoesNotReadIt` (every metadata level, Display P3): two originals with HDR on, **dated** (Exif capture and digitized dates with offsets, one library keyword, no IPTC of its own) and **iptc** (the original's IPTC City, Province/State, Country and its code, Sub-location, Headline, Credit, Source, Special Instructions, Object Name; no date, no library fields). For each, the HDR file against the SDR export: picture, profile and JFIF segment byte for byte, the same metadata blocks at the same sizes, and the same IPTC block (`IIMBlock`: the same records, compared sorted so their order is not, #302; the same other Photoshop resources byte for byte; the records' digest, which follows their order, by size). Then ImageIO's fields and values are the SDR export's except exactly the `{IPTC}` keys pinned in `unreadIPTC` per original and level (the test fails if that set grows or shrinks; every other key and value, including the rest of `{IPTC}`, must match, and nothing is added but the gain map's entries): **dated** at All and All except location: DateCreated, TimeCreated, DigitalCreationDate, DigitalCreationTime; **iptc** at All: City, Province/State, Country/PrimaryLocationName, Country/PrimaryLocationCode, SubLocation, Headline, Credit, Source, SpecialInstructions; at All except location: Headline, Credit, Source, SpecialInstructions; Copyright only and None: none for either. Each of those fields but the four dates has its record in the HDR file's (and the SDR export's) IPTC block; the four dates are in neither (ImageIO derives them from Exif). The Exif capture date reads the same from the HDR file. `keepsTheSDRExport`, at every metadata level (both HDR photos carry library fields: keywords, creator, copyright, caption, usage terms, title; no date, no IPTC of their own): nothing left out, the same IPTC block (as above), the same ImageIO fields and values (dictionaries, so record order is not compared), the same metadata blocks at the same sizes, profile name and 240 ppi; nothing added but what describes the gain map. As the PRD words AC8 since RI-E2 was ruled: the SDR export's JFIF segment is in the HDR file byte for byte (`ExportParts.jfif`, asserted present in the SDR export, so the comparison is never of two absences), and ImageIO's `{JFIF}` entry is compared when it reports one and allowed to be absent (measured on macOS 27.2.1: it is absent for any file ImageIO reads as having a gain map). `onlyPhotosWithHDROnGetAGainMap` makes the same checks at None and All in sRGB. |
+| AC8 (R8) | Done, as ruled (RI-E3, QA Q1; Q7, ruled 2026-11-29) | `iptcBlockKeptThoughImageIODoesNotReadIt` (every metadata level, Display P3): two originals with HDR on, **dated** (Exif capture and digitized dates with offsets, one library keyword, no IPTC of its own) and **iptc** (the original's IPTC City, Province/State, Country and its code, Sub-location, Headline, Credit, Source, Special Instructions, and Q7's Category, Supplemental Category (two), Urgency, Original Transmission Reference, Writer/Editor, Subject Reference and Object Attribute Reference; Object Name, which the import makes the library's title, so the photo has a library field, asserted, and the SDR export's XMP view carries `dc:title`; no date). For each, the HDR file against the SDR export: picture, profile and JFIF segment byte for byte, the same metadata blocks at the same sizes, and the same IPTC block (`IIMBlock`: the same records, compared sorted so their order is not, #302; the same other Photoshop resources byte for byte; the records' digest, which follows their order, by size). Then ImageIO's fields and values are the SDR export's except exactly the `{IPTC}` keys pinned in `unreadIPTC` per original and level (the test fails if that set grows or shrinks; every other key and value, including the rest of `{IPTC}`, must match, and nothing is added but the gain map's entries): **dated** at All and All except location: DateCreated, TimeCreated, DigitalCreationDate, DigitalCreationTime; **iptc** at All: City, Province/State, Country/PrimaryLocationName, Country/PrimaryLocationCode, SubLocation, Headline, Credit, Source, SpecialInstructions, Category, SupplementalCategory, Urgency, OriginalTransmissionReference, Writer/Editor, SubjectReference, ObjectAttributeReference; at All except location the same without the five place fields; Copyright only and None: none for either. ImageIO's XMP view (`xmpView`: every top-level tag with its value, an unordered array's items and a structure's fields sorted, qualifiers included) is compared the same way (since Q7, in every caller of `expectSameExport`): no tag added, exactly the tags pinned in `unreadXMP` missing, every other tag with the same value. Pinned: **iptc** at All `photoshop:City`, `State`, `Country`, `Iptc4xmpCore:CountryCode`, `Location`, `photoshop:Headline`, `Iptc4xmpExt:Headline`, `photoshop:Credit`, `Source`, `Instructions`, `Category`, `SupplementalCategories`, `Urgency`, `TransmissionReference`, `CaptionWriter`, `Iptc4xmpCore:SubjectCode`, `IntellectualGenre` and `iio:hasIIM`; at All except location the same without the five place tags; **dated** at All and All except location `iio:hasIIM` only (ImageIO's `photoshop:DateCreated` comes from Exif and reads from both); Copyright only and None nothing. For the **iptc** original at All and All except location the SDR export reads back the original's value of every field left out (lists in any order). Each of the fields left out but the four dates has its record (IIM 4.2 dataset number) in the HDR file's and the SDR export's IPTC block; the four dates are in neither (ImageIO derives them from Exif). The Exif capture date reads the same from the HDR file. `keepsTheSDRExport`, at every metadata level (both HDR photos carry library fields: keywords, creator, copyright, caption, usage terms, title; no date, no IPTC of their own): nothing left out of the properties, the XMP view lacking only `iio:hasIIM` at All, All except location and Copyright only (`unreadXMPWithLibraryFields`; the marker is allowed at any level by AC8's XMP sentence), the same IPTC block (as above), the same metadata blocks at the same sizes, profile name and 240 ppi; nothing added but what describes the gain map. As the PRD words AC8 since RI-E2 was ruled: the SDR export's JFIF segment is in the HDR file byte for byte (`ExportParts.jfif`, asserted present in the SDR export, so the comparison is never of two absences), and ImageIO's `{JFIF}` entry is compared when it reports one and allowed to be absent (measured on macOS 27.2.1: it is absent for any file ImageIO reads as having a gain map). `onlyPhotosWithHDROnGetAGainMap` makes the same checks at None and All in sRGB. Core Image's missing `{JPEG}` dictionary (allowed by AC8) has no test of its own, as agreed. Spotlight's authors (Q7) are not tested (no API test reads Spotlight's importer); QA's B10 measured them. All pins measured on macOS 27.2.1 only. |
 | AC9 (R9) | Done | `mastersAndStop`: into the masters' folder with Replace, the master's name is numbered (`apple-2.jpg`, `protectedMasters` 1), the master unchanged, no hidden file left; a stopped export writes nothing and leaves nothing. `mastersByLinkAndByContent` (QA Q4), with HDR on: Replace through a symbolic link to the masters' folder numbers `apple-2.jpg`, and Replace into a folder holding `apple.jpg`'s master renamed `iso.jpg` numbers `iso-2.jpg` (content match); masters and the copy unchanged, both exports HDR. `stoppedMidwayLeavesOnlyWholeFiles` (QA Q4): six HDR photos, two renders at a time, Stop as the first file is done: the export reads as stopped, 1 or 2 files written, each whole (its gain map picture parses to its end, ImageIO reads its ISO gain map), nothing else and nothing hidden in the folder. A file being written can't be cut short by Stop: it is written once and moved, or not started. `failedHDRWritesNothing`: no partial or hidden file, an existing file under Replace left as it was. `neverReadsBackTheDestination` (security review L1, QA Q3). The existing master-protection suites pass unchanged (the HDR file goes through the same `ExportNaming` plan and the same hidden-name-then-move write). |
 | AC10 (R10) | Done | `notice`: 2 HDR + 3 others gives "2 … in HDR, 3 in SDR"; off gives "2 photos have HDR on. This export is SDR."; only HDR photos; none; ruled out. Debug script S1 on two HDR photos and three others: `hdr notice info '2 photos will be written in HDR, 3 in SDR.'` with the setting on, `'2 photos have HDR on. This export is SDR.'` off, the warning with each caption when ruled out. |
 | AC11 (R11) | Done | `failedHDRWritesNothing` (both faults), `originalWithoutAGainMapFails` (a real file without its gain map now), `originalGoneIsUnreadable`; `activityReport` (the advice once, listed or not). Debug script S2: `export hdrfail on` and `nogainmap`: the two photos listed with §9's lines, the advice once, the three others written, no file for the two. |
@@ -377,6 +389,56 @@ Three nits, all fixed, tests and docs only.
   The `iso` numbers moved slightly (tables above); every limit holds.
   `writePatternedGainMap` itself is unchanged, so #282's tests are untouched.
 
+## QA findings, second pass (`qa.md`, at 286ea5e)
+
+- **Q7 (AC8): ruled (owner, 2026-11-29), fixed, tests and docs only.** No
+  product code changed.
+  - Test: the **iptc** original of `iptcBlockKeptThoughImageIODoesNotReadIt`
+    now also holds Q7's seven fields (QA's `wide.heic` is that fixture's method
+    with more fields), and the test pins them (AC8 row). `expectSameMetadata`
+    compares ImageIO's XMP view too (`xmpView`, `xmpText`), in every caller:
+    nothing added, exactly the pinned tags missing, every other value equal.
+    That changed `keepsTheSDRExport` and `onlyPhotosWithHDROnGetAGainMap` as
+    well: their HDR files lack only `iio:hasIIM` at the levels that write an
+    IPTC block (`unreadXMPWithLibraryFields`). Their earlier assertions are all
+    kept; the derived dates and RI-E3's nine stay pinned as before.
+  - The fixture exercises the condition QA found: Object Name becomes the
+    library's title (asserted), so the export writes an XMP packet of library
+    fields (`dc:title` asserted in the SDR export's XMP view). Measured on
+    macOS 27.2.1 with Object Name taken out (a temporary mutation): the HDR file
+    then reads back all sixteen IPTC fields from both files, and its XMP view
+    lacks only `iio:hasIIM`. So without a library field nothing is left out,
+    which is why the guide says "may not".
+  - What was measured matches the revised AC8 exactly (properties and XMP
+    view), at all four levels; no requirements issue. One reading to note: the
+    HDR files of `makeLibrary`'s photos lack `iio:hasIIM` at Copyright only
+    too. AC8 lists the marker in its XMP sentence without a level (its "At
+    Copyright only and None it leaves out none of these" is about the
+    `{IPTC}` fields, which hold at Copyright only), so it is pinned there.
+  - Mutations, each run once and reverted (the test file restored from a copy
+    and checked identical; `Sources/` restored with `git checkout` and clean):
+    Urgency taken out of the pinned fields: fails at All and All except
+    location (`unread == unreadIPTC`). `photoshop:CaptionWriter` taken out of
+    the pinned tags: fails at both (`unreadTags == unreadXMP`). Object Name
+    taken out of the fixture: the title check, both pins and the `dc:title`
+    check fail. The SDR values check given a wrong Urgency and a one-item
+    Supplemental Category: fails for both at both levels. `iio:hasIIM` taken out
+    of `unreadXMPWithLibraryFields` at Copyright only: `keepsTheSDRExport`
+    fails for both photos at both qualities. In `GainMapAttachment.attach`,
+    the XMP segment's "Probe object" changed to "Probe objecu" (same size): the
+    properties check and "XMP values" fail at All and All except location.
+    `dc:title` renamed `dc:titlf` there: "XMP tags added", "XMP tags ImageIO
+    has only for the SDR export" and "XMP values" fail in all three tests.
+  - User guide: the Export HDR item's metadata sentences follow AC8's last
+    sentence: Apple's apps and macOS may not show or report the place names,
+    headline, credit, source, special instructions, category, supplemental
+    categories, urgency, job identifier, caption writer, subject code and
+    genre from the original's IPTC fields, nor the worked-out IPTC dates;
+    Spotlight may not list the caption writer among the authors; the fields
+    stay in the file and the capture date is unaffected.
+- **Q8: not this branch's** (the SDR path drops a gain-map JPEG original's
+  IIM-only fields, on `develop` too). QA proposes the issue.
+
 ### Determinism
 
 Structural argument: what the file tests compare (picture, profile and JFIF
@@ -453,15 +515,29 @@ seen here. Command: `swift test --skip-build --filter
 "HDRExportJobTests/(sameFileWhateverTheLoupeShowed|stoppedMidwayLeavesOnlyWholeFiles)"`
 in a loop, after `swift build --build-tests`.
 
+After Q7 (the three tests that call `expectSameExport` changed): structural as
+after RI-E3, and the XMP view adds no order dependence: it is a dictionary keyed
+by tag, an unordered array's items and a structure's fields are sorted before
+they are compared, and the file holds no value carrying the date of the run (the
+export code sets no XMP date or instance id, and the **iptc** SDR export's XMP
+view, listed whole in a mutation run, has no date of the run or id). The tags
+ImageIO makes from the IIM block, whose record order varies (#302), are SDR-only
+and set aside by the pin before values are compared. Runs: the three tests, each
+run its own process, **30 of 30 passed**, bounding a failure rate above about
+10% (3/30) at roughly 95%; the argument is the evidence below that. Command:
+`swift test --skip-build --filter
+"HDRExportJobTests/(onlyPhotosWithHDROnGetAGainMap|keepsTheSDRExport|iptcBlockKeptThoughImageIODoesNotReadIt)"`
+in a loop, after `swift build --build-tests`.
+
 ## Latest results
 
 | What | Command | Result |
 |---|---|---|
-| Build | `swift build --build-tests` | clean, no new warnings (after the third review's fixes, C5 to C7, and the RI-E3 test; the only warnings are the earlier ones in `SmartAlbumTests` and `VirtualCopiesTests`) |
-| Full suite | `swift test` | 1712 tests in 233 suites passed, 113 s (after the third review's fixes; 114 s after the RI-E3 test; 1711 after the QA fixes, 1705 after the review fixes) |
+| Build | `swift build --build-tests` | clean, no new warnings (after Q7's test; also after the third review's fixes, C5 to C7, and the RI-E3 test; the only warnings are the earlier ones in `SmartAlbumTests` and `VirtualCopiesTests`) |
+| Full suite | `swift test` | 1712 tests in 233 suites passed, 120 s (after Q7's test; 113 s after the third review's fixes; 114 s after the RI-E3 test; 1711 after the QA fixes, 1705 after the review fixes) |
 | Fidelity | `swift test --filter HDRExportFidelityTests` | 8 tests passed alone, 62 s, numbers above (after the QA fixes; unchanged since) |
-| New and changed suites, repeated | see **Determinism** | 30 of 30 passed (after the third review's fixes, the two tests changed); 30 of 30 after the RI-E3 test; 30 of 30 after the QA fixes; earlier 160 of 160 |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!` after the third review's fixes and after the RI-E3 test, no warning in this branch's files (the same `SmartAlbumTests` and `VirtualCopiesTests` ones); also after the QA fixes, and after the review fixes, at 79e38cf and 173ea2c. `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run at the first pass failed: `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
+| New and changed suites, repeated | see **Determinism** | 30 of 30 passed (after Q7, the three tests changed); 30 of 30 after the third review's fixes (the two tests changed); 30 of 30 after the RI-E3 test; 30 of 30 after the QA fixes; earlier 160 of 160 |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | `Build complete!` after Q7's test (2026-11-29), after the third review's fixes and after the RI-E3 test, no warning in this branch's files (the same `SmartAlbumTests` and `VirtualCopiesTests` ones); also after the QA fixes, and after the review fixes, at 79e38cf and 173ea2c. `/Applications/Xcode_26.3.app` is a symlink to `/Applications/Xcode-26.3.0.app`. The first run at the first pass failed: `appleOnlyMapsAreFittedByAnotherRule` was too much for that type checker ("unable to type-check this expression in reasonable time"); its arithmetic moved to `rules(sdr:full:display:headroom:)` in steps (173ea2c). |
 | Bundles | `Scripts/build-app.sh all` | both built and signed after the third review's fixes and after the RI-E3 test (`build/Gus.app`, `build/Gus Importer.app`); also after the QA fixes |
 | Previous-build comparison | `develop` at ce5aaa2, `photocli export` | AC1 above |
 
@@ -505,7 +581,16 @@ reason to prefer either; only what each viewer shows is.
   ImageIO derives from Exif; the Exif capture date reads. So as ImageIO reads
   them, path B's metadata is not identical to the SDR export's for such
   originals. ExifTool reads all of it (QA). In the user guide; pinned by
-  `iptcBlockKeptThoughImageIODoesNotReadIt`.
+  `iptcBlockKeptThoughImageIODoesNotReadIt`. Q7, accepted (owner,
+  2026-11-29): the same for Category, Supplemental Category, Urgency, job
+  identifier, caption writer, subject code and genre, with their XMP tags, and
+  Spotlight may not list the caption writer as an author. In the cases measured
+  (QA's and this test's), such fields were left out only when the photo also
+  had a library field the export writes (title, creator, keyword); without one
+  they read back. Other
+  IPTC fields were not measured (ImageIO didn't carry them into the SDR
+  export from QA's originals), and the ruling doesn't cover them. Core Image
+  reports no `{JPEG}` dictionary for an HDR file (allowed by AC8).
 - Viewers other than macOS's ImageIO and Core Image are untested until AC18.
 - The Ultra HDR sample and real iPhone files were not measured in this pass
   (none in the repository; the owner's files are AC15's).
