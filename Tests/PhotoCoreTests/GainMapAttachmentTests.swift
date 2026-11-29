@@ -43,7 +43,13 @@ struct GainMapAttachmentTests {
         guard let primary = try? JPEGSegments(data) else { return "unparsable (\(data.count) bytes)" }
         func names(_ segments: JPEGSegments, _ data: Data) -> String {
             segments.segments.filter { (0xE0...0xEF).contains($0.marker) || $0.marker == 0xFE }
-                .map { "\($0.name(in: data))(\($0.range.count))" }.joined(separator: ", ")
+                .map { segment -> String in
+                    // An APP0's bytes (RI-E4: which JFIF header a release writes) and where it is.
+                    guard segment.marker == 0xE0 else { return "\(segment.name(in: data))(\(segment.range.count))" }
+                    let bytes = data[segment.range].prefix(32).map { String(format: "%02x", $0) }.joined(separator: " ")
+                    return "\(segment.name(in: data))(\(segment.range.count) at \(segment.range.lowerBound): \(bytes))"
+                }
+                .joined(separator: ", ")
         }
         var text = "primary [\(names(primary, data))]"
         // The gain map picture: from the first start-of-image after the primary's scan, as Core Image places it.
@@ -128,7 +134,7 @@ struct GainMapAttachmentTests {
                                     gainMap: otherForm(of: parts.gainMap, form: parts.form))
     }
 
-    @Test("QA Q9, Q10: Core Image's file for a picture of real size (12 MP, an odd portrait, a tall one with over 1,024 restart markers) is accepted with its gain map picture carried byte for byte, in the form this Mac writes and in the other",
+    @Test("QA Q9, Q10: Core Image's file for a picture of real size (12 MP, an odd portrait, a tall one whose gain map has over 1,024 restart markers on macOS 27, checked there) is accepted with its gain map picture carried byte for byte, in the form this Mac writes and in the other",
           arguments: [(4032, 3024), (3025, 4033), (400, 8201)])
     func realSizesAttach(_ width: Int, _ height: Int) throws {
         let size = "\(width) x \(height)"
@@ -147,6 +153,8 @@ struct GainMapAttachmentTests {
             let tables = try JPEGSegments(parts.gainMap).segments.filter { $0.marker == 0xEA }
             #expect(tables.count == 1 && tables.allSatisfy { $0.starts(with: Data("AROT".utf8), in: parts.gainMap) },
                     "\(size): \(Self.describe(source))")
+            // Code review C13: the tall case is the one whose table lists fewer markers than the scan holds.
+            if height > 8192 { try Self.expectTableListsFewerThanTheScan(parts.gainMap, size) }
         }
         let file = try GainMapAttachment.attach(base: base, from: source)
         #expect(file.suffix(parts.gainMap.count) == parts.gainMap, "\(size)")
@@ -156,6 +164,61 @@ struct GainMapAttachmentTests {
         #expect(parts.form == .iso ? iso : iso || apple, "\(size): \(Self.describe(file))")
         #expect(try #require(CIImage(data: file, options: [.expandToHDR: true])).contentHeadroom > 1, "\(size)")
         // The other form's checks on the same real picture.
+        let otherSource = try Self.otherFormSource(parts)
+        do {
+            let otherParts = try GainMapParts(otherSource)
+            let otherFile = try GainMapAttachment.attach(base: base, from: otherSource)
+            #expect(otherParts.form != parts.form && otherFile.suffix(otherParts.gainMap.count) == otherParts.gainMap, "\(size)")
+        } catch {
+            Issue.record("\(size), the other form: \(error)")
+        }
+    }
+
+    /// Code review C13, for a gain map picture taller than 8,192 pixels as
+    /// macOS 27.2.1 writes it: its scan holds more than 1,024 restart markers
+    /// (counted by the tests' own walk, `GainMapFormTests.restartOffsets`) and
+    /// its restart-marker table lists fewer than that, so the case of a table
+    /// that doesn't list every marker runs on Core Image's real bytes. Called
+    /// on macOS 27 or later only: what macOS 26 writes there is not measured.
+    static func expectTableListsFewerThanTheScan(_ picture: Data, _ comment: String,
+                                                 sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let picture = Data(picture)
+        let markers = try GainMapFormTests.restartOffsets(picture).count
+        #expect(markers > 1024, "\(comment): \(markers) restart markers", sourceLocation: sourceLocation)
+        let table = try #require(try JPEGSegments(picture).segments.first {
+            $0.marker == 0xEA && $0.starts(with: GainMapAttachment.restartTableIdentifier, in: picture)
+        }, "\(comment): no restart-marker table", sourceLocation: sourceLocation)
+        // After `AROT` and two zero bytes, the entries' count (big-endian).
+        let count = picture[table.payload.lowerBound + 6..<table.payload.lowerBound + 10].reduce(0) { $0 << 8 | Int($1) }
+        #expect(count < markers, "\(comment): the table lists \(count) of \(markers) markers", sourceLocation: sourceLocation)
+    }
+
+    @Test("RI-E4: Core Image's file for a picture a few pixels across is accepted with its gain map picture carried byte for byte, in the form this Mac writes and in the other, and reads back with a gain map and headroom above 1",
+          arguments: [(1, 1), (3, 2), (2, 3), (3, 100), (5, 2), (2000, 1)])
+    func tinySizesAttach(_ width: Int, _ height: Int) throws {
+        let size = "\(width) x \(height)"
+        let (base, source) = try Self.inputs(width: width, height: height)
+        let parts: GainMapParts
+        do {
+            parts = try GainMapParts(source)
+        } catch {
+            Issue.record("\(size): Core Image's file is refused: \(error); \(Self.describe(source))")
+            return
+        }
+        #expect(parts.form == Self.macOSForm, "\(size): \(Self.describe(source))")
+        // macOS 27.2.1 writes its JFIF header first here, so the check of it runs. What another release
+        // writes is in the message (the APP0's bytes), and it need not write the header at all.
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 {
+            #expect(parts.gainMap.dropFirst(2).prefix(GainMapFormTests.coreImageJFIF.count) == GainMapFormTests.coreImageJFIF,
+                    "\(size): \(Self.describe(source))")
+        }
+        let file = try GainMapAttachment.attach(base: base, from: source)
+        #expect(file.suffix(parts.gainMap.count) == parts.gainMap, "\(size)")
+        let read = try #require(CGImageSourceCreateWithData(file as CFData, nil))
+        let iso = CGImageSourceCopyAuxiliaryDataInfoAtIndex(read, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
+        let apple = CGImageSourceCopyAuxiliaryDataInfoAtIndex(read, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
+        #expect(parts.form == .iso ? iso : iso || apple, "\(size): \(Self.describe(file))")
+        #expect(try #require(CIImage(data: file, options: [.expandToHDR: true])).contentHeadroom > 1, "\(size): \(Self.describe(file))")
         let otherSource = try Self.otherFormSource(parts)
         do {
             let otherParts = try GainMapParts(otherSource)
@@ -446,6 +509,29 @@ struct GainMapFormTests {
         }
     }
 
+    // MARK: RI-E4: Core Image's JFIF header in a tiny gain map picture
+
+    /// The APP0 segment macOS 27.2.1's Core Image writes first in a gain map
+    /// picture a few pixels across, byte for byte as measured (RI-E4): JFIF
+    /// 1.02, dots per inch, 72 x 72, no thumbnail. Written out here, so the
+    /// tests don't take the product's word for it.
+    static let coreImageJFIF = hex("FFE0 0010 4A464946 00 0102 01 0048 0048 00 00")
+
+    /// An APP0 JFIF segment: version, units, densities and thumbnail as given, then `after`.
+    static func jfif(version: UInt8 = 2, units: UInt8 = 1, density: UInt16 = 72, thumbnail: UInt8 = 0,
+                     after: Data = Data()) -> Data {
+        // Appended in steps for Xcode 26.3's type checker.
+        let size: [UInt8] = [UInt8(density >> 8), UInt8(density & 0xFF)]
+        var payload = GainMapAttachment.jfifIdentifier
+        payload.append(contentsOf: [1, version, units])
+        payload.append(contentsOf: size)
+        payload.append(contentsOf: size)
+        payload.append(contentsOf: [thumbnail, thumbnail])
+        payload.append(Data(count: 3 * Int(thumbnail) * Int(thumbnail)))
+        payload.append(after)
+        return segment(0xE0, payload)
+    }
+
     // MARK: QA Q9: Core Image's restart-marker table
 
     /// The restart markers of a JPEG's first scan, each as the offset of its
@@ -571,6 +657,40 @@ struct GainMapFormTests {
                 + ", 40000 restart markers at [\(offsets[0]), \(offsets[1]), \(offsets[2]), …, "
                 + "\(offsets[markers - 3]), \(offsets[markers - 2]), \(offsets[markers - 1])]")) {
             try GainMapParts.checkRestartTable(huge, scan: walked)
+        }
+    }
+
+    @Test("RI-E4: Core Image's JFIF header first in the gain map picture is accepted in both forms, carried byte for byte, and the file reads back with a gain map and headroom above 1",
+          arguments: [GainMapAttachment.Form.iso, .xmp])
+    func coreImageJFIFHeaderIsAccepted(_ form: GainMapAttachment.Form) throws {
+        #expect(Self.coreImageJFIF.count == 18 && Self.jfif() == Self.coreImageJFIF)
+        #expect(GainMapAttachment.coreImageJFIF == Self.coreImageJFIF)
+        let base = try Self.base(), pixels = try Self.grayPicture()
+        let description = form == .iso ? Self.isoMetadata : Self.xmp(Self.macOS26CollapsedPacket)
+        // As Core Image orders a tiny gain map picture's segments: JFIF, the description, the profile.
+        let table = try Self.restartTable(for: pixels)
+        let cases: [(name: String, segments: [Data])] = [
+            ("with a profile", [Self.coreImageJFIF, description, Self.profile]),
+            ("with a profile and a restart table", [Self.coreImageJFIF, description, Self.profile, table]),
+        ]
+        for (name, segments) in cases {
+            let picture = Self.gainMap(segments, pixels: pixels)
+            let source = try Self.source(primary: base, marker: form == .iso ? Self.isoMarker : nil, gainMap: picture)
+            let file: Data
+            do {
+                file = try GainMapAttachment.attach(base: base, from: source)
+            } catch {
+                Issue.record("\(name): \(error)")
+                continue
+            }
+            #expect(file.suffix(picture.count) == picture, "\(name)")
+            #expect(try GainMapParts(file).form == form, "\(name)")
+            let read = try #require(CGImageSourceCreateWithData(file as CFData, nil))
+            let iso = CGImageSourceCopyAuxiliaryDataInfoAtIndex(read, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
+            let apple = CGImageSourceCopyAuxiliaryDataInfoAtIndex(read, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
+            #expect(form == .iso ? iso : iso || apple, "\(name): \(GainMapAttachmentTests.describe(file))")
+            guard #available(macOS 26, *) else { continue }
+            #expect(try #require(CIImage(data: file, options: [.expandToHDR: true])).contentHeadroom > 1, "\(name)")
         }
     }
 
@@ -780,7 +900,32 @@ struct GainMapFormTests {
             Refused(name: "two ISO metadata segments", source: try isoSource([isoMetadata, isoMetadata, profile])),
             Refused(name: "an index in the ISO gain map picture",
                     source: try isoSource([isoMetadata, index(primarySize: 0, gainMapSize: 0, gainMapOffset: 0)])),
-        ] + (try qaQ9Refusals(base: base, pixels: pixels))
+        ] + (try qaQ9Refusals(base: base, pixels: pixels)) + (try riE4Refusals(base: base, pixels: pixels))
+    }
+
+    /// RI-E4: only Core Image's JFIF header, exactly, and only first; any
+    /// other JFIF segment, or the header anywhere else, is refused.
+    static func riE4Refusals(base: Data, pixels: Data) throws -> [Refused] {
+        func isoSource(_ segments: [Data]) throws -> Data {
+            try source(primary: base, marker: isoMarker, gainMap: gainMap(segments, pixels: pixels))
+        }
+        func xmpSource(_ segments: [Data]) throws -> Data {
+            try source(primary: base, marker: nil, gainMap: gainMap(segments, pixels: pixels))
+        }
+        let packet = xmp(macOS26CollapsedPacket)
+        let jfxx = segment(0xE0, Data("JFXX\u{0}".utf8) + [0x10] + Data(count: 4))
+        return [
+            Refused(name: "Core Image's JFIF header after the ISO metadata", source: try isoSource([isoMetadata, coreImageJFIF, profile])),
+            Refused(name: "Core Image's JFIF header after the XMP", source: try xmpSource([packet, coreImageJFIF, profile])),
+            Refused(name: "Core Image's JFIF header twice", source: try isoSource([coreImageJFIF, coreImageJFIF, isoMetadata])),
+            Refused(name: "a JFIF header of version 1.01", source: try isoSource([jfif(version: 1), isoMetadata, profile])),
+            Refused(name: "a JFIF header of 300 dpi", source: try xmpSource([jfif(density: 300), packet, profile])),
+            Refused(name: "a JFIF header with no units", source: try isoSource([jfif(units: 0), isoMetadata, profile])),
+            Refused(name: "a JFIF header with a thumbnail", source: try isoSource([jfif(thumbnail: 1), isoMetadata, profile])),
+            Refused(name: "a JFIF header with a byte after it", source: try xmpSource([jfif(after: Data([0])), packet, profile])),
+            Refused(name: "a JFIF header with text after it", source: try isoSource([jfif(after: Data("Pat Doe".utf8)), isoMetadata])),
+            Refused(name: "a JFIF extension after Core Image's header", source: try isoSource([coreImageJFIF, jfxx, isoMetadata])),
+        ]
     }
 
     /// QA Q9: Core Image's restart-marker table holds where the scan's
@@ -928,6 +1073,28 @@ struct GainMapFormTests {
         "a second scan": "gain map picture: marker FFDA at byte",
         "text after an end-of-image marker inside the picture": "gain map picture: marker FFD9 at byte",
         "Exif after the scan's coded data, XMP-only form": "gain map picture: marker FFE1 at byte",
+        "Core Image's JFIF header after the ISO metadata":
+            "other than its ISO 21496-1 metadata: APP0 'JFIF' of 18 bytes at byte 95, not the JFIF header Core Image writes first",
+        "Core Image's JFIF header after the XMP":
+            "other than its description: APP0 'JFIF' of 18 bytes at byte 1040, not the JFIF header Core Image writes first",
+        "Core Image's JFIF header twice": "APP0 'JFIF' of 18 bytes at byte 20, not the JFIF header",
+        "a JFIF header of version 1.01":
+            "APP0 'JFIF' of 18 bytes at byte 2, not the JFIF header Core Image writes first "
+            + "(bytes ff e0 00 10 4a 46 49 46 00 01 01 01 00 48 00 48 00 00)",
+        "a JFIF header of 300 dpi":
+            "other than its description: APP0 'JFIF' of 18 bytes at byte 2, not the JFIF header Core Image writes first "
+            + "(bytes ff e0 00 10 4a 46 49 46 00 01 02 01 01 2c 01 2c 00 00)",
+        "a JFIF header with no units": "(bytes ff e0 00 10 4a 46 49 46 00 01 02 00 00 48 00 48 00 00)",
+        "a JFIF header with a thumbnail":
+            "APP0 'JFIF' of 21 bytes at byte 2, not the JFIF header Core Image writes first "
+            + "(bytes ff e0 00 13 4a 46 49 46 00 01 02 01 00 48 00 48 01 01 00 00 00)",
+        "a JFIF header with a byte after it":
+            "APP0 'JFIF' of 19 bytes at byte 2, not the JFIF header Core Image writes first "
+            + "(bytes ff e0 00 11 4a 46 49 46 00 01 02 01 00 48 00 48 00 00 00)",
+        "a JFIF header with text after it":
+            "APP0 'JFIF' of 25 bytes at byte 2, not the JFIF header Core Image writes first "
+            + "(bytes ff e0 00 17 4a 46 49 46 00 01 02 01 00 48 00 48 00 00 50 61 74 20 44 6f …)",
+        "a JFIF extension after Core Image's header": "other than its ISO 21496-1 metadata: APP0 'JFXX'",
     ]
 
     @Test("O4, AC19, C9: partial ISO data, neither form, and anything but the gain map's own description in either form are refused")

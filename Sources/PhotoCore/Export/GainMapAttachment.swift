@@ -30,9 +30,11 @@ import Foundation
 /// its restart markers (an APP10 segment starting `AROT`, written for
 /// pictures of 3,000,000 pixels or more on macOS 27.2.1; QA Q9), checked
 /// entry by entry against the markers in its scan (`checkRestartTable`), and
-/// it must be one baseline scan of coded data with restart markers only,
-/// ending the picture. Anything else in the gain map picture refuses the
-/// source, so the export fails rather than carry it (R8, R11).
+/// Core Image's plain JFIF header as its first segment (`coreImageJFIF`,
+/// written for pictures a few pixels across; RI-E4), and it must be one
+/// baseline scan of coded data with restart markers only, ending the
+/// picture. Anything else in the gain map picture refuses the source, so
+/// the export fails rather than carry it (R8, R11).
 ///
 /// Part of the ISO data without the rest, or neither ISO nor valid XMP,
 /// refuses the source (PRD O4). The two inputs are read as untrusted: every
@@ -65,6 +67,17 @@ public enum GainMapAttachment {
     static let iccIdentifier = Data("ICC_PROFILE\u{0}".utf8)
     /// The payload that starts Core Image's restart-marker table (APP10).
     static let restartTableIdentifier = Data("AROT".utf8)
+    /// The payload that starts a JFIF segment (APP0).
+    static let jfifIdentifier = Data("JFIF\u{0}".utf8)
+    /// RI-E4: the whole APP0 segment Core Image writes first in a gain map
+    /// picture a few pixels across (measured on macOS 27.2.1: 1 to 3 pixels
+    /// wide, 1 pixel high, or a few pixels, seen up to 6 x 2, in sRGB and
+    /// Display P3): JFIF version 1.02, density in dots per inch, 72 x 72, no
+    /// thumbnail and nothing after those fields. A fixed header that says
+    /// nothing about the photo; any other JFIF segment, or this one anywhere
+    /// but straight after the start of the picture, is refused (AC19).
+    static let coreImageJFIF = Data([0xFF, 0xE0, 0x00, 0x10]) + jfifIdentifier
+        + Data([0x01, 0x02, 0x01, 0x00, 0x48, 0x00, 0x48, 0x00, 0x00])
 
     /// How the gain map is described in the file.
     enum Form: Equatable, Sendable {
@@ -212,12 +225,13 @@ struct GainMapParts {
     /// gain map, of the file's form (the ISO 21496-1 metadata segment, or an
     /// XMP packet that describes the gain map and nothing else: `GainMapXMP`),
     /// its color profile, at most one table of its restart markers
-    /// (`checkRestartTable`), and the segments that code its pixels, then one
-    /// scan that ends the picture (`JPEGScan`). Any other segment (XMP beside
-    /// ISO data, Exif, IPTC, JFIF, another APPn, a comment, extended XMP, an
-    /// index) or any marker after the scan's data but the end of the picture
-    /// refuses it, so nothing about the photo can reach the export through
-    /// it.
+    /// (`checkRestartTable`), Core Image's JFIF header as its first segment
+    /// (`coreImageJFIF`, RI-E4), and the segments that code its pixels, then
+    /// one scan that ends the picture (`JPEGScan`). Any other segment (XMP
+    /// beside ISO data, Exif, IPTC, any other JFIF, another APPn, a comment,
+    /// extended XMP, an index) or any marker after the scan's data but the
+    /// end of the picture refuses it, so nothing about the photo can reach
+    /// the export through it.
     private static func checkPicture(_ picture: Data, _ segments: JPEGSegments, form: GainMapAttachment.Form) throws {
         typealias Failure = GainMapAttachment.Failure
         let scan: JPEGScan
@@ -236,6 +250,18 @@ struct GainMapParts {
                 continue
             case 0xE2 where segment.isAPP2(starting: GainMapAttachment.iccIdentifier, in: picture):
                 continue
+            case 0xE0 where segment.starts(with: GainMapAttachment.jfifIdentifier, in: picture):
+                // RI-E4: Core Image's header, first after the start of the picture, byte for byte.
+                let at = picture.startIndex + segment.range.lowerBound
+                let bytes = picture[at..<picture.startIndex + segment.range.upperBound]
+                guard segment.range.lowerBound == 2, bytes.elementsEqual(GainMapAttachment.coreImageJFIF) else {
+                    // Built in steps for Xcode 26.3's type checker.
+                    let shown: String = bytes.prefix(24).map { String(format: "%02x", $0) }.joined(separator: " ")
+                    let more: String = bytes.count > 24 ? " …" : ""
+                    let what: String = "\(segment.name(in: picture)) of \(bytes.count) bytes at byte \(segment.range.lowerBound)"
+                    throw Failure.malformedSource("gain map picture holds a segment other than \(description): \(what), "
+                                                  + "not the JFIF header Core Image writes first (bytes \(shown)\(more))")
+                }
             case 0xEA where segment.starts(with: GainMapAttachment.restartTableIdentifier, in: picture):
                 restartTables += 1
                 guard restartTables == 1 else {

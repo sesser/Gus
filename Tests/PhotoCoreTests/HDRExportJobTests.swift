@@ -961,10 +961,57 @@ struct HDRExportJobTests {
 
     static let realSizeNames = ["iso.heic", "odd.jpg", "tall.jpg"]
 
+    /// For a failure's message: `failures`, and for each photo that failed
+    /// with `noUsableGainMap` what each step of `GainMap.read` sees on its
+    /// original when read again now (`readReport`). CI run 46320101992
+    /// (macOS 26.7.2) failed one export of a 12 MP ISO HEIC that way, once,
+    /// where the same original exported a moment before in the same test;
+    /// unexplained, so the next such failure says which step returned
+    /// nothing, and whether a read right after succeeds (a transient
+    /// failure) or not.
+    static func explain(_ failures: [ExportSummary.Failure], in folder: URL) -> String {
+        let reports = failures.filter { $0.reason == .noUsableGainMap }
+            .map { "\($0.fileName) read again: " + readReport(folder.appending(path: $0.fileName)) }
+        return "\(failures)" + (reports.isEmpty ? "" : "; " + reports.joined(separator: "; "))
+    }
+
+    /// Each step `GainMap.read` takes, on `url` as it is now.
+    static func readReport(_ url: URL) -> String {
+        var steps: [String] = []
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]).map { "\($0)" } ?? "none"
+        steps.append("readable \(FileManager.default.isReadableFile(atPath: url.path)), \(size) bytes")
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return (steps + ["no image source"]).joined(separator: ", ")
+        }
+        steps.append("type \(CGImageSourceGetType(source).map { $0 as String } ?? "none"), \(CGImageSourceGetCount(source)) images")
+        steps.append("HDR encoding \(PreviewGenerator.hasHDREncoding(source))")
+        let iso = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
+        let apple = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
+        steps.append("ISO map info \(iso), Apple map info \(apple)")
+        let map = CIImage(contentsOf: url, options: [.auxiliaryHDRGainMap: true])
+        steps.append("map image \(map.map { "\($0.extent)" } ?? "nil")")
+        let expanded = CIImage(contentsOf: url, options: [.expandToHDR: true])
+        steps.append("expanded headroom \(expanded.map { "\($0.contentHeadroom)" } ?? "nil")")
+        let read: String
+        do {
+            read = try GainMap.read(url).map { "headroom \($0.headroom)" } ?? "nil"
+        } catch {
+            read = "\(error)"
+        }
+        steps.append("GainMap.read \(read)")
+        return steps.joined(separator: ", ")
+    }
+
+    /// RI-E4: Core Image's JFIF header, byte for byte, first in the gain map picture.
+    static func isCoreImageJFIF(_ segment: JPEGSegments.Segment, in picture: Data) -> Bool {
+        segment.range.lowerBound == 2 && Data(picture)[segment.range] == GainMapFormTests.coreImageJFIF
+    }
+
     /// AC19 at a real size: the gain map picture holds its description, its
-    /// profile and, where Core Image writes one, its restart-marker table,
-    /// and no other APPn or comment; on macOS 27 or later, where the table is
-    /// written from 3,000,000 pixels, it is there (so the check of it ran).
+    /// profile and, where Core Image writes one, its restart-marker table
+    /// (or, a few pixels across, its JFIF header first), and no other APPn
+    /// or comment; on macOS 27 or later, where the table is written from
+    /// 3,000,000 pixels, it is there (so the check of it ran).
     static func expectOnlyItsOwnSegments(_ data: Data, _ comment: String, pixels: Int,
                                          sourceLocation: SourceLocation = #_sourceLocation) throws {
         let parts = try GainMapParts(data)
@@ -974,6 +1021,7 @@ struct HDRExportJobTests {
         let others = segments.filter {
             !$0.starts(with: description, in: picture) && !$0.isAPP2(starting: GainMapAttachment.iccIdentifier, in: picture)
                 && !($0.marker == 0xEA && $0.starts(with: restartTableIdentifier, in: picture))
+                && !Self.isCoreImageJFIF($0, in: picture)
         }
         #expect(others.isEmpty, "\(comment): \(GainMapAttachmentTests.describe(data))", sourceLocation: sourceLocation)
         if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27, pixels >= 3_000_000 {
@@ -982,7 +1030,7 @@ struct HDRExportJobTests {
         }
     }
 
-    @Test("QA Q9, Q10: gain-map photos of real size (12 MP, an odd portrait, a tall one with over 1,024 restart markers) are written in HDR in Display P3 and sRGB at two qualities, each the SDR export with a gain map picture that holds only its own segments")
+    @Test("QA Q9, Q10: gain-map photos of real size (12 MP, an odd portrait, a tall one whose gain map has over 1,024 restart markers on macOS 27, checked there) are written in HDR in Display P3 and sRGB at two qualities, each the SDR export with a gain map picture that holds only its own segments")
     func realSizesAreWrittenInHDR() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await Self.makeRealSizeLibrary(root)
@@ -999,7 +1047,7 @@ struct HDRExportJobTests {
                     $0 = settings
                     $0.hdr = false
                 }, to: "SDR-\(tag)")
-                #expect(hdr.failures.isEmpty, "\(tag): \(hdr.failures)")
+                #expect(hdr.failures.isEmpty, "\(tag): \(Self.explain(hdr.failures, in: library.folder))")
                 #expect(Set(hdr.writtenInHDR.map(\.lastPathComponent)) == Set(pixels.keys), "\(tag)")
                 #expect(sdr.failures.isEmpty && sdr.written.count == 3 && sdr.writtenInHDR.isEmpty, "\(tag)")
                 for url in hdr.writtenInHDR {
@@ -1010,6 +1058,47 @@ struct HDRExportJobTests {
                     #expect(try Self.strippedOfGainMap(data) == Data(contentsOf: root.appending(path: "SDR-\(tag)/\(name)")),
                             "\(comment)")
                     try Self.expectOnlyItsOwnSegments(data, comment, pixels: pixels[name] ?? 0)
+                    // Code review C13: tall.jpg is the case whose table lists fewer markers than its scan holds.
+                    if name == "tall.jpg", ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 {
+                        try GainMapAttachmentTests.expectTableListsFewerThanTheScan(try GainMapParts(data).gainMap, comment)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test("RI-E4, AC2, AC3, AC19: exported into a fit box of 3 pixels, gain-map photos are written in HDR, each the SDR export of the same run byte for byte with a gain map picture that holds only its own segments (Core Image's JFIF header first, where it writes one)")
+    func tinyExportIsWrittenInHDR() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await Self.makeLibrary(root)
+            let names = ["iso.heic", "apple.jpg"]
+            let settings = Self.settings {
+                $0.sizing = .fit
+                $0.boxWidth = 3
+                $0.boxHeight = 3
+                $0.metadata = .none
+            }
+            let hdr = try await library.run(names, settings, to: "HDR")
+            let sdr = try await library.run(names, Self.settings { $0 = settings; $0.hdr = false }, to: "SDR")
+            #expect(hdr.failures.isEmpty, "\(Self.explain(hdr.failures, in: library.folder))")
+            #expect(Set(hdr.writtenInHDR.map(\.lastPathComponent)) == ["iso.jpg", "apple.jpg"])
+            #expect(sdr.failures.isEmpty && sdr.written.count == 2 && sdr.writtenInHDR.isEmpty)
+            for url in hdr.writtenInHDR {
+                let name = url.lastPathComponent
+                #expect(Self.meetsAC2(url), "\(name): \(Self.explain(url))")
+                let data = try Data(contentsOf: url)
+                let twin = root.appending(path: "SDR/\(name)")
+                // A picture a few pixels across, as the fit box asks.
+                let image = try #require(CGImageSourceCreateWithURL(twin as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+                #expect(max(image.width, image.height) == 3 && min(image.width, image.height) >= 1, "\(name): \(image.width) x \(image.height)")
+                // AC3 (metadata None): the SDR export, byte for byte.
+                #expect(try Self.strippedOfGainMap(data) == Data(contentsOf: twin), "\(name)")
+                try Self.expectOnlyItsOwnSegments(data, name, pixels: image.width * image.height)
+                // macOS 27.2.1 writes the JFIF header here, so the check of it ran; another release need not.
+                if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 {
+                    let picture = try GainMapParts(data).gainMap
+                    #expect(try JPEGSegments(picture).segments.contains { Self.isCoreImageJFIF($0, in: picture) },
+                            "\(name): \(GainMapAttachmentTests.describe(data))")
                 }
             }
         }
@@ -1022,7 +1111,7 @@ struct HDRExportJobTests {
             let settings = Self.settings { $0.metadata = .none }
             let hdr = try await library.run(["large.heic"], settings, to: "HDR")
             let sdr = try await library.run(["large.heic"], Self.settings { $0 = settings; $0.hdr = false }, to: "SDR")
-            #expect(hdr.failures.isEmpty, "\(hdr.failures)")
+            #expect(hdr.failures.isEmpty, "\(Self.explain(hdr.failures, in: library.folder))")
             let url = try #require(hdr.writtenInHDR.first)
             #expect(Self.meetsAC2(url), "\(Self.explain(url))")
             let data = try Data(contentsOf: url)
@@ -1042,7 +1131,7 @@ struct HDRExportJobTests {
                 let expected = try GainMapParts(source)
                 let job = ExportJob(catalog: library.catalog, renderer: ExportRenderer(hdrFault: .gainMapSource(source)))
                 let summary = try await library.run(["iso.heic"], Self.settings(), to: "Out-\(name)", job: job)
-                #expect(summary.failures.isEmpty, "\(name): \(summary.failures)")
+                #expect(summary.failures.isEmpty, "\(name): \(Self.explain(summary.failures, in: library.folder))")
                 let url = try #require(summary.writtenInHDR.first, "\(name)")
                 let data = try Data(contentsOf: url)
                 let written = try GainMapParts(data)
