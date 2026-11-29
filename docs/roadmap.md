@@ -50,7 +50,9 @@ Set by the owner 2026-11-20 (replacing #219, #218 and #87, all done); #241 and #
 
 On 2026-11-25 the owner moved publishing (#28) into Now, ahead of #286, and cut it to its first slice, publishing to Immich; it shipped 2026-11-26 (branch `feature/publishing-engine`), so all three slots are free again.
 
-Nothing at present.
+On 2026-11-28 the owner picked HDR export of gain-map photos (#286) as the next feature and it moved into Now; two slots are free.
+
+1. [#286](https://github.com/sesser/Gus/issues/286) `gain-map-hdr-export`: An HDR edit of a gain-map photo can't leave the app, since exports are SDR
 
 ## Next
 
@@ -67,9 +69,9 @@ On 2026-11-20 the owner asked for a choice of what Copy Adjustments copies (#243
 On 2026-11-23 the owner dropped the closed items (#64, #65, #71, #73) and set Next to features: #28, #85, #90, #151, #199, #110, #108, #107, #104, in that order. The bugs and tooling items that were in Next went to the top of Later: none has affected the owner's use of the app, so features come first until a bug does (or others report one on GitHub).
 On 2026-11-23 the owner also placed Import from Immich (#271) first in Next, ahead of #28, whose Immich target reuses the connection layer #271 creates. #271 shipped 2026-11-24 (branch `feature/immich-import`), so #28 became first in Next and builds on its `remoteService` and `remoteLink` tables and connection layer. Later that day HDR export of gain-map photos (#286), split out of #282, was placed ahead of it.
 On 2026-11-25 #28 moved to Now and its later slices (share links, published filters, Apple Photos) took its place here; the Folder destination it proposed was dropped, since Export covers it. #28 shipped 2026-11-26.
+On 2026-11-28 #286 moved to Now.
 The small fixes and tooling items can each go as a bug fix (`docs/WORKFLOW.md`).
 
-1. [#286](https://github.com/sesser/Gus/issues/286) `gain-map-hdr-export`: An HDR edit of a gain-map photo can't leave the app, since exports are SDR. The next step after #282, which it builds on
 1. [#297](https://github.com/sesser/Gus/issues/297) `publish-share-links`: Sharing published photos means making a link in Immich by hand
 1. [#298](https://github.com/sesser/Gus/issues/298) `publish-filters`: No way to find what was published, or changed since
 1. [#299](https://github.com/sesser/Gus/issues/299) `publish-apple-photos`: Getting edited photos into Apple Photos means exporting and importing by hand (spike first)
