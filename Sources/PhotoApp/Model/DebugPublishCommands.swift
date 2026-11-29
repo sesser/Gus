@@ -13,7 +13,9 @@ import PhotoUI
 ///     publish server <name>               chooses a saved server; waits for the check
 ///     publish album none|new <name>|existing <name> | show timeline|archive | stacking on|off
 ///     publish description <text>          typed for this run
+///     publish preset apply <name>         the Files section's Preset menu (issue #286)
 ///     publish settings open|cancel|done | settings metadata all|nolocation|copyright|none
+///                                         (open prints Include HDR's control: absent, issue #286)
 ///                                         | settings watermark <file>   (as Choose Image… picking it)
 ///     publish map open|cancel|done|print | map add <folder> <server path>
 ///     publish originals                   Check Originals; waits and prints the result
@@ -58,6 +60,17 @@ enum DebugPublishCommands {
         case "scroll":
             scrollSheet(rest.first ?? "top", model: model)
             try? await Task.sleep(for: .milliseconds(300))
+        case "preset":
+            await publish.refreshPresets()
+            if rest.first == "apply" {
+                let name = rest.dropFirst().joined(separator: " ")
+                guard let preset = publish.presets.first(where: { $0.name == name }) else {
+                    return print("debug-script: publish preset: no '\(name)'")
+                }
+                publish.applyPreset(id: preset.id)
+            }
+            print("debug-script: publish preset '\(publish.presets.first { $0.id == publish.presetID }?.name ?? "-")'"
+                  + " settings \((try? publish.editor.settings.jsonString()) ?? "")")
         case "servers":
             print("debug-script: publish servers \(publish.servers.map { "\($0.name) \($0.address)" })")
         case "print":
@@ -93,7 +106,10 @@ enum DebugPublishCommands {
             publish.description = rest.joined(separator: " ")
         case "settings":
             switch rest.first {
-            case "open": publish.showSettingsPage()
+            case "open":
+                publish.showSettingsPage()
+                print("debug-script: publish settings " + DebugExportCommands.hdrControlLine(publish.editor.settings,
+                                                                                            offersHDR: false))
             case "cancel": publish.closeSettingsPage(keeping: false)
             case "done": publish.closeSettingsPage(keeping: true)
             case "metadata":
@@ -238,7 +254,8 @@ enum DebugPublishCommands {
         var lines: [String] = []
         lines.append("sheet \(model.showsPublishSheet ? "open" : "closed") page \(publish.page) "
                      + "title '\(PublishText.title(publish.versionIDs.count))' videos \(publish.skippedVideos) "
-                     + "offline \(publish.offlinePhotos) hdr \(publish.hdrPhotos)")
+                     + "offline \(publish.offlinePhotos) hdr \(publish.hdrPhotos) "
+                     + "hdrSettingLine '\(PublishText.hdrSettingLine(publish.editor.settings) ?? "-")'")
         let service = publish.service
         lines.append("server '\(service?.name ?? "-")' address '\(service?.address ?? "-")' "
                      + "notEncrypted \(service?.serverAddress?.scheme == .http) servers \(publish.servers.map(\.name)) "

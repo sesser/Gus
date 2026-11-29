@@ -14,13 +14,16 @@ import PhotoUI
 ///                                   meta=all|nolocation|copyright|none  names=original|template
 ///                                   dest=<folder>  reveal=on|off
 ///                                   watermark=<png>|off  anchor=<name>  wmsize=<n>  margin=<n>  opacity=<0…1>
+///                                   hdr=on|off  (Include HDR, available or not; issue #286)
+///     export hdrfail on|nogainmap|off   (HDR photos of later exports fail: the HDR version, or no gain map)
 ///     export template <text>        (the file name template; also switches names to it)
 ///     export tokens …               (the sheet's template field, see TemplateFieldProbe)
 ///     export run [keepboth|overwrite|skip] [nowait]   (waits, then prints the summary; nowait returns at once)
 ///     export run twice …            (two requests at once, as a double Return: prints how many started)
 ///     export run cancel             (closes the sheet while the request counts: prints whether it started or asked)
 ///     export preset save|apply|delete <name>
-///     export print                  (the targets, settings and destination)
+///     export print                  (the targets, settings and destination; Include HDR's control and
+///                                    the header's HDR line, from the functions the sheet reads)
 @MainActor
 enum DebugExportCommands {
     static func run(_ words: [String], model: LibraryModel) async {
@@ -48,6 +51,14 @@ enum DebugExportCommands {
                 guard parts.count == 2 else { continue }
                 set(parts[0], parts[1], on: export)
             }
+        case "hdrfail":
+            // Issue #286, design §13.2: AC11's fault.
+            switch words.dropFirst().first {
+            case "on": export.hdrFault = .hdrFailed
+            case "nogainmap": export.hdrFault = .noUsableGainMap
+            default: export.hdrFault = nil
+            }
+            print("debug-script: export hdrfail \(export.hdrFault.map { "\($0)" } ?? "off")")
         case "template":
             export.settings.fileNameTemplate = argument
             export.settings.naming = .template
@@ -101,9 +112,12 @@ enum DebugExportCommands {
                 print("debug-script: exported \(summary.written.count) to \(summary.destination.path)"
                       + " skipped \(summary.skippedExisting) originals kept \(summary.protectedMasters)"
                       + " videos \(summary.skippedVideos)"
-                      + " failed \(summary.failures.count) cancelled \(summary.cancelled)")
+                      + " failed \(summary.failures.count) cancelled \(summary.cancelled)"
+                      + " hdr \(summary.writtenInHDR.count)")
                 for url in summary.written { print("debug-script:   \(url.lastPathComponent)") }
                 for failure in summary.failures { print("debug-script:   \(ExportModel.text(failure))") }
+                for url in summary.writtenInHDR { print("debug-script:   hdr \(url.lastPathComponent)") }
+                if ExportActivityReport(summary).suggestsSDR { print("debug-script:   \(HDRText.exportSDRAdvice)") }
             }
         case "preset":
             let name = words.dropFirst(2).joined(separator: " ")
@@ -124,13 +138,24 @@ enum DebugExportCommands {
             print("debug-script: export presets " + export.presets.map(\.name).joined(separator: ", "))
         default:
             print("debug-script: export \(export.versionIDs.count) photos (videos \(export.skippedVideos)) to \(export.destination.path)")
-            // Issue #282: the SDR notice for photos with HDR on (design §10).
-            print("debug-script: export hdr notice '\(export.hdrPhotos > 0 ? HDRText.exportNotice(export.hdrPhotos) : "")'")
+            // Issue #286, design §13.2: Include HDR as the form shows it, and the header's line.
+            print("debug-script: export " + hdrControlLine(export.settings, offersHDR: true))
+            let notice = export.hdrNotice
+            let kind = HDRText.exportNotice(notice) == nil ? "none" : notice.isWarning ? "warning" : "info"
+            print("debug-script: export hdr notice \(kind) '\(HDRText.exportNotice(notice) ?? "")'"
+                  + " photos \(export.versionIDs.count) hdrPhotos \(export.hdrPhotos)")
             print("debug-script: export settings \((try? export.settings.jsonString()) ?? "")")
             // The sheet's issue line, and the shared form's own watermark issue (code review C3).
             print("debug-script: export issue '\(export.issue?.text ?? "-")' place \(export.issue.map { "\($0.place)" } ?? "-") "
                   + "form '\(export.editor.watermarkIssue ?? "-")' watermark '\(export.settings.watermark?.name ?? "-")'")
         }
+    }
+
+    /// `hdr control absent|enabled|dimmed checked <bool> caption '<text>'`.
+    static func hdrControlLine(_ settings: ExportSettings, offersHDR: Bool) -> String {
+        let control = HDRText.includeHDRControl(settings, offersHDR: offersHDR)
+        guard control.isShown else { return "hdr control absent" }
+        return "hdr control \(control.isEnabled ? "enabled" : "dimmed") checked \(settings.hdr) caption '\(control.caption)'"
     }
 
     private static func set(_ key: String, _ value: String, on export: ExportModel) {
@@ -201,6 +226,8 @@ enum DebugExportCommands {
             if let number = Double(value) { settings.watermark?.margin = number }
         case "opacity":
             if let number = Double(value) { settings.watermark?.opacity = number }
+        case "hdr":
+            settings.hdr = value == "on"
         default:
             print("debug-script: unknown export setting \(key)")
         }

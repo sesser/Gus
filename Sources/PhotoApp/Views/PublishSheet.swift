@@ -469,6 +469,8 @@ private struct PublishForm: View {
                 }
             }
             if let issue = publish.settingsIssue { AnnouncedIssue(text: issue) }
+            // Include HDR came with a preset: it applies to Export only (issue #286, design §8).
+            if let line = PublishText.hdrSettingLine(publish.editor.settings) { InfoLine(text: line) }
             TextField("Description", text: Bindable(publish).description, prompt: Text(PublishText.descriptionPrompt),
                       axis: .vertical)
                 .lineLimit(2...4)
@@ -530,7 +532,8 @@ private struct PublishSettingsPage: View {
             Form {
                 // The missing watermark the main page reports shows here too.
                 // A file just picked that isn't a PNG says so first (review F27).
-                ExportSettingsSections(editor: publish.editor,
+                // No Include HDR: publishing is SDR (issue #286, design §8).
+                ExportSettingsSections(editor: publish.editor, offersHDR: false,
                                        watermarkIssue: publish.editor.watermarkIssue ?? publish.settingsIssue)
             }
             .formStyle(.grouped)

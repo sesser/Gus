@@ -214,12 +214,15 @@ public struct PublishJob: Sendable {
     }
 
     /// What decides the pixels (R17): the master, the edit stack, the render
-    /// settings (names and metadata aside) and the pipeline.
+    /// settings (names and metadata aside) and the pipeline. Include HDR is
+    /// left out whatever its value: publishing is SDR (issue #286, R14), so
+    /// the setting never changes what counts as an unchanged photo.
     static func pictureDigest(_ item: ExportItem, settings: ExportSettings) -> String {
         var render = settings
         render.naming = .original
         render.fileNameTemplate = ""
         render.metadata = .all
+        render.hdr = false
         let json = (try? render.jsonString()) ?? ""
         return sha256("\(item.details.image.contentHash)|\(item.details.version.editStackHash)|\(json)|\(PreviewCacheKey.currentPipelineVersion)")
     }
@@ -674,8 +677,9 @@ struct ItemContext: Sendable {
         let values = PublishJob.values(exportItem.values, description: description)
         do {
             let stack = try exportItem.details.version.decodedEditStack()
+            // Always SDR, whatever Include HDR says (issue #286, R14).
             try job.renderer.export(source: exportItem.sourceURL, stack: stack, values: values, settings: settings,
-                                    to: file, replacing: false)
+                                    to: file, replacing: false, hdr: false)
         } catch ExportRenderer.Failure.missingWatermark {
             await state.update(order) { $0.upload = .failed(.missingWatermark) }
             return nil

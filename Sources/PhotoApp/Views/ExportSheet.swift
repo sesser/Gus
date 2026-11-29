@@ -89,21 +89,32 @@ private struct ExportHeader: View {
                 Text(subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                // Information, not an issue: above any general issue (issue #282, design §10).
-                if export.hdrPhotos > 0 {
-                    Label {
-                        Text(HDRText.exportNotice(export.hdrPhotos)).fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "info.circle")
+                // Above any general issue (issue #286, design §5.1): information, or a
+                // warning when Include HDR is on and the settings rule it out.
+                let notice = export.hdrNotice
+                if let text = HDRText.exportNotice(notice) {
+                    if notice.isWarning {
+                        IssueText(text: text)
+                    } else {
+                        Label {
+                            Text(text).fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "info.circle").accessibilityHidden(true)
+                        }
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
                     }
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
                 }
                 if let issue = export.issue, issue.place == .general {
                     IssueText(text: issue.text)
                 }
             }
             Spacer()
+        }
+        // Said when the line appears or its words change while the sheet is up,
+        // not when it opens (design §12).
+        .onChange(of: HDRText.exportNotice(export.hdrNotice)) { _, new in
+            if let new { AccessibilityText.announce(new, priority: .medium) }
         }
     }
 
@@ -170,7 +181,7 @@ private struct ExportForm: View {
                     .toggleStyle(.checkbox)
                 if let issue = export.issue, issue.place == .destination { IssueText(text: issue.text) }
             }
-            ExportSettingsSections(editor: export.editor,
+            ExportSettingsSections(editor: export.editor, offersHDR: true,
                                    watermarkIssue: export.issue?.place == .watermark ? export.issue?.text : nil)
         }
         .formStyle(.grouped)

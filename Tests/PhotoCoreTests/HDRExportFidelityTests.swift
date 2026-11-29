@@ -101,6 +101,21 @@ struct HDRExportFidelityTests {
         return (count > 0 ? (sum / Double(count)).squareRoot() : 0, count)
     }
 
+    /// The mean of log2(first / second) over the same blocks: positive when
+    /// `first` is brighter.
+    static func signedMean(_ first: Linear, _ second: Linear) -> Double {
+        let a = first.blocks(), b = second.blocks()
+        precondition(a.columns == b.columns && a.rows == b.rows, "sizes differ")
+        var sum = 0.0, count = 0
+        for index in a.means.indices {
+            let x = a.means[index], y = b.means[index]
+            guard x >= 0.005, y >= 0.005 else { continue }
+            sum += log2(Double(x / y))
+            count += 1
+        }
+        return count > 0 ? sum / Double(count) : 0
+    }
+
     // MARK: Sources
 
     enum Kind: String, CaseIterable, CustomStringConvertible, Sendable {
@@ -197,6 +212,8 @@ struct HDRExportFidelityTests {
                 $0.sharpening = .standard
             }
         }),
+        // The metadata level doesn't reach the gain map (R8): the base keeps every block.
+        Case(name: "plain, full, Display P3, all metadata", settings: { settings { $0.metadata = .all } }),
     ]
 
     /// Exports `values` on `url` with `settings` to `folder`, returning the
@@ -249,7 +266,13 @@ struct HDRExportFidelityTests {
         return GainMap.clamped(base.applyingGainMap(map, headroom: headroom), maximum: headroom)
     }
 
-    @Test("AC16: the file states the original's headroom, and fitted to 1.5 and 2 it is within 0.05 of the app's fit",
+    /// The gap the owner accepted for sources with Apple's gain map only
+    /// (RI-E1, option (a), 2026-11-28): "up to about 0.07 stops". Measured
+    /// 0.052 to 0.068 on the synthetic Apple-only sources; the cause is the
+    /// two rules `appleOnlyMapsAreFittedByAnotherRule` shows, not the writer.
+    static let appleOnlyFitAllowance = 0.075
+
+    @Test("AC16: the file states the original's headroom; fitted to 1.5 and 2 it is within 0.05 of the app's fit (ISO maps), as ruled for Apple-only maps (RI-E1)",
           .enabled(if: Self.isAvailable), arguments: kinds)
     func statesTheOriginalsHeadroom(_ kind: Kind) async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
@@ -258,20 +281,32 @@ struct HDRExportFidelityTests {
             let made = try Self.export(url, Adjustments(), settings, to: root)
             let stated = try Self.hdrReading(made.file).contentHeadroom
             print("measure AC16 \(kind) | stated \(stated) | original \(made.map.headroom) | ceiling \(made.map.ceiling)")
+            // The headroom half holds for every source kind.
             #expect(abs(stated / made.map.headroom - 1) <= 0.01, "\(kind): the file states \(stated), the original \(made.map.headroom)")
             let generator = PreviewGenerator()
-            for display: Float in [1.5, 2] {
+            let appleOnly = kind == .appleHEIC || kind == .appleJPEG
+            // SDR and full brightness: both rules agree there, so every kind meets 0.05.
+            for display: Float in [1, made.map.headroom] {
                 let ours = try #require(try generator.gainMapHDRImage(source: url, stack: EditStack(), longEdge: nil,
                                                                       displayHeadroom: display))
                 let result = Self.difference(Linear(try Self.fitted(made.file, headroom: display)), Linear(ours.image))
-                print("measure AC16 \(kind) | display \(display) | \(String(format: "%.4f", result.rms)) stops over \(result.blocks) blocks")
-                if kind == .appleHEIC || kind == .appleJPEG {
-                    // Requirements issue RI-E1 (status.md): an Apple-only gain map is fitted by
-                    // another rule than any ISO 21496-1 file (`appleOnlyMapsAreFittedByAnotherRule`),
-                    // 0.052 to 0.068 stops off at 1.5 and 2. Open until the product manager rules.
-                    withKnownIssue("RI-E1: Apple-only gain maps fit by a linear rule, ISO ones by a log rule") {
-                        #expect(result.rms <= 0.05, "\(kind), display \(display): \(result.rms) stops")
-                    }
+                print("measure AC16 \(kind) | display \(display) (end point) | \(String(format: "%.4f", result.rms)) stops")
+                #expect(result.rms <= 0.05, "\(kind), display \(display): \(result.rms) stops")
+            }
+            for display: Float in [1.5, 2] {
+                let ours = try #require(try generator.gainMapHDRImage(source: url, stack: EditStack(), longEdge: nil,
+                                                                      displayHeadroom: display))
+                let read = Linear(try Self.fitted(made.file, headroom: display)), loupe = Linear(ours.image)
+                let result = Self.difference(read, loupe)
+                let brighter = Self.signedMean(read, loupe)
+                print("measure AC16 \(kind) | display \(display) | \(String(format: "%.4f", result.rms)) stops over"
+                      + " \(result.blocks) blocks | export brighter by \(String(format: "%.4f", brighter)) on average")
+                if appleOnly {
+                    // RI-E1, accepted as measured: AC16's fitted half doesn't apply to Apple-only
+                    // sources. The export, fitted by the ISO rule, may show up to about 0.07 stops
+                    // brighter than the loupe's fit by Apple's rule, never darker.
+                    #expect(result.rms <= Self.appleOnlyFitAllowance, "\(kind), display \(display): \(result.rms) stops")
+                    #expect(brighter > 0, "\(kind), display \(display): the export is darker than the loupe (\(brighter))")
                 } else {
                     #expect(result.rms <= 0.05, "\(kind), display \(display): \(result.rms) stops")
                 }
@@ -316,6 +351,66 @@ struct HDRExportFidelityTests {
                     #expect(toLinear < 0.005 && toLog > 0.04)
                 }
             }
+        }
+    }
+
+    // MARK: A spot's area on its own (PRD, open questions)
+
+    /// The ratio of the HDR to the SDR reading's mean luminance over the
+    /// pixels within `radius` of `center` (pixels, y down), in stops.
+    static func stops(_ hdr: Linear, _ sdr: Linear, center: CGPoint, radius: Double) -> Double {
+        var high = 0.0, low = 0.0
+        let r2 = radius * radius
+        for y in max(0, Int(center.y - radius))..<min(hdr.height, Int(center.y + radius) + 1) {
+            for x in max(0, Int(center.x - radius))..<min(hdr.width, Int(center.x + radius) + 1) {
+                let dx = Double(x) + 0.5 - center.x, dy = Double(y) + 0.5 - center.y
+                guard dx * dx + dy * dy <= r2 else { continue }
+                high += Double(hdr.luminance(y * hdr.width + x))
+                low += Double(sdr.luminance(y * sdr.width + x))
+            }
+        }
+        return log2(high / low)
+    }
+
+    /// A difference over the whole picture could miss a spot whose
+    /// brightening didn't move with it, so the spot is measured alone. The
+    /// gain map takes the same fix as the picture (`GainMap.placed`): a Clone
+    /// spot copied from the bright part is brightened as the bright part is,
+    /// a Heal spot there as its surroundings are (Heal matches the fix to
+    /// them). Read back, the spot's area is within 0.05 of the reference too.
+    @Test("A spot's own area: its brightening follows the fix, and it reads back as the reference",
+          .enabled(if: Self.isAvailable), arguments: [SpotMode.clone, .heal])
+    func spotAreaFollowsTheFix(_ mode: SpotMode) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            // Upright 1600 × 1200; × 4 over the left half of the top third, × 1.5 elsewhere.
+            let url = root.appending(path: "spot.heic")
+            try HDRTestImages.writePatternedGainMap(to: url, width: 1600, height: 1200, seed: 2865, kind: .iso)
+            var values = Adjustments()
+            let center = MaskPoint(x: 0.75, y: 0.7), source = MaskPoint(x: 0.25, y: 0.17)
+            values.spots.spots = [Spot(mode: mode, center: center, size: 0.05, source: source, feather: 0, opacity: 100)]
+            let made = try Self.export(url, values, Self.settings(), to: root)
+            let hdr = Linear(try Self.hdrReading(made.file)), sdr = Linear(try Self.sdrReading(made.file))
+            let reference = Linear(made.reference)
+            let radius = 0.05 * 1600 * 0.7 // well inside the spot's 80 px radius
+            func point(_ p: MaskPoint) -> CGPoint { CGPoint(x: p.x * 1600, y: p.y * 1200) }
+            let inSpot = Self.stops(hdr, sdr, center: point(center), radius: radius)
+            let atSource = Self.stops(hdr, sdr, center: point(source), radius: radius)
+            let beside = Self.stops(hdr, sdr, center: CGPoint(x: point(center).x + 200, y: point(center).y), radius: radius)
+            // The reference's own blocks inside the spot.
+            let spotRect = CGRect(x: point(center).x - radius, y: point(center).y - radius, width: 2 * radius, height: 2 * radius)
+            let local = Self.difference(hdr, reference) { column, row in
+                spotRect.contains(CGRect(x: column * 8, y: row * 8, width: 8, height: 8))
+            }
+            print("measure spot \(mode) | in the spot \(String(format: "%.3f", inSpot)) stops, at its source"
+                  + " \(String(format: "%.3f", atSource)), beside it \(String(format: "%.3f", beside)) | against the"
+                  + " reference \(String(format: "%.4f", local.rms)) over \(local.blocks) blocks")
+            #expect(local.blocks >= 64)
+            #expect(local.rms <= 0.05, "\(mode): \(local.rms) stops in the spot")
+            // × 4 is 2 stops, × 1.5 is 0.58: far apart, so a brightening left behind shows.
+            let follows = mode == .clone ? atSource : beside
+            let other = mode == .clone ? beside : atSource
+            #expect(abs(inSpot - follows) < 0.1, "\(mode): \(inSpot) stops in the spot, \(follows) expected")
+            #expect(abs(inSpot - other) > 1, "\(mode): \(inSpot) stops in the spot, close to \(other)")
         }
     }
 

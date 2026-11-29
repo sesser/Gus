@@ -20,6 +20,9 @@ public struct ExportActivityReport: Hashable, Sendable {
     /// `MachineLearningNoiseReduction.Reason.allCases` order; empty when every
     /// request applied.
     public var machineLearningNotApplied: [MachineLearningRow]
+    /// A photo failed in HDR (issue #286, design §9), listed or not: the row
+    /// ends, once, with how to export it in SDR.
+    public var suggestsSDR: Bool
 
     public struct MachineLearningRow: Hashable, Sendable {
         public var reason: MachineLearningNoiseReduction.Reason
@@ -31,6 +34,7 @@ public struct ExportActivityReport: Hashable, Sendable {
         listedFailures = Array(summary.failures.prefix(Self.failureListLimit))
         unlistedFailureCount = max(summary.failures.count - Self.failureListLimit, 0)
         skippedByChoice = summary.skippedExisting > 0 ? summary.skippedExisting : nil
+        suggestsSDR = summary.failures.contains { $0.reason.isHDR }
         let reasons = summary.machineLearning.compactMap(\.outcome.reason)
         machineLearningNotApplied = MachineLearningNoiseReduction.Reason.allCases.compactMap { reason in
             let count = reasons.filter { $0 == reason }.count

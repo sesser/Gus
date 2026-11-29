@@ -342,6 +342,17 @@
         }
       }
     },
+    "%@: the HDR version could not be made, so no file was written." : {
+      "comment" : "Activity: an HDR export of one photo failed; the photo's name first",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: the HDR version could not be made, so no file was written."
+          }
+        }
+      }
+    },
     "%@: the original could not be read." : {
       "comment" : "Export report: file name; also a file line under the left-unchanged row of a paste or preset that measures color alignment",
       "localizations" : {
@@ -349,6 +360,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: the original could not be read."
+          }
+        }
+      }
+    },
+    "%@: the original has no usable gain map, so no file was written." : {
+      "comment" : "Activity: an HDR export of one photo failed because its original has no gain map now; the photo's name first",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: the original has no usable gain map, so no file was written."
           }
         }
       }
@@ -967,8 +989,8 @@
         }
       }
     },
-    "%lld photos have HDR on. Exports are SDR." : {
-      "comment" : "Export sheet header: how many of the exported photos have their HDR choice on",
+    "%lld photos have HDR on. This export is SDR." : {
+      "comment" : "Export sheet header: how many of the exported photos have their HDR choice on; plural variations",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -976,13 +998,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld photo has HDR on. Exports are SDR."
+                  "value" : "%lld photo has HDR on. This export is SDR."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld photos have HDR on. Exports are SDR."
+                  "value" : "%lld photos have HDR on. This export is SDR."
                 }
               }
             }
@@ -1351,6 +1373,75 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld photos weren't shown because their originals are offline."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos will be written in HDR, %lld in SDR." : {
+      "comment" : "Export sheet header: Include HDR is on; how many photos get a gain map, then how many don't; plural variations follow the first number",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo will be written in HDR, %lld in SDR."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos will be written in HDR, %lld in SDR."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos will be written in HDR." : {
+      "comment" : "Export sheet header: Include HDR is on and every photo has HDR on; plural variations",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo will be written in HDR."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos will be written in HDR."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos will be written in SDR. None has HDR on." : {
+      "comment" : "Export sheet header: Include HDR is on and no photo has HDR on; the one form says \"It doesn't have HDR on.\"",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo will be written in SDR. It doesn't have HDR on."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos will be written in SDR. None has HDR on."
                 }
               }
             }
@@ -1932,6 +2023,17 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "A photo that failed in HDR can be exported in SDR: turn off Include HDR." : {
+      "comment" : "Activity: the last line of an export's row when a photo failed in HDR",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A photo that failed in HDR can be exported in SDR: turn off Include HDR."
           }
         }
       }
@@ -4265,6 +4367,28 @@
         }
       }
     },
+    "Include HDR" : {
+      "comment" : "Export settings check box: write photos with HDR on with a gain map",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include HDR"
+          }
+        }
+      }
+    },
+    "Include HDR is on in these settings. It applies to Export only; published files are SDR." : {
+      "comment" : "Publish sheet, Files section: the chosen export settings have Include HDR on",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include HDR is on in these settings. It applies to Export only; published files are SDR."
+          }
+        }
+      }
+    },
     "Insert a Card, Choose a Folder or Add a Server" : {
       "comment" : "Import window empty state, no servers saved",
       "localizations" : {
@@ -4882,6 +5006,17 @@
         }
       }
     },
+    "Photos with HDR on are written with a gain map, so they show in HDR where it's supported and in SDR elsewhere." : {
+      "comment" : "Caption under the Export settings' Include HDR check box",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos with HDR on are written with a gain map, so they show in HDR where it's supported and in SDR elsewhere."
+          }
+        }
+      }
+    },
     "Positive values lighten the corners; negative values darken them." : {
       "comment" : "Tooltip and VoiceOver help of Lens Vignetting's Amount",
       "localizations" : {
@@ -5168,13 +5303,13 @@
         }
       }
     },
-    "Show and edit this photo in HDR, using the brightness information in its file. Exports are SDR." : {
+    "Show and edit this photo in HDR, using the brightness information in its file. To export it in HDR, turn on Include HDR when you export." : {
       "comment" : "Help tag and VoiceOver hint of the Adjust tab's HDR check box",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show and edit this photo in HDR, using the brightness information in its file. Exports are SDR."
+            "value" : "Show and edit this photo in HDR, using the brightness information in its file. To export it in HDR, turn on Include HDR when you export."
           }
         }
       }
@@ -5794,6 +5929,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "To date"
+          }
+        }
+      }
+    },
+    "To export HDR, choose JPEG and sRGB or Display P3." : {
+      "comment" : "Caption under the dimmed Include HDR check box: TIFF and Adobe RGB or ProPhoto RGB are chosen",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To export HDR, choose JPEG and sRGB or Display P3."
+          }
+        }
+      }
+    },
+    "To export HDR, choose JPEG." : {
+      "comment" : "Caption under the dimmed Include HDR check box: TIFF is chosen",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To export HDR, choose JPEG."
+          }
+        }
+      }
+    },
+    "To export HDR, choose sRGB or Display P3." : {
+      "comment" : "Caption under the dimmed Include HDR check box: Adobe RGB or ProPhoto RGB is chosen",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To export HDR, choose sRGB or Display P3."
           }
         }
       }

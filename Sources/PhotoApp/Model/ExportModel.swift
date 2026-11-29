@@ -38,7 +38,7 @@ final class ExportModel {
     /// The versions the window exports (pairs resolved to their RAW).
     private(set) var versionIDs: [Int64] = []
     private(set) var skippedVideos = 0
-    /// Photos being exported whose HDR choice is on (issue #282, R13), known when the sheet opens.
+    /// Photos being exported whose HDR choice is on (issue #282, R13; #286, R10), known when the sheet opens.
     private(set) var hdrPhotos = 0
     var previewImage: CGImage? { editor.previewImage }
     var watermarkImage: CGImage? { editor.watermarkImage }
@@ -105,11 +105,22 @@ final class ExportModel {
 
     var watermarks: WatermarkStore? { editor.watermarks }
 
+    /// Makes HDR photos of later exports fail (the debug script's `export
+    /// hdrfail`, issue #286 design §13.2); nil in normal use.
+    @ObservationIgnored var hdrFault: ExportRenderer.HDRFault?
+
     private var job: ExportJob? {
         guard let library else { return nil }
         return ExportJob(catalog: library.catalog,
-                         renderer: ExportRenderer(generator: library.previews.generator, watermarks: watermarks),
+                         renderer: ExportRenderer(generator: library.previews.generator, watermarks: watermarks,
+                                                  hdrFault: hdrFault),
                          copyNaming: PhotoName.naming)
+    }
+
+    /// The header's line about HDR (issue #286, design §5.1), from the
+    /// frozen photos and the current settings.
+    var hdrNotice: HDRExportNotice {
+        HDRExportNotice(settings: settings, photos: versionIDs.count, hdrPhotos: hdrPhotos)
     }
 
     // MARK: Opening
@@ -385,6 +396,8 @@ final class ExportModel {
             lines.append(String(localized: "And \(report.unlistedFailureCount) more.",
                                 comment: "Activity: failures past the listed ones"))
         }
+        // Once, after the failures, when one failed in HDR (issue #286, design §9).
+        if report.suggestsSDR { lines.append(HDRText.exportSDRAdvice) }
         return lines.joined(separator: "\n")
     }
 
@@ -419,6 +432,10 @@ final class ExportModel {
             return String(localized: "\(name): the watermark image is missing.")
         case .writeFailed(let reason):
             return String(localized: "\(name): \(reason)")
+        case .hdrFailed:
+            return HDRText.exportFailed(name)
+        case .noUsableGainMap:
+            return HDRText.exportNoGainMap(name)
         }
     }
 }

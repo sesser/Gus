@@ -36,6 +36,14 @@ enum PublishText {
         String(localized: "\(count) originals are offline and won't be published.", comment: "Publish sheet header")
     }
 
+    /// Under Files' Settings row while the settings have Include HDR on
+    /// (issue #286, design §8); nil otherwise.
+    static func hdrSettingLine(_ settings: ExportSettings) -> String? {
+        guard settings.hdr else { return nil }
+        return String(localized: "Include HDR is on in these settings. It applies to Export only; published files are SDR.",
+                      comment: "Publish sheet, Files section: the chosen export settings have Include HDR on")
+    }
+
     static func hdrLine(_ count: Int) -> String {
         String(localized: "\(count) photos have HDR on. Published photos are SDR.", comment: "Publish sheet header")
     }
