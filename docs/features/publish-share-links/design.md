@@ -716,3 +716,19 @@ All defaults were accepted. The sections named carry the full text.
 
 The product manager records RI-1 to RI-3 in the PRD. Assumptions A1 to A3 (§12) stand
 as written.
+
+## 16. Rulings on the engineer's Design questions and the design review (2026-11-30)
+
+Cited "R16-n". The engineer's questions are DQ1 and DQ2 in `status.md`; R16-3 comes from
+reading the built Create Share Link page (see `review.md`, F3).
+
+| # | Ruling | Supersedes |
+|---|---|---|
+| R16-1 | DQ1: the Create Share Link page's top line for a link to photos reads **This link opens the ‹n› photos of this run that are on the server.** (plural variations: **…the 1 photo of this run that is on the server.**). Not the engineer's "put on the server": a link to photos also covers photos the server already had that the run filed (R3), and this run did not put those there. "Finished" is wrong in the other direction: after a Stop, a photo that is uploaded but not stacked counts as not finished in the results and is in the link. The album line stays **This link opens the album “‹name›”.** The caption **‹n› photos that didn't finish aren't in this link** stays | §7 and §9, the line **This link covers the ‹n› photos that finished.** |
+| R16-2 | DQ2: keep it as built (the engineer's option a). An `http://` external domain on a public host gets, in the results, the existing **It isn't encrypted: its address starts with http://.** with its triangle under the link row, and the plain Activity line. No new Activity string. Reason: the link works for the person it is sent to, so Activity's "Copy it from the results" is true; the fact that matters, that the key and any password cross the network unprotected, is shown at the place where the person copies the link, which is where they act on it. Activity's extra clause in §6.5 exists because a local-only link does not work for the recipient, which is a different failure | §6.5 (this case was not covered) |
+| R16-3 | The Create Share Link page does not lose the password to a request that sent nothing public. Pressing **Create Link** still takes the password for the one request, but the page clears both fields only when the attempt ends as **made**, and on **Cancel** or the sheet closing. When nothing was made and an answer came (a refusal, a server error, a missing permission, a failed server check, a changed certificate), the page stays with its choices and the password as typed, with the failure in place, so pressing **Create Link** again sends what the person chose. When the answer was lost (**may have been made**), the page closes to the results main page, which now carries the **A share link may have been made…** text and **Create Another Link…**; reopening the page starts with the password empty (§7), so a second create is a fresh decision. The password is still memory-only and never read back (R18) | §7 (the page's failure state) |
+
+R16-3 reason: after a failure the page would otherwise show two empty password fields,
+with **Create Link** still the default button, and the next Return would make a public
+link without the password the person chose. That is the failure this design's password
+rules exist to prevent (§4.2), only reached by a different route.
