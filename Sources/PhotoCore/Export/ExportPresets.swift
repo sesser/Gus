@@ -83,7 +83,8 @@ public enum ExportTargets {
     }
 
     /// How many of the photos `resolve` exports have their HDR choice on
-    /// (issue #282, R13): the Export sheet says exports are SDR. A pair item
+    /// (issues #282 and #286): the Export sheet's header line counts them and
+    /// says which are written in HDR (`HDRExportNotice`). A pair item
     /// whose JPEG or HEIC stands in for its raw exports the raw, which has no
     /// choice; each version counts once; videos never.
     public static func hdrCount(_ items: [CatalogItem]) -> Int {

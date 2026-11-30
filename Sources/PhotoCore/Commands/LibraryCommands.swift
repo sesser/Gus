@@ -334,7 +334,9 @@ enum LibraryCommands {
         summary: """
             Exports versions to a folder with a saved export preset (--preset, by name or id) or the default \
             settings, changed by --settings (ExportSettings as JSON, for example {"format": "tiff", \
-            "sizing": "longEdge", "edgeLength": 1600}).
+            "sizing": "longEdge", "edgeLength": 1600}). With {"hdr": true} (Include HDR, macOS 26 or later, \
+            JPEG in sRGB or Display P3), photos whose HDR choice is on are written with a gain map; the output's \
+            hdr object counts them and says why when the settings rule HDR out.
             """,
         access: .read,
         parameters: [
@@ -406,6 +408,38 @@ enum LibraryCommands {
                 return .object(object)
             }),
             "settings": try JSONValue(encoding: settings),
+            "hdr": hdrJSON(settings: settings, summary: summary),
         ]
+    }
+
+    /// Include HDR's outcome (issue #286, R13, AC7): how many files were
+    /// written with a gain map and, with the setting on but ruled out by the
+    /// format, the color space or the system, why the files are SDR.
+    static func hdrJSON(settings: ExportSettings, summary: ExportSummary,
+                        offered: Bool = HDRExportRule.isOffered) -> JSONValue {
+        var object: [String: JSONValue] = [
+            "requested": .bool(settings.hdr),
+            "written": JSONValue(summary.writtenInHDR.count),
+            "files": .array(summary.writtenInHDR.map { .string($0.path) }),
+        ]
+        if let reason = HDRExportRule.sdrReason(settings, offered: offered) {
+            object["sdrReason"] = .string(reason)
+            object["message"] = .string(hdrMessage(reason))
+        }
+        return .object(object)
+    }
+
+    /// Says what to choose; never that a color space can't (design §11).
+    static func hdrMessage(_ reason: String) -> String {
+        switch reason {
+        case HDRExportRule.Unavailable.format.rawValue:
+            "Files were written in SDR. To export HDR, choose JPEG."
+        case HDRExportRule.Unavailable.colorSpace.rawValue:
+            "Files were written in SDR. To export HDR, choose sRGB or Display P3."
+        case HDRExportRule.Unavailable.formatAndColorSpace.rawValue:
+            "Files were written in SDR. To export HDR, choose JPEG and sRGB or Display P3."
+        default:
+            "Files were written in SDR. HDR export needs macOS 26 or later."
+        }
     }
 }

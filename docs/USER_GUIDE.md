@@ -612,9 +612,10 @@ Spots show the photo in HDR, with their handles and lines as before. The Pixel
 Magnifier's plate and values stay SDR. Side-by-side comparison and review show
 each photo as its choice says, each pane with its own badge and, while its HDR
 version loads, its own spinner. Thumbnails, the
-film strip, cached previews, `photocli render` and exports are always SDR, the
-same with HDR on or off; the Export sheet says so when photos with HDR on are
-among those exported. HDR editing needs macOS 26 or later.
+film strip, cached previews and `photocli render` are always SDR, the same with
+HDR on or off. To export a photo in HDR, turn on **Include HDR** when you export
+(see **Export** below); otherwise exports are SDR. HDR editing needs macOS 26 or
+later.
 
 Camera raws stay SDR.
 
@@ -1176,9 +1177,7 @@ imports it.
 
 **Export** (**File ▸ Export…**, ⇧⌘E) writes the selected photos, or the one in
 the loupe, to a folder with their adjustments. A RAW+JPEG pair is exported once,
-from its RAW; videos are not exported. Exports are SDR: when photos with HDR on
-are among them, a line under the sheet's title says how many. A sheet on the
-library window sets:
+from its RAW; videos are not exported. A sheet on the library window sets:
 
 - **File names**: the original name, or a template with the import tokens, plus
   `{export:yyyy-MM-dd}` for today and `{seq:4}` for the position in the export.
@@ -1197,6 +1196,55 @@ library window sets:
 - **Watermark**: a PNG (transparent areas stay see-through), placed in one of
   nine positions with a margin, size and opacity, with a preview of the first photo
   while a watermark is on.
+- **HDR**: **Include HDR**, last under File Type, off at first (macOS 26 or
+  later; earlier there is no check box and exports are SDR). With it on, each
+  photo whose own **HDR** choice is on (a photo with a gain map, see **HDR photos
+  with a gain map**) is written as one JPEG holding the SDR picture and a gain
+  map: it shows in HDR in viewers that support gain maps and as the ordinary SDR
+  export everywhere else. The other photos are written as ordinary SDR files,
+  and a RAW+JPEG pair, exported from its raw, is SDR. The HDR version is the
+  photo's HDR version at its full brightness, whatever your display or **View ▸
+  Hide HDR**; resizing and output sharpening apply to it as to the SDR picture,
+  a watermark keeps its normal brightness, and the file states how bright the
+  original goes, so a display that allows less fits it as the loupe fits the
+  photo. For a photo whose file has only Apple's kind of gain map (iPhone
+  photos from before iOS 18), a display that allows some but not all of the
+  extra brightness can show the export up to about 0.07 stops (5%) brighter in
+  mid-tones than the loupe; at SDR and at full brightness the two match.
+  **Include HDR** needs JPEG and sRGB or Display P3: with TIFF, Adobe RGB or
+  ProPhoto RGB it is dimmed, keeps its value, and says what to choose, and the
+  export writes SDR files. Quality sets the SDR picture only, so a low quality
+  makes HDR files smaller by less than SDR ones. The gain map is kept at every
+  metadata level, **None** included. File names, pixels per inch and the
+  existing-file choices are as for SDR files.
+  The gain map is described the way macOS writes it on your Mac. On releases
+  where macOS writes no ISO 21496-1 gain map (seen on macOS 26.7.2), the file
+  describes it in XMP only, and apps outside Apple's may show such an export in
+  SDR; this is untested. Either way the gain map carries nothing about the
+  photo: if macOS ever writes anything else with it (information about the
+  photo, say), the export doesn't pass that on, and the photo fails as an HDR
+  photo that can't be written (below).
+  An HDR file holds the same metadata as the SDR export, but Apple's apps and
+  macOS may not show or report all of it, depending on the photo. What may be
+  missing came from the original's IPTC fields: the place names (city,
+  sub-location, state or province, country and its code), headline, credit,
+  source, special instructions, category, supplemental categories, urgency,
+  job identifier, caption writer, subject code and genre. So may the IPTC date
+  and time created and digital creation date and time, which macOS otherwise
+  works out from the capture date. Spotlight, for one, may find no city, state
+  or province, country, headline, credit or instructions for the file, and may
+  not list the caption writer among its authors. Those fields are still in the
+  file (the worked-out dates never are, in either kind of file), so other apps
+  may show them. The capture date is unaffected and reads as usual, as do
+  keywords, title, caption, creator, copyright, usage terms and contact details.
+  Only macOS's own image reading and Spotlight were checked.
+
+A line under the sheet's title says what the export does with photos that have
+HDR on: how many will be written in HDR and how many in SDR, or, with **Include
+HDR** off, how many have HDR on and that the export is SDR (with what to choose
+when the setting is on but the file type or color space rules it out). The
+counts are the plan: a photo that then fails or is skipped is reported in
+Activity.
 
 Settings can be saved as **presets**. When files with the same names are
 already in the folder, the sheet asks once whether to keep both (the new files
@@ -1220,7 +1268,13 @@ exported and the sheet does not ask. The export runs
 in the background, with progress and Stop in the toolbar's Activity item. When it
 ends, Activity reports the result; there is no alert. If any photos could not
 be exported (an offline volume, for instance), the report is a warning that
-lists up to ten of them with the reason for each. Photos skipped because you
+lists up to ten of them with the reason for each. A photo that should be
+written in HDR and can't be (its HDR version couldn't be made, macOS wrote its
+gain map with something the export doesn't carry, or its original no longer has
+a usable gain map) is never written in SDR instead: it is listed
+as failed, no file is written for it (a file you chose to replace is left as it
+was), and the report ends by saying that turning off **Include HDR** exports it
+in SDR. Photos skipped because you
 chose to skip existing files get a note of their own. The Finder can show the
 files when it is done.
 
@@ -1265,7 +1319,10 @@ press **Publish**. The sheet:
   file names, file type, size, metadata and watermark settings on a page of its
   own (**Cancel** puts them back). The file uploaded is the one Export would
   write with the same settings, under the name the file name setting gives,
-  and always SDR. **Description**: typed text replaces each file's description
+  and always SDR: the page has no **Include HDR**, and when a preset brings it
+  on, a line under **Settings** says it applies to Export only. A server you
+  have never published to starts from Export's settings with it off.
+  **Description**: typed text replaces each file's description
   for this run only; left empty, each photo keeps its own; the library is not
   changed, and at a metadata level without descriptions it isn't sent.
 
@@ -1483,7 +1540,11 @@ adjustments, `query projects` and `query images` (smart-album rules as JSON),
 `develop` (set and reset adjustments; `--dry-run` only shows the result;
 `--set hdr.on=true` or `false` sets a gain-map photo's HDR choice, refused for a
 file without a gain map or an original it can't read),
-`rate`, `flag`, `label`, `export`, `merge` (an HDR merge of `--version`s, as
+`rate`, `flag`, `label`, `export` (with `--settings '{"hdr": true}'`, or a
+preset with **Include HDR** on, photos whose HDR choice is on are written with a
+gain map as Export writes them; the output's `hdr` object gives how many files
+were (`written`, `files`) and, when the file type, color space or macOS rules
+HDR out, `sdrReason` and a `message` saying what to choose), `merge` (an HDR merge of `--version`s, as
 **File ▸ Merge to HDR…** makes it, `--format tiff` or `dng`, `--reference` a
 version of the series, `--no-align` and `--no-deghost` to turn those off;
 prints the written file's `path`, the `reference` and whether it aligned and

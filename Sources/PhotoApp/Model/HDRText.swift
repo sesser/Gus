@@ -5,7 +5,7 @@ import PhotoCore
 /// #282, design §2, §4, §5, §12). The rule is `HDRVersionBadge`'s.
 enum HDRText {
     static let checkboxTitle = String(localized: "HDR", comment: "Adjust tab header check box: the photo's HDR choice")
-    static let checkboxHelp = String(localized: "Show and edit this photo in HDR, using the brightness information in its file. Exports are SDR.",
+    static let checkboxHelp = String(localized: "Show and edit this photo in HDR, using the brightness information in its file. To export it in HDR, turn on Include HDR when you export.",
                                      comment: "Help tag and VoiceOver hint of the Adjust tab's HDR check box")
     static let turnOn = String(localized: "Turn On HDR", comment: "Adjust menu item: the photo's HDR choice")
     static let turnOff = String(localized: "Turn Off HDR", comment: "Adjust menu item: the photo's HDR choice")
@@ -75,11 +75,91 @@ enum HDRText {
         }
     }
 
-    /// The Export sheet's notice (design §10).
-    static func exportNotice(_ count: Int) -> String {
-        String(localized: "\(count) photos have HDR on. Exports are SDR.",
+    /// The Export sheet's line about HDR (issue #286, design §5.1); nil for
+    /// no line. The rule is `HDRExportNotice`'s.
+    static func exportNotice(_ notice: HDRExportNotice) -> String? {
+        switch notice {
+        case .none:
+            return nil
+        case .exportIsSDR(let count):
+            return exportIsSDR(count)
+        case .willWrite(let hdr, let sdr) where sdr > 0:
+            return String(localized: "\(hdr) photos will be written in HDR, \(sdr) in SDR.",
+                          comment: "Export sheet header: Include HDR is on; how many photos get a gain map, then how many don't; plural variations follow the first number")
+        case .willWrite(let hdr, _):
+            return String(localized: "\(hdr) photos will be written in HDR.",
+                          comment: "Export sheet header: Include HDR is on and every photo has HDR on; plural variations")
+        case .noneHasHDR(let sdr):
+            return String(localized: "\(sdr) photos will be written in SDR. None has HDR on.",
+                          comment: "Export sheet header: Include HDR is on and no photo has HDR on; the one form says \"It doesn't have HDR on.\"")
+        case .unavailable(let count, let reason):
+            return exportIsSDR(count) + " " + unavailable(reason)
+        }
+    }
+
+    private static func exportIsSDR(_ count: Int) -> String {
+        String(localized: "\(count) photos have HDR on. This export is SDR.",
                comment: "Export sheet header: how many of the exported photos have their HDR choice on; plural variations")
     }
+
+    // MARK: Include HDR (issue #286, design §3, §4)
+
+    static let includeHDR = String(localized: "Include HDR", comment: "Export settings check box: write photos with HDR on with a gain map")
+    static let includeHDRCaption = String(localized: "Photos with HDR on are written with a gain map, so they show in HDR where it's supported and in SDR elsewhere.",
+                                          comment: "Caption under the Export settings' Include HDR check box")
+
+    /// What to choose for HDR (design §4): the caption in place of the
+    /// description while the box is dimmed.
+    static func unavailable(_ reason: HDRExportRule.Unavailable) -> String {
+        switch reason {
+        case .format:
+            String(localized: "To export HDR, choose JPEG.", comment: "Caption under the dimmed Include HDR check box: TIFF is chosen")
+        case .colorSpace:
+            String(localized: "To export HDR, choose sRGB or Display P3.",
+                   comment: "Caption under the dimmed Include HDR check box: Adobe RGB or ProPhoto RGB is chosen")
+        case .formatAndColorSpace:
+            String(localized: "To export HDR, choose JPEG and sRGB or Display P3.",
+                   comment: "Caption under the dimmed Include HDR check box: TIFF and Adobe RGB or ProPhoto RGB are chosen")
+        }
+    }
+
+    /// How the form shows Include HDR: absent (a host without HDR, or before
+    /// macOS 26), enabled or dimmed, with its caption. The view and the debug
+    /// script both read this.
+    struct IncludeHDRControl: Equatable {
+        var isShown: Bool
+        var isEnabled: Bool
+        var caption: String
+    }
+
+    static func includeHDRControl(_ settings: ExportSettings, offersHDR: Bool,
+                                  offered: Bool = HDRExportRule.isOffered) -> IncludeHDRControl {
+        switch HDRExportRule.availability(settings, offered: offered) {
+        case .notOffered:
+            IncludeHDRControl(isShown: false, isEnabled: false, caption: "")
+        case _ where !offersHDR:
+            IncludeHDRControl(isShown: false, isEnabled: false, caption: "")
+        case .available:
+            IncludeHDRControl(isShown: true, isEnabled: true, caption: includeHDRCaption)
+        case .unavailable(let reason):
+            IncludeHDRControl(isShown: true, isEnabled: false, caption: unavailable(reason))
+        }
+    }
+
+    // MARK: Activity (issue #286, design §9)
+
+    static func exportFailed(_ name: String) -> String {
+        String(localized: "\(name): the HDR version could not be made, so no file was written.",
+               comment: "Activity: an HDR export of one photo failed; the photo's name first")
+    }
+
+    static func exportNoGainMap(_ name: String) -> String {
+        String(localized: "\(name): the original has no usable gain map, so no file was written.",
+               comment: "Activity: an HDR export of one photo failed because its original has no gain map now; the photo's name first")
+    }
+
+    static let exportSDRAdvice = String(localized: "A photo that failed in HDR can be exported in SDR: turn off Include HDR.",
+                                        comment: "Activity: the last line of an export's row when a photo failed in HDR")
 
     static let loading = String(localized: "Loading the HDR version", comment: "Help tag and VoiceOver label of the loupe's SDR badge and spinner while the HDR version loads")
 

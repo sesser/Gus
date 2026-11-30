@@ -57,6 +57,17 @@ public struct ExportSummary: Sendable, Hashable {
             case unreadable
             case missingWatermark
             case writeFailed(String)
+            /// An HDR export (issue #286, R11): the HDR version could not be
+            /// made, or its gain map could not be attached. No file was written.
+            case hdrFailed
+            /// An HDR export: the original has no gain map that can be used
+            /// now (the file changed since its HDR choice was made, say). No
+            /// file was written.
+            case noUsableGainMap
+
+            /// One of the two HDR failures: the photo can still be exported in
+            /// SDR (design §9).
+            public var isHDR: Bool { self == .hdrFailed || self == .noUsableGainMap }
         }
 
         /// The file name, or a copy's name in the library.
@@ -74,6 +85,8 @@ public struct ExportSummary: Sendable, Hashable {
     public var destination: URL
     /// In completion order.
     public var written: [URL] = []
+    /// The files of `written` holding a gain map (issue #286), in completion order.
+    public var writtenInHDR: [URL] = []
     /// The written files that asked for machine learning noise reduction, in completion order.
     public var machineLearning: [MachineLearningResult] = []
     public var skippedExisting = 0
@@ -105,6 +118,8 @@ public struct ExportJob: Sendable {
     /// Where volumes are mounted right now, for placing the masters an export
     /// must not write over (`Catalog.masterFiles(mounted:)`). Tests inject it.
     public var mountedVolumes: @Sendable () -> [VolumeDescriptor] = { VolumeAvailability.mountedVolumes() }
+    /// Whether this Mac offers HDR export (`HDRExportRule.isOffered`). Tests inject it.
+    public var hdrOffered = HDRExportRule.isOffered
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "export")
 
@@ -221,12 +236,16 @@ public struct ExportJob: Sendable {
 
         let renderer = self.renderer
         let settings = request.settings
+        // Include HDR on and available (issue #286, R1, R7); each photo then follows its own choice.
+        let writesHDR = HDRExportRule.writesHDR(settings, offered: hdrOffered)
         await withTaskGroup(of: Outcome.self) { group in
             var pending = zip(exportable, destinations).makeIterator()
             var running = 0
             func startNext() -> Bool {
                 guard !Task.isCancelled, let (item, destination) = pending.next() else { return false }
-                group.addTask { Self.export(item, to: destination, settings: settings, renderer: renderer) }
+                group.addTask {
+                    Self.export(item, to: destination, settings: settings, writesHDR: writesHDR, renderer: renderer)
+                }
                 running += 1
                 return true
             }
@@ -245,7 +264,8 @@ public struct ExportJob: Sendable {
     }
 
     enum Outcome: Sendable {
-        case written(URL, ExportSummary.MachineLearningResult?)
+        /// `hdr`: the file holds a gain map.
+        case written(URL, ExportSummary.MachineLearningResult?, hdr: Bool = false)
         case skipped
         case failed(ExportSummary.Failure)
         /// Stopped while it rendered (a raw LibRaw decodes checks between
@@ -258,8 +278,9 @@ public struct ExportJob: Sendable {
     /// (`summary.cancelled`) and lists no failure for it.
     static func tally(_ outcome: Outcome, into summary: inout ExportSummary) -> Bool {
         switch outcome {
-        case .written(let url, let result):
+        case .written(let url, let result, let hdr):
             summary.written.append(url)
+            if hdr { summary.writtenInHDR.append(url) }
             if let result { summary.machineLearning.append(result) }
         case .skipped: summary.skippedExisting += 1
         case .failed(let failure): summary.failures.append(failure)
@@ -276,20 +297,31 @@ public struct ExportJob: Sendable {
         return .failed(.init(fileName: name, reason: .writeFailed(error.localizedDescription)))
     }
 
-    private static func export(_ item: ExportItem, to destination: ExportDestination, settings: ExportSettings,
-                               renderer: ExportRenderer) -> Outcome {
+    /// `writesHDR`: the export writes HDR (`HDRExportRule.writesHDR`); the
+    /// photo is written in HDR when its own choice is on too (R2), and fails
+    /// rather than be written in SDR when that can't be done (R11).
+    static func export(_ item: ExportItem, to destination: ExportDestination, settings: ExportSettings,
+                       writesHDR: Bool, renderer: ExportRenderer) -> Outcome {
         let name = item.reportName
         guard case .write(let url, let replacing) = destination else { return .skipped }
         guard item.isOnline else { return .failed(.init(fileName: name, reason: .offline(volumeName: item.details.volume.name))) }
         do {
             let stack = try item.details.version.decodedEditStack()
+            let hdr = writesHDR && stack.hdrChoice
             let machineLearning = try renderer.export(source: item.sourceURL, stack: stack, values: item.values,
-                                                      settings: settings, to: url, replacing: replacing)
+                                                      settings: settings, to: url, replacing: replacing, hdr: hdr)
             return .written(url, machineLearning == .notRequested ? nil
-                                 : .init(fileName: name, output: url, outcome: machineLearning))
+                                 : .init(fileName: name, output: url, outcome: machineLearning), hdr: hdr)
         } catch ExportRenderer.Failure.missingWatermark {
             return .failed(.init(fileName: name, reason: .missingWatermark))
+        } catch ExportRenderer.Failure.hdrFailed {
+            return .failed(.init(fileName: name, reason: .hdrFailed))
+        } catch ExportRenderer.Failure.noUsableGainMap {
+            return .failed(.init(fileName: name, reason: .noUsableGainMap))
         } catch PreviewGenerator.Failure.undecodable {
+            return .failed(.init(fileName: name, reason: .unreadable))
+        } catch is GainMap.ReadFailure {
+            // An HDR export reads the original for its gain map first: gone since the check.
             return .failed(.init(fileName: name, reason: .unreadable))
         } catch {
             return outcome(of: error, name: name)

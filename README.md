@@ -149,8 +149,8 @@ I built this with Claude. AI did the work, I did the orchestration.
   picture stays as it looked while you dragged, the histogram shows the light
   above white, and the loupe says which version is on screen and why when it
   can't show HDR. A screen that allows less than the photo needs gets it fitted
-  to the screen. Thumbnails and exports are always standard range, and the
-  Export sheet says so
+  to the screen. Thumbnails are always standard range, and so are exports unless
+  you turn on Include HDR
 - Merge to HDR (⇧⌘L): select two to nine photos of one scene (all raws, or
   all JPEG, HEIC, TIFF or PNG) and Gus merges them into one new, tone-mapped
   photo, a 16-bit TIFF or a DNG, saved next to the frame you choose as the
@@ -175,6 +175,16 @@ I built this with Claude. AI did the work, I did the orchestration.
   metadata, an optional watermark and saved presets. Export never replaces an
   original that's in your library, even when you choose Replace: the new file
   gets a numbered name instead (`IMG_1-2.jpg`)
+- Export a gain-map photo's HDR edit (macOS 26 or later): turn on Include HDR,
+  and each photo with HDR on is written as a JPEG (sRGB or Display P3) that
+  shows in HDR in viewers that support gain maps and as the ordinary export
+  elsewhere. On macOS releases that write no ISO 21496-1 gain map (seen on
+  macOS 26), the file uses an older description of it, and apps outside Apple's
+  may show only the ordinary picture (untested). A photo that can't be written
+  in HDR is reported as failed, never quietly written without it. Apple's apps
+  may not show some IPTC fields that
+  came from the original, such as place names and headline, though they are in
+  the file
 - Publish to an Immich server (File ▸ Publish…, ⌥⌘E): selected photos go up
   with their edits, as Export would write them (always standard range, no
   videos), optionally into an album or the archive, each stacked on top of its
@@ -234,10 +244,11 @@ hierarchical keywords, importing straight from a camera over USB, a second
 backup destination on import, importing from or publishing to servers other
 than Immich, publishing to Apple Photos (#299), making Immich share links
 (#297), finding what you've published or changed since (#298), publishing
-videos or HDR, publishing from `photocli`, importing videos or Immich's own
-edits, exporting a gain-map photo's HDR version
-(#286), and a control for how strong its HDR is (#288). Metadata is never
-written into original files; it goes to XMP sidecars.
+videos or HDR (#312), publishing from `photocli`, importing videos or Immich's
+own edits, HDR export as HEIC (#313) or TIFF, HDR export of HLG, PQ and
+floating-point DNG photos (#314), and a control for how strong a gain-map
+photo's HDR is (#288). Metadata is never written into original files; it goes to
+XMP sidecars.
 
 ## Requirements
 

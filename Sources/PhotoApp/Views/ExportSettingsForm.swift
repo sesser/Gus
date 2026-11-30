@@ -8,6 +8,10 @@ import SwiftUI
 /// sheet's File Settings page are this one form (issue #28, design §3.6).
 struct ExportSettingsSections: View {
     @Bindable var editor: ExportSettingsEditor
+    /// Whether the host offers Include HDR (issue #286, design §3): Export
+    /// does, the Publish sheet's File Settings page doesn't (§8). Required,
+    /// so a later host has to decide.
+    let offersHDR: Bool
     /// A watermark problem the host reports (Export: the missing image).
     var watermarkIssue: String?
 
@@ -77,6 +81,25 @@ struct ExportSettingsSections: View {
             }
             if editor.settings.colorSpace.prefersHighBitDepth, editor.settings.bitsPerComponent == 8 {
                 IssueText(text: String(localized: "ProPhoto RGB is so wide that 8 bits per channel can show banding. 16-bit TIFF avoids it."))
+            }
+            includeHDR(settings)
+        }
+    }
+
+    /// Include HDR, last in File Type (issue #286, design §3, §4): dimmed
+    /// with its stored value and a caption saying what to choose when the
+    /// format or color space rules HDR out; absent where it isn't offered.
+    @ViewBuilder
+    private func includeHDR(_ settings: Binding<ExportSettings>) -> some View {
+        let control = HDRText.includeHDRControl(editor.settings, offersHDR: offersHDR)
+        if control.isShown {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle(HDRText.includeHDR, isOn: settings.hdr)
+                    .toggleStyle(.checkbox)
+                    .disabled(!control.isEnabled)
+                    .accessibilityHint(Text(control.caption))
+                Caption(text: control.caption)
+                    .accessibilityHidden(true)
             }
         }
     }
