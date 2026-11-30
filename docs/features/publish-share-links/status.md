@@ -6,15 +6,40 @@ Owner: swift-macos-engineer. Branch `feature/publish-share-links` (off `develop`
 Spec: the PRD (issue #297, approved 2026-11-30 with rulings Q1 to Q6, RI-1 to
 RI-3 and design A3) and [design.md](design.md) (S1 to S15; owner rulings in §15).
 
-**State: Done** (2026-11-30). Every acceptance criterion is built and mapped
-below to a test, a scripted check or a check for a person; nothing is blocked.
-Next: code-reviewer (on opus: Hard, and the diff touches network code, a new
-write and a typed secret; `/security-review` applies) and the designer's
-review, then qa-tester. Open for others: **Design questions** (two, wording),
-**Requirements issues** (one, informational), the owner's approval of the
-**Proposed Network rule**, and the checks **For a person**.
+**State: Done** (2026-11-30, after the first review round). Every acceptance
+criterion is built and mapped below to a test, a scripted check or a check for
+a person; every finding of `code-review.md` (C1 to C3) and `review.md` (F1 to
+F4), and design rulings R16-1 to R16-6, are answered in **Review fixes**
+below; nothing is blocked. Next: code-reviewer's second pass (on opus) and the
+designer's confirmation of F1 to F4, then qa-tester. Open for others: one new
+**Design question** (DQ3, wording after a Retry Failed), **Requirements
+issues** (RI-E1, informational), and the checks **For a person**.
 
 ## Build and test
+
+### After the review fixes (2026-11-30)
+
+- Baseline on the branch's tip before the fixes (e5d8cf8): `swift build
+  --build-tests` clean.
+- `swift build --build-tests`: clean; no new warning (the only ones are the
+  pre-existing `SmartAlbumTests.swift:165` and `VirtualCopiesTests.swift:170`).
+- `swift test` (full): **1762 tests in 237 suites passed**. New: suite `Share
+  link page` (4 tests), and in `Share link runs` `gatewayTimeout`,
+  `gapLeavesOutAlreadyThere`, `gapCountsFailedBesideAlreadyThere`,
+  `nothingFiled`; `Share link rules.outcomes` gains the transient statuses.
+- Fails without the fix: with each fix reverted in place (C1's transient
+  check, F2's count, F3's password kept at the press, C2's making mark kept on
+  close), the new tests failed (14 issues in 7 tests: `outcomes`,
+  `gatewayTimeout`, `gapLeavesOutAlreadyThere` for both kinds,
+  `gapCountsFailedBesideAlreadyThere`, `failureKeepsPassword`,
+  `closeWhileMaking`); restored, all pass. `nothingFiled` tests a new case.
+- `Scripts/build-app.sh`: built and signed `build/Gus.app`.
+- CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+  swift build --build-tests --scratch-path .build-xcode26.3` (Swift 6.2.4,
+  `/Applications/Xcode_26.3.app` a symlink to `Xcode-26.3.0.app`): **Build
+  complete**; with the changed files touched and rebuilt, no warning or error.
+
+### Before review
 
 - Baseline, `swift build --build-tests` on `develop`'s tip (1619d5f): clean.
 - `swift build`: clean, no warnings.
@@ -32,6 +57,14 @@ review, then qa-tester. Open for others: **Design questions** (two, wording),
 
 ### Determinism
 
+The new tests add no timing: `Share link page` drives `ShareLinkCreations`
+(a value type) by hand and sends each create with `ShareLinkMaker` to its own
+fake server, so the order of press, close and answer is the test's own;
+`gapCountsFailedBesideAlreadyThere` picks the refused upload with a counter
+in the upload hook (concurrency 1), not by name or time. No shared state
+crosses tests (each has its own fake server, catalog and folder). The rest
+below stands.
+
 The run tests use the fake server and no sleeps or timing. Where a Stop must
 land at a point, the point is made structural: `personsStop` stops at the
 first fully sent upload with its answer held (the publishing engine's pattern);
@@ -43,6 +76,58 @@ replaces the ending's deadline (`waitForEndingDeadline`) with one that never
 comes (the answer is released) or comes at once (it never is), so neither
 branch depends on the clock. No shared state crosses tests: each has its own
 fake server, catalog and temporary folder.
+
+## Review fixes (2026-11-30)
+
+| Finding | Fix | Test or check |
+|---|---|---|
+| **C1** (code review): a 502 or 504 from a proxy said "not made" | `ShareLinkMaker.outcome` takes every transient failure (`PublishFailure.isTransient`: 429, 502, 503, 504, unreachable) as **may have been made**, as `AlbumCoordinator` takes the album create; the create is still sent once | `outcomes` (each status), `gatewayTimeout` (a create answered 504: one create, may exist, **Create Another Link…**, warning); script D |
+| **C2** (code review), design **R16-6**: Esc or Cancel while making dropped the making state | New `ShareLinkCreations` (PhotoCore) holds the page and a per-run `making` set, added at the press and removed only when the create's task ends. While a run is making: the results show **Making the share link…** with a spinner in place of **Create Link…**; the page won't open for it and `begin()` refuses a second create; **Retry Failed** is dimmed with **A share link is being made.** (`RetryRefusal.makingLink`; `retry` refuses it too, and `createLink` refuses while a retry is pending); the page's dismissing button reads **Close** while making (Esc the same). The answer is appended to its run when it lands, page open or not; the page closes on a made link or a lost answer and stays on a failure (R16-3) | `closeWhileMaking` (case a: no reopen, no second press; case b: the link lands in the run after the close, and a retry afterwards keeps it); script E |
+| **C3** (code review) | Same as F2 | As F2 |
+| **F1** (design review), **R16-1** | `PublishText.createLinkCovers`: **This link opens the ‹n› photos of this run that are on the server.** (new key with plural variations, "…the 1 photo of this run that is on the server."); the old key is removed | `LocalizationTests`; scripts D and E print the line |
+| **F2** (design review): "didn't finish" counted photos left alone | `PublishRun.gap(of:)` counts only photos that failed or are unfinished (`needsRetry`) and are not in the link, for both kinds | `gapLeavesOutAlreadyThere` (a trashed duplicate; album and individual: no gap), `gapCountsFailedBesideAlreadyThere` (a failed upload beside it: **1**) |
+| **F3** (design review), **R16-3**: the page cleared the password before the check | `begin()` copies the password into the press's ticket and leaves the form as typed; the form goes only when the page closes (made link, lost answer, Cancel/Close, Esc, the sheet closing). A failed check, a missing permission or an answered refusal stays on the page with its words; a lost answer closes it to the results | `failureKeepsPassword` (a failed check, then a 500, then a second press: the server's link has the typed password), `lostAnswerCloses` (closed; reopened with no password); script D (`password set` on the link) |
+| **F4** (design review): user guide | The Share links paragraphs: R16-1's wording; **Making the share link…**; Create Link… after an answered refusal, only for a run with the option on; the `http://` external domain line (R16-2); R16-4's case; C1's gateway errors; the page's R16-3 and R16-6 behavior | Read; the designer confirms |
+| **R16-4**: an album run with photos on the server and none in the album | New `ShareLinkOutcome.nothingFiled`, chosen by `PublishRun.nothingToLink` (album run, a photo `isAccepted`, `linkablePhotos` empty) in the job and in `ShareLinkMaker`; **No share link was made: no photo was added to the album.** in Activity and the results (one key); `createLinkOffer` and `linkWarns` treat it as `.nothingFinished` (the row warns through the counts) | `nothingFiled` (album create refused 400: the case, no create, no offer; Retry Failed files them and **Create Link…** appears; an album run where no upload landed keeps "no photo was published"); script F |
+| **R16-5**: Universal Clipboard | No change, as ruled | M2 (design's list) |
+
+The page's rules live in PhotoCore so they are tested without a view;
+`PublishModel` keeps only the server check, the create's task and the text.
+Debug script: `publish linkpage create nowait`, `publish linkpage wait`, the
+page's print adds `dismiss`, and `import server fake fault holdlink
+on|off|release` holds the create's answer after the link is made.
+
+### Scripted checks after the fixes (2026-11-30)
+
+Same setup as below (a copy with identifier `dev.scratch.sharelinks`,
+`--library-root` on copies of a `photobench generate --jpeg 4 --dng 0 --heic
+0` library, never activated, fake server). Nothing was copied to the
+pasteboard.
+
+- **D** (C1, F1, F3): the run's create answered 504: Activity **A share link
+  may have been made…**, results **Create Another Link…**, warning. The page
+  reads **This link opens the 4 photos of this run that are on the server.**;
+  with a password typed and a 500 queued, Create Link leaves the page `failed
+  'No share link was made. The server answered 500. “Status 500”'` with the
+  password `set` (snapshot: the dots still in the field); the second press
+  closes the page, and the server's link has `password set`.
+- **E** (C2, R16-6): the run's create refused (500) and one upload refused;
+  the create's answer held. Create Link: the page shows `making`, `dismiss
+  'Close'` (snapshot: spinner, **Close**, Create Link dimmed). Close: the
+  results show **Making the share link…** in Create Link…'s place, **Retry
+  Failed** dimmed with **A share link is being made.** (snapshot); the page
+  won't reopen; Retry Failed is refused. Released: the link lands in the run
+  (**Link to 127.0.0.1:…**, gap **1 photo that didn't finish isn't in this
+  link.**), Retry Failed enabled again; one link on the server.
+- **F** (R16-4): a new album whose create is refused (400): Activity and
+  results **No share link was made: no photo was added to the album.**, no
+  Create Link…, the row a warning through **4 failed.**; after Retry Failed
+  (faults cleared) the photos are filed and **Create Link…** appears. See
+  DQ3 for the line that stays.
+
+Fixture note: `FakeImmichServer` answers a second canned status for the same
+route with the first one's status while that fault is listed; the scripts
+clear faults between them (`fault clear`). Tests are unaffected.
 
 ## Q7: Immich verification (2026-11-30)
 
@@ -184,8 +269,8 @@ server was contacted. The live check (AC17) is the owner's.
 | AC11 | `twiceToOneAlbum` |
 | AC12 | `address`, `albumLink` (http at 127.0.0.1: local and unencrypted); script A prints the line |
 | AC13 | `missingPermission` (403 names sharedLink.create; uploads and filing complete), `permission`; script B (issue under the option, Publish dimmed) |
-| AC14 | `lostAnswer` (sent once with retries allowed; may exist); script B |
-| AC15 | `partialAlbum`, `partialIndividual` |
+| AC14 | `lostAnswer` (sent once with retries allowed; may exist), `gatewayTimeout` (a 504: may exist); scripts B, D |
+| AC15 | `partialAlbum`, `partialIndividual`, `gapLeavesOutAlreadyThere`, `gapCountsFailedBesideAlreadyThere` |
 | AC16 | `allowlist` (both suites) |
 | AC17 | For a person (the owner): live check on throwaway Immich 3.2.0 and 3.4.2 |
 | AC18 | After Ship: the user guide is updated here; the proposed `CLAUDE.md` wording is below; the roadmap's principle 3 and `docs/SCOPE.md` are the product manager's |
@@ -194,7 +279,7 @@ server was contacted. The live check (AC17) is the owner's.
 | AC21 | `form`; scripts A and C (reopened: password empty, also after a run with one and with remembered choices) |
 | AC22 | `form`, `remembered`; script A (first opening: both off) |
 | AC23 | `faultStop` |
-| AC24 | `optionOff` (never offered), `personsStop`, `partialIndividual`; script C (the page's password starts empty; the offer goes once a link covers the photos) |
+| AC24 | `optionOff` (never offered), `personsStop`, `partialIndividual`, suite `Share link page` (`opens`, `failureKeepsPassword`, `lostAnswerCloses`, `closeWhileMaking`); scripts C, D, E (the page's password starts empty; the offer goes once a link covers the photos) |
 | AC25 | `exposure`; script A (existing album: the note), B (new album: none) |
 
 ## Scripted checks (2026-11-30)
@@ -243,6 +328,9 @@ shows the previous frame (true of every SwiftUI sheet here, not this one).
 
 ## Proposed Network rule for `CLAUDE.md` (the owner's file)
 
+Applied by the owner (bdd58bd, "five writes" and the keyless config read). The
+review fixes add no request.
+
 In the **Network** rule, replace "and, for publishing only, four writes
 (`RemoteRequestAllowlist.writes`: upload an asset, create an album, add assets
 to an album, create a stack)" with:
@@ -277,6 +365,25 @@ needed only for a share link. No build command, requirement or layout change
 apart from the new files.
 
 ## Design questions
+
+- **DQ3. The link line after a Retry Failed that finished photos** (new,
+  2026-11-30). When the run's own attempt was **No share link was made: no
+  photo was added to the album.** (R16-4), **…no photo was published.** or
+  **…publishing was stopped.**, and a Retry Failed then files or uploads
+  photos, the results still show that sentence above **Create Link…**, and
+  the Activity message posted at the retry's end repeats it (it reads the
+  run's first attempt). Script F shows it: after the retry filed all 4,
+  Activity says "no photo was added to the album". Before this round the same
+  was true of the other two sentences. Options: (a) keep it: it describes
+  the run's first ending, and Create Link… shows what can be done now (no
+  cost); (b) after a retry, drop the sentence from the results when
+  **Create Link…** is offered and leave the link line out of the retry's
+  Activity message (a few lines in `shownLinkAttempts` and
+  `activityLinkLine`, no new string); (c) a new sentence such as **No share
+  link was made yet. Create Link… makes one.** (one key). Recommendation:
+  (b). Not built; nothing else depends on it.
+
+Ruled (design.md §16): DQ1 by R16-1, DQ2 by R16-2; both applied.
 
 - **DQ1. "Photos that finished" on the Create Share Link page.** After a Stop
   with stacking on, the results count the two uploaded photos as "2 are on the
