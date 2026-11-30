@@ -126,7 +126,8 @@ what the review added.
   Link page, macOS offers nothing on focus, typing or pressing Publish: no saved password,
   no strong password, no offer to save to the Keychain.
 - **M2** (design §6.3): paste a copied link into Notes or Messages (it must paste); in a
-  clipboard manager, if one is installed, the link should not be kept.
+  clipboard manager, if one is installed, the link should not be kept; with Universal
+  Clipboard on, it pastes on another device (R16-5).
 - **M3** (design §8): the publish sheet at its smallest height, option on, keyboard only
   from **Create share link** to **Publish** (Allow download skipped while dimmed). Turn
   the option on with Reduce Motion off and on: the section is scrolled into view with no
