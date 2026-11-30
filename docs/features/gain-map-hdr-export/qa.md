@@ -1,99 +1,106 @@
 # Export gain-map photos in HDR: QA
 
 Owner: qa-tester. Date: 2026-11-29. Step 4 of `docs/WORKFLOW.md`. Issue: #286.
-Tested: fourth pass, `feature/gain-map-hdr-export` at 9a3cab1 (code at
-a0bac7b), on an Apple M4 Pro, macOS 27.2.1 (26B131), SDK 27.2. Earlier passes:
-5a20e94, 286ea5e, 9904807. "develop" below is c610eca, the merge base, built in
-a scratch copy outside the checkout; f50607d, the commit the owner signed off,
-was built the same way.
+Tested: fifth pass, `feature/gain-map-hdr-export` at 4b7c43d (code at 0930a91;
+4b7c43d adds a review record only), on an Apple M4 Pro, macOS 27.2.1 (26B131),
+SDK 27.2. Earlier passes: 5a20e94, 286ea5e, 9904807, 9a3cab1. "develop" below is
+c610eca (`origin/develop`, read with `gh`); f50607d is the commit the owner
+signed off. Both were built again for this pass, in scratch copies outside the
+checkout.
 
 ## Verdict
 
-**Does not pass. 8 criteria pass, 9 fail and 2 are open (the owner's). Not
-ready for sign-off or merge.** On macOS 27.2.1 this commit writes **no HDR file
-for any photo whose exported picture is larger than about 3 megapixels**
-(1900 x 1425 is written, 2000 x 1500 fails): every larger photo tried, a real
-Ultra HDR phone photo included, fails with "the HDR version could not be made,
-so no file was written" (**Q9**). The signed-off build, f50607d, writes all of them. 2f7055e
-caused it: the new AC19 check refuses the `AROT` segment (a table of the
-JPEG's restart-marker positions) that Core Image puts in a large gain map
-picture. The full suite (1719 tests) and CI on macOS 26.7.2 are green only
-because no test exports in HDR a picture larger than 1600 x 1200 (**Q10**).
+**Passes. All 19 criteria pass: 17 by tests and scripts run in this pass, and
+AC15 and AC18 on the owner's report about f50607d's files, which this build
+writes byte for byte on this Mac. No finding is open. Q9 and Q10 are closed.**
+CI on 0930a91 (macOS 26.7.2) is green. The code has changed since the sign-off
+of f50607d, so the owner's sign-off of this commit is the next step
+(**For a person**).
 
-**macOS 27 output is therefore not unchanged by the fixes.** Every file this
-commit does write is byte for byte what f50607d writes (and, for SDR files,
-what develop writes); what changed is which exports succeed.
+**Is every file this build writes byte for byte what f50607d wrote?** On this
+Mac, yes, apart from two things that also differ between two runs of f50607d
+itself:
 
-**The earlier sign-off (f50607d)** does not carry to this commit for HDR export
-of real photos. See **What the sign-off of f50607d still covers**.
+- the order of the IPTC records at metadata All and All except location (#302);
+- a few edited photos (grain; crop with Straighten) can render a few levels
+  differently from one run to the next, most easily under load (**Render
+  variation**, B20). In 678 files exported side by side, 5 differed this way, all
+  in one run of the edited set; three reruns of that set had none.
 
-Third pass, for the record: 18 of 18 passed at 9904807; the owner signed off at
-f50607d and then reported AC15 and AC18 done. CI on macOS 26.7.2 then failed
-every HDR export; rulings 17 and 18 and 54514a6, 2f7055e and a0bac7b followed.
+**Does any export f50607d wrote now fail?** None found: no failure in any run
+of this pass, and 15,488 pictures written by Core Image from 1 x 1 to 268
+megapixels are accepted by both builds with identical output (B16 to B19).
 
-### This pass, at 9a3cab1
+Both statements are about macOS 27.2.1. On macOS 26 f50607d wrote no HDR file
+at all, so there is nothing to compare there; CI covers it.
+
+Fourth pass, for the record: did not pass at 9a3cab1 (Q9, every HDR export of
+3,000,000 pixels or more failed; Q10). 1383ba8 and 0930a91 followed.
+
+### This pass, at 4b7c43d
 
 | Run | Result |
 |---|---|
 | `swift build --build-tests` | Succeeded (already built; no warning printed) |
-| `swift test` | **1719 tests in 234 suites passed** (115 s). Suites that need a sample named in the environment are skipped |
-| `swift test --filter "HDRExport\|GainMap"` | 70 tests in 9 suites passed (63 s) |
-| `ULTRAHDR_SAMPLE=<public Ultra HDR sample> swift test --filter HDRExportFidelityTests` | **Failed: 7 issues, all `hdrFailed`** (B14). It was last run at 5a20e94 |
-| `Scripts/build-app.sh` | Built and signed; the checks ran on a re-identified copy (SDK 27.2) |
-| CI, run 46313581891, a0bac7b | **Success**, both jobs, macOS 26.7.2: 1719 tests in 234 suites passed (549 s). Read once with `gh`. PR #319's head is a0bac7b; 9a3cab1 (docs) was not pushed when read |
-| CI, run 46311290885, 2f7055e | Success |
-| CI toolchain build | Not rerun by QA; `status.md` records it clean after step 5 |
+| `swift test` | **1728 tests in 234 suites passed** (117 s). Suites that need a sample named in the environment are skipped |
+| `ULTRAHDR_SAMPLE=<public Ultra HDR sample> swift test --filter HDRExportFidelityTests` | **8 tests passed** (116 s). Worst AC4 0.0134 stops (synthetic ISO, sRGB); the sample's own AC4 0.0028 to 0.0107, AC16 0.0025 to 0.0027, AC6 0.0033, AC5 chroma 0.00000 |
+| The new large and tiny tests against the unfixed check (B21) | 9 of 10 failed, 54 issues; the tenth calls the new walk directly |
+| `Scripts/build-app.sh` | Built and signed (SDK 27.2); the checks ran on a re-identified copy |
+| CI, run 46323628703, 0930a91 | **Success**, first attempt, both jobs, macOS 26.7.2: 1728 tests in 234 suites passed (527 s), no signal 11 retry. Worst AC4 there 0.0137, AC16 0.0683 (Apple only, exempt). The `noUsableGainMap` of run 46320101992 (#320) did not recur; it stays unexplained |
+| CI toolchain build on this Mac | Not run by QA; CI above is that toolchain |
 
 ## Acceptance criteria
 
 Test suites are in `Tests/PhotoCoreTests/`: Fidelity =
 `HDRExportFidelityTests`, Job = `HDRExportJobTests`, Rules =
-`HDRExportRuleTests`, Forms = `GainMapFormTests` (in
-`GainMapAttachmentTests.swift`). B-numbers are under **Black-box checks**, S-
-and D-numbers under **Scripts**. Every test named passed at 9a3cab1 in the
-plain suite. "Large" means an exported picture of 2000 x 1500 or more.
+`HDRExportRuleTests`, Attach = `GainMapAttachmentTests`, Forms =
+`GainMapFormTests`. Every test named passed at 4b7c43d in the full suite.
+B-numbers are under **Black-box checks**, S- and D-numbers under **Scripts**.
 
 | AC | How | Evidence | Result |
 |---|---|---|---|
-| AC1 | Script | B12: 144 files with HDR off, and 84 SDR files with HDR on, byte for byte equal to develop's (HDR off also to f50607d's), 16 settings, large photos included | Pass |
-| AC2 | Test, Script | Job `onlyPhotosWithHDROnGetAGainMap`, `commandLine`; Forms and `macOSFormIsAccepted` pass on small pictures. B13, D1: a large photo with HDR on gets **no file** on 27.2.1 | **Fail** (Q9) |
-| AC3 | Test, Script | Job `keepsTheSDRExport`; B12: all 45 HDR files written, taken apart, equal the SDR export byte for byte. No file to meet it with for a large photo | **Fail** (Q9); holds on every file written |
-| AC4 | Test | Fidelity `readsBackAsTheReference` passes on synthetic 1600 x 1200 sources. B14: with the real Ultra HDR sample, one of the kinds AC4 names, the 4 full-size cases fail `hdrFailed` | **Fail** (Q9) |
-| AC5 | Test | Job `sameFileWhateverTheLoupeShowed`, `sameFileWhateverTheDisplay`; Fidelity `blackAndWhiteStaysGray` pass on small sources. B14: Black & White on the Ultra HDR sample fails `hdrFailed` | **Fail** (Q9) |
-| AC6 | Test | Fidelity `watermarkKeepsItsBrightness` passes on synthetic sources. B14: the Ultra HDR case fails `hdrFailed` | **Fail** (Q9) |
-| AC7 | Test, Script | Job `ruledOutWritesSDR`, `commandLine`; Rules `availability`, `commandLineObject`. D2, D3; B12 (TIFF, Adobe RGB, ProPhoto RGB write every file, large ones too) | Pass |
-| AC8 | Test | Job `iptcBlockKeptThoughImageIODoesNotReadIt`, `keepsTheSDRExport`, `headroomOnlyInTheXMPForm` (ruling 18) pass at 320 x 240; B12 (files written hold the SDR export's bytes). No HDR file for a large photo | **Fail** (Q9); holds on files written |
-| AC9 | Test, Script | Job `mastersAndStop`, `mastersByLinkAndByContent`, `stoppedMidwayLeavesOnlyWholeFiles`, `failedHDRWritesNothing`, `neverReadsBackTheDestination`. D1, D3: failed photos leave no file; an older file is kept | Pass |
-| AC10 | Test, Script | Rules `notice`; D1, D2. The counts are the plan (RI-4), so the sheet promises HDR files that Q9 then fails | Pass |
-| AC11 | Test, Script | Job `failedHDRWritesNothing`, `originalWithoutAGainMapFails`; Rules `activityReport`. D3 | Pass |
-| AC12 | Test | Rules `presets` | Pass |
-| AC13 | Test, Script | Job `commandLine` passes at 320 x 240. B13: `photocli export` writes nothing for a large photo with HDR on, `written` 0, `hdrFailed` | **Fail** (Q9) |
-| AC14 | Test, Script | Job `publishingStaysSDR`; Rules `publishing`. The digests against develop's app were S6 and S7 at 5a20e94; publishing code is unchanged since | Pass |
-| AC15 | Person | The owner's report of 2026-11-29 is about files f50607d writes. For real photos at full size this commit writes none | **Open** |
-| AC16 | Test | Fidelity `statesTheOriginalsHeadroom`, `appleOnlyMapsAreFittedByAnotherRule` pass on synthetic sources. B14: the Ultra HDR case fails `hdrFailed` | **Fail** (Q9) |
-| AC17 | Test | Job `keepsTheSDRExport` passes at 320 x 240. No HDR file for a large photo | **Fail** (Q9); holds on files written |
-| AC18 | Person | As AC15: the viewer check was of a file written as f50607d writes it | **Open** |
-| AC19 | Test, Script | Job `gainMapPictureHoldsNoMetadata` (4 levels), `gainMapPictureBreakingAC19Fails` (the source built for the purpose; its control is written); Forms `refusesEverythingElse`, `acceptsTheGainMapsOwnDescription`. B12: the 45 gain map pictures written hold only the ISO segment, a profile and coding segments. The XMP-only half rests on those tests and on CI | Pass. The same check causes Q9 |
+| AC1 | Script | B18: HDR off, 678 files against develop's (664 equal, 14 in IPTC order only) and against f50607d's (665 and 13); SDR files with HDR on likewise | Pass |
+| AC2 | Test, Script | Job `onlyPhotosWithHDROnGetAGainMap`, `realSizesAreWrittenInHDR`, `largePhotoIsWrittenInHDR`, `tinyExportIsWrittenInHDR`; Attach `macOSFormIsAccepted`, `realSizesAttach`, `tinySizesAttach`. B22: all 647 HDR files checked read back with an ISO gain map and headroom above 1, up to 150 megapixels and down to 1 pixel. B18, D4. XMP-only half: CI | Pass |
+| AC3 | Test, Script | Job `keepsTheSDRExport`, `realSizesAreWrittenInHDR`. B18: HDR files with the gain map taken out equal the SDR export of the same run; the 2 exceptions are the render variation (B20) | Pass |
+| AC4 | Test | Fidelity `readsBackAsTheReference` (24 synthetic cases; 6 more with the real Ultra HDR sample at full size) | Pass |
+| AC5 | Test, Script | Job `sameFileWhateverTheLoupeShowed`, `sameFileWhateverTheDisplay`; Fidelity `blackAndWhiteStaysGray` (sample included). D7: SDR display, HDR display and HDR hidden give one SHA-256 | Pass |
+| AC6 | Test | Fidelity `watermarkKeepsItsBrightness` (sample included) | Pass |
+| AC7 | Test, Script | Job `ruledOutWritesSDR`; Rules `availability`, `commandLineObject`. B18 (TIFF, Adobe RGB, ProPhoto RGB: every file written, none with a gain map), D5, D6 | Pass |
+| AC8 | Test, Script | Job `keepsTheSDRExport`, `iptcBlockKeptThoughImageIODoesNotReadIt`, `headroomOnlyInTheXMPForm`. B23: 64 pairs (8 x 6 to 48 megapixels), nothing added or changed in ImageIO's reading, missing only what AC8 lists | Pass |
+| AC9 | Test, Script | Job `mastersAndStop`, `mastersByLinkAndByContent`, `stoppedMidwayLeavesOnlyWholeFiles`, `failedHDRWritesNothing`, `neverReadsBackTheDestination`. D6, D9 | Pass |
+| AC10 | Test, Script | Rules `notice`; D5, D6 | Pass |
+| AC11 | Test, Script | Job `failedHDRWritesNothing`, `originalWithoutAGainMapFails`; Rules `activityReport`. D6 | Pass |
+| AC12 | Test, Script | Rules `presets`; D8 (a preset saved with HDR restores it) | Pass |
+| AC13 | Test, Script | Job `commandLine`. B18: `photocli export` reports the HDR files, large ones included | Pass |
+| AC14 | Test, Script | Job `publishingStaysSDR`; Rules `publishing`. D8: with the HDR preset the sheet says SDR; the 6 publish records' digests equal f50607d's app's. Against develop's: S6 and S7 at 5a20e94, publishing code unchanged since | Pass |
+| AC15 | Person | Owner's report of 2026-11-29 ("Both done"), about f50607d's files. Carried: same bytes (B18, D4) | Pass (carried) |
+| AC16 | Test | Fidelity `statesTheOriginalsHeadroom`, `appleOnlyMapsAreFittedByAnotherRule` (sample included) | Pass |
+| AC17 | Test, Script | Job `keepsTheSDRExport`; B18 at quality 0.3, 0.9 and 1.0: the HDR file's base is the SDR export's | Pass |
+| AC18 | Person | As AC15; viewers and files were not named (**Follow-up**) | Pass (carried) |
+| AC19 | Test, Script | Job `gainMapPictureHoldsNoMetadata`, `gainMapPictureBreakingAC19Fails`, `tinyExportIsWrittenInHDR`; Forms `refusesEverythingElse`, `acceptsTheGainMapsOwnDescription`, `restartTableIsAccepted`, `coreImageJFIFHeaderIsAccepted`. B22: no seeded metadata value in any of 647 gain map pictures; their segments are only the ISO metadata, a profile, coding segments, `AROT` (large) and the JFIF header (tiny) | Pass |
 
-Passed by test 7 (AC7, AC9 to AC12, AC14, AC19), by script 1 (AC1), failed 9
-(AC2 to AC6, AC8, AC13, AC16, AC17), open for a person 2 (AC15, AC18). The 9
-failures are one defect, Q9.
+Passed by test only 3 (AC4, AC6, AC16), by test and script 13, by script only 1
+(AC1), carried from the owner's report 2 (AC15, AC18). Failed 0, open 0.
 
-### What the sign-off of f50607d still covers
+### Render variation (not from this branch)
 
-| Part | Stands at 9a3cab1? |
-|---|---|
-| SDR export, HDR off, TIFF, Adobe RGB, ProPhoto RGB | Yes: byte for byte as f50607d and develop (B12) |
-| HDR files of 1900 x 1425 or smaller | Yes: byte for byte as f50607d (B12, 45 files) |
-| HDR files of 2000 x 1500 or larger | **No**: f50607d writes them, this commit writes none (B13) |
-| AC15 and AC18 (the look and viewer checks, on ISO files written on 27.2.1) | Only as statements about f50607d's files. They become true of the branch again if the fix for Q9 gives byte for byte f50607d's files, which an agent can show by rerunning B12 and B13 with no difference. If the fix drops or rewrites the segment, the bytes differ from what was checked |
-| P3, P4 (the sheet) | Unchanged: no file under `Sources/PhotoApp` or `Sources/PhotoUI` changed since f50607d. They were optional and not reported; D2 repeats the sheet's states |
-| macOS 26 (XMP-only file, rulings 17 and 18, AC19 there) | Never part of that sign-off. Rests on CI with small synthetic pictures; no check by hand is asked (rulings 17, 18; O5) |
+Three edited photos of the test set (grain; crop, quarter turn and Straighten)
+sometimes export a few levels differently: at most 3 of 255 in 835 of 28 million
+values, or the gain map's stated maximum 0.0007 stops apart. It happens in
+f50607d and in develop's SDR export too (B20), and both builds produce the same
+variant files. It is not counted against any criterion. For the product manager,
+non-blocking: AC1 and AC3 say "byte for byte", which Core Image's rendering does
+not promise from run to run, the way #302 already qualifies AC1. Proposed
+follow-up, filing optional: "Exports of one photo can differ by a few levels
+from run to run" (bug). Body: seen on macOS 27.2.1 for photos with grain or
+Straighten, mostly with several exports running at once, on develop c610eca as
+well; measured in `docs/features/gain-map-hdr-export/qa.md`, B20; related to the
+one-level variation `DeferredRenderTests` allows (#229).
 
 ### AC8, condition by condition (third pass, at 9904807, wording of 2026-11-29)
 
 Kept as measured then, on files of 1600 x 1200 or smaller; ruling 18's
-`Headroom` addition came later. See AC8's row for its result now.
+`Headroom` addition came later. See AC8's row and B23 for its result now.
 
 | AC8 says | Checked | Result |
 |---|---|---|
@@ -132,8 +139,8 @@ Quick Look, iOS) was looked at, and the PRD requires none.
 
 ## Findings
 
-All as raised. **Open against this branch: Q9 (blocker) and Q10**, from the
-fourth pass. The state of the others is under **Follow-up**.
+All as raised. **None is open against this branch** after the fifth pass. The
+state of each is under **Follow-up**.
 
 ### Q1. AC8: ImageIO does not read all of the SDR export's metadata from the HDR file
 
@@ -392,6 +399,98 @@ payload 780 to 2156 bytes; count 191 to 535, equal to the number of restart
 markers each time; every table entry equal to its marker's offset from the scan
 start; all remaining bytes zero. The 1600 x 1200 output has no such segment.
 
+B16 to B23, fifth pass, at 4b7c43d.
+
+**B16, every size, both builds.** A scratch program compiled with this commit's
+`GainMapAttachment.swift` and `GainMapXMP.swift` and, renamed, f50607d's: for
+each case Core Image writes the `.hdrImage` JPEG with the export's call and
+context options, and both attach it to one ImageIO JPEG.
+
+| Cases | Sizes | Written by Core Image | Accepted by both, equal bytes |
+|---|---|---|---|
+| Every width and height 1 to 64, Display P3 and sRGB | up to 64 x 64 | 8192 | 8192 (628 with the JFIF header) |
+| 1 to 24 square: noise, flat, black, HDR equal to SDR, headroom 1.0001 to 64, and sources carrying 300 dpi, Exif, GPS and IPTC properties | up to 24 x 24 | 2880 | 2880 (570 JFIF) |
+| Strips 1 to 17 pixels thin, up to 65,500 long | | 2980 | 2980 (698 JFIF) |
+| 1,200 random sizes, contents and headrooms | up to about 6000 x 6000 | 1197 of 1200 | 1197 (250 JFIF, 48 `AROT`) |
+| Around 3,000,000 pixels, widths 46 to 65,500 | | 114 | 114 (67 `AROT`) |
+| 12, 24, 40, 48, 60, 100, 150, 200 and 268 megapixels, landscape and portrait, odd sizes; 400 and 1000 wide up to 65,500 tall (up to 8,187 restart markers); up to 65,500 wide | up to 16384 x 16384 | 125 | 125 (124 `AROT`) |
+
+15,488 pictures, no case refused by this build, none with different bytes, none
+without an ISO gain map when read back. Every JFIF header seen is the same 18
+bytes, 72 x 72, the 300 dpi sources included. For 3 random cases (1 or 2 pixels
+wide, thousands tall, noise) Core Image returned no file, so neither build had
+anything to attach.
+
+**B17, sources.** 18 gain-map photos (`PhotoFixtures` writers, and the public
+Ultra HDR sample): ISO HEIC 8 x 6 (it carries no gain map, so it stays SDR),
+1200 x 900, 4032 x 3024 and 8064 x 6048; ISO JPEG 320 x 240, 4000 x 3000,
+12000 x 300, 12288 x 8192 (100 MP) and 14142 x 10607 (150 MP); Apple-only
+2000 x 1500, 3000 x 4000, 3025 x 4033, 4032 x 3024 and 4033 x 3025; both maps
+40 x 30, 6000 x 4000 and 400 x 8201. Three of them carry 300 dpi, GPS, creator,
+keyword, title, Exif and IPTC values added by ExifTool.
+
+**B18, three builds side by side.** Release `photocli` of this commit, f50607d
+and develop, each on its own copy of one scratch library of B17, HDR on;
+`hdr` true and false (develop without the key). Settings: Full Size in Display
+P3 at the four metadata levels, sRGB at quality 0.3 and 1.0; long edge 1600 and
+2048 (strong print sharpening, 600 ppi); short edge 2000; 37% and 75%; fit boxes
+of 2400, 1 to 7 and 16 pixels; a watermark at full size, at 2048 sharpened and
+in a 3 pixel box; TIFF, Adobe RGB, ProPhoto RGB; and a set with edits (exposure,
+highlights, crop, quarter turn, Straighten, Distortion, Black & White, vignette,
+grain, clarity, sharpening, noise reduction), run four times. 678 files per
+build and run kind, **591 HDR files from this build and 591 from f50607d, the
+same ones; no failure in any build.**
+
+| Comparison | Equal | IPTC order only (#302) | Differ |
+|---|---|---|---|
+| HDR on: this commit against f50607d | 661 | 12 | 5 (render variation) |
+| HDR off: this commit against develop | 664 | 14 | 0 |
+| HDR off: this commit against f50607d | 665 | 13 | 0 |
+
+The "order only" pairs are all at All or All except location and differ only in
+the IPTC segment. AC3: each HDR file with its gain map taken out against the
+SDR export of the same run: equal but for IPTC order, except 2 files of the first
+edited run (render variation).
+
+**B19, the sizes that failed (Q9).** Covered by B16 to B18 and D4: every photo of
+2000 x 1500 or more is written in HDR, the Ultra HDR sample among them.
+
+**B20, render variation.** The 5 differing files of B18 are three photos in the
+first edited run. Three reruns of the set: none. With one export at a time, 12 repeats
+of the three photos and 15 of the batch of 16 gave one file per photo, the same
+from this commit and f50607d, and the first run of a new copy of either binary
+did not differ. With 8 or 12 exports running at once, the same three photos came
+out in 2 or 3 variants from **each** build (4 in all for one of them), sharing
+variant files; develop's SDR export of two of them varied too. Two of
+the three variant files of the first Full Size Display P3 run were also produced
+by f50607d under load; the third was not seen again from either build.
+
+**B21, Q10: the new tests fail without the fix.** A scratch copy of a0bac7b with
+this commit's `GainMapAttachmentTests.swift` and `HDRExportJobTests.swift`, and
+this commit's `GainMapAttachment.swift` with a0bac7b's `checkPicture` in place of
+the new one (so the tests compile). `swift test --filter` on the 10 new and
+changed tests: 9 failed with 54 issues, each naming the refused `AROT` or JFIF
+segment or a missing refusal: `realSizesAttach`, `realSizesAreWrittenInHDR`,
+`largePhotoIsWrittenInHDR`, `otherFormAtRealSizeThroughTheJob`,
+`restartTableIsAccepted`, `tinySizesAttach`, `tinyExportIsWrittenInHDR`,
+`coreImageJFIFHeaderIsAccepted`, `refusesEverythingElse`. `scanWalkIsBounded`
+passed, as it calls the new functions itself. All pass at 4b7c43d, and on CI.
+
+**B22, what is in the files.** The 647 HDR files this build wrote in B18 and D4
+and D9: each reads back in ImageIO with an ISO gain map and a headroom above 1
+(lowest 1.12), the gain map picture is complete and ends the file, holds no APP1,
+APP13 or comment, and none holds the text seeded into the sources (31 primaries
+of those sources hold it, as the control).
+
+**B23, metadata at real size.** ImageIO properties and XMP view of 16 HDR and SDR
+pairs at each of the four levels (B18, Full Size): nothing added, no value
+changed. Missing from the HDR file only `{JFIF}` (all levels), `iio:hasIIM`
+(All, All except location, Copyright only), the four derived dates (All, All
+except location) and City with its XMP tag (All).
+
+**Under load (#320).** 1,440 HDR exports with 8 or 12 exporters at once (720 by
+this build): no failure, no `noUsableGainMap`. This does not explain #320.
+
 ## Scripts
 
 First pass, at 5a20e94.
@@ -568,27 +667,114 @@ Not rerun: S4 to S11 (the code they exercise is unchanged since f50607d, and
 none exports a large photo in HDR except S10, whose Stop behavior the tests
 cover).
 
+D4 to D9, fifth pass, at 4b7c43d: copies of this commit's bundle
+(`me.sesser.gus.debugtest286e`) and of f50607d's (`...286f`), run from the shell,
+never activated. Snapshots looked at. Libraries: `big` is 8 gain-map photos from
+B17 (up to 48 MP, the tall one, the Ultra HDR sample), `small` is S1-style six
+photos with HDR on for `GM_0001` and `GM_0003`, `stop` is 24 synthetic
+6000 x 4000 photos; HDR on in `big` and `stop`.
+
+D4 (`big`, both apps). Q9 in the app, and the app against the signed-off app.
+`<mark>` is a PNG:
+
+```
+wait 3; selectall; export window; export set dest=$D/out/$T/all format=jpeg color=p3 meta=all hdr=on reveal=off size=full sharpen=off watermark=off quality=0.9; wait 1; publish scroll 330; wait 1; export print; export windowshot $D/shots/$T-big-sheet.png; export run; wait 3; print messages; activity open; wait 1; activity snapshot $D/shots/$T-big-activity.png; activity close; export window; export set dest=$D/out/$T/none color=srgb meta=none; export run; export window; export set dest=$D/out/$T/p3none color=p3; export run; export window; export set dest=$D/out/$T/long3000 size=long:3000 sharpen=standard watermark=<mark>; export run; export window; export set dest=$D/out/$T/tiny size=fit:3x3 sharpen=off watermark=off; export run; export window; export set dest=$D/out/$T/sdr size=full hdr=off; export run; print messages; quit
+```
+
+Sheet: "8 photos will be written in HDR." Both apps: 8 written in each step,
+`hdr 8` (0 with HDR off), no failure; "Exported 8 photos." Of 48 files, 47 are
+byte for byte equal between the two apps and 1 differs in IPTC order. Against
+this commit's `photocli`: 47 equal; the Ultra HDR sample in the first step has a
+gain map one level apart in 162 values, the same in both apps (render variation).
+
+D5 (`small`). AC7, AC10: D2's script of the fourth pass, with
+`export set hdr=off format=jpeg color=p3 size=full` first. The same states and
+sentences: enabled, "2 photos will be written in HDR, 4 in SDR."; dimmed and
+checked with the reason for Adobe RGB, ProPhoto RGB and TIFF; "2 photos have HDR
+on. This export is SDR." when off.
+
+D6 (`small`, "an older export" in `$D/out/fail/GM_0001.jpg`). D3's script
+unchanged. 6 written, `hdr 2`. Each fault: 4 written, the two listed with its line
+and the advice once, "Exported 4 of 6 photos. 2 could not be written."; the older
+file unchanged, no file for the other, no hidden file. TIFF and Adobe RGB: 6,
+`hdr 0`.
+
+D7 (`small`). AC5 and M5: S4's script, then `inspector on; tab adjust; wait 3;
+buttons`. The loupe showed "SDR: No HDR Display", "HDR", "SDR: HDR Hidden"; the
+three files have one SHA-256; the `HDR` button has the new help tag.
+
+D8 (`small`, once per app). AC12, AC14:
+
+```
+wait 3; import server fake start; import server fake fault permissions all; wait 1; import server add Home fake; wait 2; selectall; export window; export set hdr=on format=jpeg color=p3; export preset save HDR; export set hdr=off; export preset save Plain; export preset apply HDR; export print; export close; selectall; publish sheet; publish preset apply Plain; publish print; publish preset apply HDR; publish print; publish scroll bottom; wait 1; export windowshot $D/shots/publish-hdr-bottom.png; publish scroll 250; wait 1; export windowshot $D/shots/publish-hdr.png; publish print; publish stacking off; publish print; publish start; publish wait; import server fake uploads; quit
+```
+
+The HDR preset brings the box back checked; in the publish sheet it brings
+"Include HDR is on in these settings. It applies to Export only; published files
+are SDR.", Plain removes it. "Published 6 photos."; the digests in
+`remotePublication` are the same from both apps.
+
+D9 (`stop`). AC9:
+
+```
+wait 3; selectall; export window; export set dest=$D/out/$T-stop-1 format=jpeg color=p3 meta=none hdr=on reveal=off size=full; export run nowait; wait 0.3; stop; wait 5; print messages; export window; export set dest=$D/out/$T-stop-2; export run nowait; wait 1.2; stop; wait 5; print messages; quit
+```
+
+"Export stopped after 4 photos." and "... 12 photos."; 4 and 12 files, each with
+its gain map whole, no hidden file, originals unchanged.
+
 ## For a person
 
-**Nothing is asked of you now: the branch is not ready for sign-off (Q9).**
+### Sign-off of 4b7c43d (code at 0930a91)
 
-**After the fix**, one check, and it needs your files:
+**What is new since f50607d, the commit you signed off.**
 
-- **P5 (new; AC2, Q9).** No agent has put a real iPhone photo through the
-  export, and the defect above hid behind small synthetic files. Copy a few
-  iPhone photos into `~/gus-qa286/photos`, including your largest (24 or 48
-  megapixels), then run these with the fixed branch checked out:
+1. macOS 26 (ruling 17): where Core Image writes no ISO 21496-1 gain map, the
+   export now writes the file with Apple's XMP description of it. f50607d wrote no
+   HDR file there. Nothing changes on this Mac.
+2. The export now checks what is inside the gain map picture before attaching it
+   (AC19), and fails the photo if it holds anything unexpected. It accepts the two
+   extra things Core Image writes here: a table in pictures of 3 megapixels or
+   more, and a small header in pictures a few pixels across. In between, builds of
+   this branch failed every large HDR export (Q9); f50607d did not, and this
+   build does not.
+3. Ruling 18 (tests and wording), more tests, and the user guide: a short
+   paragraph on releases without ISO 21496-1 and on what the gain map may carry,
+   and the new failure reason.
+
+No window, menu or wording in the app changed (`Sources/PhotoApp`, `PhotoUI`,
+the catalog and the build scripts are untouched), and on this Mac the files are
+f50607d's (**Verdict**).
+
+**Which of your earlier by-eye results still stand.**
+
+| Check | State | Why |
+|---|---|---|
+| AC15 (P1, the look) and AC18 (P2, viewers) | Stand | Your "Both done" was about files with an ISO gain map written as f50607d writes them, and this build writes the same bytes here (B18, D4). As recorded then: no viewers or files were named, and AC18's check on the build's own files is not separately recorded |
+| P3, P4 (optional: Increase Contrast and keyboard in the sheet) | Never reported; still optional | The sheet's code is unchanged |
+| macOS 26 | Never part of your sign-off | CI only; nothing is asked of you |
+
+**What only you can usefully check now.** No agent has put your own iPhone photos
+through the export. Two checks, neither needs a judgment by eye. P5 is the one
+that matters; both may be left open by name.
+
+Setup. The third command should print nothing (the app's code is the code tested
+here).
 
 ```zsh
 cd /Users/randy/Projects/Gus/.claude/worktrees/nostalgic-snyder-2098cb
 ```
 
 ```zsh
-Scripts/build-app.sh
+mkdir -p ~/gus-qa286/photos ~/gus-qa286/exports-new ~/gus-qa286/exports-old
 ```
 
 ```zsh
-mkdir -p ~/gus-qa286/photos ~/gus-qa286/exports
+git diff --stat 0930a91 -- Sources Scripts Package.swift
+```
+
+```zsh
+Scripts/build-app.sh
 ```
 
 ```zsh
@@ -603,6 +789,9 @@ plutil -replace CFBundleIdentifier -string me.sesser.gus.ownerqa286 ~/gus-qa286/
 codesign --force --deep --sign - ~/gus-qa286/Gus-fixed.app
 ```
 
+Copy your largest iPhone photos (24 or 48 megapixels, one of them upright) into
+`~/gus-qa286/photos` in the Finder, if they are not there yet. Then:
+
 ```zsh
 swift run -c release photobench import --library-root ~/gus-qa286/library --source ~/gus-qa286/photos
 ```
@@ -611,15 +800,41 @@ swift run -c release photobench import --library-root ~/gus-qa286/library --sour
 ~/gus-qa286/Gus-fixed.app/Contents/MacOS/Gus --library-root ~/gus-qa286/library
 ```
 
-  Turn **HDR** on for the photos and export them into `~/gus-qa286/exports` as
-  JPEG, Display P3, Full Size, with **Include HDR** on. Look for: every photo
-  exported, none listed as failed. If an agent shows the fixed build's files are
-  byte for byte f50607d's, AC15 and AC18 need no repeat; otherwise open these
-  files on the HDR display too (P1). Always start the copy with the last command
-  above.
+Start a copy only with such a command; opened any other way it gets no scratch
+library.
 
-No macOS 26 and no VoiceOver check is asked. The `Setup` and P1 to P4 text
-below is the third pass's, kept as the record of what the owner was given.
+1. **P5 (AC2, Q9; no M-number).** Turn **HDR** on for the photos (the HDR box in
+   the Adjust tab, one photo at a time). Select them, **File > Export...**, into
+   `~/gus-qa286/exports-new`: JPEG, Display P3, Full Size, metadata **None**,
+   **Include HDR** on. Look for: the sheet counts them as written in HDR, and
+   Activity says all were exported, none failed. Quit the app.
+2. **P6 (carries AC15 and AC18 to your own files; no M-number).** Open the copy
+   you signed off, which is still at `~/gus-qa286/Gus.app`, with the command
+   below. Export the same photos with the same settings into
+   `~/gus-qa286/exports-old`. Quit, then run the comparison.
+
+```zsh
+~/gus-qa286/Gus.app/Contents/MacOS/Gus --library-root ~/gus-qa286/library
+```
+
+```zsh
+for f in ~/gus-qa286/exports-new/*.jpg; do cmp -s "$f" ~/gus-qa286/exports-old/"${f:t}" && print "same ${f:t}" || print "DIFFERENT ${f:t}"; done
+```
+
+   Every line should say `same`. If one says `DIFFERENT`, export that photo once
+   more from each copy into two new empty folders (renders can vary by a few
+   levels between runs); if they still differ, report it with the photo's size
+   and edits, and look at both files on the HDR display. Use metadata None: at All
+   the record order alone can differ (#302).
+
+If both folders were used before, start with empty ones, or the files get
+numbered names. No macOS 26 and no VoiceOver check is asked.
+
+### Earlier lists, as record
+
+P5 as written in the fourth pass is replaced by the list above. The `Setup` and P1
+to P4 text below is the third pass's, kept as the record of what the owner was
+given.
 
 ### As given before the sign-off at f50607d
 
@@ -881,3 +1096,35 @@ file was copied from the scratch samples folder and only read. Afterwards no
 instance was running, and neither the owner's library folder nor
 `~/Pictures/Exports` held a file newer than the start of the pass;
 `~/gus-qa286` was not opened or changed (nothing in it newer than the start).
+
+### Fifth pass, 4b7c43d (2026-11-29), after Q9, Q10 and RI-E4
+
+| Finding | State | Evidence |
+|---|---|---|
+| Q1 to Q5, Q7 | As above; their tests pass at 4b7c43d | Full suite |
+| Q6, Q8 | #316 and #317, not this branch's | Not rechecked |
+| Q9 | **Fixed** (1383ba8; tiny sizes, RI-E4, 0930a91) | B16 to B19, B22, D4 |
+| Q10 | **Fixed** | B21; the large tests also ran and passed on macOS 26.7.2 (CI) |
+
+- Code review's tenth and eleventh passes and the third security review leave
+  nothing open (C13 fixed in 0930a91).
+- On macOS 26.7.2 the real-size and tiny tests pass; they require the table and
+  the header on macOS 27 or later only, so whether 26 writes either is not shown.
+- #320 (`noUsableGainMap` once on CI) stays open: not reproduced here or on run
+  46323628703.
+- The PRD says Ship is to be run again before merge.
+- The owner's sign-off at f50607d stays on record above. No sign-off covers
+  0930a91 yet.
+
+Safety, fifth pass: no activated launch (`open` never run); the app ran only as
+re-identified copies from the shell, each with `--debug-script` and a scratch
+`--library-root`; every `photocli` and `photobench` run that opens a library named
+a scratch one (`photocli adjustments` and `help` open none); nothing uploaded
+beyond the in-process fake server; no golden updated. In `~/gus-qa286` file names
+were listed and the identifier and strings of `Gus.app` read, to confirm it is
+f50607d's code; no photo there was opened and nothing was changed (nothing newer
+than the start). The Ultra HDR sample was copied from an agent's scratch folder.
+CI was looked at once at the start (still running) and read once at the end.
+Afterwards no instance was running, and neither the owner's library folder,
+`~/Pictures/Exports` nor the app's own preferences had changed since the
+start of the pass.
