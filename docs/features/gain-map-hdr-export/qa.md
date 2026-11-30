@@ -13,9 +13,13 @@ checkout.
 **Passes. All 19 criteria pass: 17 by tests and scripts run in this pass, and
 AC15 and AC18 on the owner's report about f50607d's files, which this build
 writes byte for byte on this Mac. No finding is open. Q9 and Q10 are closed.**
-CI on 0930a91 (macOS 26.7.2) is green. The code has changed since the sign-off
-of f50607d, so the owner's sign-off of this commit is the next step
-(**For a person**).
+CI on 0930a91 (macOS 26.7.2) is green.
+
+**Signed off by the owner on 2026-11-29 at 493bdeb** (product code at 0930a91).
+No check was named as left open and no problem was reported. P5 was not reported
+on its own, and the comparison output given with the sign-off (6 files the same)
+has sample-set file names: it does not show that any of the owner's iPhone
+photos was exported (**Follow-up**). The next step is Ship (step 6).
 
 **Is every file this build writes byte for byte what f50607d wrote?** On this
 Mac, yes, apart from two things that also differ between two runs of f50607d
@@ -727,6 +731,17 @@ its gain map whole, no hidden file, originals unchanged.
 
 ### Sign-off of 4b7c43d (code at 0930a91)
 
+**Status (2026-11-29, after the sign-off at 493bdeb).**
+
+| Check | State |
+|---|---|
+| P5 (own large iPhone photos exported in HDR, none failed) | Not reported on its own. Not recorded as done or passed |
+| P6 (the same photos from both copies, compared byte for byte) | Comparison output given: 6 `same`, 0 `DIFFERENT`. The names are sample-set names, so P6 on the owner's own photos is not shown |
+| P3, P4 (optional) | Never reported |
+
+None was named as left open (**Follow-up**). The list below is kept as it was
+given before the sign-off.
+
 **What is new since f50607d, the commit you signed off.**
 
 1. macOS 26 (ruling 17): where Core Image writes no ISO 21496-1 gain map, the
@@ -1128,3 +1143,62 @@ CI was looked at once at the start (still running) and read once at the end.
 Afterwards no instance was running, and neither the owner's library folder,
 `~/Pictures/Exports` nor the app's own preferences had changed since the
 start of the pass.
+
+### Owner's sign-off, 2026-11-29, 493bdeb
+
+Relayed by the main session. **The owner signed off** (step 5).
+
+- **What was asked.** The owner was given the checks under **For a person**,
+  **Sign-off of 4b7c43d**, with their commands: (1) P5, own large iPhone photos
+  exported in HDR, none listed as failed; (2) P6, the same photos exported from
+  the copy signed off earlier, and a byte comparison. The question was to sign
+  off, naming any check left open, or to say what problems were found.
+- **Answer, in full:** "Sign off", followed by this pasted terminal output:
+
+```
+for f in ~/gus-qa286/exports-new/*.jpg; do cmp -s "$f" ~/gus-qa286/exports-old/"${f:t}" && print "same ${f:t}" || print "DIFFERENT ${f:t}"; done
+same pixel-marked-2048-p3-hdr.jpg
+same pixel-marked-2048-p3-sdr.jpg
+same pixel-plain-2048-adobe-hdr.jpg
+same pixel-plain-2048-prophoto-hdr.jpg
+same pixel-plain-full-p3-hdr-halfmap.jpg
+same pixel-plain-full-p3-hdr-mux.jpg
+```
+
+- **Commit signed off:** 493bdeb. Product code is at 0930a91:
+  `git diff --stat 0930a91..493bdeb -- Sources Scripts Package.swift` is empty,
+  and so is the same for `Tests` (run for this record). Between the two only
+  `code-review.md` and this file changed.
+- **What the output shows.** Six `.jpg` files in `~/gus-qa286/exports-new` each
+  have a file of the same name and the same bytes in `~/gus-qa286/exports-old`.
+  None is reported `DIFFERENT`.
+- **The file names.** All six are names of files in the sample set that spike
+  #311 made on 2026-11-28, before this build, from a public Pixel Ultra HDR
+  sample, not from the owner's photos. Checked against that set's `README.txt`
+  and file listing in the session's scratch `samples` folder (the one the third
+  pass's setup told the owner to copy to `~/gus-qa286/samples`). Of the six,
+  `pixel-plain-full-p3-hdr-mux.jpg` is also named in this file, in the earlier
+  P2. They are not names one would expect of the owner's iPhone photos.
+- **What the output does not show.** That any iPhone photo, or any large iPhone
+  photo, was exported; that the six files were written by either copy of the
+  app, or how they came to be in the two folders; which copy, settings or HDR
+  choices were used; whether any export failed; or what else the folders hold
+  beyond the `.jpg` files of `exports-new`. `~/gus-qa286` was not opened or
+  listed for this record.
+- **P5:** not reported on its own. It is not recorded as performed or passed.
+- **P6:** the comparison was run and its output given. On the files named it
+  found no difference. It is not evidence about the owner's own photos, so it
+  adds nothing there to AC15 or AC18.
+- **P3 and P4** (optional): not reported.
+- **Checks left open:** none named.
+- **Problems:** none reported.
+- **Acceptance criteria:** unchanged. AC15 and AC18 stay Pass (carried) on the
+  owner's "Both done" about f50607d and the equal bytes this pass measured (B18,
+  D4), not on this output.
+
+The sign-off at f50607d and the answer on P1 and P2 stay on record above. #316,
+#317 and #320 are issues of their own, and the PRD still says Ship is to be run
+again before merge.
+
+Safety, this record: nothing was built, launched or committed; only this file
+was changed.
