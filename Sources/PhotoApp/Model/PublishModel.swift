@@ -1038,10 +1038,12 @@ final class PublishModel: ServerSheetHost {
         run.retrySentByLaterRuns(laterPublished: laterPublished[run.id] ?? [])
     }
 
-    enum RetryRefusal: Equatable { case running, serverRemoved, addressChanged }
+    enum RetryRefusal: Equatable { case running, serverRemoved, addressChanged, makingLink }
 
     func retryRefusal(_ run: PublishRun) -> RetryRefusal? {
         if isPublishing { return .running }
+        // A retry's ending would replace the run before its link lands (R16-6).
+        if linkCreations.isMaking(run.id) { return .makingLink }
         guard let current = servers.first(where: { $0.uuid == run.service.uuid }) else { return .serverRemoved }
         return current.address == run.service.address ? nil : .addressChanged
     }
@@ -1052,7 +1054,7 @@ final class PublishModel: ServerSheetHost {
     /// at once and its server check is part of the run, in Activity with
     /// Stop (review D-2), so nothing else can start meanwhile (code review C2).
     func retry(_ id: UUID) {
-        guard let library, !isRetryPending, !isPublishing, let run = runs.first(where: { $0.id == id }),
+        guard let library, !isRetryPending, !isPublishing, !isMakingLink(id), let run = runs.first(where: { $0.id == id }),
               offersRetry(run) else { return }
         isRetryPending = true
         // A sheet read still on its way never lands over this one.
@@ -1126,90 +1128,70 @@ final class PublishModel: ServerSheetHost {
         if let link = newestShareLink { copy(link) }
     }
 
-    /// The results sheet's Create Share Link page (design §7), for one run.
-    struct LinkPage: Equatable {
-        enum State: Equatable {
-            case editing
-            case making
-            /// Nothing was made (or may have been): its words, shown in place.
-            case failed(String)
-        }
+    /// The results sheet's Create Share Link page and the creates on their
+    /// way (design §7, R16-3, R16-6).
+    private(set) var linkCreations = ShareLinkCreations()
 
-        var runID: UUID
-        var state = State.editing
+    /// The page shown; nil shows the results' main page.
+    var linkPage: ShareLinkCreations.Page? { linkCreations.page }
+
+    /// The page's controls: the run's choices, expiry Never, no password.
+    var linkPageForm: ShareLinkForm {
+        get { linkCreations.form }
+        set { linkCreations.form = newValue }
     }
 
-    /// The page's run and state; nil shows the results' main page.
-    private(set) var linkPage: LinkPage?
-    /// The page's controls: the run's choices, expiry Never, no password.
-    var linkPageForm = ShareLinkForm()
+    /// A Create Link for `runID` is on its way: the results show Making in
+    /// place of Create Link…, and Retry Failed waits (R16-6).
+    func isMakingLink(_ runID: UUID) -> Bool { linkCreations.isMaking(runID) }
 
     /// Create Link… (R15): opens the page with the run's choices, the expiry
     /// Never and the password empty (AC24).
     func showLinkPage(for run: PublishRun) {
-        guard let options = run.shareLink, run.createLinkOffer != nil else { return }
-        var form = ShareLinkForm()
-        form.isOn = true
-        form.showMetadata = options.showMetadata
-        form.allowDownload = options.allowDownload
-        linkPageForm = form
-        linkPage = LinkPage(runID: run.id)
+        linkCreations.open(for: run)
     }
 
-    /// Cancel on the page (or the sheet closing): back to the main page, the
-    /// password gone. A create already sent goes on and lands in its run.
+    /// Cancel or Close on the page, Esc, or the sheet closing: back to the
+    /// main page, the password gone. A create already sent goes on and lands
+    /// in its run (R16-6).
     func closeLinkPage() {
-        linkPage = nil
-        linkPageForm = ShareLinkForm()
+        linkCreations.close()
     }
 
     /// Create Link: the server is checked as Retry Failed checks it, then one
-    /// request is sent (R15, design §7). Success returns to the main page with
-    /// the new row; anything else stays on the page with its words.
+    /// request is sent (R15, design §7). A made link or a lost answer returns
+    /// to the main page; anything else stays on the page with its words and
+    /// the password as typed (R16-3).
     func createLink() {
-        guard let library, let page = linkPage, page.state != .making, let options = linkPageForm.options,
-              linkPageForm.passwordIssue == nil, let run = runs.first(where: { $0.id == page.runID }),
-              retryRefusal(run) == nil, let service = servers.first(where: { $0.uuid == run.service.uuid }) else { return }
-        let password: ShareLinkPassword? = linkPageForm.password.isEmpty ? nil : linkPageForm.password
-        linkPageForm.clearPassword()
-        linkPage?.state = .making
+        guard let library, !isRetryPending, let page = linkCreations.page,
+              let run = runs.first(where: { $0.id == page.runID }), retryRefusal(run) == nil,
+              let service = servers.first(where: { $0.uuid == run.service.uuid }),
+              let ticket = linkCreations.begin() else { return }
         let keys = library.remoteKeyStore
         let catalog = library.catalog
         let bound = endingBound
         Task {
-            let failure: String?
+            let result: ShareLinkCreations.Result
             switch await PublishConnection.connect(service, catalog: catalog, keys: keys, readsAccount: false) {
-            case .failed(let result):
-                failure = PublishText.checkTitle(result, service: service)
+            case .failed(let check):
+                result = .notSent(PublishText.checkTitle(check, service: service))
             case .changed:
-                failure = PublishText.retryRefusal(.addressChanged)
+                result = .notSent(PublishText.retryRefusal(.addressChanged))
             case .unreadable(let message):
-                failure = message
+                result = .notSent(message)
             case .ready(let client, let info):
                 if !info.has("sharedLink.create") {
-                    failure = PublishText.linkReason(.server(status: 403, message: nil), missingPermission: "sharedLink.create")
-                } else if let current = runs.first(where: { $0.id == run.id }) {
-                    let attempt = await ShareLinkMaker(destination: client, endingBound: bound)
-                        .make(for: current, options: options, password: password)
-                    if let index = runs.firstIndex(where: { $0.id == run.id }) { runs[index].linkAttempts.append(attempt) }
-                    failure = switch attempt.outcome {
-                    case .made: nil
-                    case .notMade(let cause, let permission):
-                        PublishText.linkNotMade + " " + PublishText.linkReason(cause, missingPermission: permission)
-                    case .mayExist: PublishText.linkMayExist
-                    case .stopped: PublishText.linkNotMadeStopped
-                    case .nothingFinished: PublishText.linkNotMadeNothing
-                    }
+                    result = .notSent(PublishText.linkReason(.server(status: 403, message: nil),
+                                                             missingPermission: "sharedLink.create"))
+                } else if let current = runs.first(where: { $0.id == ticket.runID }) {
+                    result = .attempt(await ShareLinkMaker(destination: client, endingBound: bound)
+                        .make(for: current, options: ticket.options, password: ticket.password))
                 } else {
-                    failure = nil
+                    // Not reached: runs are kept until quit.
+                    result = .notSent(PublishText.linkNotMade)
                 }
             }
-            guard linkPage?.runID == run.id else { return }
-            if let failure {
-                linkPage?.state = .failed(failure)
-            } else {
-                closeLinkPage()
-            }
+            linkCreations.finish(ticket, with: result, runs: &runs)
         }
     }
 

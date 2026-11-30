@@ -261,6 +261,14 @@ struct ShareLinkRuleTests {
         for error in [RemoteError.unreachable("The request timed out."), .cancelled, .malformed, .tooLarge] {
             #expect(ShareLinkMaker.outcome(.remote(error)) == .mayExist)
         }
+        // A gateway's or the server's transient answer may come after Immich
+        // made the link, as for the album create (code review C1).
+        for status in [429, 502, 503, 504] {
+            #expect(ShareLinkMaker.outcome(.refused(status: status, message: "Gateway")) == .mayExist, "\(status)")
+        }
+        #expect(ShareLinkMaker.outcome(.remote(.status(504))) == .mayExist)
+        #expect(ShareLinkMaker.outcome(.refused(status: 400, message: nil)) == .notMade(.server(status: 400, message: nil),
+                                                                                         missingPermission: nil))
     }
 }
 
@@ -658,4 +666,227 @@ struct ShareLinkRunTests {
             #expect(Self.creates(f).isEmpty && run.createLinkOffer == nil && !run.linkWarns)
         }
     }
+
+    @Test("A create answered 504 by a gateway may have made a link: it is sent once and the offer is Create Another Link… (code review C1)")
+    func gatewayTimeout() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Self.fixture(root)
+            let ids = try await Self.versions(f, ["a.jpg", "b.jpg"])
+            f.server.add(.answer(method: "POST", path: "/shared-links", status: 504, times: 1))
+            let run = await f.job(stacking: false, retry: RemoteRetryPolicy(delays: [.milliseconds(10), .milliseconds(10)]))
+                .run(try await Self.linkRun(f, ids))
+            #expect(Self.creates(f).count == 1)
+            #expect(run.linkAttempts.map(\.outcome) == [.mayExist])
+            #expect(run.linkWarns && run.createLinkOffer == .another && run.newestLink == nil)
+        }
+    }
+
+    @Test("Photos left alone as already there (a trashed duplicate) are not counted as didn't finish under the link (design review F2)")
+    func gapLeavesOutAlreadyThere() async throws {
+        for album in [PublishAlbumChoice.new(name: "Trip"), .none] {
+            try await RepositoryFiles.withTemporaryDirectory { root in
+                let f = try await Self.fixture(root, files: ["a.jpg", "b.jpg", "c.jpg"])
+                let ids = try await Self.versions(f, ["a.jpg", "b.jpg", "c.jpg"])
+                // a was published before and is now in the server's trash.
+                let first = await f.job(stacking: false).run(try await f.makeRun([ids[0]], stacking: false))
+                f.server.update(try #require(first.items[0].assetID)) { $0.isTrashed = true }
+                let run = await f.job(stacking: false).run(try await Self.linkRun(f, ids, album: album))
+                let attempt = try #require(run.linkAttempts.first)
+                #expect(attempt.outcome.isMade, "\(album)")
+                #expect(!run.offersRetry, "\(album)")
+                if album.usesAlbum {
+                    #expect(run.counts.alreadyThere[.inTrash] == 1)
+                    #expect(!attempt.photos.contains(ids[0]))
+                }
+                #expect(run.gap(of: attempt) == nil, "\(album)")
+            }
+        }
+    }
+
+    @Test("A failed upload is still counted beside a trashed duplicate (design review F2)")
+    func gapCountsFailedBesideAlreadyThere() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Self.fixture(root, files: ["a.jpg", "b.jpg", "c.jpg"])
+            let ids = try await Self.versions(f, ["a.jpg", "b.jpg", "c.jpg"])
+            let first = await f.job(stacking: false).run(try await f.makeRun([ids[0]], stacking: false))
+            f.server.update(try #require(first.items[0].assetID)) { $0.isTrashed = true }
+            // The upload after the first (a's duplicate) is refused; the last goes through.
+            let received = Mutex(0)
+            f.server.onUploadReceived { _ in
+                if received.withLock({ $0 += 1; return $0 }) == 1 {
+                    f.server.add(.answer(method: "POST", path: "/assets", status: 500, times: 1))
+                }
+            }
+            let run = await f.job(stacking: false, concurrency: 1).run(try await Self.linkRun(f, ids, album: .new(name: "Trip")))
+            f.server.onUploadReceived(nil)
+            let attempt = try #require(run.linkAttempts.first)
+            #expect(run.counts.failed == 1 && run.counts.alreadyThere[.inTrash] == 1)
+            #expect(attempt.outcome.isMade && attempt.photos.count == 1)
+            #expect(run.gap(of: attempt) == .notInAlbum(1))
+        }
+    }
+
+    @Test("An album run with photos on the server and none in the album says no photo was added to it (design R16-4)")
+    func nothingFiled() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Self.fixture(root)
+            let ids = try await Self.versions(f, ["a.jpg", "b.jpg"])
+            // The album can't be made: a 400 is an answer, not a fault, so the run completes.
+            f.server.add(.answer(method: "POST", path: "/albums", status: 400, times: 10))
+            var run = await f.job(stacking: false).run(try await Self.linkRun(f, ids, album: .new(name: "Trip")))
+            #expect(run.ending == .completed && run.counts.published == 2 && run.counts.failed == 2)
+            #expect(run.linkAttempts.map(\.outcome) == [.nothingFiled])
+            #expect(Self.creates(f).isEmpty && !run.linkWarns && run.createLinkOffer == nil)
+            // Retry Failed files them; the offer then appears by the usual rule.
+            f.server.remove(.answer(method: "POST", path: "/albums", status: 400, times: 10))
+            run = await f.job(stacking: false).run(run, retrying: true)
+            #expect(run.items.allSatisfy { $0.album == .done })
+            #expect(Self.creates(f).isEmpty && run.createLinkOffer == .first)
+        }
+        // An album run where no photo reached the server keeps "no photo was published".
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Self.fixture(root, files: ["a.jpg"])
+            let ids = try await Self.versions(f, ["a.jpg"])
+            f.server.add(.answer(method: "POST", path: "/assets", status: 500, times: 1))
+            let run = await f.job(stacking: false).run(try await Self.linkRun(f, ids, album: .new(name: "Trip")))
+            #expect(run.linkAttempts.map(\.outcome) == [.nothingFinished])
+        }
+    }
 }
+
+/// Issue #297: the results' Create Share Link page and the creates it sends
+/// (design §7, R16-3, R16-6), against `FakeImmichServer`.
+@Suite("Share link page")
+struct ShareLinkPageTests {
+    typealias Fixture = PublishJobTests.Fixture
+
+    /// A run of a and b whose own create was refused (500): Create Link… is offered.
+    static func refusedRun(_ f: Fixture) async throws -> PublishRun {
+        let ids = try await ShareLinkRunTests.versions(f, ["a.jpg", "b.jpg"])
+        f.server.add(.answer(method: "POST", path: "/shared-links", status: 500, times: 1))
+        let run = await f.job(stacking: false).run(try await ShareLinkRunTests.linkRun(f, ids))
+        #expect(run.createLinkOffer == .first && f.server.sharedLinks.isEmpty)
+        return run
+    }
+
+    static func type(_ text: String, into creations: inout ShareLinkCreations) {
+        creations.form.password = ShareLinkPassword(text)
+        creations.form.confirmation = ShareLinkPassword(text)
+    }
+
+    static func send(_ ticket: ShareLinkCreations.Ticket, _ f: Fixture, runs: [PublishRun]) async throws -> ShareLinkAttempt {
+        let run = try #require(runs.first { $0.id == ticket.runID })
+        return await ShareLinkMaker(destination: f.client).make(for: run, options: ticket.options, password: ticket.password)
+    }
+
+    @Test("After a create that made nothing the page keeps the password, and the next press sends it (design R16-3, review F3)")
+    func failureKeepsPassword() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await ShareLinkRunTests.fixture(root)
+            var runs = [try await Self.refusedRun(f)]
+            var creations = ShareLinkCreations()
+            let opened = creations.open(for: runs[0])
+            #expect(opened)
+            Self.type("correct horse", into: &creations)
+            // A server check that failed: nothing sent, the page stays as typed.
+            let checkedPressed = creations.begin()
+            let checked = try #require(checkedPressed)
+            #expect(checked.password == ShareLinkPassword("correct horse"))
+            #expect(creations.page?.state == .making && creations.isMaking(runs[0].id))
+            #expect(creations.page?.dismissCloses == true)
+            let second = creations.begin()
+            #expect(second == nil, "a second press while making sends nothing")
+            creations.finish(checked, with: .notSent("The server can't be reached."), runs: &runs)
+            #expect(creations.page?.state == .failed(.notSent("The server can't be reached.")))
+            #expect(creations.form.password == ShareLinkPassword("correct horse") && creations.form.passwordIssue == nil)
+            #expect(runs[0].linkAttempts.count == 1 && !creations.isMaking(runs[0].id))
+            // A 500: an answer, nothing made; the page stays as typed.
+            f.server.add(.answer(method: "POST", path: "/shared-links", status: 500, times: 1))
+            let refusedPressed = creations.begin()
+            let refused = try #require(refusedPressed)
+            creations.finish(refused, with: .attempt(try await Self.send(refused, f, runs: runs)), runs: &runs)
+            guard case .failed(.attempt(.notMade(.server(500, _), nil)))? = creations.page?.state else {
+                Issue.record("the page shows the refusal: \(String(describing: creations.page?.state))")
+                return
+            }
+            #expect(creations.form.password == ShareLinkPassword("correct horse") && creations.page?.dismissCloses == false)
+            #expect(runs[0].linkAttempts.count == 2 && runs[0].createLinkOffer == .first)
+            // Pressed again: the link is made with the password typed, and the page closes.
+            let againPressed = creations.begin()
+            let again = try #require(againPressed)
+            creations.finish(again, with: .attempt(try await Self.send(again, f, runs: runs)), runs: &runs)
+            #expect(ShareLinkRunTests.creates(f).count == 3 && f.server.sharedLinks.count == 1)
+            #expect(f.server.sharedLinks[0].password == "correct horse")
+            #expect(creations.page == nil && runs[0].newestLink != nil && runs[0].createLinkOffer == nil)
+        }
+    }
+
+    @Test("A lost answer closes the page to the results; reopened, it has no password (design R16-3, review F3)")
+    func lostAnswerCloses() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await ShareLinkRunTests.fixture(root)
+            var runs = [try await Self.refusedRun(f)]
+            var creations = ShareLinkCreations()
+            creations.open(for: runs[0])
+            Self.type("correct horse", into: &creations)
+            f.server.add(.loseAnswer(method: "POST", path: "/shared-links", times: 1))
+            let ticketPressed = creations.begin()
+            let ticket = try #require(ticketPressed)
+            creations.finish(ticket, with: .attempt(try await Self.send(ticket, f, runs: runs)), runs: &runs)
+            #expect(creations.page == nil)
+            #expect(runs[0].linkAttempts.last?.outcome == .mayExist && runs[0].createLinkOffer == .another)
+            let reopened = creations.open(for: runs[0])
+            #expect(reopened)
+            #expect(creations.form.password.isEmpty && creations.form.confirmation.isEmpty)
+            #expect(creations.page?.state == .editing)
+        }
+    }
+
+    @Test("Closing the page while making keeps the run making: no second create, no Retry Failed, the link lands in the run (design R16-6, code review C2)")
+    func closeWhileMaking() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await ShareLinkRunTests.fixture(root)
+            var runs = [try await Self.refusedRun(f)]
+            var creations = ShareLinkCreations()
+            creations.open(for: runs[0])
+            let ticketPressed = creations.begin()
+            let ticket = try #require(ticketPressed)
+            // Esc, Close or the sheet closing while the create is on its way.
+            creations.close()
+            #expect(creations.page == nil && creations.isMaking(runs[0].id))
+            // The offer is unchanged (no attempt yet), but the page won't open
+            // for the run, so no second create can be pressed (case a).
+            #expect(runs[0].createLinkOffer == .first)
+            let reopened = creations.open(for: runs[0])
+            let pressed = creations.begin()
+            #expect(!reopened && pressed == nil)
+            // The answer lands with the page closed: the run keeps it (case b).
+            creations.finish(ticket, with: .attempt(try await Self.send(ticket, f, runs: runs)), runs: &runs)
+            #expect(!creations.isMaking(runs[0].id) && creations.page == nil)
+            #expect(ShareLinkRunTests.creates(f).count == 2 && f.server.sharedLinks.count == 1)
+            let made = try #require(runs[0].newestLink)
+            #expect(runs[0].createLinkOffer == nil)
+            // A retry, allowed only now, starts from the run with the link and keeps it.
+            runs[0] = await f.job(stacking: false).run(runs[0], retrying: true)
+            #expect(runs[0].newestLink == made)
+        }
+    }
+
+    @Test("The page opens only for a run with the option and something to offer, with its choices, Never and no password (AC24)")
+    func opens() throws {
+        var creations = ShareLinkCreations()
+        let service = RemoteServiceRecord(name: "Home", address: "https://photos.example.com")
+        var run = PublishRun(service: service, choices: PublishChoices(settings: ExportSettings()), description: nil, items: [])
+        let without = creations.open(for: run)
+        #expect(!without)
+        run.shareLink = ShareLinkOptions(showMetadata: true, allowDownload: true, expiry: .oneDay)
+        let empty = creations.open(for: run)
+        let pressed = creations.begin()
+        #expect(!empty, "nothing to link")
+        #expect(creations.page == nil && pressed == nil)
+        // Edits to a page that has gone go nowhere.
+        creations.form.password = ShareLinkPassword("x")
+        #expect(creations.form.password.isEmpty)
+    }
+}
+

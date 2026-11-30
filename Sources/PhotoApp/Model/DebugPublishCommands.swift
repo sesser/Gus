@@ -48,8 +48,9 @@ import PhotoUI
 ///     publish results copy [<n>]          Copy Link on the n-th made link (1-based); prints the pasteboard's
 ///                                         host and whether it holds a link and the concealed marker, never the address
 ///     publish menucopy                    File ▸ Copy Share Link, then the pasteboard as above
-///     publish linkpage open|cancel|create|print | password <text> | confirm <text> | metadata on|off
-///                                         Create Link…'s page (waits for create)
+///     publish linkpage open|cancel|create [nowait]|wait|print | password <text> | confirm <text> | metadata on|off
+///                                         Create Link…'s page (create waits for its end unless nowait; wait
+///                                         waits for the results' run's create, the page open or not)
 @MainActor
 enum DebugPublishCommands {
     static func run(_ words: [String], model: LibraryModel) async {
@@ -469,9 +470,10 @@ enum DebugPublishCommands {
             case .mayExist: print("debug-script: publish results link '\(PublishText.linkMayExist)'")
             case .stopped: print("debug-script: publish results link '\(PublishText.linkNotMadeStopped)'")
             case .nothingFinished: print("debug-script: publish results link '\(PublishText.linkNotMadeNothing)'")
+            case .nothingFiled: print("debug-script: publish results link '\(PublishText.linkNotMadeNotFiled)'")
             }
         }
-        let offer = run.createLinkOffer.map(PublishText.createLinkTitle) ?? "-"
+        let offer = publish.isMakingLink(run.id) ? PublishText.makingLink : run.createLinkOffer.map(PublishText.createLinkTitle) ?? "-"
         let refusal = publish.retryRefusal(run).map(PublishText.retryRefusal) ?? "-"
         print("debug-script: publish results createLink '\(offer)' refusal '\(refusal)' attempts \(run.linkAttempts.count) "
               + "warning \(run.linkWarns)")
@@ -502,7 +504,14 @@ enum DebugPublishCommands {
         case "metadata": publish.linkPageForm.showMetadata = on(words.dropFirst().first)
         case "create":
             publish.createLink()
+            // `create nowait` returns while the create is on its way (R16-6).
+            guard words.dropFirst().first != "nowait" else { break }
             for _ in 0..<400 where publish.linkPage?.state == .making { try? await Task.sleep(for: .milliseconds(25)) }
+        case "wait":
+            // Until no create is on its way for the results' run.
+            for _ in 0..<400 where publish.resultsRun.map({ publish.isMakingLink($0.id) }) == true {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
         default: break
         }
         guard let page = publish.linkPage, let run = publish.runs.first(where: { $0.id == page.runID }) else {
@@ -512,13 +521,14 @@ enum DebugPublishCommands {
         let state: String = switch page.state {
         case .editing: "editing"
         case .making: "making"
-        case .failed(let text): "failed '\(text)'"
+        case .failed(let failure): "failed '\(PublishText.linkPageFailure(failure))'"
         }
         print("debug-script: publish linkpage '\(PublishText.createLinkPageTitle)' covers "
               + "'\(run.newLinkRequest.map { PublishText.createLinkCovers($0.kind) } ?? "-")' metadata \(form.showMetadata) "
               + "download \(form.allowDownload) expiry '\(PublishText.expiry(form.expiry))' "
               + "password \(form.password.isEmpty ? "empty" : "set") state \(state) "
-              + "create \(form.passwordIssue == nil && page.state != .making ? "enabled" : "dimmed")")
+              + "create \(form.passwordIssue == nil && page.state != .making ? "enabled" : "dimmed") "
+              + "dismiss '\(page.dismissCloses ? PublishText.closeButton : "Cancel")'")
     }
 
     /// Types `text` into the last folder map pair's server field, a

@@ -113,7 +113,14 @@ struct ShareLinkResultsSection: View {
                 // Not reached: a run with the option on records an attempt when it ends.
                 Caption(text: PublishText.makingLink)
             }
-            if let offer = run.createLinkOffer {
+            if publish.isMakingLink(run.id) {
+                // In Create Link…'s place while its create is on its way (R16-6).
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Caption(text: PublishText.makingLink)
+                }
+                .accessibilityElement(children: .combine)
+            } else if let offer = run.createLinkOffer {
                 let refusal = publish.retryRefusal(run)
                 HStack {
                     Button(PublishText.createLinkTitle(offer)) { publish.showLinkPage(for: run) }
@@ -163,6 +170,8 @@ struct ShareLinkResultsSection: View {
             IssueText(text: PublishText.linkNotMadeStopped)
         case .nothingFinished:
             IssueText(text: PublishText.linkNotMadeNothing)
+        case .nothingFiled:
+            IssueText(text: PublishText.linkNotMadeNotFiled)
         }
     }
 }
@@ -202,11 +211,13 @@ struct CreateLinkPage: View {
                 case .making:
                     ProgressView().controlSize(.small)
                     Caption(text: PublishText.makingLink)
-                case .failed(let text):
-                    AnnouncedIssue(text: text)
+                case .failed(let failure):
+                    AnnouncedIssue(text: PublishText.linkPageFailure(failure))
                 }
                 Spacer()
-                Button("Cancel", role: .cancel) { publish.closeLinkPage() }
+                // Close while making: a sent create can't be called back (R16-6).
+                Button(publish.linkPage?.dismissCloses == true ? PublishText.closeButton : String(localized: "Cancel"),
+                       role: .cancel) { publish.closeLinkPage() }
                     .keyboardShortcut(.cancelAction)
                 Button(PublishText.createLinkButton) { publish.createLink() }
                     .keyboardShortcut(.defaultAction)

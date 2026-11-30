@@ -22164,8 +22164,41 @@
         }
       }
     },
-    "This link covers the %lld photos that finished." : {
+    "A share link is being made." : {
+      "comment" : "Share links (issue #297): Retry Failed is off while a link is made",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A share link is being made."
+          }
+        }
+      }
+    },
+    "No share link was made: no photo was added to the album." : {
       "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No share link was made: no photo was added to the album."
+          }
+        }
+      }
+    },
+    "Close" : {
+      "comment" : "Share links (issue #297): the Create Share Link page's dismissing button while a link is made",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        }
+      }
+    },
+    "This link opens the %lld photos of this run that are on the server." : {
+      "comment" : "Share links (issue #297): Create Share Link page",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -22173,13 +22206,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "This link covers the %lld photo that finished."
+                  "value" : "This link opens the %lld photo of this run that is on the server."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "This link covers the %lld photos that finished."
+                  "value" : "This link opens the %lld photos of this run that are on the server."
                 }
               }
             }

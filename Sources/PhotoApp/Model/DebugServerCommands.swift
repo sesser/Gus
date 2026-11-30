@@ -30,6 +30,7 @@ import PhotoUI
 ///     (publishing, issue #28: the fake server's refused stack, lost answers, canned statuses, held upload answers)
 ///     import server fake fault domain <url>|none   (`GET /server/config`'s external domain, issue #297)
 ///                  | links   (the shared links made: kind, photos, choices; never a key or password)
+///                  | fault holdlink on|off|release   (the create's answer held once the link is made, issue #297)
 @MainActor
 enum DebugServerCommands {
     private static var fake: FakeImmichServer?
@@ -240,6 +241,15 @@ enum DebugServerCommands {
                 guard parts.count >= 3, let status = Int(parts[2]) else { return }
                 fake.add(.answer(method: parts[0], path: parts[1], status: status,
                                  times: parts.dropFirst(3).first.flatMap(Int.init) ?? 1))
+            case "holdlink":
+                // The create's answer held after the link is made (issue #297, R16-6).
+                switch rest.dropFirst().first {
+                case "on": fake.add(.holdLinkAnswer)
+                case "release": fake.releaseHeldAnswers()
+                default:
+                    fake.remove(.holdLinkAnswer)
+                    fake.releaseHeldAnswers()
+                }
             case "hold":
                 switch rest.dropFirst().first {
                 case "on": fake.add(.holdUploadAnswer)

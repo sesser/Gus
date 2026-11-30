@@ -1443,29 +1443,48 @@ and `photocli` can't publish.
 
 **Share links.** With **Create share link** on, the run ends by making one
 Immich share link, once its uploads and filing are done and if at least one
-photo finished. With an album it is a link to the album, so it shows every
-photo in that album, later additions included; without one, it is a link to
-the photos this run put on the server (photos you chose to skip are not in
-it). Anyone who has the link can open it, without an account. Links made
-earlier stay as they are: each run makes a new one, and the app never reads,
-changes or removes a link; to turn one off or delete it, use Immich. Visitors
-can't upload. The link's address uses the server's external domain when one is
-set in Immich, otherwise the address you saved; when that is a local-network
-or `http://` address, the results say the link works only on that network.
+photo finished; Activity says **Making the share link…** meanwhile. With an
+album it is a link to the album, so it shows every photo in that album, later
+additions included; without one, it is a link to the photos of this run that
+are on the server, those it uploaded and any the server already had (photos
+you chose to skip are not in it). Anyone who has the link can open it, without
+an account. Links made earlier stay as they are: each run makes a new one, and
+the app never reads, changes or removes a link; to turn one off or delete it,
+use Immich. Visitors can't upload. The link's address uses the server's
+external domain when one is set in Immich, otherwise the address you saved;
+when that is a local-network or `http://` address, the results say the link
+works only on that network, and when the external domain is a plain `http://`
+address they say **It isn't encrypted: its address starts with http://.**
 Activity says whether a link was made, and **Copy Link** in the results (or
 **File ▸ Copy Share Link**, for the run that ended last) copies it; the
 results show only where it points, never the address itself. The app keeps
 the link until you quit, and never stores it or the password: write the
-password down, since it can't be shown again. No link is made when you stop
-the run or the server stops it; the results say so and offer **Create
-Link…**, which makes one for the photos that finished, with the same choices
-and the password typed again. If the server's answer to making the link is
-lost, the app doesn't try again (that could leave a second public link):
-check your links in Immich, and **Create Another Link…** if you still want
-one. After **Retry Failed**, an album link already shows the photos it filed;
-a link to photos doesn't change, and **Create Link for ‹n› More Photos…** makes
-another for them. Show metadata and Allow download are remembered for the
-server; the rest is chosen each time.
+password down, since it can't be shown again.
+
+When no link is made the results say why, and offer **Create Link…** for
+the photos that finished, with the same choices and the password typed again;
+it is offered only for a run that had **Create share link** on. That is the
+case when you stop the run or the server stops it, and when the server
+answers the request without making a link (the results say **No share link
+was made.** with the server's reason, such as a key without
+**sharedLink.create**). With an album, if photos reached the server but none
+could be added to the album, the results say **No share link was made: no
+photo was added to the album.**; **Retry Failed** adds them, and **Create
+Link…** is offered once one is in the album. If the server's answer to making
+the link is lost, or a gateway in front of it answers with a temporary error
+(such as 502 or 504), the link may have been made, so the app doesn't try
+again (that could leave a second public link): check your links in Immich,
+and **Create Another Link…** if you still want one. On the **Create Share
+Link** page, a request that made nothing leaves what you typed, the password
+included, so **Create Link** tries again with it; a lost answer returns to
+the results. While a link is being made, the page's **Cancel** reads
+**Close**: closing it doesn't stop the request, the results show **Making the
+share link…** in place of **Create Link…**, **Retry Failed** waits (**A share
+link is being made.**), and the link appears in the results when the server
+answers. After **Retry Failed**, an album link already shows the photos it
+filed; a link to photos doesn't change, and **Create Link for ‹n› More
+Photos…** makes another for them. Show metadata and Allow download are
+remembered for the server; the rest is chosen each time.
 
 **History**: in the loupe, the **History** panel at the bottom of the inspector
 (under the Info and Adjust tabs) lists the changes made to the open photo's

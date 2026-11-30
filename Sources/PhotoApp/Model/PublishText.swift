@@ -556,6 +556,7 @@ enum PublishText {
         case .running: String(localized: "A publish is already running.", comment: "Publish results: Retry Failed is off")
         case .serverRemoved: String(localized: "This server was removed.", comment: "Publish results: Retry Failed is off")
         case .addressChanged: String(localized: "This server's address has changed since this run.", comment: "Publish results: Retry Failed is off")
+        case .makingLink: String(localized: "A share link is being made.", comment: "Publish results: Retry Failed is off (issue #297, R16-6)")
         }
     }
 
@@ -689,6 +690,28 @@ enum PublishText {
             return String(localized: "A share link may have been made. Check your links in Immich.", comment: "Activity: publish results")
         case .stopped: return linkNotMadeStopped
         case .nothingFinished: return linkNotMadeNothing
+        case .nothingFiled: return linkNotMadeNotFiled
+        }
+    }
+
+    /// The words for an attempt that made no link, in the results and on the
+    /// Create Share Link page (design §6.5); nil for a made link.
+    static func linkNotMadeText(_ outcome: ShareLinkOutcome) -> String? {
+        switch outcome {
+        case .made: nil
+        case .notMade(let cause, let permission): linkNotMade + " " + linkReason(cause, missingPermission: permission)
+        case .mayExist: linkMayExist
+        case .stopped: linkNotMadeStopped
+        case .nothingFinished: linkNotMadeNothing
+        case .nothingFiled: linkNotMadeNotFiled
+        }
+    }
+
+    /// The Create Share Link page's failure, in place (design §7, R16-3).
+    static func linkPageFailure(_ failure: ShareLinkCreations.Page.Failure) -> String {
+        switch failure {
+        case .notSent(let words): words
+        case .attempt(let outcome): linkNotMadeText(outcome) ?? ""
         }
     }
 
@@ -700,6 +723,11 @@ enum PublishText {
 
     static var linkNotMadeNothing: String {
         String(localized: "No share link was made: no photo was published.", comment: "Activity and results: share link")
+    }
+
+    /// An album run whose photos are on the server, none in the album (R16-4).
+    static var linkNotMadeNotFiled: String {
+        String(localized: "No share link was made: no photo was added to the album.", comment: "Activity and results: share link")
     }
 
     static var linkMayExist: String {
@@ -775,12 +803,15 @@ enum PublishText {
 
     static var createLinkPageTitle: String { String(localized: "Create Share Link", comment: "Publish results: page title") }
     static var createLinkButton: String { String(localized: "Create Link", comment: "Publish results: Create Share Link page button") }
+    /// The page's dismissing button while a create is on its way (R16-6).
+    static var closeButton: String { String(localized: "Close", comment: "Create Share Link page: dismisses the page while a link is made") }
 
     /// The Create Share Link page's first line (design §7).
     static func createLinkCovers(_ kind: ShareLinkKind) -> String {
         switch kind {
         case .album(let name): String(localized: "This link opens the album “\(name)”.", comment: "Create Share Link page")
-        case .photos(let count): String(localized: "This link covers the \(count) photos that finished.", comment: "Create Share Link page")
+        case .photos(let count):
+            String(localized: "This link opens the \(count) photos of this run that are on the server.", comment: "Create Share Link page")
         }
     }
 

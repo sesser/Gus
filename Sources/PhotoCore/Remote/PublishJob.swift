@@ -197,7 +197,7 @@ public struct PublishJob: Sendable {
     private func shareLink(for run: PublishRun, options: ShareLinkOptions, counter: ProgressCounter) async
         -> ShareLinkAttempt {
         guard run.ending == .completed else { return ShareLinkAttempt(outcome: .stopped) }
-        guard run.newLinkRequest != nil else { return ShareLinkAttempt(outcome: .nothingFinished) }
+        guard run.newLinkRequest != nil else { return ShareLinkAttempt(outcome: run.nothingToLink) }
         counter.step(.linking)
         let maker = ShareLinkMaker(destination: destination, endingBound: endingBound,
                                    onAwaitingAnswer: { awaiting in

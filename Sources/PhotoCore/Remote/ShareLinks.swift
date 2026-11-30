@@ -200,8 +200,11 @@ public enum ShareLinkOutcome: Hashable, Sendable {
     case mayExist
     /// Publishing stopped, by the person or a fault, before a link (R2, RI-3).
     case stopped
-    /// No photo of the run finished (R2).
+    /// No photo of the run finished (R2): none reached the server.
     case nothingFinished
+    /// An album run whose photos reached the server, none of them added to
+    /// the album (design R16-4): an album link would open nothing of the run.
+    case nothingFiled
 
     public var address: ShareLinkAddress? {
         if case .made(let address) = self { address } else { nil }
@@ -307,24 +310,33 @@ extension PublishRun {
         guard shareLink != nil, let first = linkAttempts.first else { return false }
         switch first.outcome {
         case .notMade, .mayExist: return true
-        case .made, .stopped, .nothingFinished: return false
+        case .made, .stopped, .nothingFinished, .nothingFiled: return false
         }
     }
 
     /// The newest link made, which File ▸ Copy Share Link copies (design §6.1).
     public var newestLink: ShareLinkAddress? { linkAttempts.last(where: \.outcome.isMade)?.outcome.address }
 
-    /// What is said under a made link about the photos not in it (design §6.2).
+    /// What is said under a made link about the photos not in it (design §6.2):
+    /// only photos that failed or didn't finish, the ones Retry Failed takes
+    /// up. Photos left alone as already there (in the trash, hidden,
+    /// unreadable) are listed apart and no retry touches them (review F2).
     public func gap(of attempt: ShareLinkAttempt) -> ShareLinkGap? {
         guard attempt.outcome.isMade else { return nil }
-        if choices.album.usesAlbum {
-            let filed = linkablePhotos.count
-            if filed > attempt.photos.count { return .albumShowsRetried }
-            let missing = items.count - filed
-            return missing > 0 ? .notInAlbum(missing) : nil
-        }
-        let missing = items.count - attempt.photos.count
-        return missing > 0 ? .notInThisLink(missing) : nil
+        let album = choices.album.usesAlbum
+        let shown = album ? Set(linkablePhotos) : attempt.photos
+        if album, shown.count > attempt.photos.count { return .albumShowsRetried }
+        let missing = items.filter { $0.needsRetry && !shown.contains($0.versionID) }.count
+        guard missing > 0 else { return nil }
+        return album ? .notInAlbum(missing) : .notInThisLink(missing)
+    }
+
+    /// Why no link can be asked for when `newLinkRequest` is nil (R2, design
+    /// R16-4): an album run with photos on the server but none in the album
+    /// says so; any other run, that no photo was published.
+    public var nothingToLink: ShareLinkOutcome {
+        if choices.album.usesAlbum, linkablePhotos.isEmpty, items.contains(where: \.isAccepted) { return .nothingFiled }
+        return .nothingFinished
     }
 
     /// What a new link would open, and its photos; nil when it can't be made
@@ -375,7 +387,7 @@ public struct ShareLinkMaker: Sendable {
     /// the password typed for it (nil or empty: none).
     public func make(for run: PublishRun, options: ShareLinkOptions, password: ShareLinkPassword?,
                      now: @Sendable () -> Date = { Date() }) async -> ShareLinkAttempt {
-        guard let request = run.newLinkRequest else { return ShareLinkAttempt(outcome: .nothingFinished, date: now()) }
+        guard let request = run.newLinkRequest else { return ShareLinkAttempt(outcome: run.nothingToLink, date: now()) }
         let photos = Set(request.photos)
         func attempt(_ outcome: ShareLinkOutcome) -> ShareLinkAttempt {
             ShareLinkAttempt(outcome: outcome, kind: request.kind, photos: photos, date: now())
@@ -433,8 +445,11 @@ public struct ShareLinkMaker: Sendable {
 
     /// What a failed create came to (R12, R13): an answer, or a refusal
     /// before anything was sent, is "not made"; an answer lost or unreadable
-    /// is "may have been made".
+    /// is "may have been made". So is a transient answer (429, 502 to 504):
+    /// a proxy's gateway error may come after Immich made the link, as the
+    /// engine takes it for an album create (`AlbumCoordinator`, review C1).
     static func outcome(_ failure: PublishFailure) -> ShareLinkOutcome {
+        if failure.isTransient { return .mayExist }
         switch failure {
         case .refused:
             return .notMade(PublishCause(failure), missingPermission: failure.missingPermission)
