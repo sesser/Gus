@@ -29,4 +29,13 @@ None for the designer or product manager.
 - Not part of this change but noticed: `.claude/worktrees/pr-after-signoff-79cedc/` holds an old full checkout with the old text; it is not tracked here and was not reviewed.
 
 ## Follow-up
-(Empty until the engineer's fixes.)
+Second pass, 2026-11-30: commit 32059d2 only (docs-only; no build or tests, by instruction).
+
+| # | Disposition | Commit |
+|---|-------------|--------|
+| C1 | Fixed. `.claude/agents/product-manager.md:15` now reads `CLAUDE.md`, `README.md`, `docs/SCOPE.md` (with a one-clause description), `docs/roadmap.md`, then the feature folders. It sits before the roadmap, so a PRD is written against the shipped picture. | 32059d2 |
+| C2 | Not fixed, accepted: `_inventory.md` is the product manager's file, and its "CL Scope" source cells (lines 190, 228) get corrected at the next Ship or reconcile. Nothing reads them mechanically. | deferred |
+| C3 | Not fixed, accepted as the intended cost: the `CLAUDE.md` `## Scope` pointer is the other agents' route to the file. Revisit with a clause in the engineer's and designer's prompts only if misses show up. | none |
+| C4 | Fixed. The pointer now says "It is not loaded automatically: open it and read the entry for the area you are working in before changing that area." Placement at the end of the file is unchanged (nit, left). | 32059d2 |
+
+The commit touches only `.claude/agents/product-manager.md`, `CLAUDE.md` (the pointer) and this file. No new findings.
