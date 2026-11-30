@@ -33,4 +33,22 @@ The new rule is stated correctly in the three places the commit edits, and `docs
 - No source, test, script or package change; no parser, subprocess, file-writing or network change.
 
 ## Follow-up
-(Not yet filled: second pass after the engineer's or main session's fixes.)
+Second pass, 2026-11-30, commit `9b2c64c` only (docs-only, nothing built or run).
+
+| # | Result | Commit |
+|---|--------|--------|
+| C1 | Fixed. Typical session now reads "Run Ship if the fix changes what the README or `docs/SCOPE.md` says", the same trigger as the Bug fixes paragraph. | 9b2c64c |
+| C2 | Fixed. The `CLAUDE.md` agent row says the roadmap orders "the significant end-user features only", every feature and bug is an issue first, and bugs and smaller work stay issues only. | 9b2c64c |
+| C3 | Fixed. Spec mode updates the roadmap entry "if the feature is on the roadmap (or propose adding it if you think it is significant)"; the PRD header allows `Not on the roadmap`. | 9b2c64c |
+| C4 | Fixed. The #151 line is one line of problem. The design notes (approach, Hugin is GPL, GRDB only) are no longer on the roadmap; the main session says they remain in the issue's body or comments, which I did not check (no `gh` call). | 9b2c64c |
+| C5 | Fixed. The Issues intro says the roadmap "only orders the open significant features". | 9b2c64c |
+| C6 | Fixed. Ship: "takes the feature off the roadmap's lists if it is on them". | 9b2c64c |
+| C7 | Fixed. The Now rule in the product-manager prompt is "A roadmap feature that is In progress belongs in Now ... Work not on the roadmap takes no slot", matching WORKFLOW's Rules line; the description names `docs/SCOPE.md`. | 9b2c64c |
+| C8 | Fixed. The Next heading says "Order set by the owner (2026-11-30)." | 9b2c64c |
+| C9 | Not fixed here, by design: `README.md` and `docs/features/_inventory.md` belong to the product manager, which fixes the stale roadmap references at its next reconcile. Nit, does not block the PR. | none |
+
+New findings: none. One older nit, not worth a change: Ship's first bullet in `.claude/agents/product-manager.md:29` says "Now or Next" and omits Later.
+
+Main-session action (from the first pass, answered by the owner): the kept list is final. After the merge, remove `on-roadmap` from every issue not on Next or Later and add it to #220.
+
+Verdict: C1 to C8 fixed and the edited sentences read correctly; C9 is deferred to the product manager's reconcile. Ready for the pull request.
