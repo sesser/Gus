@@ -156,11 +156,119 @@ None. R16-1 to R16-3 change wording and the page's failure behavior inside the P
 R12, R13, R15 and R18; none changes scope. RI-E1 (the external domain read) is
 informational and the product manager's to note in R17.
 
-## Summary for the issue
+## Summary for the issue (first pass)
 
 Model: claude-sonnet-5-5 · tier: hard
 Design review: pass with findings, none blocking the design; F1 to F4 first (the Create Share Link page loses the password after a failed create, so a repeat press makes a public link without it; one wrong "didn't finish" count; one string; the user guide).
 Ruled DQ1 (reword to "…the ‹n› photos of this run that are on the server.") and DQ2 (keep as built) and added R16-3 in design.md §16.
 Open: F1 to F4 to the engineer; manual checks M1 to M8 for a person (M4 is AC17).
 Not run: I have no shell; the review is code, strings, guide and status.md's scripted checks.
+File: docs/features/publish-share-links/review.md
+
+---
+
+# Second pass: the fixes confirmed (2026-11-30)
+
+Reviewer: apple-ui-designer. Branch `feature/publish-share-links` at 3d285ba.
+
+**How this was reviewed.** Again no shell and no bundle run. I read `ShareLinkCreations.swift`
+(new), the share-link parts of `ShareLinks.swift` (`gap(of:)`, `nothingToLink`,
+`createLinkOffer`, `shownLinkAttempts`, `linkWarns`), `ShareLinkViews.swift`,
+`PublishResultsSheet.swift`, `PublishModel.swift` (retry refusal, `createLink`,
+`closeLinkPage`), `PublishText.swift`, the catalog keys, the new tests in
+`ShareLinkTests.swift` (`failureKeepsPassword`, `lostAnswerCloses`, `closeWhileMaking`) and
+the user guide, and took status.md's scripted checks D, E and F as what the bundle showed.
+"Pass" means code, tests and that evidence agree with the design.
+
+## Verdict
+
+**F1 to F4 are closed. R16-4 and R16-6 were built as ruled. Nothing blocks sign-off on the
+design's terms.** One new finding, F5, applies the ruling on DQ3 (R16-7); it is a small
+change in two text rules and has no effect on the rest. The manual checks below are what
+remains for a person.
+
+## F1 to F4
+
+| Finding | Result | Evidence |
+|---|---|---|
+| F1 (R16-1 wording) | Closed | `createLinkCovers` reads **This link opens the ‹n› photos of this run that are on the server.**; the catalog key has the plural variations ("…the 1 photo of this run that is on the server."); the old "This link covers…" key is gone from the source and the catalog; the album line and the "didn't finish" captions are unchanged as ruled |
+| F2 (gap count) | Closed | `gap(of:)` counts `needsRetry` photos not in the link, so a photo left alone as already there no longer counts; `gapLeavesOutAlreadyThere` (album and individual: no gap) and `gapCountsFailedBesideAlreadyThere` (a failed upload beside one: 1) cover both kinds |
+| F3 (R16-3 password kept) | Closed | `ShareLinkCreations.begin()` copies the password into the ticket and leaves the form as typed; `finish` closes the page only for a made link or a lost answer and leaves a failure (answered refusal, failed check, missing permission) on the page with the fields as typed; Cancel, Close, Esc and the sheet closing drop the page and so the fields; a reopened page starts empty. `failureKeepsPassword` and `lostAnswerCloses` pin it, and script D shows the dots still in the field and the server's link carrying the password |
+| F4 (user guide) | Closed | the Share links paragraphs use the R16-1 wording; say Activity shows **Making the share link…**; say **Create Link…** follows an answered refusal and only for a run that had **Create share link** on; say the results show **It isn't encrypted: its address starts with http://.** for a plain-http external domain; and add R16-4's sentence, the 502 and 504 case (code review C1), the page's keep-the-password behavior and R16-6's Close and Making row. The terms match the UI (**Close**, **Making the share link…**, **A share link is being made.**, **Create Link for ‹n› More Photos…**) |
+
+## R16-4 and R16-6 as built
+
+| Ruling | Result | Notes |
+|---|---|---|
+| R16-4: album run, photos on the server, none filed | Pass | `ShareLinkOutcome.nothingFiled` from `nothingToLink` (album run, a photo `isAccepted`, `linkablePhotos` empty), one key, **No share link was made: no photo was added to the album.**, in Activity and the results; no **Create Link…** until a photo is filed; `linkWarns` false so the row warns through its counts; "no photo was published" kept for a run where nothing reached the server. Script F shows it |
+| R16-6: the Making row | Pass | while the run is in `making`, the results' Share Link section shows a small spinner and **Making the share link…** (combined into one accessibility element) in place of **Create Link…**; the page will not open for the run (`open` refuses) and `begin()` refuses a second press |
+| R16-6: Retry Failed's caption | Pass | `RetryRefusal.makingLink` is checked before the server lookup; Retry Failed is dimmed with **A share link is being made.** by the existing refusal path, and `retry` and `createLink` refuse each other |
+| R16-6: Close while making | Pass | the page's dismissing button reads **Close** when `dismissCloses` (state `making`), Esc runs the same `closeLinkPage()`, the page's controls are disabled while making, and closing clears the form while the run stays making; the sheet closing does the same through `onDisappear`. The answer is appended to its run whether or not the page is open (`closeWhileMaking`, script E), and the page closes on a made link and a lost answer and stays on a failure |
+
+## F5 (Should). Apply R16-7, the ruling on DQ3
+
+Ruled in design.md §16 as **R16-7**: option (b), with one refinement. After a Retry Failed
+that has ended, and while **Create Link…** is offered, the three "never tried" sentences
+(**…publishing was stopped.**, **…no photo was published.**, **…no photo was added to the
+album.**) are left out of the results' Share Link section and out of the retry's Activity
+message. A made link, **No share link was made.** with the server's reason, and **A share
+link may have been made…** stay in both places: they are still true, and the last is the
+only prompt to check Immich. The engineer's reading dropped the link line from every retry
+message; that would silence the may-have-been-made prompt, so do not do it. Before any
+retry, and after a retry that leaves no **Create Link…**, the three sentences stay, because
+they then explain why there is no link or no button. Tests are listed in R16-7. Add one
+sentence to the user guide's Share links paragraph: after **Retry Failed**, the results show
+only **Create Link…** where they had said no photo was published, stopped, or added.
+
+## Improvements (judgment, none required)
+
+I1 to I3 from the first pass stand, unchanged and not built; M3 and M5 below decide whether
+they are worth it.
+
+- **I4. A dead branch.** `ShareLinkResultsSection` shows **Making the share link…** as a
+  caption when `run.linkAttempts.isEmpty` and again as the spinner row when the run is in
+  `making`. A run with the option on always records an attempt when it ends (the comment
+  says so), so the two cannot both show today. If that ever stops being true the section
+  would say it twice; dropping the first branch is safer than keeping an unreachable one.
+
+## What's working (added)
+
+The Making row and the Retry Failed caption say the same thing in two places, which is the
+right redundancy: the row is where the person looked for **Create Link…**, the caption is
+where they looked for **Retry Failed**. The page keeping the typed password after a failure
+is the behavior a person expects from any form that is refused. **Close** over **Cancel**
+promises only what the button does.
+
+## Manual checks (for a person, in the bundle)
+
+M1 to M8 above still stand and none was run by me. M8 now covers F3 and R16-3 (fail a create
+on the page with the fake server's 500, see the fields hold what was typed, press **Create
+Link**, and see the link carry the password; lose an answer and see the page close). Added:
+
+- **M9** (R16-6): with the fake server's held answer (`import server fake fault holdlink on`
+  in the debug script, or a slow real server), press **Create Link**: the page shows the
+  spinner, **Making the share link…** and a **Close** button, and the controls are dimmed.
+  Press Esc and then Done, and reopen **Publish Results…**: the Share Link section shows the
+  spinner row, **Retry Failed** is dimmed with **A share link is being made.**, and the two
+  lines do not read as a repeat of each other or truncate at the sheet's width. Release the
+  answer: the link appears without reopening. With the keyboard only, Tab reaches **Close** and Esc
+  triggers it.
+- **M10** (R16-4 and R16-7, after F5): a new album whose album create is refused; the
+  results say **…no photo was added to the album.** with no **Create Link…**; after **Retry
+  Failed** files the photos, the results show **Create Link…** alone, and the Activity
+  message for the retry has no link line. Repeat with a run that was stopped with some
+  photos finished: before a retry the results say publishing was stopped and offer **Create
+  Link…**; after one, only the button.
+
+## Requirements issues
+
+None. R16-7 changes wording rules for one state inside the PRD's R12, R13 and R15; no scope
+change.
+
+## Summary for the issue
+
+Model: claude-sonnet-5-5 · tier: hard
+Design review, second pass: F1 to F4 confirmed closed; R16-4 (no photo added to the album) and R16-6 (Making row, Retry Failed caption, Close while making) built as ruled. Read from code, tests, guide and status.md's scripted checks D to F; no shell, bundle not run by me.
+Ruled DQ3 as R16-7 in design.md §16: option (b) refined; after a Retry Failed that leaves Create Link… offered, drop the three "never tried" sentences from the results and the retry's Activity message, keep made, not made with reason, and may have been made. New finding F5 (Should) applies it.
+Open: F5 to the engineer; manual checks M1 to M10 for a person (M4 is AC17).
 File: docs/features/publish-share-links/review.md
