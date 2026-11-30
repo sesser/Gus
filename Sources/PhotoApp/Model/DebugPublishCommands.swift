@@ -40,6 +40,16 @@ import PhotoUI
 ///     publish servers                     the saved servers as the sheet and Retry Failed know them (review F4)
 ///     publish scroll top|bottom|<points>  scrolls the library window's sheet (this one, Export's, the results)
 ///                                         so a snapshot shows what is below its fold
+///     publish link on|off | metadata on|off | download on|off | expiry never|hour|day|week|month
+///                  | password <text>|clear | confirm <text>|clear | print
+///                                         the Share Link section (issue #297); a password is printed only as
+///                                         set or empty, never its text
+///     publish results link                the results' Share Link section: rows, captions, Create Link…
+///     publish results copy [<n>]          Copy Link on the n-th made link (1-based); prints the pasteboard's
+///                                         host and whether it holds a link and the concealed marker, never the address
+///     publish menucopy                    File ▸ Copy Share Link, then the pasteboard as above
+///     publish linkpage open|cancel|create|print | password <text> | confirm <text> | metadata on|off
+///                                         Create Link…'s page (waits for create)
 @MainActor
 enum DebugPublishCommands {
     static func run(_ words: [String], model: LibraryModel) async {
@@ -210,6 +220,17 @@ enum DebugPublishCommands {
                 }
             case "close":
                 model.showsPublishResults = false
+            case "link":
+                if !model.showsPublishResults { publish.showResults() }
+                try? await Task.sleep(for: .milliseconds(200))
+                printResultsLinks(publish)
+            case "copy":
+                guard let run = publish.resultsRun else { return print("debug-script: publish results none") }
+                let made = run.shownLinkAttempts.compactMap(\.outcome.address)
+                let index = (rest.dropFirst().first.flatMap(Int.init) ?? 1) - 1
+                guard made.indices.contains(index) else { return print("debug-script: publish results copy: no link") }
+                publish.copy(made[index])
+                printPasteboard()
             case "run":
                 // The Run pop-up's item <n>, 1-based, latest first (review D-9).
                 let listed = Array(publish.endedRuns.reversed())
@@ -225,6 +246,14 @@ enum DebugPublishCommands {
             }
         case "serversheet":
             await serverSheet(rest, publish: publish)
+        case "link":
+            linkCommand(rest, publish: publish)
+            printLinkSection(publish)
+        case "menucopy":
+            model.publish.copyNewestShareLink()
+            printPasteboard()
+        case "linkpage":
+            await linkPage(rest, publish: publish)
         case "menu":
             printMenu(model)
         case "job":
@@ -304,6 +333,7 @@ enum DebugPublishCommands {
         lines.append("publish \(publish.canPublish ? "enabled" : "dimmed") confirming \(publish.isConfirming) "
                      + "loading \(publish.isLoading) originals \(publish.originals) startIssue '\(publish.startIssue ?? "-")'")
         for line in lines { print("debug-script: publish " + line) }
+        printLinkSection(publish)
     }
 
     private static func printOriginals(_ publish: PublishModel) {
@@ -364,6 +394,7 @@ enum DebugPublishCommands {
             else if publish.offersRetry(run) { refusal == nil ? "enabled" : "dimmed '\(refusal!)'" } else { "absent" }
         print("debug-script: publish results retry \(retry) "
               + "leavesOut \(run.retryLeavesOutUnreached) album \(run.album)")
+        printResultsLinks(publish)
     }
 
     private static func printMenu(_ model: LibraryModel) {
@@ -372,7 +403,122 @@ enum DebugPublishCommands {
         let stopOn = state.stoppableJob != nil && !(state.stoppableJob == .publish && state.publishIsEnding)
         print("debug-script: publish menu publish \(state.canPublish ? "enabled" : "dimmed") results "
               + "\(state.hasPublishResults ? "enabled" : "dimmed") stop \(stop) \(stopOn ? "enabled" : "dimmed") "
-              + "ending \(state.publishIsEnding)")
+              + "ending \(state.publishIsEnding) copyShareLink \(state.hasShareLink ? "enabled" : "dimmed")")
+    }
+
+    // MARK: Share links (issue #297)
+
+    private static func on(_ word: String?) -> Bool { word == "on" }
+
+    private static func linkCommand(_ words: [String], publish: PublishModel) {
+        let value = words.dropFirst().joined(separator: " ")
+        switch words.first {
+        case "on", "off": publish.shareLink.isOn = on(words.first)
+        case "metadata": publish.shareLink.showMetadata = on(words.dropFirst().first)
+        case "download": publish.shareLink.allowDownload = on(words.dropFirst().first)
+        case "expiry":
+            publish.shareLink.expiry = switch words.dropFirst().first {
+            case "hour": .oneHour
+            case "day": .oneDay
+            case "week": .sevenDays
+            case "month": .thirtyDays
+            default: .never
+            }
+        case "password": publish.shareLink.password = ShareLinkPassword(value == "clear" ? "" : value)
+        case "confirm": publish.shareLink.confirmation = ShareLinkPassword(value == "clear" ? "" : value)
+        default: break
+        }
+    }
+
+    /// The Share Link section as drawn (design §14): never the password's text.
+    static func printLinkSection(_ publish: PublishModel) {
+        let form = publish.shareLink
+        let exposure = publish.shareLinkExposure
+        var lines = ["option \(form.isOn ? "on" : "off") caption '\(form.isOn ? "-" : PublishText.shareLinkOffCaption)'"]
+        if form.isOn {
+            lines.append("issue '\(publish.missing.shareLink.isEmpty ? "-" : PublishText.shareLinkNeeds(publish.missing.shareLink))'")
+            lines.append("exposure '\(PublishText.exposure(exposure))' note '\(exposure.showsEarlierLinksNote ? PublishText.earlierLinksNote : "-")' "
+                         + "warning '\(PublishText.linkWarning)'")
+            lines.append("metadata \(form.showMetadata) download \(form.allowDownload) \(form.showMetadata ? "enabled" : "dimmed") "
+                         + "downloadCaption '\(form.showMetadata ? "-" : PublishText.downloadNeedsMetadata)'")
+            lines.append("expiry '\(PublishText.expiry(form.expiry))' caption '\(form.expiry == .never ? "-" : PublishText.expiryCaption)'")
+            let issue: String = switch form.passwordIssue {
+            case .mismatch: PublishText.passwordsDontMatch
+            case .unconfirmed: "unconfirmed"
+            case nil: "-"
+            }
+            lines.append("password \(form.password.isEmpty ? "empty" : "set") confirm "
+                         + "\(form.password.isEmpty ? "hidden" : form.confirmation.isEmpty ? "empty" : "set") issue '\(issue)'")
+        }
+        lines.append("publish \(publish.canPublish ? "enabled" : "dimmed") hint '\(PublishText.passwordHint(form.passwordIssue) ?? "-")'")
+        for line in lines { print("debug-script: publish link " + line) }
+    }
+
+    /// The results' Share Link section (design §6.2, §6.5): the host only, never the address.
+    private static func printResultsLinks(_ publish: PublishModel) {
+        guard let run = publish.resultsRun else { return print("debug-script: publish results none") }
+        guard run.shareLink != nil else { return print("debug-script: publish results link section absent") }
+        for attempt in run.shownLinkAttempts {
+            switch attempt.outcome {
+            case .made(let address):
+                print("debug-script: publish results link '\(PublishText.linkTo(address.host))' button '\(PublishText.copyLink)' "
+                      + "opens '\(attempt.kind.map(PublishText.linkOpens) ?? "-")' gap '\(run.gap(of: attempt).map(PublishText.linkGap) ?? "-")' "
+                      + "local '\(PublishText.linkLocalOnly(address) ?? "-")' kept '\(PublishText.linkKeptUntilQuit)'")
+            case .notMade(let cause, let permission):
+                print("debug-script: publish results link '\(PublishText.linkNotMade)' reason '\(PublishText.linkReason(cause, missingPermission: permission))'")
+            case .mayExist: print("debug-script: publish results link '\(PublishText.linkMayExist)'")
+            case .stopped: print("debug-script: publish results link '\(PublishText.linkNotMadeStopped)'")
+            case .nothingFinished: print("debug-script: publish results link '\(PublishText.linkNotMadeNothing)'")
+            }
+        }
+        let offer = run.createLinkOffer.map(PublishText.createLinkTitle) ?? "-"
+        let refusal = publish.retryRefusal(run).map(PublishText.retryRefusal) ?? "-"
+        print("debug-script: publish results createLink '\(offer)' refusal '\(refusal)' attempts \(run.linkAttempts.count) "
+              + "warning \(run.linkWarns)")
+    }
+
+    /// What the pasteboard holds (design §6.3): the link's host and whether
+    /// its path has a key, never the address.
+    private static func printPasteboard() {
+        let pasteboard = NSPasteboard.general
+        let text = pasteboard.string(forType: .string) ?? ""
+        let url = URL(string: text)
+        let isLink = url?.path.hasPrefix("/share/") == true
+        let host = url.map { ($0.host ?? "-") + ($0.port.map { ":\($0)" } ?? "") } ?? "-"
+        let key = url.map { ShareLinkAddress.isKey($0.lastPathComponent) } ?? false
+        let concealed = pasteboard.types?.contains(PublishModel.concealedType) == true
+        print("debug-script: publish pasteboard link \(isLink) host \(isLink ? host : "-") key \(key ? "present" : "-") "
+              + "scheme \(isLink ? url?.scheme ?? "-" : "-") concealed \(concealed)")
+    }
+
+    private static func linkPage(_ words: [String], publish: PublishModel) async {
+        let value = words.dropFirst().joined(separator: " ")
+        switch words.first {
+        case "open":
+            if let run = publish.resultsRun { publish.showLinkPage(for: run) }
+        case "cancel": publish.closeLinkPage()
+        case "password": publish.linkPageForm.password = ShareLinkPassword(value)
+        case "confirm": publish.linkPageForm.confirmation = ShareLinkPassword(value)
+        case "metadata": publish.linkPageForm.showMetadata = on(words.dropFirst().first)
+        case "create":
+            publish.createLink()
+            for _ in 0..<400 where publish.linkPage?.state == .making { try? await Task.sleep(for: .milliseconds(25)) }
+        default: break
+        }
+        guard let page = publish.linkPage, let run = publish.runs.first(where: { $0.id == page.runID }) else {
+            return print("debug-script: publish linkpage closed")
+        }
+        let form = publish.linkPageForm
+        let state: String = switch page.state {
+        case .editing: "editing"
+        case .making: "making"
+        case .failed(let text): "failed '\(text)'"
+        }
+        print("debug-script: publish linkpage '\(PublishText.createLinkPageTitle)' covers "
+              + "'\(run.newLinkRequest.map { PublishText.createLinkCovers($0.kind) } ?? "-")' metadata \(form.showMetadata) "
+              + "download \(form.allowDownload) expiry '\(PublishText.expiry(form.expiry))' "
+              + "password \(form.password.isEmpty ? "empty" : "set") state \(state) "
+              + "create \(form.passwordIssue == nil && page.state != .making ? "enabled" : "dimmed")")
     }
 
     /// Types `text` into the last folder map pair's server field, a

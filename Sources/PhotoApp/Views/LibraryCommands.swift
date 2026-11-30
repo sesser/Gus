@@ -148,6 +148,9 @@ struct LibraryCommands: Commands {
                 .disabled(!can { $0.canPublish })
             Button(PublishText.resultsMenuTitle) { model?.publish.showResults() }
                 .disabled(!can { $0.hasPublishResults })
+            // The run Publish Results… opens, its newest link (issue #297, design §6.1).
+            Button(PublishText.copyShareLinkMenu) { model?.publish.copyNewestShareLink() }
+                .disabled(!can { $0.hasShareLink })
             // On only while the grid or loupe has the keyboard, like a bare
             // key: enabled elsewhere it would take ⌘⌫ from a text field,
             // where it deletes to the start of the line.

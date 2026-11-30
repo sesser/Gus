@@ -132,7 +132,8 @@ struct ActivityToolbarItem: View {
             let name = model.publish.jobName
             let ending = model.publish.isEnding
             if ending { progress.phase = .ending }
-            let indeterminate = ending || progress.phase == .checking
+            // Making the share link: a spinner in place of the bar (issue #297, design §5).
+            let indeterminate = ending || progress.phase == .checking || progress.phase == .linking
             jobs.append(ActivityJob(id: "publish", title: PublishText.jobTitle(name),
                                     toolbarTitle: ToolbarMetrics.statusLine(name: name) { PublishText.jobTitle($0) },
                                     detail: PublishText.detail(progress, name: name),

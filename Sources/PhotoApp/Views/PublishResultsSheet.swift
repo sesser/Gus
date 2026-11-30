@@ -6,17 +6,27 @@ import SwiftUI
 /// Runs are kept until the app quits; the Run pop-up reaches earlier ones.
 struct PublishResultsSheet: View {
     let model: LibraryModel
+    /// The share link whose Copy Link reads Copied (design §6.3); reset when
+    /// the sheet appears.
+    @State private var copiedLink: UUID?
 
     private var publish: PublishModel { model.publish }
 
     var body: some View {
         VStack(spacing: 0) {
-            if let run = publish.resultsRun {
+            if let page = publish.linkPage, let run = publish.runs.first(where: { $0.id == page.runID }) {
+                // Create Link…'s page (issue #297, design §7): one sheet, pages.
+                CreateLinkPage(model: model, run: run)
+            } else if let run = publish.resultsRun {
                 header(run)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 14)
                 Divider()
                 Form {
+                    // First: what the person most likely came for (design §6.2).
+                    if run.shareLink != nil {
+                        ShareLinkResultsSection(model: model, run: run, copied: $copiedLink)
+                    }
                     counts(run)
                     lists(run)
                 }
@@ -27,9 +37,15 @@ struct PublishResultsSheet: View {
                     .padding(.vertical, 14)
             }
         }
-        .onExitCommand { model.showsPublishResults = false }
+        .onExitCommand {
+            if publish.linkPage != nil { publish.closeLinkPage() } else { model.showsPublishResults = false }
+        }
         // Retry Failed's reasons follow the saved servers (review F4).
-        .onAppear { publish.resultsAppeared() }
+        .onAppear {
+            copiedLink = nil
+            publish.resultsAppeared()
+        }
+        .onDisappear { publish.closeLinkPage() }
         .frame(width: 520)
         .frame(minHeight: 360, idealHeight: 520)
         .presentationSizing(.fitted)
