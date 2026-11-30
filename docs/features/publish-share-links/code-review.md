@@ -129,7 +129,108 @@ For the main session (not findings against the engineer):
   the engine's `onFullySent` pattern. There are no sleeps, and each test has
   its own fake server and catalog.
 
+## Second pass (2026-11-30)
+
+Reviewed: 8a8e280..3d285ba (bdd58bd `CLAUDE.md`, e5d8cf8 design rulings
+R16-4 to R16-6, d474274 fixes, 3d285ba `status.md`); source and tests in
+d474274 only. Build and tests: `swift build` clean; full `swift test`
+**1762 tests in 237 suites passed**; `ShareLink(Rule|Run|Page)Tests` (34
+tests, 3 suites) passed **100 of 100** consecutive runs; the CI toolchain
+build (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/… swift build
+--build-tests --scratch-path .build-xcode26.3`) reports Build complete at
+3d285ba.
+
+**Verdict: ready for the next step.** C1, C2 and C3 are fixed, each with a
+test that fails without the fix (the engineer's revert run in `status.md`;
+I read each test against the fix). No new finding. Nothing new reaches a
+store, a log or debug output, and the code adds no request.
+
+What I checked:
+
+- **C1.** `ShareLinkMaker.outcome` now returns `.mayExist` for every
+  `PublishFailure.isTransient` (refused 429/502/503/504, `.remote(.status)`
+  502 to 504, `.remote(.unreachable)`). The refused-before-sending cases
+  (`.certificate`, `.transportRefused`, `.notAllowed`) are not transient in
+  `RemoteError.isTransient`, so they still map to "not made". `.unreachable`
+  was already "may exist" through the `.remote` default, so the only new
+  behavior is for the four statuses. The link step runs only after the run has
+  completed, so a transient create no longer changes the run's ending. The
+  create is still sent once (`gatewayTimeout`: one POST with retries allowed,
+  `.another`, a warning). A 429 from Immich itself is also "may exist". That
+  is cautious but harmless, and it matches how `AlbumCoordinator` treats it.
+- **C2 / R16-6 (`ShareLinkCreations`).** One main-actor value holds the page
+  and the per-run `making` set. `begin()` inserts the run and returns the
+  ticket synchronously, before the task's first await, so no interleaving can
+  start a second create. Only `finish` removes the run, and every path through
+  the task reaches `finish` (`connect`'s four results, the missing-permission
+  branch, the "not reached" branch). `begin()` refuses while the run is making
+  or the page is making, `open` refuses while the run is making, and the
+  results show **Making the share link…** in place of Create Link…. That
+  closes case (a). For case (b), Retry Failed is refused at three points:
+  `retryRefusal` (`.makingLink`, which also dims the button and gives its
+  caption), `retry()`'s entry guard, and the re-check after `retry`'s
+  `await`s, which runs synchronously with `claim`. In the other direction,
+  `createLink` refuses while `isRetryPending` or `isPublishing` (through
+  `retryRefusal`). So a retry can never snapshot a run that has a create
+  outstanding, and `finish(_:)` at `PublishModel.swift:931` can no longer
+  overwrite an appended attempt. `finish` appends the attempt to the run
+  whether or not the page is open. It touches the page only when the page is
+  this ticket's run and still making, so a page opened meanwhile for another
+  run's results is left alone. Esc, Close and the sheet's `onDisappear` all
+  call `close()`, which drops the page and its form. The ticket keeps the
+  password only until its task ends. The task is not stored and nothing
+  cancels it, which is what the design asks for (a sent create can't be
+  called back). It is bounded by the session's request timeout. Controls and
+  Create Link are disabled while making. `finish(…, runs: &runs)` accesses two
+  different stored properties, so there is no exclusivity conflict. Swift 6:
+  `ShareLinkCreations`, `Ticket` and `Result` are `Sendable` value types, and
+  all mutation is on the main actor.
+- **C3 / F2.** `gap(of:)` counts only `needsRetry` items not in the link's
+  set: `linkablePhotos` for an album, `attempt.photos` for an individual
+  link. `needsRetry` excludes `alreadyThere` items, so the caption counts
+  exactly the photos Retry Failed takes up. A photo whose stack failed but
+  that is in the link is not counted, which is correct. The
+  `.albumShowsRetried` branch is unchanged.
+- **R16-4 (`nothingFiled`).** It is chosen in both places that had
+  `.nothingFinished` (the job's guard and `ShareLinkMaker.make`).
+  `createLinkOffer`, `linkWarns`, Activity, the results and the debug print
+  all handle the new case (the switches are exhaustive). An album run where
+  every accepted photo is a trashed duplicate also reads "no photo was added
+  to the album", which is true.
+- **R16-3.** `begin()` copies the password into the ticket and leaves the
+  form unchanged. The form goes only on `close()`, a made link or a lost
+  answer. `failureKeepsPassword` shows the third press creating the link with
+  the typed password.
+- **Secrets and stores.** The ticket and the page's form hold the password
+  in memory only. `Page.Failure.notSent` carries check titles, never a
+  value the person typed. The debug print shows `password set|empty` and
+  `dismiss`. Nothing is Codable or persisted. `CLAUDE.md`'s updated Network
+  rule (bdd58bd) matches the allowlist I checked in the first pass, which
+  this round does not touch.
+- **Strings.** Four catalog changes (three new keys, one replaced with
+  plural variants). `LocalizationTests` and `BrandingTests` are green.
+- **Determinism.** The engineer's structural argument in `status.md` holds.
+  `Share link page` drives `ShareLinkCreations` by hand: press, close and
+  answer happen in the test's own order, and each create is awaited directly
+  against its own `FakeImmichServer`. In `gapCountsFailedBesideAlreadyThere`
+  the job runs at concurrency 1, so uploads go strictly one after another
+  (`PublishJob` starts the next item only after `group.next()`). The fake
+  calls `onUploadReceived` inside the handler, after it has checked for
+  canned answers, so the 500 it queues can only hit the next `POST /assets`.
+  That ordering is causal, not timed. No sleeps, and no shared state between
+  tests. The 100 of 100 run above also bounds any flake rate at about 3% (95%).
+
+Open, not findings against the engineer: DQ3 (the link sentence after a
+Retry Failed) is with the designer. If its ruling adds code, that code gets its
+own short pass. Q-D1 and Q-D2 are answered by R16-4 (built) and R16-5 (no
+change; M2 extended). The Network rule is applied.
+
 ## Follow-up
 
-(After the engineer's fixes: each finding with Fixed, Not fixed (and why) or
-Withdrawn, and the commit.)
+| # | Status | Commit | Note |
+|---|---|---|---|
+| C1 | Fixed | d474274 | Transient answers (429, 502 to 504) are "may have been made"; `outcomes`, `gatewayTimeout` |
+| C2 | Fixed | d474274 | `ShareLinkCreations` per-run `making` set (R16-6): no reopen, no second create, Retry Failed refused while making, the attempt lands with the page closed; `closeWhileMaking` |
+| C3 | Fixed | d474274 | `gap(of:)` counts `needsRetry` photos only (with F2); `gapLeavesOutAlreadyThere`, `gapCountsFailedBesideAlreadyThere` |
+| Q-D1 | Answered | e5d8cf8, d474274 | R16-4: `.nothingFiled`; `nothingFiled` test |
+| Q-D2 | Answered | e5d8cf8 | R16-5: Universal Clipboard stays allowed; M2 extended |
