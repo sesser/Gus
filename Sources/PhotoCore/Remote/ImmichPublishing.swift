@@ -163,6 +163,15 @@ public protocol RemotePublishDestination: Sendable {
     func addToAlbum(_ albumID: String, assetIDs: [String]) async throws(PublishFailure) -> [String: String]
     /// `POST /stacks`: the first id becomes primary (R14).
     func createStack(_ assetIDs: [String]) async throws(PublishFailure) -> RemoteStackRef
+    /// `GET /server/config`, sent without the key (issue #297, R8, R17): the
+    /// server's external domain as set, or nil when none is set or the
+    /// configuration can't be read. Never fails: the link is then built from
+    /// the saved address.
+    func externalDomain() async -> String?
+    /// `POST /shared-links` with `body` (`ShareLinkBody`, issue #297, R16):
+    /// the new link's key. Never tried again by this call or its callers
+    /// (R13): a second create could leave a second public link.
+    func createSharedLink(_ body: Data) async throws(PublishFailure) -> String
 }
 
 public enum PublishCheckResult: Hashable, Sendable {
@@ -200,6 +209,18 @@ extension ImmichDTO {
         var assets: [Member]?
 
         struct Member: Decodable { var id: String }
+    }
+
+    /// `GET /server/config`: only the external domain is read (issue #297).
+    struct ServerConfig: Decodable {
+        var externalDomain: String?
+    }
+
+    /// `POST /shared-links`'s answer: only the key is read. The answer also
+    /// echoes the password and lists the link's album or photos; none of it
+    /// is decoded or kept (issue #297, R18; status.md, Q7).
+    struct CreatedSharedLink: Decodable {
+        var key: String
     }
 
     struct BulkResult: Decodable {
@@ -376,6 +397,17 @@ extension ImmichClient: RemotePublishDestination {
         }
         let stack = try Self.decode(ImmichDTO.CreatedStack.self, try await answer(.createStack(body)))
         return RemoteStackRef(id: stack.id, primaryAssetID: stack.primaryAssetId, assetCount: stack.assets?.count ?? 0)
+    }
+
+    public func externalDomain() async -> String? {
+        guard let data = try? await http.data(.serverConfig),
+              let config = try? JSONDecoder().decode(ImmichDTO.ServerConfig.self, from: data) else { return nil }
+        let domain = config.externalDomain?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return domain.isEmpty ? nil : domain
+    }
+
+    public func createSharedLink(_ body: Data) async throws(PublishFailure) -> String {
+        try Self.decode(ImmichDTO.CreatedSharedLink.self, try await answer(.createSharedLink(body))).key
     }
 }
 

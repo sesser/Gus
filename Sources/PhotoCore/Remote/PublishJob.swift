@@ -42,6 +42,10 @@ public struct PublishJob: Sendable {
     /// Tests: replaces the ending's wait for its deadline (`RemoteUploadEnding`),
     /// to see when it is asked for and when it returns.
     var waitForEndingDeadline: (@Sendable (ContinuousClock.Instant) async -> Void)?
+    /// The share link's password typed for this run (issue #297, R18): sent
+    /// only in the run's one create, never stored; dropped with the job when
+    /// the run ends. Nil or empty: none.
+    public var shareLinkPassword: ShareLinkPassword?
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "publish")
 
@@ -178,8 +182,30 @@ public struct PublishJob: Sendable {
         } else {
             run.ending = .completed
         }
+        if !retrying, let options = run.shareLink {
+            run.linkAttempts.append(await shareLink(for: run, options: options, counter: counter))
+        }
         run.endedAt = Date()
         return (run, calledOff)
+    }
+
+    /// The run's share link (issue #297, R2, RI-3): made once, after every
+    /// photo's steps, by a run neither stopped nor stopped by a fault, when a
+    /// photo finished. A retry never makes one (R14, R15: Create Link… does).
+    /// A Stop while it is made ends as design §5 says: before the create is
+    /// sent, no link; after, its answer is awaited until the ending bound.
+    private func shareLink(for run: PublishRun, options: ShareLinkOptions, counter: ProgressCounter) async
+        -> ShareLinkAttempt {
+        guard run.ending == .completed else { return ShareLinkAttempt(outcome: .stopped) }
+        guard run.newLinkRequest != nil else { return ShareLinkAttempt(outcome: .nothingFinished) }
+        counter.step(.linking)
+        let maker = ShareLinkMaker(destination: destination, endingBound: endingBound,
+                                   onAwaitingAnswer: { awaiting in
+                                       if awaiting { counter.stopping() }
+                                       counter.awaiting(awaiting)
+                                   },
+                                   waitUntil: waitForEndingDeadline ?? RemoteUploadEnding.sleep(until:))
+        return await maker.make(for: run, options: options, password: shareLinkPassword)
     }
 
     // MARK: Values sent (R3, R4)

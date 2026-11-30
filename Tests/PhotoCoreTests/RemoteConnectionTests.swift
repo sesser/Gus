@@ -229,7 +229,8 @@ struct RemoteCheckTests {
         // Anything off the list fails before a byte is sent.
         let http = try RemoteHTTPSession(connection: client.connection)
         // No update or delete of anything (issue #28, R9): only publishing's
-        // four writes are on the list (`RemoteRequestAllowlist.writes`).
+        // five writes are on the list (`RemoteRequestAllowlist.writes`; the
+        // fifth, the share link, issue #297).
         for (method, path) in [("DELETE", "/assets"), ("PUT", "/assets/abc"), ("PATCH", "/albums/abc"),
                                ("PUT", "/assets"), ("GET", "/server/about"), ("GET", "/assets/abc/original/../x"),
                                ("DELETE", "/albums/abc"), ("PATCH", "/albums/abc"), ("DELETE", "/albums/abc/assets"),
@@ -252,7 +253,8 @@ struct RemoteCheckTests {
         }
         #expect(requests.count == 7)
         let writes = RemoteRequestAllowlist.writes.map { "\($0.method) \($0.pattern)" }
-        #expect(writes == ["POST ^/assets$", "POST ^/albums$", "PUT ^/albums/[0-9A-Za-z-]{1,64}/assets$", "POST ^/stacks$"])
+        #expect(writes == ["POST ^/assets$", "POST ^/albums$", "PUT ^/albums/[0-9A-Za-z-]{1,64}/assets$", "POST ^/stacks$",
+                           "POST ^/shared-links$"])
     }
 
     @Test("A redirect is not followed, so another host never gets the key (AC5, R7)")
