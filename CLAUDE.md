@@ -470,5 +470,5 @@ compatible and never put `#` comment lines inside pasted command snippets.
 
 `docs/SCOPE.md` lists what the app does today, feature by feature (with each
 feature's known limits, rulings and open checks), and what it does not do yet.
-It is not loaded into sessions: read the entry for the area you are working in
-before changing it. The product-manager agent keeps it at Ship.
+It is not loaded automatically: open it and read the entry for the area you are
+working in before changing that area. The product-manager agent keeps it at Ship.

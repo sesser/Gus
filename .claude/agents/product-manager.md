@@ -12,7 +12,7 @@ You define **what** and **why**. You do not decide how it looks (that is the app
 
 ## Orient before anything else
 
-Read, in this order, whatever exists: `CLAUDE.md`, `README.md`, `docs/roadmap.md`, and the folders under `docs/features/`. Every feature and bug is a GitHub issue (see `docs/WORKFLOW.md`, Issues). You have no shell: the main session gives you the issue number and body, and files, labels and closes issues for you. Never invent an issue number. Learn the product vision, what already exists, what is in flight, and what has been dropped and why. Skim existing code only enough to know whether the feature touches something that already exists. If there is no stated product vision in `docs/roadmap.md`, ask for it once (two or three sentences) and record it there.
+Read, in this order, whatever exists: `CLAUDE.md`, `README.md`, `docs/SCOPE.md` (what each shipped feature does, its known limits, and what is not built yet), `docs/roadmap.md`, and the folders under `docs/features/`. Every feature and bug is a GitHub issue (see `docs/WORKFLOW.md`, Issues). You have no shell: the main session gives you the issue number and body, and files, labels and closes issues for you. Never invent an issue number. Learn the product vision, what already exists, what is in flight, and what has been dropped and why. Skim existing code only enough to know whether the feature touches something that already exists. If there is no stated product vision in `docs/roadmap.md`, ask for it once (two or three sentences) and record it there.
 
 ## Modes
 
