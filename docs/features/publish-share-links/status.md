@@ -6,18 +6,38 @@ Owner: swift-macos-engineer. Branch `feature/publish-share-links` (off `develop`
 Spec: the PRD (issue #297, approved 2026-11-30 with rulings Q1 to Q6, RI-1 to
 RI-3 and design A3) and [design.md](design.md) (S1 to S15; owner rulings in §15).
 
-**State: Done** (2026-11-30, after the first review round). Every acceptance
+**State: Done** (2026-11-30, after the second review round). Every acceptance
 criterion is built and mapped below to a test, a scripted check or a check for
 a person; every finding of `code-review.md` (C1 to C3) and `review.md` (F1 to
-F4), and design rulings R16-1 to R16-6, are answered in **Review fixes**
-below; nothing is blocked. Next: code-reviewer's second pass (on opus) and the
-designer's confirmation of F1 to F4, then qa-tester. Open for others: one new
-**Design question** (DQ3, wording after a Retry Failed), **Requirements
-issues** (RI-E1, informational), and the checks **For a person**.
+F5, and I4), and design rulings R16-1 to R16-7, are answered in **Review
+fixes** below; nothing is blocked. Next: code-reviewer (a pass over the F5
+commit, on opus) and the designer's confirmation of F5, then qa-tester. Open
+for others: **Requirements issues** (RI-E1, informational) and the checks
+**For a person** (review.md's M1 to M10).
 
 ## Build and test
 
-### After the review fixes (2026-11-30)
+### After F5 and I4 (2026-11-30, second round)
+
+- `swift build --build-tests`: clean; no new warning.
+- `swift test` (full): **1765 tests in 238 suites passed**. New suite `Share
+  link after Retry Failed` (3 tests: `album`, `individual`,
+  `answeredAttemptsStay`).
+- Fails without the fix: with `hidesNeverTried` forced to false, `album` and
+  `individual` failed (2 issues); restored, all pass. `answeredAttemptsStay`
+  guards the other direction (a retry must not hide **not made** or **may
+  have been made**) and passes either way.
+- `Scripts/build-app.sh`: built and signed `build/Gus.app`.
+- CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+  swift build --build-tests --scratch-path .build-xcode26.3` (Swift 6.2.4):
+  **Build complete**; with the changed files touched and rebuilt, no warning or
+  error.
+- Determinism: the new tests use the fake server with no timing; the one Stop
+  (`individual`, a retry called off) is placed structurally: the retry waits
+  at `beforeFirstPhoto` on a stream the test feeds only after cancelling its
+  task, so the job always sees the cancel before any photo.
+
+### After the review fixes (2026-11-30, first round)
 
 - Baseline on the branch's tip before the fixes (e5d8cf8): `swift build
   --build-tests` clean.
@@ -90,12 +110,26 @@ fake server, catalog and temporary folder.
 | **F4** (design review): user guide | The Share links paragraphs: R16-1's wording; **Making the share link…**; Create Link… after an answered refusal, only for a run with the option on; the `http://` external domain line (R16-2); R16-4's case; C1's gateway errors; the page's R16-3 and R16-6 behavior | Read; the designer confirms |
 | **R16-4**: an album run with photos on the server and none in the album | New `ShareLinkOutcome.nothingFiled`, chosen by `PublishRun.nothingToLink` (album run, a photo `isAccepted`, `linkablePhotos` empty) in the job and in `ShareLinkMaker`; **No share link was made: no photo was added to the album.** in Activity and the results (one key); `createLinkOffer` and `linkWarns` treat it as `.nothingFinished` (the row warns through the counts) | `nothingFiled` (album create refused 400: the case, no create, no offer; Retry Failed files them and **Create Link…** appears; an album run where no upload landed keeps "no photo was published"); script F |
 | **R16-5**: Universal Clipboard | No change, as ruled | M2 (design's list) |
+| **F5** (design review, second pass), **R16-7** (DQ3) | `PublishRun.hasBeenRetried`, set by the job on the run a retry returns when it started on a photo (a retry called off before any photo returns nil, and one stopped by its server check never reaches the job, so neither counts). `hidesNeverTried` = retried and **Create Link…** offered; then `shownLinkAttempts` leaves out **…publishing was stopped.**, **…no photo was published.** and **…no photo was added to the album.** (`ShareLinkOutcome.neverTried`), and `activityLinkAttempt` (which `PublishText.activityLinkLine` now reads) gives no line for them. A made link, **No share link was made.** with its reason, and **may have been made** stay in both. No new string. User guide: one sentence | `Share link after Retry Failed`: `album` (no retry and a retry that files nothing: shown and in Activity; a retry that files them: neither, **Create Link…** offered), `individual` (a fault stop: shown before; a retry called off changes nothing; a retry that finishes: neither), `answeredAttemptsStay` (a 500 and a lost answer, then a retry: both still shown and in Activity); scripts F and G |
+| **I4** (design review, second pass) | The unreachable **Making the share link…** caption under `run.linkAttempts.isEmpty` in `ShareLinkResultsSection` is removed | Build; the Making row stays (R16-6) |
 
 The page's rules live in PhotoCore so they are tested without a view;
 `PublishModel` keeps only the server check, the create's task and the text.
 Debug script: `publish linkpage create nowait`, `publish linkpage wait`, the
 page's print adds `dismiss`, and `import server fake fault holdlink
 on|off|release` holds the create's answer after the link is made.
+
+### Scripted checks after F5 (2026-11-30, M10's case)
+
+- **F again** (R16-4, R16-7): the album create refused (400): Activity and
+  results **No share link was made: no photo was added to the album.**, no
+  Create Link…. After Retry Failed filed the photos: the results' Share Link
+  section is **Create Link…** alone (snapshot), and the retry's Activity
+  message has no link line.
+- **G** (R16-7, a stopped run): upload answers held, the person's Stop at
+  the first fully sent upload: Activity and results **No share link was made:
+  publishing was stopped.** with **Create Link…**. After Retry Failed: **Create
+  Link…** alone, no link line in Activity.
 
 ### Scripted checks after the fixes (2026-11-30)
 
@@ -366,7 +400,9 @@ apart from the new files.
 
 ## Design questions
 
-- **DQ3. The link line after a Retry Failed that finished photos** (new,
+- **DQ3** was ruled by R16-7 (design.md §16) and is built (F5 above). Its
+  text as asked:
+- **DQ3. The link line after a Retry Failed that finished photos** (
   2026-11-30). When the run's own attempt was **No share link was made: no
   photo was added to the album.** (R16-4), **…no photo was published.** or
   **…publishing was stopped.**, and a Retry Failed then files or uploads
@@ -381,9 +417,9 @@ apart from the new files.
   Activity message (a few lines in `shownLinkAttempts` and
   `activityLinkLine`, no new string); (c) a new sentence such as **No share
   link was made yet. Create Link… makes one.** (one key). Recommendation:
-  (b). Not built; nothing else depends on it.
+  (b). Ruled as R16-7, a refinement of (b): built.
 
-Ruled (design.md §16): DQ1 by R16-1, DQ2 by R16-2; both applied.
+Ruled (design.md §16): DQ1 by R16-1, DQ2 by R16-2, DQ3 by R16-7; all applied.
 
 - **DQ1. "Photos that finished" on the Create Share Link page.** After a Stop
   with stacking on, the results count the two uploaded photos as "2 are on the
