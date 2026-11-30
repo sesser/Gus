@@ -225,6 +225,85 @@ Retry Failed) is with the designer. If its ruling adds code, that code gets its
 own short pass. Q-D1 and Q-D2 are answered by R16-4 (built) and R16-5 (no
 change; M2 extended). The Network rule is applied.
 
+## Third pass (2026-11-30)
+
+Reviewed: 859afc3..9bf6150 (6ac6f8f F5 and I4, 9bf6150 `status.md`); source,
+tests and `docs/USER_GUIDE.md` in 6ac6f8f only, against design.md R16-7 and
+review.md F5 and I4. Build and tests: `swift build` clean; full `swift test`
+**1765 tests in 238 suites passed**; the new suite `Share link after Retry
+Failed` (3 tests) passed **60 of 60** consecutive runs (`--skip-build
+--filter ShareLinkRetryTextTests`).
+
+**Verdict: ready for the next step.** R16-7 is built as ruled: the three
+"never tried" sentences leave the results and the retry's Activity message
+only once a retry that started on a photo has ended and Create Link… is
+offered, and a refusal with its reason or a "may have been made" can never be
+hidden. Two Nits, neither blocking: one test line that cannot fail, and one
+sentence of the user guide that is broader than the behavior.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C4 | Nit | `Tests/PhotoCoreTests/ShareLinkTests.swift:809` (`individual`) | `#expect(!run.hasBeenRetried && Self.shown(run) == [.stopped])` after the called-off retry checks the test's own `run`, a value the retry never received (`job.retry(unretried)` takes a copy). It holds whatever the job does. What it means to show, that a called-off retry leaves the run as it was, rests on `retry` returning nil (line 808, which does check it) and on `PublishRetryOutcome.ended` giving nil for `.calledOff`. The job's `!calledOff` in `if retrying, !calledOff { run.hasBeenRetried = true }` (`PublishJob.swift:189`) is therefore never what a test observes. | Delete `!calledOff` from `PublishJob.swift:189`: the suite still passes, since the called-off run is thrown away. Harmless today (the guard is belt and braces), but the line reads as evidence it isn't. Either drop the line or say in a comment that the nil return is the check. | Tests: an assertion should be able to fail |
+| C5 | Nit | `docs/USER_GUIDE.md:1484-1488` | "Once a **Retry Failed** has ended with **Create Link…** offered, the results show only that button…". A retry stopped by its server check (key rejected, certificate changed, server unreachable, a missing permission) is an ending (it replaces the run, `PublishRetry.perform` `.checkStopped`), but it never reaches the job, so `hasBeenRetried` stays false and the sentence stays. | An individual run stopped by a revoked key with one photo uploaded: Create Link… is offered beside **No share link was made: publishing was stopped.** Retry Failed with the key still revoked ends at its check; the results still show that sentence, though the guide says they would show only the button. The behavior is right (nothing new reached the server, and "publishing was stopped" is true again); only the guide's wording is wider. Suggest "Once a **Retry Failed** has published or filed photos and **Create Link…** is offered…", or similar. | `docs/USER_GUIDE.md` describes the behavior |
+
+### Checked and fine
+
+- **No store or output.** `hasBeenRetried` is a stored `Bool` on `PublishRun`,
+  which is not Codable (`ShareLinks.swift` header; no `Codable` conformance in
+  `PublishRun.swift`). Nothing persists, decodes, logs or prints it: its only
+  writer is `PublishJob.swift:189` and its only readers `hidesNeverTried` and
+  the tests. No request, string or catalog change.
+- **Where it is set.** Only on the job's local copy of a retried run, after
+  `ending` is set, so only a run the model then records in place of the old
+  one (`PublishRetryOutcome.ended`, `.ran`) carries it. A retry called off
+  before any photo returns nil and the old run stays; a check-stopped retry
+  copies the old run (`ended = run`), so it keeps whatever an earlier retry
+  set. Both match R16-7's "not an ending … does not count", and the second
+  is a reading R16-7 left to the engineer (no photo changed, so the sentence
+  is still true). A retry that started on photos and was then stopped counts,
+  as the ruling says.
+- **Hiding never swallows an answered attempt.** `neverTried` is an
+  exhaustive switch: true only for `.stopped`, `.nothingFinished`,
+  `.nothingFiled`. `.notMade` (with its reason and missing permission) and
+  `.mayExist` are never filtered from `shownLinkAttempts` and never dropped
+  by `activityLinkAttempt`. `linkWarns` is untouched and never warned for the
+  three. `answeredAttemptsStay` covers both after a retry.
+- **The results section never goes empty.** Hiding needs
+  `createLinkOffer != nil`, and the section then shows Create Link… or, while
+  a create is on its way, Making the share link… (R16-6). After Create Link…
+  makes a link that covers every photo, the offer goes, hiding stops, and the
+  old never-tried attempt stays out anyway (not made, not may-exist, not the
+  newest). A Create Link… that ends not made or may-exist is the newest and
+  is shown. Create Link…'s task is never cancelled, so it cannot itself add a
+  `.stopped` attempt that hiding would then drop.
+- **Activity.** `activityLinkLine` reads `activityLinkAttempt`, which keeps
+  the old guard (`shareLink != nil`, first attempt). The message posted at
+  the original run's end is unchanged; the retry's message omits the line
+  exactly when the results do. The Making… caption removed for I4 was
+  unreachable (`perform` always appends an attempt when the option is on and
+  the run is not a retry).
+- **Concurrency.** A new `Bool` on a `Sendable` value type, written once on
+  the job's local `run` after the task group has finished; the computed
+  properties are pure. No new isolation, task or shared state.
+- **Fails without the fix.** With `hidesNeverTried` false, `album` fails at
+  `Self.shown(run).isEmpty && run.activityLinkAttempt == nil` and
+  `individual` at the same line after its finishing retry (the engineer's
+  revert run in `status.md`; I read both lines against the code).
+  `answeredAttemptsStay` guards the other direction.
+- **Determinism.** Structural argument holds: each test has its own
+  `FakeImmichServer` and temporary library; faults are counted canned
+  answers, not timing; uploads that must be ordered run at concurrency 1. In
+  `individual` the test calls `task.cancel()` before `gate.continuation.yield()`,
+  so whenever `beforeFirstPhoto` returns (by the yield, or by the stream
+  ending on cancellation) the task is already cancelled, `startNext` starts
+  nothing and `calledOff` is true. No sleeps. The 60 of 60 run also bounds a
+  flake rate at about 5% (95%).
+- **Risk area.** Touches the run's off-main-actor job (`PublishJob`) and
+  network-run results only by a local flag; no request, parser, subprocess,
+  file write or persistence. `/security-review` is not needed for this pass.
+
 ## Follow-up
 
 | # | Status | Commit | Note |
@@ -234,3 +313,5 @@ change; M2 extended). The Network rule is applied.
 | C3 | Fixed | d474274 | `gap(of:)` counts `needsRetry` photos only (with F2); `gapLeavesOutAlreadyThere`, `gapCountsFailedBesideAlreadyThere` |
 | Q-D1 | Answered | e5d8cf8, d474274 | R16-4: `.nothingFiled`; `nothingFiled` test |
 | Q-D2 | Answered | e5d8cf8 | R16-5: Universal Clipboard stays allowed; M2 extended |
+| C4 | Open | 6ac6f8f | Nit: test line `ShareLinkTests.swift:809` cannot fail |
+| C5 | Open | 6ac6f8f | Nit: user guide sentence wider than the behavior after a check-stopped retry |
