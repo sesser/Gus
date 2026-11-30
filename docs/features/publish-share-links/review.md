@@ -272,3 +272,130 @@ Design review, second pass: F1 to F4 confirmed closed; R16-4 (no photo added to 
 Ruled DQ3 as R16-7 in design.md §16: option (b) refined; after a Retry Failed that leaves Create Link… offered, drop the three "never tried" sentences from the results and the retry's Activity message, keep made, not made with reason, and may have been made. New finding F5 (Should) applies it.
 Open: F5 to the engineer; manual checks M1 to M10 for a person (M4 is AC17).
 File: docs/features/publish-share-links/review.md
+
+---
+
+# Third pass: F5 and I4 confirmed (2026-11-30)
+
+Reviewer: apple-ui-designer. Branch `feature/publish-share-links` at 9bf6150.
+
+**How this was reviewed.** No shell, no bundle run. I read `ShareLinks.swift`
+(`ShareLinkOutcome.neverTried`, `shownLinkAttempts`, `hidesNeverTried`,
+`activityLinkAttempt`, `createLinkOffer`), `PublishJob.swift` (where `hasBeenRetried` is set),
+`PublishRun.swift`, `PublishText.activityLinkLine` and `activityLines`, `PublishModel.finish`
+and `retry`, `ShareLinkViews.swift`, the suite `Share link after Retry Failed` and the user
+guide's Share links paragraphs, and took status.md's scripted checks F again and G as what the
+bundle showed.
+
+## Verdict
+
+**F5 and I4 are closed. Nothing blocks sign-off on the design's terms.** The two choices the
+engineer recorded are acceptable. What is left is for a person: M1 to M11.
+
+## F5 against R16-7
+
+| R16-7 requirement | Result | Evidence |
+|---|---|---|
+| The three never-tried sentences leave the results' Share Link section after a retry that has ended, while Create Link… is offered | Pass | `hidesNeverTried = hasBeenRetried && createLinkOffer != nil`; `shownLinkAttempts` drops `neverTried` outcomes (`.stopped`, `.nothingFinished`, `.nothingFiled`) when it is true. The button then stands alone under the section title |
+| The retry's Activity message has no link line for them | Pass | `activityLinkLine` reads `activityLinkAttempt`, which returns nil for a stale never-tried first attempt; `finish` builds the message from `activityLines` at the retry's end |
+| Made link, **No share link was made.** with the reason, and **may have been made** stay in both places | Pass | `neverTried` is false for `.made`, `.notMade`, `.mayExist`; `activityLinkAttempt` returns the attempt unchanged; `answeredAttemptsStay` asserts results and Activity for a 500 and for a lost answer. I checked the one thing the ruling cared about most: a retry does not silence the may-have-been-made line |
+| Before any retry, and after a retry that leaves no Create Link…, the sentences stay | Pass | `hasBeenRetried` false, or `createLinkOffer == nil`; `album()` asserts both states, `individual()` the first |
+| A retry stopped before it started on a photo does not count | Pass | `retry` returns nil when `calledOff`, and the flag is set only `!calledOff`; `individual()` asserts the run is unchanged |
+| Album and individual runs; no new string | Pass | `album()` (`.nothingFiled`) and `individual()` (`.stopped`) both hide after a retry; no catalog key was added |
+| User guide sentence | Pass | "Once a **Retry Failed** has ended with **Create Link…** offered, the results show only that button where they had said publishing was stopped, no photo was published or no photo was added to the album, and Activity drops that line; a link that may have been made, or a refusal with the server's reason, is still shown." Terms match the UI |
+
+One more thing I checked, because the rule is computed rather than stored: `shownLinkAttempts`
+is evaluated live, so once a Create Link… covers every photo and `createLinkOffer` goes nil,
+`hidesNeverTried` turns false. It does not bring the stale sentence back, because the filter
+shows only made links, may-exist attempts and the newest attempt, and the old never-tried
+attempt is none of those once a newer one exists. Pass.
+
+## I4
+
+Closed. `ShareLinkResultsSection` has no `linkAttempts.isEmpty` caption; **Making the share
+link…** is shown only by the `isMakingLink` row, which replaces Create Link… (R16-6).
+
+## The engineer's two choices
+
+1. **A retry stopped by its server check doesn't count as a retry: acceptable.** It also fits
+   the ruling's reason. R16-7 hides the sentences because the results' counts and the sentence
+   disagree; a retry that stopped at its check uploaded and filed nothing, so the counts
+   haven't moved and the sentence is still the true explanation of why there is no link.
+   Showing it again is the right thing. The retry's own Activity message says the check failed,
+   and the old sentence is true beside it. One consequence the ruling did not spell out and
+   that is fine: such a run can have both a check-failure stop line and the old link line in
+   its Activity message.
+2. **After "publishing was stopped", a retry, and a Create Link… that covers every photo,
+   Activity still describes the first attempt: acceptable.** Activity's message is a record
+   posted when the run or its retry ended; the retry's own message already left the stale
+   sentence out (F5), and the link made afterwards is shown in the results, where the person
+   copies it. Rewriting an Activity entry afterwards would make the log say things it did not
+   say at the time, and R16-7 asked for nothing there. I read the code to be sure the entry is
+   not recomputed: the results sheet recomputes only the first count line (`PublishResultsSheet`),
+   never the link line, so no stale sentence can come back through that route. Judgment, not
+   an HIG rule.
+
+## A Share Link section holding only Create Link…
+
+The engineer's question. By the HIG, a button in a grouped form needs its section to say what
+it is for, and the title **Share Link** does that; the button's own title (**Create Link…**,
+with the ellipsis for the page it opens) says what it does. A lone button row under a section
+header is the standard shape for a grouped form's action (Settings panes use it), so I do not
+expect it to read as stray. What can make it look stray is placement, not presence: if the
+button sits flush left under a header while the sections above hold labeled rows, it may look
+orphaned. That is a matter of how it looks, so it is M11, and I have not asked for a change.
+If M11 fails, the fix is to put the button in a `LabeledContent` row with a one-line caption
+("Make a link to the photos on the server." or similar), which needs a new string and a
+ruling from me, not a guess.
+
+## Findings
+
+None. F5 and I4 closed.
+
+## Manual checks for a person, final list
+
+Build with `Scripts/build-app.sh`, run with `--library-root` on a scratch library from
+`photobench` and a fake or throwaway Immich. M1 to M10 are as written in the first and
+second passes; none has been run by me. In short:
+
+- **M1** No system password offers (saved, strong, save to Keychain) on the publish sheet and
+  the Create Share Link page.
+- **M2** The copied link pastes in Notes or Messages; a clipboard manager does not keep it; with
+  Universal Clipboard on it pastes on another device.
+- **M3** The sheet at its smallest height, option on, keyboard only from **Create share link**
+  to **Publish**; the section scrolls into view, with no animation under Reduce Motion and no
+  jump when already in view (I1).
+- **M4** (AC17, the owner's) Immich 3.2.0 and 3.4.2: album link and photos link opened signed
+  out, without the key; metadata and download honored; whether an album link shows a photo
+  added later.
+- **M5** Allow download reads as dependent without its caption; Copy Link reads **Copied** with
+  a check mark for two seconds and the row does not shift (I3).
+- **M6** Results sheet with a link and several lists at its ideal height: the Share Link section
+  first, Done visible; the page with a mismatch showing keeps Cancel and Create Link visible.
+- **M7** The Activity row for a run with a link and for a local-network link, at the popover's
+  width: nothing truncated, **Show Results…** the one action.
+- **M8** A create refused on the page (fake 500): the fields keep what was typed, a second
+  **Create Link** sends the password; a lost answer closes the page to the results.
+- **M9** The held answer (`import server fake fault holdlink on`): the page shows the spinner,
+  **Making the share link…** and **Close**, controls dimmed; after Esc and Done, the results'
+  Share Link section shows the spinner row and **Retry Failed** is dimmed with **A share link
+  is being made.**; the two lines do not read as a repeat or truncate; releasing the answer
+  shows the link without reopening; Tab reaches **Close** and Esc triggers it.
+- **M10** (R16-4, R16-7) A new album whose album create is refused: **…no photo was added to
+  the album.**, no Create Link…; after Retry Failed files the photos, **Create Link…** alone and
+  no link line in the retry's Activity message. A run stopped with some photos finished: before
+  a retry, **…publishing was stopped.** with **Create Link…**; after one, the button alone.
+  Also, a run whose own create was lost (may have been made): after a Retry Failed the results
+  and Activity still say a link may have been made.
+- **M11** (new, judgment) The results' Share Link section holding only **Create Link…**, as in
+  M10: by eye, it reads as the section's action and not as a stray button (alignment against
+  the rows above, spacing under the header), in Light and Dark.
+
+## Summary for the issue
+
+Model: claude-sonnet-5-5 · tier: hard
+Design review, third pass: F5 (R16-7) and I4 confirmed closed from the code, tests (`Share link after Retry Failed`), user guide and status.md's scripted checks F and G; no shell, bundle not run by me. May-have-been-made and the server's reason stay after a retry, as ruled.
+Engineer's two choices acceptable: a retry stopped by its server check isn't a retry (the counts did not move, so the old sentence is still true); Activity keeps describing the first attempt after a later Create Link… (it is a record, not recomputed).
+Lone Create Link… in a Share Link section: not a violation; a person judges its look (M11).
+Open: no findings; manual checks M1 to M11 for a person (M4 is AC17).
+File: docs/features/publish-share-links/review.md
