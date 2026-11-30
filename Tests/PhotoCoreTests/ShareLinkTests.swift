@@ -797,16 +797,26 @@ struct ShareLinkRetryTextTests {
             f.server.remove(.revokeKey)
             #expect(run.ending == .stopped(.keyRejected) && run.createLinkOffer == .first)
             #expect(Self.shown(run) == [.stopped] && run.activityLinkAttempt?.outcome == .stopped)
-            // A retry stopped before it started on a photo is not an ending: nothing changes.
+            // A retry stopped before it started on a photo is not an ending: the
+            // job gives no run back, and the run it ran over is not marked retried.
             var job = f.job(stacking: false)
             let gate = AsyncStream<Void>.makeStream()
             job.beforeFirstPhoto = { for await _ in gate.stream { break } }
             let unretried = run
-            let task = Task { await job.retry(unretried) }
+            let retryJob = job
+            let task = Task { await retryJob.retry(unretried) }
             task.cancel()
             gate.continuation.yield()
             #expect(await task.value == nil)
-            #expect(!run.hasBeenRetried && Self.shown(run) == [.stopped])
+            var runJob = f.job(stacking: false)
+            let calledOffGate = AsyncStream<Void>.makeStream()
+            runJob.beforeFirstPhoto = { for await _ in calledOffGate.stream { break } }
+            let ranOverJob = runJob
+            let ranOver = Task { await ranOverJob.run(unretried, retrying: true) }
+            ranOver.cancel()
+            calledOffGate.continuation.yield()
+            let calledOff = await ranOver.value
+            #expect(!calledOff.hasBeenRetried && Self.shown(calledOff) == [.stopped])
             // A retry that finishes the rest: Create Link… alone.
             run = await f.job(stacking: false).run(run, retrying: true)
             #expect(run.ending == .completed && run.hasBeenRetried && run.createLinkOffer == .first)

@@ -6,7 +6,7 @@ Owner: swift-macos-engineer. Branch `feature/publish-share-links` (off `develop`
 Spec: the PRD (issue #297, approved 2026-11-30 with rulings Q1 to Q6, RI-1 to
 RI-3 and design A3) and [design.md](design.md) (S1 to S15; owner rulings in §15).
 
-**State: Done** (2026-11-30, after the second review round). Every acceptance
+**State: Done** (2026-11-30, after the third review round: C4 and C5 fixed). Every acceptance
 criterion is built and mapped below to a test, a scripted check or a check for
 a person; every finding of `code-review.md` (C1 to C3) and `review.md` (F1 to
 F5, and I4), and design rulings R16-1 to R16-7, are answered in **Review
@@ -16,6 +16,13 @@ for others: **Requirements issues** (RI-E1, informational) and the checks
 **For a person** (review.md's M1 to M10).
 
 ## Build and test
+
+### After C4 and C5 (2026-11-30, third round)
+
+- `swift test --filter ShareLink`: 37 tests in 4 suites passed.
+- `swift test` (full): **1765 tests in 238 suites passed**.
+- Test and docs only (no source change), so the bundle and the CI toolchain
+  results below stand.
 
 ### After F5 and I4 (2026-11-30, second round)
 
@@ -111,6 +118,8 @@ fake server, catalog and temporary folder.
 | **R16-4**: an album run with photos on the server and none in the album | New `ShareLinkOutcome.nothingFiled`, chosen by `PublishRun.nothingToLink` (album run, a photo `isAccepted`, `linkablePhotos` empty) in the job and in `ShareLinkMaker`; **No share link was made: no photo was added to the album.** in Activity and the results (one key); `createLinkOffer` and `linkWarns` treat it as `.nothingFinished` (the row warns through the counts) | `nothingFiled` (album create refused 400: the case, no create, no offer; Retry Failed files them and **Create Link…** appears; an album run where no upload landed keeps "no photo was published"); script F |
 | **R16-5**: Universal Clipboard | No change, as ruled | M2 (design's list) |
 | **F5** (design review, second pass), **R16-7** (DQ3) | `PublishRun.hasBeenRetried`, set by the job on the run a retry returns when it started on a photo (a retry called off before any photo returns nil, and one stopped by its server check never reaches the job, so neither counts). `hidesNeverTried` = retried and **Create Link…** offered; then `shownLinkAttempts` leaves out **…publishing was stopped.**, **…no photo was published.** and **…no photo was added to the album.** (`ShareLinkOutcome.neverTried`), and `activityLinkAttempt` (which `PublishText.activityLinkLine` now reads) gives no line for them. A made link, **No share link was made.** with its reason, and **may have been made** stay in both. No new string. User guide: one sentence | `Share link after Retry Failed`: `album` (no retry and a retry that files nothing: shown and in Activity; a retry that files them: neither, **Create Link…** offered), `individual` (a fault stop: shown before; a retry called off changes nothing; a retry that finishes: neither), `answeredAttemptsStay` (a 500 and a lost answer, then a retry: both still shown and in Activity); scripts F and G |
+| **C4** (code review, third pass): the called-off retry's assertion checked the test's own run | `individual` now also runs a called-off `job.run(_, retrying: true)` (held at `beforeFirstPhoto`, cancelled first) and checks the run the job returns: not marked retried, the stopped sentence still shown. With `!calledOff` removed from `PublishJob`'s flag line, that assertion failed; restored, it passes | `individual` |
+| **C5** (code review, third pass): the user guide's sentence was broader than the rule | Now "Once a **Retry Failed** has published or filed photos and **Create Link…** is offered…" | Read |
 | **I4** (design review, second pass) | The unreachable **Making the share link…** caption under `run.linkAttempts.isEmpty` in `ShareLinkResultsSection` is removed | Build; the Making row stays (R16-6) |
 
 The page's rules live in PhotoCore so they are tested without a view;

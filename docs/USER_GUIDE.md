@@ -1481,8 +1481,8 @@ the results. While a link is being made, the page's **Cancel** reads
 **Close**: closing it doesn't stop the request, the results show **Making the
 share link…** in place of **Create Link…**, **Retry Failed** waits (**A share
 link is being made.**), and the link appears in the results when the server
-answers. Once a **Retry Failed** has ended with **Create Link…** offered, the
-results show only that button where they had said publishing was stopped, no
+answers. Once a **Retry Failed** has published or filed photos and **Create
+Link…** is offered, the results show only that button where they had said publishing was stopped, no
 photo was published or no photo was added to the album, and Activity drops
 that line; a link that may have been made, or a refusal with the server's
 reason, is still shown. After **Retry Failed**, an album link already shows the photos it
