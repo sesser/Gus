@@ -178,8 +178,11 @@ I built this with Claude. AI did the work, I did the orchestration.
 - Export a gain-map photo's HDR edit (macOS 26 or later): turn on Include HDR,
   and each photo with HDR on is written as a JPEG (sRGB or Display P3) that
   shows in HDR in viewers that support gain maps and as the ordinary export
-  elsewhere. A photo that can't be written in HDR is reported as failed, never
-  quietly written without it. Apple's apps may not show some IPTC fields that
+  elsewhere. On macOS releases that write no ISO 21496-1 gain map (seen on
+  macOS 26), the file uses an older description of it, and apps outside Apple's
+  may show only the ordinary picture (untested). A photo that can't be written
+  in HDR is reported as failed, never quietly written without it. Apple's apps
+  may not show some IPTC fields that
   came from the original, such as place names and headline, though they are in
   the file
 - Publish to an Immich server (File ▸ Publish…, ⌥⌘E): selected photos go up
