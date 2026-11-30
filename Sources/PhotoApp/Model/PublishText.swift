@@ -675,7 +675,7 @@ enum PublishText {
         switch attempt.outcome {
         case .made(let address):
             switch address.reach {
-            case .anywhere:
+            case .anywhere, .unencrypted:
                 return String(localized: "A share link was made. Copy it from the results.", comment: "Activity: publish results")
             case .localNetwork:
                 return String(localized: "A share link was made. It works only on the network “\(address.host)” is on. Copy it from the results.",
@@ -755,8 +755,14 @@ enum PublishText {
             return String(localized: "This link works only on the network “\(address.host)” is on.", comment: "Publish results: share link")
         case .localNetworkUnencrypted:
             return String(localized: "This link works only on the network “\(address.host)” is on.", comment: "Publish results: share link")
-                + " " + String(localized: "It isn't encrypted: its address starts with http://.", comment: "Publish results: share link over http")
+                + " " + unencryptedLink
+        case .unencrypted:
+            return unencryptedLink
         }
+    }
+
+    static var unencryptedLink: String {
+        String(localized: "It isn't encrypted: its address starts with http://.", comment: "Publish results: share link over http")
     }
 
     static func createLinkTitle(_ offer: ShareLinkOffer) -> String {

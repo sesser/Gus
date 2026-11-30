@@ -10,7 +10,7 @@ RI-3 and design A3) and [design.md](design.md) (S1 to S15; owner rulings in §15
 below to a test, a scripted check or a check for a person; nothing is blocked.
 Next: code-reviewer (on opus: Hard, and the diff touches network code, a new
 write and a typed secret; `/security-review` applies) and the designer's
-review, then qa-tester. Open for others: **Design questions** (one, wording),
+review, then qa-tester. Open for others: **Design questions** (two, wording),
 **Requirements issues** (one, informational), the owner's approval of the
 **Proposed Network rule**, and the checks **For a person**.
 
@@ -290,6 +290,16 @@ apart from the new files.
   the caption **‹n› photos that didn't finish aren't in this link**, which is
   accurate (those were not uploaded) and can stay.
 
+- **DQ2. An `http://` external domain on a public host.** R11 and §6.5 cover
+  a local-network or http base; a saved address over http is always local
+  (the transport policy), but Immich's external domain can be
+  `http://photos.example.com`. The link then opens anywhere and isn't
+  encrypted. Built: the results show the existing sentence **It isn't
+  encrypted: its address starts with http://.** under the link, and Activity
+  the plain **A share link was made. Copy it from the results.** Options: (a)
+  keep that; (b) also an Activity line for it (a new string); (c) no message
+  (the link works). Recommendation: (a).
+
 ## Requirements issues
 
 - **RI-E1 (informational, no change needed).** R17 says the deprecated
@@ -309,10 +319,12 @@ apart from the new files.
 - A Stop during the link step leaves the run's ending as completed (every
   photo's steps were done): the Stop affects only the link, as design §5
   describes.
-- An http external domain is treated by R11's rule like any base: the
-  results say it works only on that network if it is local, and that it isn't
-  encrypted (design §11: "Host for R11 comes from the base address chosen by
-  R8").
+- R11's rule is applied to the base address chosen (design §11: "Host for
+  R11 comes from the base address chosen by R8"), so an external domain on a
+  local host gets the local-network line too. An `http://` external domain on
+  a public host (a saved address can't be one) gets only **It isn't
+  encrypted: its address starts with http://.** in the results and the plain
+  Activity line: see DQ2.
 
 ## Follow-ups proposed
 

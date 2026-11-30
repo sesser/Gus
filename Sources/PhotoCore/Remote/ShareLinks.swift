@@ -120,10 +120,13 @@ public struct ShareLinkAddress: Hashable, Sendable, CustomStringConvertible, Cus
         case anywhere
         /// A local-network host over https.
         case localNetwork
-        /// Plain http: a local-network host, and not encrypted.
+        /// Plain http to a local-network host: local, and not encrypted.
         case localNetworkUnencrypted
+        /// Plain http to a host that isn't local: an external domain set so
+        /// in Immich (a saved address can't be one, R5 of #271).
+        case unencrypted
 
-        public var isLocalOnly: Bool { self != .anywhere }
+        public var isLocalOnly: Bool { self == .localNetwork || self == .localNetworkUnencrypted }
     }
 
     private let address: String
@@ -161,7 +164,12 @@ public struct ShareLinkAddress: Hashable, Sendable, CustomStringConvertible, Cus
     private init(base: ServerAddress, key: String) {
         address = base.description + "/share/" + key
         host = base.hostForURL + (base.port.map { ":\($0)" } ?? "")
-        reach = base.scheme == .http ? .localNetworkUnencrypted : base.isLocalNetworkHost ? .localNetwork : .anywhere
+        reach = switch (base.scheme, base.isLocalNetworkHost) {
+        case (.http, true): .localNetworkUnencrypted
+        case (.http, false): .unencrypted
+        case (.https, true): .localNetwork
+        case (.https, false): .anywhere
+        }
     }
 
     /// The external domain's scheme, host and port, its path dropped as the

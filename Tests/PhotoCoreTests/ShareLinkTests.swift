@@ -119,6 +119,10 @@ struct ShareLinkRuleTests {
         let localDomain = try #require(ShareLinkAddress.make(key: Self.key, externalDomain: "http://10.0.0.2:2283",
                                                              saved: ServerAddress(normalized: "https://photos.example.com")!))
         #expect(localDomain.reach == .localNetworkUnencrypted && localDomain.host == "10.0.0.2:2283")
+        // Plain http to a public host: not local, still not encrypted.
+        let publicHTTP = try #require(ShareLinkAddress.make(key: Self.key, externalDomain: "http://photos.example.com",
+                                                            saved: Self.saved))
+        #expect(publicHTTP.reach == .unencrypted && !publicHTTP.reach.isLocalOnly)
         let ipv6 = try #require(ShareLinkAddress.make(key: Self.key, externalDomain: "https://[2001:db8::1]:8443", saved: Self.saved))
         #expect(ipv6.revealed == "https://[2001:db8::1]:8443/share/\(Self.key)" && ipv6.host == "[2001:db8::1]:8443")
         // A key that isn't base64url never reaches an address.
