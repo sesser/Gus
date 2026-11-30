@@ -109,10 +109,6 @@ struct ShareLinkResultsSection: View {
             ForEach(run.shownLinkAttempts) { attempt in
                 attemptRows(attempt)
             }
-            if run.linkAttempts.isEmpty {
-                // Not reached: a run with the option on records an attempt when it ends.
-                Caption(text: PublishText.makingLink)
-            }
             if publish.isMakingLink(run.id) {
                 // In Create Link…'s place while its create is on its way (R16-6).
                 HStack {

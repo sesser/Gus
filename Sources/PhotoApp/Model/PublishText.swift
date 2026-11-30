@@ -672,7 +672,7 @@ enum PublishText {
 
     /// The Activity row's line for the run's link (design §6.5); nil without one.
     static func activityLinkLine(_ run: PublishRun) -> String? {
-        guard run.shareLink != nil, let attempt = run.linkAttempts.first else { return nil }
+        guard let attempt = run.activityLinkAttempt else { return nil }
         switch attempt.outcome {
         case .made(let address):
             switch address.reach {

@@ -211,6 +211,14 @@ public enum ShareLinkOutcome: Hashable, Sendable {
     }
 
     public var isMade: Bool { address != nil }
+
+    /// No create was tried: stopped, or nothing to link (design R16-7).
+    public var neverTried: Bool {
+        switch self {
+        case .stopped, .nothingFinished, .nothingFiled: true
+        case .made, .notMade, .mayExist: false
+        }
+    }
 }
 
 /// A link the run made or tried to make (design §11): kept in memory with
@@ -296,11 +304,27 @@ extension PublishRun {
     }
 
     /// The attempts the results show (design §6.5): every link made and every
-    /// one that may exist, and the newest attempt whatever it came to.
+    /// one that may exist, and the newest attempt whatever it came to; but no
+    /// "never tried" sentence once it is stale (`hidesNeverTried`).
     public var shownLinkAttempts: [ShareLinkAttempt] {
-        linkAttempts.enumerated().filter { index, attempt in
-            attempt.outcome.isMade || attempt.outcome == .mayExist || index == linkAttempts.count - 1
+        let hides = hidesNeverTried
+        return linkAttempts.enumerated().filter { index, attempt in
+            if hides, attempt.outcome.neverTried { return false }
+            return attempt.outcome.isMade || attempt.outcome == .mayExist || index == linkAttempts.count - 1
         }.map(\.element)
+    }
+
+    /// Design R16-7: after a Retry Failed that leaves Create Link… offered,
+    /// "publishing was stopped", "no photo was published" and "no photo was
+    /// added to the album" no longer describe the run; Create Link… stands
+    /// alone. Before any retry, or with nothing to offer, they explain why.
+    public var hidesNeverTried: Bool { hasBeenRetried && createLinkOffer != nil }
+
+    /// The attempt the Activity message's link line describes (design §6.5):
+    /// the run's own, left out when it is a stale "never tried" (R16-7).
+    public var activityLinkAttempt: ShareLinkAttempt? {
+        guard shareLink != nil, let first = linkAttempts.first else { return nil }
+        return hidesNeverTried && first.outcome.neverTried ? nil : first
     }
 
     /// The run's own link could not be made, or may exist: its Activity row

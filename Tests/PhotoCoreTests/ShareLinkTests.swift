@@ -754,6 +754,90 @@ struct ShareLinkRunTests {
     }
 }
 
+/// Issue #297, design R16-7: what the results and Activity say about the link
+/// after a Retry Failed.
+@Suite("Share link after Retry Failed")
+struct ShareLinkRetryTextTests {
+    typealias Fixture = PublishJobTests.Fixture
+
+    static func shown(_ run: PublishRun) -> [ShareLinkOutcome] { run.shownLinkAttempts.map(\.outcome) }
+
+    @Test("Album run: no photo added to the album stays until a retry leaves Create Link…, then goes from the results and Activity (R16-4, R16-7)")
+    func album() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await ShareLinkRunTests.fixture(root)
+            let ids = try await ShareLinkRunTests.versions(f, ["a.jpg", "b.jpg"])
+            f.server.add(.answer(method: "POST", path: "/albums", status: 400, times: 4))
+            var run = await f.job(stacking: false).run(try await ShareLinkRunTests.linkRun(f, ids, album: .new(name: "Trip")))
+            // No retry: the sentence explains why there is no link.
+            #expect(!run.hasBeenRetried && Self.shown(run) == [.nothingFiled])
+            #expect(run.activityLinkAttempt?.outcome == .nothingFiled)
+            // A retry that files nothing leaves no Create Link…: the sentence stays.
+            run = await f.job(stacking: false).run(run, retrying: true)
+            #expect(run.hasBeenRetried && run.createLinkOffer == nil)
+            #expect(Self.shown(run) == [.nothingFiled] && run.activityLinkAttempt?.outcome == .nothingFiled)
+            // A retry that files them: Create Link… alone, and no link line in Activity.
+            f.server.clearFaults()
+            f.server.setPermissions(ShareLinkRunTests.linking)
+            run = await f.job(stacking: false).run(run, retrying: true)
+            #expect(run.items.allSatisfy { $0.album == .done } && run.createLinkOffer == .first)
+            #expect(Self.shown(run).isEmpty && run.activityLinkAttempt == nil)
+            #expect(run.linkAttempts.map(\.outcome) == [.nothingFiled], "the record itself is kept")
+        }
+    }
+
+    @Test("Individual run: publishing was stopped stays before a retry and goes after one that leaves Create Link… (RI-3, R16-7)")
+    func individual() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await ShareLinkRunTests.fixture(root, files: ["a.jpg", "b.jpg", "c.jpg"])
+            let ids = try await ShareLinkRunTests.versions(f, ["a.jpg", "b.jpg", "c.jpg"])
+            f.server.onUploadReceived { _ in f.server.add(.revokeKey) }
+            var run = await f.job(stacking: false, concurrency: 1).run(try await ShareLinkRunTests.linkRun(f, ids))
+            f.server.onUploadReceived(nil)
+            f.server.remove(.revokeKey)
+            #expect(run.ending == .stopped(.keyRejected) && run.createLinkOffer == .first)
+            #expect(Self.shown(run) == [.stopped] && run.activityLinkAttempt?.outcome == .stopped)
+            // A retry stopped before it started on a photo is not an ending: nothing changes.
+            var job = f.job(stacking: false)
+            let gate = AsyncStream<Void>.makeStream()
+            job.beforeFirstPhoto = { for await _ in gate.stream { break } }
+            let unretried = run
+            let task = Task { await job.retry(unretried) }
+            task.cancel()
+            gate.continuation.yield()
+            #expect(await task.value == nil)
+            #expect(!run.hasBeenRetried && Self.shown(run) == [.stopped])
+            // A retry that finishes the rest: Create Link… alone.
+            run = await f.job(stacking: false).run(run, retrying: true)
+            #expect(run.ending == .completed && run.hasBeenRetried && run.createLinkOffer == .first)
+            #expect(Self.shown(run).isEmpty && run.activityLinkAttempt == nil)
+        }
+    }
+
+    @Test("Not made with the server's reason, and may have been made, stay in the results and Activity after a retry (R16-7)")
+    func answeredAttemptsStay() async throws {
+        for lost in [false, true] {
+            try await RepositoryFiles.withTemporaryDirectory { root in
+                let f = try await ShareLinkRunTests.fixture(root)
+                let ids = try await ShareLinkRunTests.versions(f, ["a.jpg", "b.jpg"])
+                if lost {
+                    f.server.add(.loseAnswer(method: "POST", path: "/shared-links", times: 1))
+                } else {
+                    f.server.add(.answer(method: "POST", path: "/shared-links", status: 500, times: 1))
+                }
+                f.server.add(.answer(method: "POST", path: "/assets", status: 500, times: 1))
+                var run = await f.job(stacking: false, concurrency: 1).run(try await ShareLinkRunTests.linkRun(f, ids))
+                let attempt = try #require(run.linkAttempts.first)
+                #expect(run.offersRetry && (lost ? attempt.outcome == .mayExist : !attempt.outcome.neverTried))
+                run = await f.job(stacking: false).run(run, retrying: true)
+                #expect(run.hasBeenRetried && run.counts.failed == 0 && run.createLinkOffer == (lost ? .another : .first))
+                #expect(Self.shown(run) == [attempt.outcome], "lost \(lost)")
+                #expect(run.activityLinkAttempt == attempt, "lost \(lost)")
+            }
+        }
+    }
+}
+
 /// Issue #297: the results' Create Share Link page and the creates it sends
 /// (design §7, R16-3, R16-6), against `FakeImmichServer`.
 @Suite("Share link page")

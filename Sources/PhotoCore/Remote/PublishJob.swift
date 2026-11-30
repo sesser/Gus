@@ -185,6 +185,8 @@ public struct PublishJob: Sendable {
         if !retrying, let options = run.shareLink {
             run.linkAttempts.append(await shareLink(for: run, options: options, counter: counter))
         }
+        // R16-7: what the results and Activity say about the link follows it.
+        if retrying, !calledOff { run.hasBeenRetried = true }
         run.endedAt = Date()
         return (run, calledOff)
     }

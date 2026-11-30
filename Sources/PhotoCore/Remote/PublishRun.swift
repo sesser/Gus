@@ -219,6 +219,10 @@ public struct PublishRun: Sendable, Identifiable {
     /// The run's links and attempts, oldest first (design §11): in memory
     /// only, until quit (R9, Q4).
     public var linkAttempts: [ShareLinkAttempt] = []
+    /// A Retry Failed has ended on this run, having started on a photo
+    /// (design R16-7). A retry stopped before any photo, or stopped by its
+    /// server check, is not counted.
+    public var hasBeenRetried = false
 
     public init(service: RemoteServiceRecord, choices: PublishChoices, description: String?, items: [PublishItem],
                 skipped: Int = 0, videos: Int = 0, startedAt: Date = Date(), shareLink: ShareLinkOptions? = nil) {
