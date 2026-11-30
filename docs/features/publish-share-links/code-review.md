@@ -313,5 +313,5 @@ sentence of the user guide that is broader than the behavior.
 | C3 | Fixed | d474274 | `gap(of:)` counts `needsRetry` photos only (with F2); `gapLeavesOutAlreadyThere`, `gapCountsFailedBesideAlreadyThere` |
 | Q-D1 | Answered | e5d8cf8, d474274 | R16-4: `.nothingFiled`; `nothingFiled` test |
 | Q-D2 | Answered | e5d8cf8 | R16-5: Universal Clipboard stays allowed; M2 extended |
-| C4 | Open | 6ac6f8f | Nit: test line `ShareLinkTests.swift:809` cannot fail |
-| C5 | Open | 6ac6f8f | Nit: user guide sentence wider than the behavior after a check-stopped retry |
+| C4 | Fixed | b763dec | The called-off case now runs `PublishJob.run(_:retrying: true)`, which returns the run even when called off (`perform(…).run`), and line 819 asserts on that run. Without `!calledOff` at `PublishJob.swift:189` the returned run has `hasBeenRetried` true, `hidesNeverTried` is true (offer `.first`), `shown` is empty and the line fails: verified by reading the trace, not by editing Sources. Same gate-after-cancel ordering as before, so deterministic. `swift test --filter ShareLink`: 37 tests in 4 suites passed |
+| C5 | Fixed | b763dec | Guide now says "has published or filed photos and Create Link… is offered", which a check-stopped retry no longer contradicts. Left as is: a retry stopped by a fault after starting a photo, with nothing published, also hides (as R16-7 rules); too narrow a case for the guide |
