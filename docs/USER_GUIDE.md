@@ -1313,6 +1313,14 @@ press **Publish**. The sheet:
   **Show in**: **Timeline** or **Archive**, set when the photo is uploaded. With
   Archive and stacking both on, a stacked original leaves the timeline with its
   edit, and so does the rest of its stack; their own visibility isn't changed.
+- **Share Link**: **Create share link** (off every time the sheet opens) makes
+  a link to what the run publishes; see **Share links** below. With it on:
+  what the link opens (with an album, the whole album, photos from earlier runs
+  and from elsewhere included; without, only this run's photos), **Show
+  metadata** (off at first; it includes location), **Allow download** (only
+  with metadata shown, since Immich allows downloading only then),
+  **Expires** (**Never**, or 1 hour, 1 day, 7 days or 30 days from when the
+  link is made), and an optional **Password**, typed twice.
 - **Stack with original** (on at first): see below. **Edit Folder Map…** and
   **Check Originals**.
 - **Files**: the export presets and **Edit Settings…**, which shows Export's
@@ -1340,8 +1348,8 @@ The key needs **asset.upload** and **asset.read** to publish at all (a key with
 only these two can be saved from **File ▸ Publish…**; from the import window a
 server needs import's permissions). An album also needs **album.read** and
 **albumAsset.create**, and a new album **album.create**. Stacking needs
-**user.read** and **stack.create**. A missing permission is named under the
-option that needs it, and **Publish** stays dimmed until you add it in Immich
+**user.read** and **stack.create**. A share link needs **sharedLink.create**.
+A missing permission is named under the option that needs it, and **Publish** stays dimmed until you add it in Immich
 and choose **Check Again**, or turn the option off.
 
 **Stacking on the original.** For each photo the app looks for its original on
@@ -1432,6 +1440,32 @@ the server finds the file identical; otherwise the first upload stays loose
 beside the new one. The rendered files are temporary and are removed when the
 run ends; originals and sidecars are never written. The standalone importer
 and `photocli` can't publish.
+
+**Share links.** With **Create share link** on, the run ends by making one
+Immich share link, once its uploads and filing are done and if at least one
+photo finished. With an album it is a link to the album, so it shows every
+photo in that album, later additions included; without one, it is a link to
+the photos this run put on the server (photos you chose to skip are not in
+it). Anyone who has the link can open it, without an account. Links made
+earlier stay as they are: each run makes a new one, and the app never reads,
+changes or removes a link; to turn one off or delete it, use Immich. Visitors
+can't upload. The link's address uses the server's external domain when one is
+set in Immich, otherwise the address you saved; when that is a local-network
+or `http://` address, the results say the link works only on that network.
+Activity says whether a link was made, and **Copy Link** in the results (or
+**File ▸ Copy Share Link**, for the run that ended last) copies it; the
+results show only where it points, never the address itself. The app keeps
+the link until you quit, and never stores it or the password: write the
+password down, since it can't be shown again. No link is made when you stop
+the run or the server stops it; the results say so and offer **Create
+Link…**, which makes one for the photos that finished, with the same choices
+and the password typed again. If the server's answer to making the link is
+lost, the app doesn't try again (that could leave a second public link):
+check your links in Immich, and **Create Another Link…** if you still want
+one. After **Retry Failed**, an album link already shows the photos it filed;
+a link to photos doesn't change, and **Create Link for ‹n› More Photos…** makes
+another for them. Show metadata and Allow download are remembered for the
+server; the rest is chosen each time.
 
 **History**: in the loupe, the **History** panel at the bottom of the inspector
 (under the Info and Adjust tabs) lists the changes made to the open photo's
