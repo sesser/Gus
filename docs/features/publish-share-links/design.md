@@ -2,9 +2,8 @@
 
 Owner: apple-ui-designer. Date: 2026-11-30.
 Issue: #297. Status: complete against the PRD as approved 2026-11-30 (rulings Q1 to Q6).
-Q8 (where everything sits) is answered here. Three Requirements issues (§12) and four
-owner questions (§13) are open; each has a default this design is written to, so the
-engineer can start on the defaults and be corrected cheaply.
+Q8 (where everything sits) is answered here. The three Requirements issues (§12) and
+the four owner questions (§13) are ruled (§15, 2026-11-30); none is open.
 
 **Inputs.**
 
@@ -700,3 +699,20 @@ For a person (to be numbered in `review.md`):
 - M4: the real servers (AC17), a link opened without the key, in a browser signed out.
 - M5: the dimmed **Allow download** reads as dependent on **Show metadata** without
   the caption (by eye).
+
+## 15. Rulings (owner, 2026-11-30)
+
+All defaults were accepted. The sections named carry the full text.
+
+| # | Ruling | Where |
+|---|---|---|
+| OQ1 | Ask for the password twice: a **Confirm password** field, Publish dimmed until they match | §4.2 |
+| OQ2 | The **Share Link** section sits after **Album** | §2.1 |
+| OQ3 | Copy Link in the results sheet and **File ▸ Copy Share Link** only; no Activity-row button | §6.1 |
+| OQ4 | Expiry list: Never, 1 hour, 1 day, 7 days, 30 days | §2.4 |
+| RI-1 | R15 is promoted to Should, and R14's retry offer is folded into it: the one **Create Link…** command | §7 |
+| RI-2 | The "links made earlier stay as they are" note shows for any existing album | §2.2 |
+| RI-3 | No create after a fault stop; the results say publishing was stopped, and **Create Link…** is offered for the photos that finished | §5, §6.5, §7 |
+
+The product manager records RI-1 to RI-3 in the PRD. Assumptions A1 to A3 (§12) stand
+as written.
