@@ -1013,7 +1013,8 @@ one certificate; it is then the only one accepted for that server, and a
 different one fails as "certificate changed" with Review Certificate…, never a
 prompt in the middle of an import. There is no switch that turns checking off.
 As #271 shipped, only seven allowlisted requests were ever built (GET only,
-plus the one search POST; publishing added one GET and four writes, below),
+plus the one search POST; publishing added one GET and four writes, and share
+links (#297) a fifth write and the keyless `GET /server/config`, below),
 checked before a request exists; the key is sent only as
 `x-api-key` and only to the connection's host; redirects are never followed;
 no cookies, cache or credential storage; bodies and downloads are capped.
@@ -1212,8 +1213,11 @@ and `albumAsset.create`, a new one `album.create`; stacking `user.read` and
 `stack.create`; a missing one is named under its option), a local `http://`
 server's consent covers publishing and the sheet says Not encrypted, and Edit
 Server… warns when a new address would leave publish records or import links
-behind (#300). The allowlist gained `GET /assets/{id}` and the only four writes
-(upload, create album, add to album, create stack); nothing updates or deletes.
+behind (#300). The allowlist gained `GET /assets/{id}` and four writes
+(upload, create album, add to album, create stack); share links (#297, below)
+added the fifth and last, create a shared link, and one read sent without the
+key, `GET /server/config`. So `RemoteRequestAllowlist.writes` is exactly five,
+and nothing updates or deletes.
 Rendered files go in a per-launch folder under the system's temporary folder,
 held by a lock, and are removed when the run ends; originals and sidecars are
 never written. Import changed with it: every saved key is read with its
@@ -1347,10 +1351,77 @@ and P4 were not reported; no check was named as open
 by CI only, and no viewer has been tried with an XMP-only file; nothing checks
 macOS 15.
 
+Immich share links (`docs/features/publish-share-links/`, issue #297, branch
+`feature/publish-share-links`; PRD in the issue): the publish sheet has a Share
+Link section with **Create share link**, off every time the sheet opens and
+never remembered. With it on, the sheet says what the link exposes (an album
+link opens the whole album, earlier runs' photos and photos added some other
+way included; a link without an album only this run's photos), that anyone with
+the link can open it and that the app can't turn a link off or delete it; for an
+existing album, "Links made earlier for this album stay as they are. This makes
+a new one." Choices: **Show metadata** (off at first; it includes location),
+**Allow download** (available only with metadata shown, as Immich forces
+download off otherwise), **Expires** (Never, 1 hour, 1 day, 7 days or 30 days
+from when the link is made) and an optional password typed twice. Show metadata
+and Allow download are remembered per server in the existing
+`remotePublishSettings` JSON (no migration); the option, expiry and password
+never are. A key without `sharedLink.create` is named under the option and
+Publish stays dimmed. The run makes one link after every photo's steps, only if
+it completed (no Stop, no fault) and at least one photo finished: an album link
+when it files into an album, else a link to the run's photos on the server
+(uploads and files the server already had, not photos skipped as already
+published). The create body always sends `allowUpload` false and never a slug
+or description; the expiry and password go only when given. The address is
+`<base>/share/<key>`, the base being the server's external domain from
+`GET /server/config` (sent without the key), else the saved address (its path
+kept); a local-network or `http://` base gets "works only on that network" (and
+not encrypted for `http://`), an `http://` external domain "It isn't encrypted".
+The results' Share Link section shows where the link points, never the address,
+and **Copy Link** (also File ▸ Copy Share Link, for the run that ended last)
+copies it with the concealed pasteboard marker (`org.nspasteboard.ConcealedType`;
+Universal Clipboard is allowed, R16-5). The link's key and address and the
+password live only in memory until quit, and are never written to the catalog,
+preferences, the Keychain, logs, Activity or debug output (searched by QA); the
+answer's echo of the password is not read. A link is never read, changed or
+removed. When none is made the results say why: publishing stopped (a Stop or a
+fault), no photo published, or (an album run) no photo added to the album, or
+the server's refusal with its reason; then **Create Link…** opens a page that
+makes the same kind of link with the sheet's choices and the password typed
+again, only for runs that had the option on, for photos not yet in a link made
+this session (also the retried photos of a link-to-photos run, **Create Link
+for ‹n› More Photos…**). A lost answer, or a 429 or 502 to 504, is "may have
+been made": the create is sent once and never again by itself, and the results
+offer **Create Another Link…** and say to check Immich. While a link is being
+made the page's Cancel reads Close, closing doesn't stop the request, the
+results show **Making the share link…** and Retry Failed waits. After a Retry
+Failed that publishes or files photos and leaves Create Link… offered, the
+"stopped", "no photo published" and "not added to the album" lines go from the
+results and Activity (R16-7). Code: PhotoCore `Remote/ShareLinks.swift`
+(`ShareLinkBody`, `ShareLinkAddress`, `ShareLinkPassword`, `ShareLinkMaker`,
+`ShareLinkForm`, `ShareLinkCreations`), `ImmichEndpoint` (`serverConfig`,
+`createSharedLink`), `PublishJob`, `PublishRun`; PhotoApp
+`Views/ShareLinkViews.swift`, `PublishModel`, `PublishText`; tests in
+`ShareLinkTests.swift`. Debug script: `publish link …`, `publish results
+link|copy`, `publish menucopy`, `publish linkpage …`, `import server fake fault
+domain|holdlink`, `import server fake links`. No migration, no
+`PreviewCacheKey.currentPipelineVersion` bump (13), no golden moved, no new
+package. Known and left: `GET /server/config` is deprecated since Immich 3.2.0
+and its declared replacement (`GET /public/config`) has no external domain on
+3.2.0 or 3.4.2, so if Immich removes it links fall back to the saved address
+(owner: no follow-up filed); the Immich behavior was read from its source at
+both tags, and the live check on throwaway 3.2.0 and 3.4.2 servers (AC17) was
+listed for the owner but not reported; the job holds the password until the run
+ends, a moment after the create; a Stop during the link step leaves the run
+completed, affecting only the link. Shipped; the owner signed off 2026-11-30 at
+8dd9bbe, no check named as left open (P1 to P11 were not recorded one by one,
+`docs/features/publish-share-links/qa.md`). VoiceOver and macOS 26 are covered
+by CI only; nothing checks macOS 15.
+
 ## Not yet
 
 Not yet: publishing to Apple Photos (#299) or to servers other than Immich,
-Immich share links (#297), Published to and Changed since published filters
+reading, listing, changing or removing share links, a custom link name,
+description or visitor uploads, keeping a share link after quitting, Published to and Changed since published filters
 (#298), named publish destinations, several servers or destinations in one run,
 replacing or syncing what was published (no update or delete is sent), keeping
 import links and publish records when a server's address changes (#300),
