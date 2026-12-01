@@ -157,3 +157,10 @@ Not scriptable here and not asked of a person: nothing else. Everything that nee
 ## Follow-up
 
 (Reruns after fixes, and the owner's sign-off, are recorded here.)
+
+### Owner's sign-off
+
+- **Signed off:** 2026-11-30, by the owner (relayed by the main session, step 5 of `docs/WORKFLOW.md`).
+- **Commit signed off:** 8dd9bbe on `feature/publish-share-links` (the QA commit). The code under test is unchanged since b763dec.
+- **Checks left open:** the owner named no checks left open. The owner did not say which of P1 to P11 they ran, so this file does not record any of them as checked or passed; they stay listed under "For a person" as written.
+- **Still waiting for Ship:** AC18. The roadmap and `docs/SCOPE.md` still say four writes; the product manager changes both to five at Ship (step 6). AC18 stays Open until then.
