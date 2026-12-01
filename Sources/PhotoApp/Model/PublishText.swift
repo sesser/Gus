@@ -351,6 +351,8 @@ enum PublishText {
             String(localized: "Rendering \(progress.current) of \(progress.total)", comment: "Activity: publishing")
         case .uploading:
             String(localized: "Uploading \(progress.current) of \(progress.total)", comment: "Activity: publishing")
+        case .linking:
+            makingLink
         case .waiting:
             ServerText.waiting(name)
         case .ending where progress.awaitsAnswer:
@@ -386,8 +388,13 @@ enum PublishText {
         }
     }
 
-    /// The Activity row's lines, in design §10.1's order, only those not zero.
+    /// The Activity row's lines, in design §10.1's order, only those not
+    /// zero, then the share link's (issue #297, design §6.5).
     static func activityLines(_ run: PublishRun) -> [String] {
+        countLines(run) + [activityLinkLine(run)].compactMap { $0 }
+    }
+
+    private static func countLines(_ run: PublishRun) -> [String] {
         let counts = run.counts
         var lines: [String] = []
         if let stop = run.ending?.stop {
@@ -549,6 +556,7 @@ enum PublishText {
         case .running: String(localized: "A publish is already running.", comment: "Publish results: Retry Failed is off")
         case .serverRemoved: String(localized: "This server was removed.", comment: "Publish results: Retry Failed is off")
         case .addressChanged: String(localized: "This server's address has changed since this run.", comment: "Publish results: Retry Failed is off")
+        case .makingLink: String(localized: "A share link is being made.", comment: "Publish results: Retry Failed is off (issue #297, R16-6)")
         }
     }
 
@@ -564,6 +572,250 @@ enum PublishText {
     }
 
     static var retryFailed: String { String(localized: "Retry Failed", comment: "Publish results button") }
+
+    // MARK: Share links (issue #297, design §2 to §9)
+
+    static var shareLinkSection: String { String(localized: "Share Link", comment: "Publish sheet and results: section title") }
+    static var createShareLink: String { String(localized: "Create share link", comment: "Publish sheet: checkbox") }
+
+    static var shareLinkOffCaption: String {
+        String(localized: "Makes a link to what this run publishes. Anyone who has it can open it.",
+               comment: "Publish sheet: caption under Create share link while it is off")
+    }
+
+    /// What the link opens (R7, design §2.2), by the album chosen.
+    static func exposure(_ exposure: ShareLinkExposure) -> String {
+        switch exposure {
+        case .existingAlbum(let name):
+            String(localized: "The link opens the album “\(name)”: every photo in it, including photos from earlier runs and photos added some other way.",
+                   comment: "Publish sheet: share link exposure, an existing album")
+        case .newAlbum(let name) where !name.isEmpty:
+            String(localized: "The link opens the new album “\(name)”: every photo in it.",
+                   comment: "Publish sheet: share link exposure, a new album")
+        case .newAlbum:
+            String(localized: "The link opens the new album: every photo in it.",
+                   comment: "Publish sheet: share link exposure, a new album not yet named")
+        case .runPhotos:
+            String(localized: "The link opens only this run's photos: the ones it uploads and any the server already had. Photos skipped as already published aren't in it.",
+                   comment: "Publish sheet: share link exposure, no album")
+        }
+    }
+
+    static var earlierLinksNote: String {
+        String(localized: "Links made earlier for this album stay as they are. This makes a new one.",
+               comment: "Publish sheet: share link, an existing album (R10)")
+    }
+
+    static var linkWarning: String {
+        String(localized: "Anyone who has the link can open it. This app can't turn a link off or delete it; do that in Immich.",
+               comment: "Publish sheet: share link warning")
+    }
+
+    static func shareLinkNeeds(_ names: [String]) -> String {
+        String(localized: "A share link needs \(list(names)) on this key. Add it, or turn off Create share link.",
+               comment: "Publish sheet: Share Link issue; the argument is the permission")
+    }
+
+    static var showMetadata: String { String(localized: "Show metadata", comment: "Publish sheet: share link checkbox") }
+
+    static var showMetadataCaption: String {
+        String(localized: "Visitors see each photo's details, including its location when it has one.",
+               comment: "Publish sheet: caption under Show metadata")
+    }
+
+    static var allowDownload: String { String(localized: "Allow download", comment: "Publish sheet: share link checkbox") }
+
+    static var downloadNeedsMetadata: String {
+        String(localized: "Immich allows downloading only when metadata is shown.",
+               comment: "Publish sheet: caption under the dimmed Allow download")
+    }
+
+    static var expires: String { String(localized: "Expires", comment: "Publish sheet: share link expiry pop-up") }
+
+    static func expiry(_ expiry: ShareLinkExpiry) -> String {
+        switch expiry {
+        case .never: String(localized: "Never", comment: "Publish sheet: share link expiry")
+        case .oneHour: String(localized: "In 1 hour", comment: "Publish sheet: share link expiry")
+        case .oneDay: String(localized: "In 1 day", comment: "Publish sheet: share link expiry")
+        case .sevenDays: String(localized: "In 7 days", comment: "Publish sheet: share link expiry")
+        case .thirtyDays: String(localized: "In 30 days", comment: "Publish sheet: share link expiry")
+        }
+    }
+
+    static var expiryCaption: String {
+        String(localized: "Counted from when the link is made.", comment: "Publish sheet: caption under Expires")
+    }
+
+    static var password: String { String(localized: "Password", comment: "Publish sheet: share link password field") }
+    static var passwordPrompt: String { String(localized: "Optional", comment: "Publish sheet: share link password prompt") }
+
+    static var passwordCaption: String {
+        String(localized: "Visitors must enter it to open the link. It isn't saved, and the app can't show it again, so note it down.",
+               comment: "Publish sheet: caption under the share link password")
+    }
+
+    static var confirmPassword: String { String(localized: "Confirm password", comment: "Publish sheet: share link password confirmation") }
+    static var confirmPrompt: String { String(localized: "Type it again", comment: "Publish sheet: share link confirmation prompt") }
+    static var passwordsDontMatch: String { String(localized: "The passwords don't match.", comment: "Publish sheet: share link password issue") }
+    static var confirmHint: String { String(localized: "Confirm the share link password.", comment: "Publish sheet: Publish's hint") }
+
+    /// Publish's hint for the password (design §4.2), if it blocks.
+    static func passwordHint(_ issue: ShareLinkForm.PasswordIssue?) -> String? {
+        switch issue {
+        case .unconfirmed: confirmHint
+        case .mismatch: passwordsDontMatch
+        case nil: nil
+        }
+    }
+
+    static var makingLink: String { String(localized: "Making the share link…", comment: "Activity and results: a share link is being made") }
+
+    /// The Activity row's line for the run's link (design §6.5); nil without one.
+    static func activityLinkLine(_ run: PublishRun) -> String? {
+        guard let attempt = run.activityLinkAttempt else { return nil }
+        switch attempt.outcome {
+        case .made(let address):
+            switch address.reach {
+            case .anywhere, .unencrypted:
+                return String(localized: "A share link was made. Copy it from the results.", comment: "Activity: publish results")
+            case .localNetwork:
+                return String(localized: "A share link was made. It works only on the network “\(address.host)” is on. Copy it from the results.",
+                              comment: "Activity: publish results; the server's host")
+            case .localNetworkUnencrypted:
+                return String(localized: "A share link was made. It works only on the network “\(address.host)” is on, and it isn't encrypted. Copy it from the results.",
+                              comment: "Activity: publish results; the server's host")
+            }
+        case .notMade: return linkNotMade
+        case .mayExist:
+            return String(localized: "A share link may have been made. Check your links in Immich.", comment: "Activity: publish results")
+        case .stopped: return linkNotMadeStopped
+        case .nothingFinished: return linkNotMadeNothing
+        case .nothingFiled: return linkNotMadeNotFiled
+        }
+    }
+
+    /// The words for an attempt that made no link, in the results and on the
+    /// Create Share Link page (design §6.5); nil for a made link.
+    static func linkNotMadeText(_ outcome: ShareLinkOutcome) -> String? {
+        switch outcome {
+        case .made: nil
+        case .notMade(let cause, let permission): linkNotMade + " " + linkReason(cause, missingPermission: permission)
+        case .mayExist: linkMayExist
+        case .stopped: linkNotMadeStopped
+        case .nothingFinished: linkNotMadeNothing
+        case .nothingFiled: linkNotMadeNotFiled
+        }
+    }
+
+    /// The Create Share Link page's failure, in place (design §7, R16-3).
+    static func linkPageFailure(_ failure: ShareLinkCreations.Page.Failure) -> String {
+        switch failure {
+        case .notSent(let words): words
+        case .attempt(let outcome): linkNotMadeText(outcome) ?? ""
+        }
+    }
+
+    static var linkNotMade: String { String(localized: "No share link was made.", comment: "Activity and results: share link") }
+
+    static var linkNotMadeStopped: String {
+        String(localized: "No share link was made: publishing was stopped.", comment: "Activity and results: share link")
+    }
+
+    static var linkNotMadeNothing: String {
+        String(localized: "No share link was made: no photo was published.", comment: "Activity and results: share link")
+    }
+
+    /// An album run whose photos are on the server, none in the album (R16-4).
+    static var linkNotMadeNotFiled: String {
+        String(localized: "No share link was made: no photo was added to the album.", comment: "Activity and results: share link")
+    }
+
+    static var linkMayExist: String {
+        String(localized: "A share link may have been made, but the app didn't get the server's answer. Check your links in Immich before making another.",
+               comment: "Publish results: share link answer lost")
+    }
+
+    /// Why the create got no link (design §6.5): the permission a 403 named,
+    /// else the server's status and words, else the cause.
+    static func linkReason(_ cause: PublishCause, missingPermission: String?) -> String {
+        if let missingPermission {
+            return String(localized: "The API key is missing \(missingPermission).", comment: "Publish results: share link refused for a permission")
+        }
+        return Self.cause(cause)
+    }
+
+    static func linkTo(_ host: String) -> String { String(localized: "Link to \(host)", comment: "Publish results: share link row; the host") }
+    static var copyLink: String { String(localized: "Copy Link", comment: "Publish results button") }
+    static var copied: String { String(localized: "Copied", comment: "Publish results: Copy Link after a copy") }
+    static var copyLinkHint: String { String(localized: "Copies the share link to the pasteboard.", comment: "Publish results: Copy Link hint") }
+    static var linkCopied: String { String(localized: "Link copied", comment: "Announcement after Copy Link") }
+
+    static func linkOpens(_ kind: ShareLinkKind) -> String {
+        switch kind {
+        case .album(let name): String(localized: "Opens the album “\(name)”.", comment: "Publish results: what a share link opens")
+        case .photos(let count): String(localized: "Opens \(count) photos.", comment: "Publish results: what a share link opens")
+        }
+    }
+
+    static func linkGap(_ gap: ShareLinkGap) -> String {
+        switch gap {
+        case .notInAlbum(let count):
+            String(localized: "\(count) photos that didn't finish aren't in the album, so they aren't in the link. Retry Failed adds them to it.",
+                   comment: "Publish results: under an album share link")
+        case .albumShowsRetried:
+            String(localized: "The album link already shows the photos Retry Failed finished.",
+                   comment: "Publish results: under an album share link after Retry Failed")
+        case .notInThisLink(let count):
+            String(localized: "\(count) photos that didn't finish aren't in this link. Retry Failed doesn't change it.",
+                   comment: "Publish results: under a share link to photos")
+        }
+    }
+
+    static var linkKeptUntilQuit: String {
+        String(localized: "The app keeps this link until you quit. After that, find it in Immich.",
+               comment: "Publish results: under a share link")
+    }
+
+    static func linkLocalOnly(_ address: ShareLinkAddress) -> String? {
+        switch address.reach {
+        case .anywhere: return nil
+        case .localNetwork:
+            return String(localized: "This link works only on the network “\(address.host)” is on.", comment: "Publish results: share link")
+        case .localNetworkUnencrypted:
+            return String(localized: "This link works only on the network “\(address.host)” is on.", comment: "Publish results: share link")
+                + " " + unencryptedLink
+        case .unencrypted:
+            return unencryptedLink
+        }
+    }
+
+    static var unencryptedLink: String {
+        String(localized: "It isn't encrypted: its address starts with http://.", comment: "Publish results: share link over http")
+    }
+
+    static func createLinkTitle(_ offer: ShareLinkOffer) -> String {
+        switch offer {
+        case .first: String(localized: "Create Link…", comment: "Publish results button")
+        case .another: String(localized: "Create Another Link…", comment: "Publish results button")
+        case .more(let count): String(localized: "Create Link for \(count) More Photos…", comment: "Publish results button")
+        }
+    }
+
+    static var createLinkPageTitle: String { String(localized: "Create Share Link", comment: "Publish results: page title") }
+    static var createLinkButton: String { String(localized: "Create Link", comment: "Publish results: Create Share Link page button") }
+    /// The page's dismissing button while a create is on its way (R16-6).
+    static var closeButton: String { String(localized: "Close", comment: "Create Share Link page: dismisses the page while a link is made") }
+
+    /// The Create Share Link page's first line (design §7).
+    static func createLinkCovers(_ kind: ShareLinkKind) -> String {
+        switch kind {
+        case .album(let name): String(localized: "This link opens the album “\(name)”.", comment: "Create Share Link page")
+        case .photos(let count):
+            String(localized: "This link opens the \(count) photos of this run that are on the server.", comment: "Create Share Link page")
+        }
+    }
+
+    static var copyShareLinkMenu: String { String(localized: "Copy Share Link", comment: "File menu: copies the last publish run's share link") }
 
     /// Under the publish sheet's Server pop-up when its server was removed
     /// in the import window (review D-13); the results sheet's words.

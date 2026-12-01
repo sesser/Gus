@@ -5,9 +5,11 @@ import Foundation
 /// verification", and docs/features/publishing-engine/status.md, "Immich
 /// verification"). Importing only reads: its one POST is the metadata search,
 /// which changes nothing on the server. Publishing (issue #28, R9) adds four
-/// writes and no other: upload an asset, create an album, add assets to an
-/// album, create a stack. Nothing updates or deletes anything; adding another
-/// write needs the owner's approval.
+/// writes: upload an asset, create an album, add assets to an album, create a
+/// stack; share links (issue #297, R16, R17) add a fifth, create a shared link,
+/// and one read, the public server configuration sent without the key.
+/// Nothing updates or deletes anything; adding another write needs the
+/// owner's approval.
 public enum ImmichEndpoint: Hashable, Sendable {
     /// `GET /server/version`, no key: is this Immich, and is it new enough.
     case serverVersion
@@ -41,19 +43,28 @@ public enum ImmichEndpoint: Hashable, Sendable {
     /// `POST /stacks` (`stack.create`), the JSON body. Immich replaces the
     /// stacks whose primary is named (status.md, item 10).
     case createStack(Data)
+    /// `GET /server/config`, no key: the server's external domain, for a
+    /// share link's address (issue #297, R8, R17). Deprecated since Immich
+    /// 3.2.0, but its replacement (`/public/config`) has no external domain
+    /// (docs/features/publish-share-links/status.md, Q7).
+    case serverConfig
+    /// `POST /shared-links` (`sharedLink.create`), the JSON body
+    /// (`ShareLinkBody`): the fifth write (issue #297, R16). Ids go in the
+    /// body, never the path.
+    case createSharedLink(Data)
 
     public var method: String {
         switch self {
-        case .search, .upload, .createAlbum, .createStack: "POST"
+        case .search, .upload, .createAlbum, .createStack, .createSharedLink: "POST"
         case .addToAlbum: "PUT"
         default: "GET"
         }
     }
 
-    /// One of publishing's four writes (R9).
+    /// One of publishing's five writes (R9; issue #297, R16).
     public var writes: Bool {
         switch self {
-        case .upload, .createAlbum, .addToAlbum, .createStack: true
+        case .upload, .createAlbum, .addToAlbum, .createStack, .createSharedLink: true
         default: false
         }
     }
@@ -74,6 +85,8 @@ public enum ImmichEndpoint: Hashable, Sendable {
         case .createAlbum: "/albums"
         case .addToAlbum(let id, _): "/albums/\(id)/assets"
         case .createStack: "/stacks"
+        case .serverConfig: "/server/config"
+        case .createSharedLink: "/shared-links"
         }
     }
 
@@ -102,15 +115,21 @@ public enum ImmichEndpoint: Hashable, Sendable {
         case .ownAlbumsHolding: 16 << 20
         case .upload: 64 << 10
         case .createAlbum, .addToAlbum, .createStack: 16 << 20
+        // Read before anything else of the server is trusted, like the version.
+        case .serverConfig: 64 << 10
+        // The answer lists the link's album or photos (issue #297, R16).
+        case .createSharedLink: 16 << 20
         }
     }
 
-    /// `/server/version` is public; everything else needs the key.
-    public var sendsKey: Bool { self != .serverVersion }
+    /// `/server/version` and `/server/config` are public and sent without
+    /// the key (issue #297, R17); everything else needs it.
+    public var sendsKey: Bool { self != .serverVersion && self != .serverConfig }
 
     public var body: Data? {
         switch self {
-        case .search(let body), .createAlbum(let body), .addToAlbum(_, let body), .createStack(let body): body
+        case .search(let body), .createAlbum(let body), .addToAlbum(_, let body), .createStack(let body),
+             .createSharedLink(let body): body
         default: nil
         }
     }
@@ -118,7 +137,7 @@ public enum ImmichEndpoint: Hashable, Sendable {
     /// The permission a 403 on this request means is missing.
     public var permission: String? {
         switch self {
-        case .serverVersion, .apiKeyMe: nil
+        case .serverVersion, .apiKeyMe, .serverConfig: nil
         case .userMe: "user.read"
         case .ownAlbums: "album.read"
         case .search: "asset.read"
@@ -130,6 +149,7 @@ public enum ImmichEndpoint: Hashable, Sendable {
         case .createAlbum: "album.create"
         case .addToAlbum: "albumAsset.create"
         case .createStack: "stack.create"
+        case .createSharedLink: "sharedLink.create"
         }
     }
 }
@@ -137,8 +157,9 @@ public enum ImmichEndpoint: Hashable, Sendable {
 /// The only method and path pairs a connection sends (issue #271 R7, AC5;
 /// issue #28 R9, AC6). The HTTP layer checks every request against it before
 /// anything is sent, so a request built any other way fails with
-/// `RemoteError.notAllowed`. The reads, then publishing's four writes; no
-/// request that updates or deletes anything is on it.
+/// `RemoteError.notAllowed`. The reads, then publishing's five writes; no
+/// request that updates or deletes anything is on it, and no request that
+/// reads, changes or removes a shared link (issue #297, R10, R16).
 public enum RemoteRequestAllowlist {
     static let entries: [(method: String, pattern: String)] = [
         ("GET", #"^/server/version$"#),
@@ -149,15 +170,19 @@ public enum RemoteRequestAllowlist {
         ("GET", #"^/assets/[0-9A-Za-z-]{1,64}/thumbnail$"#),
         ("GET", #"^/assets/[0-9A-Za-z-]{1,64}/original$"#),
         ("GET", #"^/assets/[0-9A-Za-z-]{1,64}$"#),
-        // Publishing's writes (R9): upload, create album, add to album, create stack.
+        // The public configuration, without the key (issue #297, R17).
+        ("GET", #"^/server/config$"#),
+        // Publishing's writes (R9): upload, create album, add to album, create
+        // stack; and create a shared link (issue #297, R16).
         ("POST", #"^/assets$"#),
         ("POST", #"^/albums$"#),
         ("PUT", #"^/albums/[0-9A-Za-z-]{1,64}/assets$"#),
         ("POST", #"^/stacks$"#),
+        ("POST", #"^/shared-links$"#),
     ]
 
-    /// The writes on the list, as (method, path pattern): exactly the four
-    /// publishing may send (AC6).
+    /// The writes on the list, as (method, path pattern): exactly the five
+    /// publishing may send (AC6; issue #297, AC16).
     public static var writes: [(method: String, pattern: String)] {
         entries.filter { $0.method != "GET" && $0.pattern != #"^/search/metadata$"# }
     }

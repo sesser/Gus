@@ -408,12 +408,24 @@ compatible and never put `#` comment lines inside pasted command snippets.
   connection's uuid), never in the catalog, preferences, logs, Activity or
   debug output. Only the allowlisted requests are ever built
   (`RemoteRequestAllowlist`, matched against the whole path), checked before
-  a request exists: GET, the one search POST, and, for publishing only, four
+  a request exists: GET, the one search POST, and, for publishing only, five
   writes (`RemoteRequestAllowlist.writes`: upload an asset, create an album,
-  add assets to an album, create a stack). An id a server gave goes into a
-  path only if it is 1 to 64 ASCII letters, digits and hyphens
+  add assets to an album, create a stack, create a shared link), and one more
+  read, the server's public configuration (`GET /server/config`, sent without
+  the key, only for a share link's address; deprecated since Immich 3.2.0 and
+  kept because its replacement has no external domain). An id a server gave
+  goes into a path only if it is 1 to 64 ASCII letters, digits and hyphens
   (`RemoteAsset.isServerID`). No request updates or deletes anything on the
-  server; adding another write needs the owner's approval. Creating a stack
+  server; adding another write needs the owner's approval. A shared link is
+  never read, changed or removed: there is no `GET`, `PATCH` or `DELETE` on
+  `/shared-links`. A share link is made only when the person turns it on for
+  a run, or with Create Link… in the results, and its create is sent once: a
+  lost answer is never sent again (`ShareLinkMaker`). The link's key and
+  address, and the password typed for it, live only in memory
+  (`ShareLinkAddress` and `ShareLinkPassword` print without them) and are
+  never written to the catalog, preferences, the Keychain, logs, Activity or
+  debug output; the password goes only in the create body, and the answer's
+  copy of it is not read. Creating a stack
   makes the server replace the stack it joins, so it names the original's
   current primary and runs one at a time per original (`StackSequencer`); an
   album create is never sent again before the album it may have made is

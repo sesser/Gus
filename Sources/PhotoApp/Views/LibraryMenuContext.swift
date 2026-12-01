@@ -167,6 +167,9 @@ struct LibraryMenuState: Equatable {
     var canPublish: Bool
     /// File ▸ Publish Results…: a run has ended since launch.
     var hasPublishResults: Bool
+    /// File ▸ Copy Share Link: the run Publish Results… opens has a link
+    /// (issue #297, design §6.1).
+    var hasShareLink: Bool
     /// A stopped publish waits for answers (File ▸ Stop Publishing dimmed).
     var publishIsEnding: Bool
 
@@ -307,6 +310,7 @@ struct LibraryMenuState: Equatable {
                                              isExporting: model.publish.isPublishing)
             && !model.otherModalIsUp
         hasPublishResults = !model.publish.endedRuns.isEmpty
+        hasShareLink = model.publish.newestShareLink != nil
         publishIsEnding = model.publish.isEnding
     }
 

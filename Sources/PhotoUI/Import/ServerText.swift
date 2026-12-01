@@ -90,11 +90,14 @@ public enum ServerText {
                                 comment: "Server sheet key caption: publishing's permissions")
         let create = String(localized: "Create the key in Immich, in your account settings.",
                             comment: "Server sheet key caption: first sentence")
+        // Share links (issue #297, design §3): the permission is an argument.
+        let shareLink = String(localized: "A share link also needs \("sharedLink.create").",
+                               comment: "Server sheet key caption: the share link's permission; the argument is its name")
         switch purpose {
         case .importing:
-            return [create + " " + importing, publishing]
+            return [create + " " + importing, publishing + " " + shareLink]
         case .publishing:
-            return [create + " " + publishing,
+            return [create + " " + publishing + " " + shareLink,
                     String(localized: "Importing from this server needs asset.read, asset.view, asset.download, album.read and user.read.",
                            comment: "Server sheet from Publish: import's permissions, second line")]
         }

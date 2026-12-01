@@ -213,11 +213,22 @@ public struct PublishRun: Sendable, Identifiable {
     /// The latest ending, a retry's included (R23).
     public var ending: PublishEnding?
     public var endedAt: Date?
+    /// Create share link was on for this run, with what the link shows
+    /// (issue #297, R1). Nil: no link, no request, and no Create Link… (A3).
+    public var shareLink: ShareLinkOptions?
+    /// The run's links and attempts, oldest first (design §11): in memory
+    /// only, until quit (R9, Q4).
+    public var linkAttempts: [ShareLinkAttempt] = []
+    /// A Retry Failed has ended on this run, having started on a photo
+    /// (design R16-7). A retry stopped before any photo, or stopped by its
+    /// server check, is not counted.
+    public var hasBeenRetried = false
 
     public init(service: RemoteServiceRecord, choices: PublishChoices, description: String?, items: [PublishItem],
-                skipped: Int = 0, videos: Int = 0, startedAt: Date = Date()) {
+                skipped: Int = 0, videos: Int = 0, startedAt: Date = Date(), shareLink: ShareLinkOptions? = nil) {
         self.service = service
         self.choices = choices
+        self.shareLink = shareLink
         let typed = description?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.description = typed?.isEmpty == false ? typed : nil
         self.items = items
@@ -339,6 +350,9 @@ public struct PublishProgress: Hashable, Sendable {
         case checking
         case rendering
         case uploading
+        /// The run's share link is being made, after every photo's steps
+        /// (issue #297, design §5).
+        case linking
         /// A request is being tried again.
         case waiting
         /// Stopping: once set, it stays until the run has ended (review F2).

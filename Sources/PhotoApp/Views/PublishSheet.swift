@@ -77,6 +77,14 @@ private struct PublishMainPage: View {
         }
     }
 
+    /// Publish's hint: what dims it in the Share Link section, else the start issue.
+    private var publishHint: String {
+        if publish.shareLink.isOn, !publish.missing.shareLink.isEmpty {
+            return PublishText.shareLinkNeeds(publish.missing.shareLink)
+        }
+        return PublishText.passwordHint(publish.shareLink.passwordIssue) ?? publish.startIssue ?? ""
+    }
+
     private var buttons: some View {
         HStack(spacing: 12) {
             if publish.isConfirming {
@@ -93,7 +101,7 @@ private struct PublishMainPage: View {
             }
             .keyboardShortcut(.defaultAction)
             .disabled(!publish.canPublish)
-            .accessibilityHint(Text(publish.startIssue ?? ""))
+            .accessibilityHint(Text(publishHint))
         }
     }
 }
@@ -170,18 +178,28 @@ struct AnnouncedIssue: View {
 
 private struct PublishForm: View {
     let model: LibraryModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var publish: PublishModel { model.publish }
 
     var body: some View {
         @Bindable var publish = publish
-        Form {
-            serverSection
-            albumSection
-            stackingSection
-            filesSection
+        ScrollViewReader { proxy in
+            Form {
+                serverSection
+                albumSection
+                // Who can see it, after how it is filed (issue #297, design §2.1).
+                ShareLinkSection(publish: publish)
+                stackingSection
+                filesSection
+            }
+            .formStyle(.grouped)
+            // The new rows are scrolled into view as the option turns on (design §2.1).
+            .onChange(of: publish.shareLink.isOn) { _, isOn in
+                guard isOn else { return }
+                withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(ShareLinkSection.anchor, anchor: .top) }
+            }
         }
-        .formStyle(.grouped)
     }
 
     // MARK: Server (design §3.3)

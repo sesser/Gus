@@ -20,7 +20,9 @@ public enum PublishAlbumChoice: Codable, Hashable, Sendable {
 }
 
 /// What a server remembers of the last run started to it (R7): saved when a
-/// run starts, never on Cancel. The description is never remembered.
+/// run starts, never on Cancel. The description is never remembered, and of
+/// a share link only Show metadata and Allow download are (issue #297, S8):
+/// never the option itself, the expiry or the password.
 public struct PublishChoices: Codable, Hashable, Sendable {
     public var settings: ExportSettings
     /// The export preset the settings were taken from, if any.
@@ -28,14 +30,22 @@ public struct PublishChoices: Codable, Hashable, Sendable {
     public var album: PublishAlbumChoice
     public var visibility: PublishVisibility
     public var stacking: Bool
+    /// A share link's Show metadata, from the last run that made one (issue
+    /// #297, R5): off for a server never so published (AC22).
+    public var linkShowsMetadata: Bool
+    /// A share link's Allow download; never on while metadata is off (R5).
+    public var linkAllowsDownload: Bool
 
     public init(settings: ExportSettings, presetID: Int64? = nil, album: PublishAlbumChoice = .none,
-                visibility: PublishVisibility = .timeline, stacking: Bool = true) {
+                visibility: PublishVisibility = .timeline, stacking: Bool = true, linkShowsMetadata: Bool = false,
+                linkAllowsDownload: Bool = false) {
         self.settings = settings
         self.presetID = presetID
         self.album = album
         self.visibility = visibility
         self.stacking = stacking
+        self.linkShowsMetadata = linkShowsMetadata
+        self.linkAllowsDownload = linkShowsMetadata && linkAllowsDownload
     }
 
     /// A server never published to (design §3.7): Export's current settings
@@ -49,7 +59,7 @@ public struct PublishChoices: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case settings, presetID, album, visibility, stacking
+        case settings, presetID, album, visibility, stacking, linkShowsMetadata, linkAllowsDownload
     }
 
     public init(from decoder: any Decoder) throws {
@@ -59,6 +69,11 @@ public struct PublishChoices: Codable, Hashable, Sendable {
         album = (try? container.decodeIfPresent(PublishAlbumChoice.self, forKey: .album)) ?? .none
         visibility = (try? container.decodeIfPresent(PublishVisibility.self, forKey: .visibility)) ?? .timeline
         stacking = (try? container.decodeIfPresent(Bool.self, forKey: .stacking)) ?? true
+        // Two keys added for share links (issue #297) without a migration: a
+        // row saved before them reads both off (status.md, Q7).
+        linkShowsMetadata = (try? container.decodeIfPresent(Bool.self, forKey: .linkShowsMetadata)) ?? false
+        linkAllowsDownload = linkShowsMetadata
+            && ((try? container.decodeIfPresent(Bool.self, forKey: .linkAllowsDownload)) ?? false)
     }
 }
 
@@ -197,24 +212,31 @@ public enum PublishPermissions {
     public static let newAlbum = ["album.create"]
     /// Stacking: the account (only its assets are originals) and the create.
     public static let stacking = ["user.read", "stack.create"]
+    /// Create share link (issue #297, R12): only the create. The server's
+    /// own checks (album or photo share rights) are not key permissions.
+    public static let shareLink = ["sharedLink.create"]
 
     /// The gaps under each option, in the order the names are listed.
     public struct Missing: Hashable, Sendable {
         public var server: [String] = []
         public var album: [String] = []
         public var stacking: [String] = []
+        /// Under Create share link, only while it is on (issue #297, design §3).
+        public var shareLink: [String] = []
 
-        public init(server: [String] = [], album: [String] = [], stacking: [String] = []) {
+        public init(server: [String] = [], album: [String] = [], stacking: [String] = [], shareLink: [String] = []) {
             self.server = server
             self.album = album
             self.stacking = stacking
+            self.shareLink = shareLink
         }
 
-        public var isEmpty: Bool { server.isEmpty && album.isEmpty && stacking.isEmpty }
-        public var all: [String] { server + album + stacking }
+        public var isEmpty: Bool { server.isEmpty && album.isEmpty && stacking.isEmpty && shareLink.isEmpty }
+        public var all: [String] { server + album + stacking + shareLink }
     }
 
-    public static func missing(from permissions: [String], album choice: PublishAlbumChoice, stacking: Bool) -> Missing {
+    public static func missing(from permissions: [String], album choice: PublishAlbumChoice, stacking: Bool,
+                               shareLink: Bool = false) -> Missing {
         func lacking(_ names: [String]) -> [String] {
             permissions.contains("all") ? [] : names.filter { !permissions.contains($0) }
         }
@@ -226,6 +248,7 @@ public enum PublishPermissions {
         case .new: missing.album = lacking(album + newAlbum)
         }
         if stacking { missing.stacking = lacking(Self.stacking) }
+        if shareLink { missing.shareLink = lacking(Self.shareLink) }
         return missing
     }
 

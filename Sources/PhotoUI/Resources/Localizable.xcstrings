@@ -21466,6 +21466,759 @@
           }
         }
       }
+    },
+    "Share Link" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share Link"
+          }
+        }
+      }
+    },
+    "Create share link" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create share link"
+          }
+        }
+      }
+    },
+    "Makes a link to what this run publishes. Anyone who has it can open it." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Makes a link to what this run publishes. Anyone who has it can open it."
+          }
+        }
+      }
+    },
+    "The link opens the album “%@”: every photo in it, including photos from earlier runs and photos added some other way." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The link opens the album “%@”: every photo in it, including photos from earlier runs and photos added some other way."
+          }
+        }
+      }
+    },
+    "The link opens the new album “%@”: every photo in it." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The link opens the new album “%@”: every photo in it."
+          }
+        }
+      }
+    },
+    "The link opens the new album: every photo in it." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The link opens the new album: every photo in it."
+          }
+        }
+      }
+    },
+    "The link opens only this run's photos: the ones it uploads and any the server already had. Photos skipped as already published aren't in it." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The link opens only this run's photos: the ones it uploads and any the server already had. Photos skipped as already published aren't in it."
+          }
+        }
+      }
+    },
+    "Links made earlier for this album stay as they are. This makes a new one." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Links made earlier for this album stay as they are. This makes a new one."
+          }
+        }
+      }
+    },
+    "Anyone who has the link can open it. This app can't turn a link off or delete it; do that in Immich." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anyone who has the link can open it. This app can't turn a link off or delete it; do that in Immich."
+          }
+        }
+      }
+    },
+    "A share link needs %@ on this key. Add it, or turn off Create share link." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A share link needs %@ on this key. Add it, or turn off Create share link."
+          }
+        }
+      }
+    },
+    "Show metadata" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show metadata"
+          }
+        }
+      }
+    },
+    "Visitors see each photo's details, including its location when it has one." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visitors see each photo's details, including its location when it has one."
+          }
+        }
+      }
+    },
+    "Allow download" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow download"
+          }
+        }
+      }
+    },
+    "Immich allows downloading only when metadata is shown." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immich allows downloading only when metadata is shown."
+          }
+        }
+      }
+    },
+    "Expires" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expires"
+          }
+        }
+      }
+    },
+    "Never" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never"
+          }
+        }
+      }
+    },
+    "In 1 hour" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In 1 hour"
+          }
+        }
+      }
+    },
+    "In 1 day" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In 1 day"
+          }
+        }
+      }
+    },
+    "In 7 days" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In 7 days"
+          }
+        }
+      }
+    },
+    "In 30 days" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In 30 days"
+          }
+        }
+      }
+    },
+    "Counted from when the link is made." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Counted from when the link is made."
+          }
+        }
+      }
+    },
+    "Password" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password"
+          }
+        }
+      }
+    },
+    "Optional" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional"
+          }
+        }
+      }
+    },
+    "Visitors must enter it to open the link. It isn't saved, and the app can't show it again, so note it down." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visitors must enter it to open the link. It isn't saved, and the app can't show it again, so note it down."
+          }
+        }
+      }
+    },
+    "Confirm password" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm password"
+          }
+        }
+      }
+    },
+    "Type it again" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type it again"
+          }
+        }
+      }
+    },
+    "The passwords don't match." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The passwords don't match."
+          }
+        }
+      }
+    },
+    "Confirm the share link password." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm the share link password."
+          }
+        }
+      }
+    },
+    "Making the share link…" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Making the share link…"
+          }
+        }
+      }
+    },
+    "A share link was made. Copy it from the results." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A share link was made. Copy it from the results."
+          }
+        }
+      }
+    },
+    "A share link was made. It works only on the network “%@” is on. Copy it from the results." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A share link was made. It works only on the network “%@” is on. Copy it from the results."
+          }
+        }
+      }
+    },
+    "A share link was made. It works only on the network “%@” is on, and it isn't encrypted. Copy it from the results." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A share link was made. It works only on the network “%@” is on, and it isn't encrypted. Copy it from the results."
+          }
+        }
+      }
+    },
+    "A share link may have been made. Check your links in Immich." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A share link may have been made. Check your links in Immich."
+          }
+        }
+      }
+    },
+    "No share link was made." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No share link was made."
+          }
+        }
+      }
+    },
+    "No share link was made: publishing was stopped." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No share link was made: publishing was stopped."
+          }
+        }
+      }
+    },
+    "No share link was made: no photo was published." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No share link was made: no photo was published."
+          }
+        }
+      }
+    },
+    "A share link may have been made, but the app didn't get the server's answer. Check your links in Immich before making another." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A share link may have been made, but the app didn't get the server's answer. Check your links in Immich before making another."
+          }
+        }
+      }
+    },
+    "The API key is missing %@." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The API key is missing %@."
+          }
+        }
+      }
+    },
+    "Link to %@" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link to %@"
+          }
+        }
+      }
+    },
+    "Copy Link" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Link"
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied"
+          }
+        }
+      }
+    },
+    "Copies the share link to the pasteboard." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copies the share link to the pasteboard."
+          }
+        }
+      }
+    },
+    "Link copied" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link copied"
+          }
+        }
+      }
+    },
+    "Opens the album “%@”." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the album “%@”."
+          }
+        }
+      }
+    },
+    "The album link already shows the photos Retry Failed finished." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The album link already shows the photos Retry Failed finished."
+          }
+        }
+      }
+    },
+    "The app keeps this link until you quit. After that, find it in Immich." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app keeps this link until you quit. After that, find it in Immich."
+          }
+        }
+      }
+    },
+    "This link works only on the network “%@” is on." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This link works only on the network “%@” is on."
+          }
+        }
+      }
+    },
+    "It isn't encrypted: its address starts with http://." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It isn't encrypted: its address starts with http://."
+          }
+        }
+      }
+    },
+    "Create Link…" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Link…"
+          }
+        }
+      }
+    },
+    "Create Another Link…" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Another Link…"
+          }
+        }
+      }
+    },
+    "Create Share Link" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Share Link"
+          }
+        }
+      }
+    },
+    "Create Link" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Link"
+          }
+        }
+      }
+    },
+    "This link opens the album “%@”." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This link opens the album “%@”."
+          }
+        }
+      }
+    },
+    "Copy Share Link" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Share Link"
+          }
+        }
+      }
+    },
+    "A share link also needs %@." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A share link also needs %@."
+          }
+        }
+      }
+    },
+    "Opens %lld photos." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Opens %lld photo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Opens %lld photos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos that didn't finish aren't in the album, so they aren't in the link. Retry Failed adds them to it." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo that didn't finish isn't in the album, so it isn't in the link. Retry Failed adds it to the album."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos that didn't finish aren't in the album, so they aren't in the link. Retry Failed adds them to it."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos that didn't finish aren't in this link. Retry Failed doesn't change it." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo that didn't finish isn't in this link. Retry Failed doesn't change it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos that didn't finish aren't in this link. Retry Failed doesn't change it."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Create Link for %lld More Photos…" : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Create Link for %lld More Photo…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Create Link for %lld More Photos…"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "A share link is being made." : {
+      "comment" : "Share links (issue #297): Retry Failed is off while a link is made",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A share link is being made."
+          }
+        }
+      }
+    },
+    "No share link was made: no photo was added to the album." : {
+      "comment" : "Share links (issue #297)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No share link was made: no photo was added to the album."
+          }
+        }
+      }
+    },
+    "Close" : {
+      "comment" : "Share links (issue #297): the Create Share Link page's dismissing button while a link is made",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        }
+      }
+    },
+    "This link opens the %lld photos of this run that are on the server." : {
+      "comment" : "Share links (issue #297): Create Share Link page",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This link opens the %lld photo of this run that is on the server."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This link opens the %lld photos of this run that are on the server."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

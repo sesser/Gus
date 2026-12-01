@@ -36,9 +36,12 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
    server the user adds (Immich import #271, publishing #28) is the user's
    act: the app contacts only that server and no other host. It sends the API
    key and read requests and, only when the user publishes, the rendered
-   photos and the four writes that file them there (upload, create an album,
-   add to an album, create a stack). It never sends a request that updates or
-   deletes anything on the server.
+   photos and the five writes that file and share them there (upload, create
+   an album, add to an album, create a stack, and create a share link when the
+   user turns it on, #297), plus one keyless read of the server's public
+   configuration for the link's address. It never sends a request that reads,
+   updates or deletes a share link, or that updates or deletes anything on the
+   server.
 4. **Native first.** System components and Apple's HIG before custom chrome;
    macOS 15 stays supported.
 5. **Keyboard-first culling**, with every command also in a menu.
@@ -48,13 +51,12 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 
 ## Now (maximum three)
 
-Nothing is in Now. The owner picks what moves in; a PRD is required first.
+Empty: the owner picks the next item from Next.
 
 ## Next
 
 Order set by the owner (2026-11-30).
 
-1. [#297](https://github.com/sesser/Gus/issues/297) `publish-share-links`: Sharing published photos means making a link in Immich by hand
 1. [#298](https://github.com/sesser/Gus/issues/298) `publish-filters`: No way to find what was published, or changed since
 1. [#299](https://github.com/sesser/Gus/issues/299) `publish-apple-photos`: Getting edited photos into Apple Photos means exporting and importing by hand (spike first)
 1. [#85](https://github.com/sesser/Gus/issues/85) `dng-export`: No DNG output

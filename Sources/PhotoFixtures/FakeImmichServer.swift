@@ -176,6 +176,30 @@ public final class FakeImmichServer: Sendable {
         /// An upload's body is not read past its head: the client can't send
         /// it all (R17: not fully sent).
         case stallUploadBody
+        /// `POST /shared-links` is carried out and its answer held until
+        /// `releaseHeldAnswers()`, under the file name "shared-link" (issue
+        /// #297: a Stop while the create's answer is awaited).
+        case holdLinkAnswer
+    }
+
+    /// A shared link the server made (issue #297), as Immich stores it: the
+    /// rules applied (`allowUpload` true when left out, download off whenever
+    /// metadata is hidden; status.md, Q7), and what the create body had.
+    public struct SharedLink: Sendable {
+        public var type: String
+        public var albumID: String?
+        public var assetIDs: [String]
+        public var showMetadata: Bool
+        public var allowDownload: Bool
+        public var allowUpload: Bool
+        public var expiresAt: String?
+        public var password: String?
+        public var slug: String?
+        public var description: String?
+        public var key: String
+        /// The create's body as sent.
+        public var body: [String: Any] { (try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any]) ?? [:] }
+        public var bodyData: Data
     }
 
     /// What one upload sent (publishing R4, R24): its fields and the file.
@@ -213,6 +237,9 @@ public final class FakeImmichServer: Sendable {
         /// Stack id to its primary.
         var stacks: [String: String] = [:]
         var onUploadReceived: (@Sendable (String) -> Void)?
+        /// `GET /server/config`'s `externalDomain` (Immich's default: empty).
+        var externalDomain = ""
+        var sharedLinks: [SharedLink] = []
     }
 
     private let state = Mutex(State())
@@ -306,6 +333,10 @@ public final class FakeImmichServer: Sendable {
     public func setVersion(_ major: Int, _ minor: Int, _ patch: Int) { state.withLock { $0.version = (major, minor, patch) } }
     public func setPermissions(_ permissions: [String]) { state.withLock { $0.permissions = permissions } }
     public func setKey(_ key: String) { state.withLock { $0.key = key } }
+    /// The external domain `GET /server/config` gives (issue #297).
+    public func setExternalDomain(_ domain: String) { state.withLock { $0.externalDomain = domain } }
+    /// Every shared link made, in order (issue #297).
+    public var sharedLinks: [SharedLink] { state.withLock { $0.sharedLinks } }
     public func clearFaults() {
         state.withLock {
             $0.faults = []
@@ -593,6 +624,15 @@ public final class FakeImmichServer: Sendable {
             }
             return
         }
+        if route == "POST /shared-links", snapshot.faults.contains(.holdLinkAnswer), (200..<300).contains(response.status) {
+            let answered = snapshot.onAnswered
+            let path = request.path
+            let held = response
+            state.withLock { state in
+                state.held.append(("shared-link", { [weak self] in self?.send(held, on: connection) { answered?(path) } }))
+            }
+            return
+        }
         response.chunked = snapshot.faults.contains(.chunked)
         for case .contentEncoding(let coding) in snapshot.faults {
             response.headers["Content-Encoding"] = coding
@@ -620,6 +660,13 @@ public final class FakeImmichServer: Sendable {
             }
             let (major, minor, patch) = snapshot.version
             return .json(["major": major, "minor": minor, "patch": patch, "prerelease": NSNull(), "featureLevel": 1])
+        }
+        // Public, as at Immich 3.2.0 and 3.4.2 (deprecated, still served).
+        if path == "/server/config", request.method == "GET" {
+            return .json(["externalDomain": snapshot.externalDomain, "isInitialized": true, "isOnboarded": true,
+                          "loginPageMessage": "", "maintenanceMode": false, "mapDarkStyleUrl": "", "mapLightStyleUrl": "",
+                          "minFaces": 3, "oauthButtonText": "", "publicUsers": false, "trashDays": 30,
+                          "userDeleteDelay": 7])
         }
         for fault in snapshot.faults {
             if case .redirect(let location) = fault {
@@ -656,6 +703,8 @@ public final class FakeImmichServer: Sendable {
             return requires("asset.upload") ?? upload(request)
         case ("POST", "/albums"):
             return requires("album.create") ?? createAlbum(request.body)
+        case ("POST", "/shared-links"):
+            return requires("sharedLink.create") ?? createSharedLink(request.body)
         case ("POST", "/stacks"):
             if let missing = requires("stack.create") { return missing }
             if snapshot.faults.contains(.refuseStack) {
@@ -987,6 +1036,58 @@ public final class FakeImmichServer: Sendable {
             state.stacks[stackID] = ids[0]
             let listed = state.assets.filter { $0.stackID == stackID && !$0.isTrashed }.map { ["id": $0.id] }
             return .json(["id": stackID, "primaryAssetId": ids[0], "assets": listed], status: 201)
+        }
+    }
+
+    /// `POST /shared-links` as Immich 3.2.0 and 3.4.2 do it
+    /// (`SharedLinkService.create`; status.md, Q7): an album link needs the
+    /// account's own album, a link to photos the account's own (or a
+    /// partner's) photos, not locked; `allowUpload` and `showMetadata` are
+    /// true when left out, `allowDownload` false whenever metadata is hidden.
+    /// The answer echoes the password, as Immich's does.
+    private func createSharedLink(_ body: Data) -> Response {
+        guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let type = object["type"] as? String, ["ALBUM", "INDIVIDUAL"].contains(type) else {
+            return .json(["message": ["type must be one of the following values: ALBUM, INDIVIDUAL"]], status: 400)
+        }
+        return state.withLock { state in
+            let albumID = object["albumId"] as? String
+            let assetIDs = object["assetIds"] as? [String] ?? []
+            if type == "ALBUM" {
+                guard let albumID else { return .json(["message": "Invalid albumId"], status: 400) }
+                guard state.albums.contains(where: { $0.id == albumID && $0.isOwned }) else {
+                    return .json(["message": "Not found or no albumShare access", "statusCode": 400], status: 400)
+                }
+            } else {
+                guard !assetIDs.isEmpty else { return .json(["message": "Invalid assetIds"], status: 400) }
+                for id in assetIDs {
+                    guard let asset = state.assets.first(where: { $0.id == id }), asset.visibleToAccount,
+                          asset.visibility != "locked" else {
+                        return .json(["message": "Not found or no assetShare access", "statusCode": 400], status: 400)
+                    }
+                }
+            }
+            var bytes = [UInt8](repeating: 0, count: 50)
+            for index in bytes.indices { bytes[index] = UInt8.random(in: 0...255) }
+            let key = Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+            let showMetadata = object["showMetadata"] as? Bool ?? true
+            let link = SharedLink(type: type, albumID: albumID, assetIDs: assetIDs, showMetadata: showMetadata,
+                                  allowDownload: showMetadata && (object["allowDownload"] as? Bool ?? true),
+                                  allowUpload: object["allowUpload"] as? Bool ?? true,
+                                  expiresAt: object["expiresAt"] as? String, password: object["password"] as? String,
+                                  slug: object["slug"] as? String, description: object["description"] as? String,
+                                  key: key, bodyData: body)
+            state.sharedLinks.append(link)
+            let assets = state.assets.filter { assetIDs.contains($0.id) }.map { Self.assetJSON($0, state: state) }
+            let album = albumID.flatMap { id in state.albums.first { $0.id == id } }.map { Self.albumJSON($0, state: state) }
+            return .json(["id": UUID().uuidString.lowercased(), "key": key, "type": type,
+                          "password": link.password ?? NSNull(), "slug": link.slug ?? NSNull(),
+                          "description": link.description ?? NSNull(), "expiresAt": link.expiresAt ?? NSNull(),
+                          "allowUpload": link.allowUpload, "allowDownload": link.allowDownload,
+                          "showMetadata": link.showMetadata, "createdAt": "2026-11-30T00:00:00.000Z",
+                          "userId": Self.ownerID, "assets": assets, "album": album ?? NSNull(), "token": NSNull()],
+                         status: 201)
         }
     }
 

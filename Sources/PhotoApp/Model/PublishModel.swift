@@ -98,6 +98,13 @@ final class PublishModel: ServerSheetHost {
     var presetID: Int64?
     /// Typed for this run, never remembered (R5, R7).
     var description = ""
+    /// The Share Link section (issue #297, design §2, §4): the option, the
+    /// two choices, the expiry and the password. Reset at every opening and
+    /// when a run starts; the password also on Cancel.
+    var shareLink = ShareLinkForm()
+    /// The chosen server's choices as saved, so a run with Create share link
+    /// off leaves its remembered pair as it was (design §4.1).
+    @ObservationIgnored private var savedChoices: PublishChoices?
     /// The server's saved folder map.
     private(set) var folderMap: [PublishFolderMapping] = []
     /// The folder map page's copy, saved on Done.
@@ -206,6 +213,8 @@ final class PublishModel: ServerSheetHost {
         cancelSheetWork()
         page = .main
         description = ""
+        // Off, Never and no password at every opening (R1, R18, AC2, AC21).
+        shareLink.reset()
         question = nil
         startIssue = nil
         chosenServerRemoved = false
@@ -324,6 +333,7 @@ final class PublishModel: ServerSheetHost {
         resetOriginals()
         let saved = (try? await library.catalog.publishSettings(serviceID: id)) ?? RemotePublishSettings()
         guard session == opened, serviceID == id else { return }
+        savedChoices = saved.choices
         if !keepingChoices {
             let choices = saved.choices ?? .firstRun(exportSettings: library.export.settings)
             editor.settings = choices.settings
@@ -333,6 +343,9 @@ final class PublishModel: ServerSheetHost {
             if case .new = album { album = .none }
             visibility = choices.visibility
             stacking = choices.stacking
+            // The remembered pair only; the option, expiry and password stay
+            // as typed: they are this run's (design §4.1).
+            shareLink.load(choices)
         }
         folderMap = saved.folderMap
         let sources = (try? await library.catalog.publishSources(versionIDs: versionIDs, address: service.address)) ?? [:]
@@ -424,7 +437,8 @@ final class PublishModel: ServerSheetHost {
     /// The permissions the current options lack (R8, design §5).
     var missing: PublishPermissions.Missing {
         guard let info = serverInfo else { return PublishPermissions.Missing() }
-        return PublishPermissions.missing(from: info.permissions, album: albumChoiceForRun, stacking: stacking)
+        return PublishPermissions.missing(from: info.permissions, album: albumChoiceForRun, stacking: stacking,
+                                          shareLink: shareLink.isOn)
     }
 
     /// The album as the run would use it: a new album named by the field.
@@ -457,7 +471,14 @@ final class PublishModel: ServerSheetHost {
         guard !isLoading, service != nil, client != nil, serverInfo != nil, missing.isEmpty, !isPublishing,
               !isConfirming, !versionIDs.isEmpty else { return false }
         if isNewAlbum, newAlbumName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
-        return !rememberedAlbumGone && settingsIssue == nil
+        // A typed share link password must be confirmed (design §4.2).
+        return !rememberedAlbumGone && settingsIssue == nil && shareLink.passwordIssue == nil
+    }
+
+    /// What the Share Link section's exposure text says (design §2.2).
+    var shareLinkExposure: ShareLinkExposure {
+        if case .new = album { return .newAlbum(name: newAlbumName) }
+        return ShareLinkExposure(album: album)
     }
 
     /// The metadata level omits descriptions (R5).
@@ -682,6 +703,9 @@ final class PublishModel: ServerSheetHost {
         session += 1
         cancelSheetWork()
         question = nil
+        // Cancel, Esc or a run started: the password goes (design §4.2); the
+        // Server sheet's detour above keeps it.
+        shareLink.clearPassword()
     }
 
     // MARK: Pressing Publish (design §3.8)
@@ -821,21 +845,28 @@ final class PublishModel: ServerSheetHost {
         let choices = PublishChoices(settings: editor.settings, presetID: presetID, album: albumChoiceForRun,
                                      visibility: visibility, stacking: stacking)
         let run = PublishRun(service: service, choices: choices, description: description, items: items,
-                             skipped: skipped, videos: skippedVideos)
+                             skipped: skipped, videos: skippedVideos, shareLink: shareLink.options)
         guard claim(run) else {
             startIssue = PublishText.retryRefusal(.running)
             return false
         }
-        // Remembered when a run starts, never on Cancel (design §3.7).
+        // The run's own copy of the password, for its one create (R18); the
+        // form's goes now, before the sheet closes (design §4.2).
+        let password: ShareLinkPassword? = shareLink.isOn && !shareLink.password.isEmpty ? shareLink.password : nil
+        // Remembered when a run starts, never on Cancel (design §3.7). The
+        // share link's pair only from a run with the option on (S8).
         if let id = service.id {
-            var remembered = choices
+            var remembered = shareLink.remembering(into: choices, previously: savedChoices)
             if case .new = remembered.album { remembered.album = .none }
+            savedChoices = remembered
             Task { try? await library.catalog.savePublishChoices(remembered, serviceID: id) }
         }
+        // Off once a run starts (R1).
+        shareLink.reset()
         defaults.set(service.uuid, forKey: Self.lastServerKey)
         runs.append(run)
         let map = folderMap
-        task = Task { await execute(run, client: client, accountID: info.ownerID, folderMap: map) }
+        task = Task { await execute(run, client: client, accountID: info.ownerID, folderMap: map, password: password) }
         return true
     }
 
@@ -867,8 +898,8 @@ final class PublishModel: ServerSheetHost {
     /// Runs a new `run` (it holds the slot) and finishes it. Retries go
     /// through `retryRun`.
     private func execute(_ run: PublishRun, client: any RemotePublishDestination, accountID: String?,
-                         folderMap: [PublishFolderMapping]) async {
-        guard let job = job(client: client, accountID: accountID, folderMap: folderMap) else {
+                         folderMap: [PublishFolderMapping], password: ShareLinkPassword?) async {
+        guard var job = job(client: client, accountID: accountID, folderMap: folderMap) else {
             // Not reached: the library owns this model for the app's life.
             // A new run that never started has nothing to report but the stop.
             var ended = run
@@ -876,6 +907,7 @@ final class PublishModel: ServerSheetHost {
             ended.endedAt = Date()
             return finish(ended)
         }
+        job.shareLinkPassword = password
         let ended = await job.run(run, progress: report(for: run.id))
         finish(ended)
     }
@@ -911,7 +943,7 @@ final class PublishModel: ServerSheetHost {
         let counts = run.counts
         let lines = PublishText.activityLines(run)
         library?.report(lines.joined(separator: "\n"), action: PublishText.jobTitle(run.service.name),
-                        warning: counts.isWarning(ending: run.ending), announcing: lines.first ?? "",
+                        warning: counts.isWarning(ending: run.ending) || run.linkWarns, announcing: lines.first ?? "",
                         actionID: PublishText.resultsActionID(run.id))
         library?.cardImport.publishedRecordsChanged()
         // A publish ended: the results sheet's Retry Failed follows (review D-12).
@@ -1006,10 +1038,12 @@ final class PublishModel: ServerSheetHost {
         run.retrySentByLaterRuns(laterPublished: laterPublished[run.id] ?? [])
     }
 
-    enum RetryRefusal: Equatable { case running, serverRemoved, addressChanged }
+    enum RetryRefusal: Equatable { case running, serverRemoved, addressChanged, makingLink }
 
     func retryRefusal(_ run: PublishRun) -> RetryRefusal? {
         if isPublishing { return .running }
+        // A retry's ending would replace the run before its link lands (R16-6).
+        if linkCreations.isMaking(run.id) { return .makingLink }
         guard let current = servers.first(where: { $0.uuid == run.service.uuid }) else { return .serverRemoved }
         return current.address == run.service.address ? nil : .addressChanged
     }
@@ -1020,7 +1054,7 @@ final class PublishModel: ServerSheetHost {
     /// at once and its server check is part of the run, in Activity with
     /// Stop (review D-2), so nothing else can start meanwhile (code review C2).
     func retry(_ id: UUID) {
-        guard let library, !isRetryPending, !isPublishing, let run = runs.first(where: { $0.id == id }),
+        guard let library, !isRetryPending, !isPublishing, !isMakingLink(id), let run = runs.first(where: { $0.id == id }),
               offersRetry(run) else { return }
         isRetryPending = true
         // A sheet read still on its way never lands over this one.
@@ -1066,6 +1100,99 @@ final class PublishModel: ServerSheetHost {
         guard let library else { return nil }
         let map = (try? await library.catalog.publishSettings(serviceID: service.id ?? -1))?.folderMap ?? []
         return job(client: client, accountID: info.ownerID, folderMap: map)
+    }
+
+    // MARK: Share links in the results (issue #297, design §6, §7)
+
+    /// The run File ▸ Copy Share Link copies from: the one Publish Results…
+    /// opens (design §6.1).
+    var newestShareLink: ShareLinkAddress? { endedRuns.last?.newestLink }
+
+    /// Copy Link and File ▸ Copy Share Link (R9, design §6.3): the address
+    /// as a plain string, marked concealed so clipboard managers that honor
+    /// the convention don't keep it. Written nowhere else.
+    func copy(_ link: ShareLinkAddress) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.declareTypes([.string, Self.concealedType], owner: nil)
+        pasteboard.setString(link.revealed, forType: .string)
+        pasteboard.setString("", forType: Self.concealedType)
+        AccessibilityText.announce(PublishText.linkCopied, priority: .medium)
+    }
+
+    /// nspasteboard.org's marker for a secret on the pasteboard: a convention
+    /// clipboard managers honor, not an Apple API (design §6.3, M2).
+    static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+
+    func copyNewestShareLink() {
+        if let link = newestShareLink { copy(link) }
+    }
+
+    /// The results sheet's Create Share Link page and the creates on their
+    /// way (design §7, R16-3, R16-6).
+    private(set) var linkCreations = ShareLinkCreations()
+
+    /// The page shown; nil shows the results' main page.
+    var linkPage: ShareLinkCreations.Page? { linkCreations.page }
+
+    /// The page's controls: the run's choices, expiry Never, no password.
+    var linkPageForm: ShareLinkForm {
+        get { linkCreations.form }
+        set { linkCreations.form = newValue }
+    }
+
+    /// A Create Link for `runID` is on its way: the results show Making in
+    /// place of Create Link…, and Retry Failed waits (R16-6).
+    func isMakingLink(_ runID: UUID) -> Bool { linkCreations.isMaking(runID) }
+
+    /// Create Link… (R15): opens the page with the run's choices, the expiry
+    /// Never and the password empty (AC24).
+    func showLinkPage(for run: PublishRun) {
+        linkCreations.open(for: run)
+    }
+
+    /// Cancel or Close on the page, Esc, or the sheet closing: back to the
+    /// main page, the password gone. A create already sent goes on and lands
+    /// in its run (R16-6).
+    func closeLinkPage() {
+        linkCreations.close()
+    }
+
+    /// Create Link: the server is checked as Retry Failed checks it, then one
+    /// request is sent (R15, design §7). A made link or a lost answer returns
+    /// to the main page; anything else stays on the page with its words and
+    /// the password as typed (R16-3).
+    func createLink() {
+        guard let library, !isRetryPending, let page = linkCreations.page,
+              let run = runs.first(where: { $0.id == page.runID }), retryRefusal(run) == nil,
+              let service = servers.first(where: { $0.uuid == run.service.uuid }),
+              let ticket = linkCreations.begin() else { return }
+        let keys = library.remoteKeyStore
+        let catalog = library.catalog
+        let bound = endingBound
+        Task {
+            let result: ShareLinkCreations.Result
+            switch await PublishConnection.connect(service, catalog: catalog, keys: keys, readsAccount: false) {
+            case .failed(let check):
+                result = .notSent(PublishText.checkTitle(check, service: service))
+            case .changed:
+                result = .notSent(PublishText.retryRefusal(.addressChanged))
+            case .unreadable(let message):
+                result = .notSent(message)
+            case .ready(let client, let info):
+                if !info.has("sharedLink.create") {
+                    result = .notSent(PublishText.linkReason(.server(status: 403, message: nil),
+                                                             missingPermission: "sharedLink.create"))
+                } else if let current = runs.first(where: { $0.id == ticket.runID }) {
+                    result = .attempt(await ShareLinkMaker(destination: client, endingBound: bound)
+                        .make(for: current, options: ticket.options, password: ticket.password))
+                } else {
+                    // Not reached: runs are kept until quit.
+                    result = .notSent(PublishText.linkNotMade)
+                }
+            }
+            linkCreations.finish(ticket, with: result, runs: &runs)
+        }
     }
 
     // MARK: Hosting the Server sheet (design §4)

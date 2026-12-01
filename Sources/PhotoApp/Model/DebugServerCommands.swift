@@ -28,6 +28,9 @@ import PhotoUI
 ///                  | fault answer <METHOD> <path> <status> <times> | fault hold on|off|release | uploads
 ///                  | fault slowcheck <ms>|0   (each check's first answer takes that long)
 ///     (publishing, issue #28: the fake server's refused stack, lost answers, canned statuses, held upload answers)
+///     import server fake fault domain <url>|none   (`GET /server/config`'s external domain, issue #297)
+///                  | links   (the shared links made: kind, photos, choices; never a key or password)
+///                  | fault holdlink on|off|release   (the create's answer held once the link is made, issue #297)
 @MainActor
 enum DebugServerCommands {
     private static var fake: FakeImmichServer?
@@ -171,6 +174,16 @@ enum DebugServerCommands {
         case "stop":
             fake?.stop()
             fake = nil
+        case "links":
+            // What each create asked for and what the server kept (issue #297): never its key or password.
+            for link in fake?.sharedLinks ?? [] {
+                let body = link.body
+                print("debug-script: import server link \(link.type) album \(link.albumID == nil ? "-" : "set") "
+                      + "photos \(link.assetIDs.count) showMetadata \(link.showMetadata) allowDownload \(link.allowDownload) "
+                      + "allowUpload \(link.allowUpload) expires \(link.expiresAt == nil ? "-" : "set") "
+                      + "password \(link.password == nil ? "-" : "set") body keys \(body.keys.sorted())")
+            }
+            if fake?.sharedLinks.isEmpty != false { print("debug-script: import server links: none") }
         case "uploads":
             for upload in fake?.uploads ?? [] {
                 print("debug-script: import server upload \(upload.duplicate ? "duplicate" : "created") "
@@ -214,6 +227,9 @@ enum DebugServerCommands {
                 fake.removeSlowCheck()
                 if let ms = rest.dropFirst().first.flatMap(Int.init), ms > 0 { fake.add(.slowCheck(.milliseconds(ms))) }
             case "permissions": fake.setPermissions(rest.dropFirst().first?.split(separator: ",").map(String.init) ?? [])
+            case "domain":
+                let domain = rest.dropFirst().first ?? "none"
+                fake.setExternalDomain(domain == "none" ? "" : domain)
             case "stack":
                 if rest.dropFirst().first == "refuse" { fake.add(.refuseStack) } else { fake.remove(.refuseStack) }
             case "lose":
@@ -225,6 +241,15 @@ enum DebugServerCommands {
                 guard parts.count >= 3, let status = Int(parts[2]) else { return }
                 fake.add(.answer(method: parts[0], path: parts[1], status: status,
                                  times: parts.dropFirst(3).first.flatMap(Int.init) ?? 1))
+            case "holdlink":
+                // The create's answer held after the link is made (issue #297, R16-6).
+                switch rest.dropFirst().first {
+                case "on": fake.add(.holdLinkAnswer)
+                case "release": fake.releaseHeldAnswers()
+                default:
+                    fake.remove(.holdLinkAnswer)
+                    fake.releaseHeldAnswers()
+                }
             case "hold":
                 switch rest.dropFirst().first {
                 case "on": fake.add(.holdUploadAnswer)

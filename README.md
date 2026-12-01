@@ -194,6 +194,13 @@ I built this with Claude. AI did the work, I did the orchestration.
   photo again asks whether to skip it or add a new copy (which can add a
   second copy of an unchanged photo, #302), and Retry Failed finishes what a
   run left undone until you quit. It is one way, not a sync
+- An Immich share link for what you publish: turn on Create share link for a
+  run and it ends with a link to the album (every photo in it) or, without an
+  album, to the run's photos, which Copy Link puts on the clipboard. View only
+  at first; you can show metadata, allow downloads, set an expiry and a
+  password. Each run makes a new link, and Gus never stores the link or the
+  password, never changes or removes a link (do that in Immich), and says when
+  a link works only on your local network
 - ExifTool is used for metadata when it's installed, ImageIO otherwise
 
 **Command line**
@@ -219,8 +226,10 @@ add yourself, and only that server. It sends the API key (kept in the macOS
 Keychain, nowhere else) and read requests, which include, when it looks for
 originals, the server paths your folder list gives. Only when you publish does
 it also send the rendered photos, create an album, add photos to one and stack
-them on their originals. It never sends a request that updates or deletes
-anything on the server, though creating a stack makes Immich replace the stack
+them on their originals, and, only when you turn it on, create a share link
+(reading the server's public settings, without the key, for the link's
+address). It never reads, changes or removes a share link, and never sends a
+request that updates or deletes anything on the server, though creating a stack makes Immich replace the stack
 the original was in, and photos of that stack sitting in Immich's trash can
 drop out of it. A server must use `https://`; plain `http://` is allowed only
 on your local network and only after Gus tells you the key and photos cross
@@ -242,8 +251,7 @@ camera's tone curve for JPEG merges, sky and named-object masks, DCP camera prof
 burst stacks, black and white for part of a photo (through a mask), mapping of Lightroom black and white settings on import,
 hierarchical keywords, importing straight from a camera over USB, a second
 backup destination on import, importing from or publishing to servers other
-than Immich, publishing to Apple Photos (#299), making Immich share links
-(#297), finding what you've published or changed since (#298), publishing
+than Immich, publishing to Apple Photos (#299), finding what you've published or changed since (#298), publishing
 videos or HDR (#312), publishing from `photocli`, importing videos or Immich's
 own edits, HDR export as HEIC (#313) or TIFF, HDR export of HLG, PQ and
 floating-point DNG photos (#314), and a control for how strong a gain-map
