@@ -6,18 +6,20 @@ Owner: swift-macos-engineer. Branch `feature/publish-results-on-link` (off `deve
 Spec: the PRD (issue #326, approved 2026-12-02, owner ruling Q1: every run that
 made a link opens the sheet) and [design.md](design.md).
 
-**State: Done** (2026-12-02). Every acceptance criterion is built and mapped
+**State: Done** (2026-12-02; review fixes C1 to C3 and F1 to F3 done the same
+day, see **Review fixes**). Every acceptance criterion is built and mapped
 below to a test, a scripted check or a check for a person; nothing is blocked.
 No Design questions and no Requirements issues. PRD Q3 is answered below.
-Next: code-reviewer and the designer's review, then qa-tester. Open for others:
-the checks under **For a person**.
+Next: code-reviewer's and the designer's confirmation of the fixes, then
+qa-tester. Open for others: the checks under **For a person**.
 
 ## Build and test
 
 - Baseline before any change: `swift build` clean on the branch (3e80a63).
 - `swift build` after the change: clean, no new warning.
 - `swift test` (full): **1778 tests in 239 suites passed** (1765 before; 13 new:
-  10 in `PublishResultsRequestTests`, 3 in `LibraryModalTests`).
+  10 in `PublishResultsRequestTests`, 3 in `LibraryModalTests`). After the review
+  fixes: **1780 tests in 239 suites passed** (2 more in `PublishResultsRequestTests`).
 - Fails without the fix: with `endAddedLink` returning `made(ended) > 0` (a run
   "has a link") instead of `made(ended) > made(previous)` ("this ending added
   one"), `A Retry Failed that ends does not ask, though its run already has a
@@ -28,7 +30,8 @@ the checks under **For a person**.
   swift build --build-tests --scratch-path .build-xcode26.3` (Xcode_26.3.app is
   there): **Build complete**. The only warnings are the existing
   `VirtualCopiesTests.swift:170` `#require` ones; none in a file this change
-  touches (checked by touching and rebuilding them).
+  touches (checked by touching and rebuilding them). Repeated after the review
+  fixes (touched files rebuilt): Build complete, no warning.
 - No golden changed, no dependency added, no string added (the design says
   none), no migration. `PreviewCacheKey.currentPipelineVersion` untouched.
 
@@ -44,8 +47,10 @@ the checks under **For a person**.
   after the Activity message, `endedRuns` and the `readLaterPublications()` call
   asks `library.openPublishResultsWhenFree(run.id)`.
 - `LibraryModal.swift` (`LibraryModel` extension): `publishResultsMustWait`
-  (any `LibraryModal`, the preset manager, the ⌘K panel `keywordEntry`, or the
-  window's `attachedSheet`), `hasLibraryWindow` (visible or miniaturized),
+  (any `LibraryModal`, the preset manager and its waiting report, the ⌘K
+  popover `keywordEntry`, or the window's `attachedSheet`), `hasLibraryWindow`
+  (visible, miniaturized, or the app hidden; both are thin calls into
+  `PublishResultsRequest.mustWait` and `.hasWindow`),
   `openPublishResultsWhenFree`, `openWaitingPublishResults`. `modalDidClose()`
   opens the preset report first (existing rule), then the waiting results.
   The request opens through the existing `publish.showResults(id)`; no new
@@ -179,6 +184,10 @@ On the bundled app, with a scratch library and a fake or throwaway Immich
 - M5: ⌘K panel open with typed words when the run ends: words kept, sheet waits.
 - M6: Retry Failed from the results of a run that has a link: no sheet when the
   retry ends.
+- M7 (review F1): ⌘H while the run is going; unhide after it ends: the sheet is
+  on the window (scripted with `NSApp.hide`; a person confirms with ⌘H and the
+  Dock). Repeat with the window full screen on its own Space while you are on
+  another Space (not checked by script).
 - Inline text with the app in front: a sidebar rename or the search field with
   typed text when the run ends: the text is kept.
 - Reduce Transparency and Increase Contrast on the sheet (unchanged, now seen
@@ -186,7 +195,79 @@ On the bundled app, with a scratch library and a fake or throwaway Immich
 
 ## Review fixes
 
-None yet.
+Round 1 (code-review.md C1 to C3, review.md F1 to F3), fixed on 2026-12-02.
+
+- **C1 / F1 (a hidden app dropped the sheet): fixed.** Cause as the reviewers
+  found: `hasLibraryWindow` was `isVisible || isMiniaturized`, and ⌘H
+  (`NSApp.hide`) orders every window out, so `isVisible` is false and the
+  request (or one already waiting) was dropped as "no window". The rule is now
+  `PublishResultsRequest.hasWindow(exists:isVisible:isMiniaturized:appIsHidden:)`
+  in PhotoCore, true when the window exists and is visible, miniaturized or the
+  app is hidden; `LibraryModel.hasLibraryWindow` passes `NSApp.isHidden`.
+  - Test: `PublishResultsRequestTests.hiddenAppHasItsWindow` (the truth table,
+    then a run ending, and one waiting behind a sheet, while the app is hidden).
+    Fails without the fix: with `appIsHidden` left out of `hasWindow`, it failed
+    3 expectations (`hasWindow(hidden)`, the immediate open and the release);
+    restored, all pass.
+  - Debug script: `publish window hideapp` (`NSApp.hide(nil)`) and
+    `publish window unhideapp` (`NSApp.unhideWithoutActivation()`: plain
+    `unhide` activates the app, which would defeat the check); `publish opening`
+    now prints `appHidden`. Scripted runs (copy of the bundle, scratch library,
+    never activated), all with `appActive false`, `appFrontmost false` and
+    `key false` at every line:
+    - run ends while hidden (`appHidden true visible false`): `windowOpen true`,
+      `up true`, `attachedSheet false`; after `unhideapp`: `visible true`,
+      `attachedSheet true`. SwiftUI holds the sheet and attaches it on unhide, as
+      on deminiaturize. Pasteboard change count the same before and after
+      (371).
+    - run ends while hidden with Export up: `waiting run 1`, `up false`; Export
+      closed while still hidden: `up true`, `waiting -`; after `unhideapp` the
+      sheet is attached. So a request waiting at the hide is kept and released.
+    - minimized and hidden together, then unhide and deminiaturize: the sheet is
+      attached once the window is back on screen.
+    - No link, address or key in any output (0 `/share/` matches in 5 outputs).
+  - **Other Spaces and full screen: not checked.** Reaching them from a script
+    means switching the owner's Space (a full-screen window takes the screen), which
+    I did not do. Reading of the API, not an observation: a window on another
+    Space stays ordered in, so `isVisible` is expected to stay true and the
+    request is neither dropped nor does it need `appIsHidden`. M7 (below) is
+    the check; if `isVisible` turns out false there, the fix is another term in
+    `hasWindow`, covered by the same test shape.
+- **F2 (order of the waiting preset report): fixed in code.** `presetSheetWaits`
+  is now an input of `publishResultsMustWait` (as `presetReportWaits` to the new
+  `PublishResultsRequest.mustWait`), so the report opens first whichever of
+  `onDismiss` and `didEndSheetNotification` arrives first; the results are
+  released by `modalDidClose()` after the report is up (which then blocks
+  them). No deadlock: `presetSheetWaits` is only ever set while another modal is
+  up, and `modalDidClose()` clears it. Unit `eachBlockerWaits` (each of the five
+  inputs alone keeps the results waiting); `presetManagerDrainsTheQueue` reads
+  that the model passes each one.
+- **F3 (user guide terms): fixed.** "⌘K keywords popover", "a confirmation or
+  alert". The same paragraph now also says "or hidden (⌘H)" beside "in the
+  background".
+- **C2 (source-reading tests): fixed.** `openingTakesNothing` now checks the
+  results section of `LibraryModal.swift`, the whole of `PublishModel.finish` and
+  `showResults`, `endKeywordEntry` and the whole `LibraryWindowObserver.swift`,
+  against one list (`activate(`, `makeKey`, `orderFront`, `deminiaturize`,
+  `orderBack`, `orderWindow`, `unhide(`, `requestUserAttention`, both
+  notification APIs, `NSPasteboard`). Shown to catch: `NSApp.activate()` added
+  to `showResults` failed it (restored). `publishResultsMustWait` and
+  `hasLibraryWindow` are now thin wrappers over pure functions in PhotoCore with
+  behavioral tests (`eachBlockerWaits`, `hiddenAppHasItsWindow`); the source
+  tests only check the wrappers pass each input.
+  The formatting-pinned lines (`onDismiss: { model.modalDidClose() }`, the
+  observer assignment) are left as they were: PhotoApp has no test target, and
+  the wiring is what they are for.
+- **C3 (menucopy writes the pasteboard): fixed.** The command list in
+  `DebugPublishCommands`' header says `publish menucopy` (and `publish results
+  copy`, which does the same) writes the real general pasteboard. Not run
+  again in these checks; `publish pasteboard` only reads. For qa-tester:
+  neither command belongs in a check that does not need the clipboard.
+
+Determinism: the new unit tests are pure functions over booleans and values (no
+clock, no shared state, no ordering): structural argument, no run count needed.
+The scripted checks use no test sleeps; the script's own waits are in
+the debug commands.
 
 ## README
 

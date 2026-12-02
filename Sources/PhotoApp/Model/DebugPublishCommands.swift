@@ -47,7 +47,10 @@ import PhotoUI
 ///     publish results link                the results' Share Link section: rows, captions, Create Link…
 ///     publish results copy [<n>]          Copy Link on the n-th made link (1-based); prints the pasteboard's
 ///                                         host and whether it holds a link and the concealed marker, never the address
-///     publish menucopy                    File ▸ Copy Share Link, then the pasteboard as above
+///     publish menucopy                    File ▸ Copy Share Link, then the pasteboard as above. WRITES THE REAL
+///                                         GENERAL PASTEBOARD (a fake-server link, concealed), replacing what the
+///                                         person had copied; so does `publish results copy`. Run neither in a
+///                                         check that does not need the clipboard
 ///     publish pasteboard                  the pasteboard as above, with its change count (a run's end must not change it)
 ///     publish linkpage open|cancel|create [nowait]|wait|print | password <text> | confirm <text> | metadata on|off
 ///                                         Create Link…'s page (create waits for its end unless nowait; wait
@@ -60,6 +63,9 @@ import PhotoUI
 ///     publish window miniaturize|deminiaturize|hide|show
 ///                                         the library window as the Dock or a close would leave it, without
 ///                                         activating the app (hide is orderOut: a closed window's state)
+///     publish window hideapp | unhideapp  the app hidden as ⌘H does (`NSApp.hide`: every window ordered out,
+///                                         so isVisible is false) and shown again without activating it
+///                                         (`unhideWithoutActivation`; `unhide` would activate the app)
 @MainActor
 enum DebugPublishCommands {
     static func run(_ words: [String], model: LibraryModel) async {
@@ -428,7 +434,8 @@ enum DebugPublishCommands {
         }
         print("debug-script: publish opening up \(model.showsPublishResults) waiting \(waiting ?? "-") "
               + "blockedBy \(blockers.isEmpty ? "-" : blockers.joined(separator: ",")) "
-              + "appActive \(NSApp.isActive) appFrontmost \(front) windowOpen \(model.hasLibraryWindow) "
+              + "appActive \(NSApp.isActive) appHidden \(NSApp.isHidden) appFrontmost \(front) "
+              + "windowOpen \(model.hasLibraryWindow) "
               + "visible \(window?.isVisible ?? false) key \(window?.isKeyWindow ?? false) "
               + "miniaturized \(window?.isMiniaturized ?? false) attachedSheet \(window?.attachedSheet != nil) "
               + "runs \(model.publish.endedRuns.count) activity \(model.activity.messages.count)")
@@ -446,6 +453,8 @@ enum DebugPublishCommands {
             Task { _ = await WindowModal.run(alert, in: window) }
         case "endalert":
             if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+        case "hideapp": NSApp.hide(nil)
+        case "unhideapp": NSApp.unhideWithoutActivation()
         case "hide": window.orderOut(nil)
         case "show": window.orderFront(nil)
         default: break

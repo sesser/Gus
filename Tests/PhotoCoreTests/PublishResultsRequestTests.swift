@@ -143,4 +143,45 @@ struct PublishResultsRequestTests {
             request.resultsOpened()
         }
     }
+
+    // MARK: What counts as a window and as busy (review C1, F1, F2)
+
+    @Test("A hidden app (⌘H orders every window out) still has its window; a window ordered out with the app showing does not (C1)")
+    func hiddenAppHasItsWindow() {
+        func has(exists: Bool = true, visible: Bool = false, miniaturized: Bool = false, hidden: Bool = false) -> Bool {
+            PublishResultsRequest.hasWindow(exists: exists, isVisible: visible, isMiniaturized: miniaturized, appIsHidden: hidden)
+        }
+        #expect(has(visible: true))
+        #expect(has(miniaturized: true))
+        #expect(has(hidden: true))
+        #expect(!has())
+        #expect(!has(exists: false, visible: true, miniaturized: true, hidden: true))
+
+        // A run that ends while the app is hidden: the request is held, then opens, with nothing dropped.
+        var request = PublishResultsRequest()
+        let id = UUID()
+        let window = has(hidden: true)
+        #expect(request.requested(for: id, windowIsOpen: window, resultsAreUp: false, mustWait: false) == id)
+        // And one waiting behind a sheet when the app is hidden is kept, not dropped.
+        let waiting = UUID()
+        _ = request.requested(for: waiting, windowIsOpen: window, resultsAreUp: false, mustWait: true)
+        #expect(request.released(windowIsOpen: window, mustWait: true) == nil)
+        #expect(request.released(windowIsOpen: window, mustWait: false) == waiting)
+    }
+
+    @Test("Each thing up on the window keeps the results waiting, the preset report waiting for a window included (F2)")
+    func eachBlockerWaits() {
+        func wait(modal: Bool = false, manager: Bool = false, report: Bool = false, keywords: Bool = false,
+                  attached: Bool = false) -> Bool {
+            PublishResultsRequest.mustWait(modalIsUp: modal, presetManagerIsUp: manager, presetReportWaits: report,
+                                           keywordEntryIsUp: keywords, sheetIsAttached: attached)
+        }
+        #expect(!wait())
+        #expect(wait(modal: true))
+        #expect(wait(manager: true))
+        #expect(wait(report: true))
+        #expect(wait(keywords: true))
+        #expect(wait(attached: true))
+        #expect(wait(modal: true, manager: true, report: true, keywords: true, attached: true))
+    }
 }

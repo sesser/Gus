@@ -84,20 +84,24 @@ extension LibraryModel {
     // MARK: Publish Results by itself (issue #326)
 
     /// Anything is up on the library window that the results sheet must not
-    /// come up over (design §3): a `LibraryModal`, the preset manager (which
-    /// `otherModalIsUp` leaves out), the ⌘K keyword panel (a transient
-    /// popover that a sheet would close with the words typed in it), or a
-    /// sheet AppKit attached (`WindowModal`'s panels and alerts: the window's
-    /// `didEndSheet` releases the wait).
+    /// come up over (`PublishResultsRequest.mustWait`): a `LibraryModal`, the
+    /// preset manager (which `otherModalIsUp` leaves out) or its waiting
+    /// report, the ⌘K keywords popover (a sheet would close it with the words
+    /// typed in it), or a sheet AppKit attached (`WindowModal`'s panels and
+    /// alerts: the window's `didEndSheet` releases the wait).
     var publishResultsMustWait: Bool {
-        otherModalIsUp || showsPresetSheet || keywordEntry != nil || windowObserver.window?.attachedSheet != nil
+        PublishResultsRequest.mustWait(
+            modalIsUp: otherModalIsUp, presetManagerIsUp: showsPresetSheet, presetReportWaits: presetSheetWaits,
+            keywordEntryIsUp: keywordEntry != nil, sheetIsAttached: windowObserver.window?.attachedSheet != nil)
     }
 
-    /// A library window is open to hold the sheet. A minimized window counts
-    /// (it is not visible, and keeps its sheet); a closed one does not.
+    /// A library window is open to hold the sheet (`PublishResultsRequest.hasWindow`):
+    /// a minimized window or a hidden app's counts, a closed one does not.
     var hasLibraryWindow: Bool {
-        guard let window = windowObserver.window else { return false }
-        return window.isVisible || window.isMiniaturized
+        let window = windowObserver.window
+        return PublishResultsRequest.hasWindow(
+            exists: window != nil, isVisible: window?.isVisible ?? false,
+            isMiniaturized: window?.isMiniaturized ?? false, appIsHidden: NSApp.isHidden)
     }
 
     /// A run that made a share link has ended: its results open now, or wait

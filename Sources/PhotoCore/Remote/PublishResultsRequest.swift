@@ -29,6 +29,25 @@ public struct PublishResultsRequest: Sendable, Equatable {
         return made(ended) > made(previous)
     }
 
+    /// Something is up on the library window that the results sheet must not
+    /// come up over (design §3): any sheet, dialog or alert, the preset
+    /// manager, its report waiting for a free window (so the report opens
+    /// first and the results after its close, whatever order the window's
+    /// events arrive in), the ⌘K keywords popover, or a sheet AppKit attached.
+    public static func mustWait(modalIsUp: Bool, presetManagerIsUp: Bool, presetReportWaits: Bool,
+                                keywordEntryIsUp: Bool, sheetIsAttached: Bool) -> Bool {
+        modalIsUp || presetManagerIsUp || presetReportWaits || keywordEntryIsUp || sheetIsAttached
+    }
+
+    /// A library window is there to hold the sheet. A minimized window counts
+    /// (not visible, keeps its sheet) and so does one of a hidden app (⌘H
+    /// orders every window out, so `isVisible` is false, but the person has
+    /// not closed anything and gets the window back on unhide). Only a window
+    /// that is gone, or ordered out while the app is not hidden, does not.
+    public static func hasWindow(exists: Bool, isVisible: Bool, isMiniaturized: Bool, appIsHidden: Bool) -> Bool {
+        exists && (isVisible || isMiniaturized || appIsHidden)
+    }
+
     /// A run that made a link has ended. Returns the run to open now, or nil
     /// when nothing opens now: no library window (nothing is held, design §4),
     /// the results already up (the person's choice of run stands, design §3),

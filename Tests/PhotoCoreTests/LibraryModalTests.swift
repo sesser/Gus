@@ -58,10 +58,16 @@ struct LibraryModalTests {
         let modal = try Self.source("Sources/PhotoApp/Model/LibraryModal.swift")
         let busy = try #require(modal.components(separatedBy: "var publishResultsMustWait: Bool {").last?
             .components(separatedBy: "\n    }").first)
-        // Every modal, the preset manager, the ⌘K panel and a sheet AppKit attached.
-        for part in ["otherModalIsUp", "showsPresetSheet", "keywordEntry != nil", "attachedSheet != nil"] {
+        // Every modal, the preset manager and its waiting report, the ⌘K popover and a sheet AppKit attached,
+        // each handed to `PublishResultsRequest.mustWait` (whose answer `PublishResultsRequestTests` runs).
+        for part in ["modalIsUp: otherModalIsUp", "presetManagerIsUp: showsPresetSheet", "presetReportWaits: presetSheetWaits",
+                     "keywordEntryIsUp: keywordEntry != nil", "attachedSheet != nil"] {
             #expect(busy.contains(part), "\(part)")
         }
+        // The window the sheet needs: a hidden app's counts (C1).
+        let window = try #require(modal.components(separatedBy: "var hasLibraryWindow: Bool {").last?
+            .components(separatedBy: "\n    }").first)
+        #expect(window.contains("appIsHidden: NSApp.isHidden"))
         // The report opens before the results when both wait.
         let close = try #require(modal.components(separatedBy: "func modalDidClose() {").last?
             .components(separatedBy: "\n    }").first)
@@ -84,17 +90,33 @@ struct LibraryModalTests {
             .contains("observer.onDidEndSheet = { [weak self] in self?.openWaitingPublishResults() }"))
     }
 
+    /// Every call that would bring the app, the window or the person's attention forward, or touch what the
+    /// person copied: none may be on the way from a run's end to the sheet.
+    static let forbidden = ["activate(", "makeKeyAndOrderFront", "orderFront", "deminiaturize", "makeKey",
+                            "requestUserAttention", "UNUserNotification", "NSUserNotification", "NSPasteboard",
+                            "unhide(", "orderBack", "orderWindow"]
+
+    static func body(of signature: String, in source: String) throws -> String {
+        try #require(source.components(separatedBy: signature).last?.components(separatedBy: "\n    }").first)
+    }
+
     @Test("Opening the results never activates the app, orders the window, notifies or touches the pasteboard (R4, R7)")
     func openingTakesNothing() throws {
         let modal = try Self.source("Sources/PhotoApp/Model/LibraryModal.swift")
         let results = try #require(modal.components(separatedBy: "// MARK: Publish Results by itself").last)
-        for call in ["activate(", "makeKeyAndOrderFront", "orderFront", "deminiaturize", "makeKey", "requestUserAttention",
-                     "UNUserNotification", "NSPasteboard", "NSUserNotification"] {
-            #expect(!results.contains(call), "\(call)")
-        }
         let publish = try Self.source("Sources/PhotoApp/Model/PublishModel.swift")
-        let finish = try #require(publish.components(separatedBy: "private func finish(_ run: PublishRun) {").last?
-            .components(separatedBy: "\n    }").first)
+        let finish = try Self.body(of: "private func finish(_ run: PublishRun) {", in: publish)
+        let showResults = try Self.body(of: "func showResults(_ id: UUID? = nil) {", in: publish)
+        let keywords = try Self.source("Sources/PhotoApp/Model/KeywordActions.swift")
+        let endEntry = try Self.body(of: "func endKeywordEntry(adding names: [String]) {", in: keywords)
+        // The observer's file is read whole: it only observes the window.
+        let observer = try Self.source("Sources/PhotoApp/Model/LibraryWindowObserver.swift")
+        for (name, text) in ["LibraryModal's results section": results, "finish": finish, "showResults": showResults,
+                             "endKeywordEntry": endEntry, "LibraryWindowObserver": observer] {
+            for call in Self.forbidden {
+                #expect(!text.contains(call), "\(call) in \(name)")
+            }
+        }
         #expect(finish.contains("PublishResultsRequest.endAddedLink(replacing: runs.first { $0.id == run.id }, with: run)"))
         #expect(finish.contains("if addedLink { library?.openPublishResultsWhenFree(run.id) }"))
     }

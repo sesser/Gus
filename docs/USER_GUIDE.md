@@ -1461,12 +1461,12 @@ address they say **It isn't encrypted: its address starts with http://.**
 When a run makes a link, **Publish Results** opens on the library window by
 itself, with the **Share Link** section first; **Copy Link** copies the link,
 and **Done** (or Esc) closes the sheet. If another sheet or alert is up when
-the run ends (Export, the preset manager, a file panel, a question) or the
-⌘K keyword panel is open, the results wait and open once it has closed,
+the run ends (Export, the preset manager, a file panel, a confirmation or alert) or the
+⌘K keywords popover is open, the results wait and open once it has closed,
 without touching what you typed in it. The sheet doesn't bring the app to
 the front or take the keyboard from another app: if the app is in the
-background, or the window is minimized or not in front, the results are on
-the window when you bring it forward. With no library window open nothing
+background or hidden (⌘H), or the window is minimized or not in front, the
+results are on the window when you bring it forward. With no library window open nothing
 opens. Every run that makes a link opens it, and a link you make later from
 **Create Link…** is shown in the sheet you are already looking at. Nothing is
 copied to the pasteboard and no notification is sent. Activity also says
