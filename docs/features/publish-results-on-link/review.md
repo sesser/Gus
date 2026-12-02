@@ -7,6 +7,8 @@ Reviewed: branch `feature/publish-results-on-link` at 91da35d, against [design.m
 
 Passes the design with one finding to verify and fix (F1, a hidden app is not treated as having a window) and two small ones (F2, F3). The model follows the design's trap list: the Retry Failed test is "this ending added a link", the preset manager now drains the queue, nothing in the new code activates the app, orders the window or touches the pasteboard, no string and no view was added, and the sheet is the existing one. The engineer's two deviations are sound and I accept them (see Deviations). The rest is manual checks for a person.
 
+**Update: F1 to F3 are confirmed fixed at 1d8d5c1 (see Review fixes at the end); no open finding. Remaining: manual checks M1 to M11.**
+
 ## Findings for the engineer
 
 **F1 (medium, verify first): an app hidden with ⌘H may be treated as "no library window", which drops the sheet.**
@@ -68,11 +70,28 @@ Scratch library with a fake or throwaway Immich only, never the owner's library.
 - M4: Export up with words typed in its fields (and again with a real open panel) when the run ends. Neither is covered, dismissed or changed; the results come up after it closes.
 - M5: ⌘K popover open with typed words when the run ends. The words are kept, the sheet waits and opens when the popover closes.
 - M6: **Retry Failed** from the results of a run that has a link. When the retry ends no sheet opens by itself.
-- M7 (after F1): press ⌘H while the run is going; unhide after it ends. The sheet is on the window. Repeat with the window full screen on its own Space while you are on another Space.
+- M7 (F1; the only place another Space and full screen are checked, the engineer could not script them): (a) press ⌘H while the run is going; unhide after it ends (Dock click or ⌘-Tab). The sheet is on the window. (b) Put the library window full screen on its own Space (review mode uses it), start a run, switch to another Space until it ends, then come back. The sheet is on the window. If it is missing in (b), `isVisible` was false on the other Space: reopen F1 with that observation (the fix is another term in `PublishResultsRequest.hasWindow`, same test shape as `hiddenAppHasItsWindow`).
 - M8: with the app in front, a sidebar rename field and the search field each holding typed text when the run ends. The text is kept (scripts could not make the window key).
 - M9: Reduce Transparency and Increase Contrast on the sheet (unchanged, but now seen unprompted): Done and Copy Link remain distinguishable, and text is legible.
 - M10: keystroke cost, a judgment check: with the grid in front, type a rating digit just as the sheet comes up. It goes to the sheet and does nothing harmful. Accepted by design §4; confirm it feels acceptable.
+- M11 (F2, optional, needs a preset pack): with Export up, let a preset pack import end (its report waits for a free window) and a share-link run end in the same period; close Export. The preset report opens first and **Publish Results** opens after the report is closed, never both at once or the results over the report. Unit tests cover the rule, so this is a confidence check, not a gate.
 
 ## Review fixes
 
-Open: F1, F2, F3. The reviewer confirms each here after the engineer's fix.
+Confirmation of the engineer's fix commit 1d8d5c1 (read: `PublishResultsRequest.swift`, `LibraryModal.swift`, `DebugPublishCommands.swift`, `docs/USER_GUIDE.md`, `status.md`, and the tests `PublishResultsRequestTests`, `LibraryModalTests`). I read the files and did not run the app or the tests; scripted results are the engineer's, from `status.md`. No VoiceOver or macOS 15/26 checks.
+
+| Finding | Result | Evidence |
+|---|---|---|
+| F1 hidden app dropped the sheet | **Confirmed** (code and scripted behavior); other Spaces and full screen go to M7(b) | `PublishResultsRequest.hasWindow(exists:isVisible:isMiniaturized:appIsHidden:)` is `exists && (isVisible \|\| isMiniaturized \|\| appIsHidden)`; `hasLibraryWindow` passes `NSApp.isHidden`; both `requested` and `released` take the result. `publish window hideapp` (`NSApp.hide`) and `unhideapp` (`unhideWithoutActivation`, deliberately not `unhide`, which would activate) exist and `publish opening` prints `appHidden`. Status shows the run ending while hidden gave `up true` and the sheet attached on unhide, a request waiting behind Export when hidden was kept and released, and the pasteboard count was unchanged, all with the app never active. Test `hiddenAppHasItsWindow` covers the truth table, an immediate open and a held-then-released request while hidden. My expectation that a hidden app's windows report `isVisible` false is now an observed fact (`appHidden true visible false`). |
+| F2 `presetSheetWaits` not read | **Confirmed** | `mustWait` has `presetReportWaits`; `publishResultsMustWait` passes `presetSheetWaits`, so the order no longer rests on the order of `onDismiss` and `didEndSheetNotification`. No deadlock: `modalDidClose()` opens the report, then asks for the results, which `showsPresetSheet` now blocks; the report's own close comes back through `onDismiss`. Tests: `eachBlockerWaits` (each of the five inputs alone), and `presetManagerDrainsTheQueue` reads that the model passes each input and that the report opens before `openWaitingPublishResults()`. |
+| F3 user guide terms | **Confirmed** | Share links paragraph (about line 1464 to 1468) now says "a confirmation or alert", "the ⌘K keywords popover" and "in the background or hidden (⌘H)", matching the Keywords section and the "dialog or alert" wording elsewhere. The hidden case it now names is true after F1. |
+
+Verdict: F1, F2 and F3 are confirmed; none reopened. The design review has no open finding.
+
+New observations (no action needed):
+- The `hideapp` and `unhideapp` commands are documented in the `DebugPublishCommands` header, print no link or address, and activate nothing. They fit the "no activation" rule the rest of the debug commands follow.
+- The scope of F1's fix is "hidden app" only. Another Space or full screen on another Space is an API-reading expectation by the engineer (a window there stays ordered in, so `isVisible` stays true), not an observation; I agree it is likely right and did not verify it. It is M7(b), and the failure mode (a missing sheet on return) is easy to see and cheap to fix if it occurs.
+- Judgment, not a defect: `hasWindow` also returns true for a window ordered out by the app while the app happens to be hidden. That state has no user path (a person cannot order out the library window other than by closing it, which quits the app), so it is harmless.
+- Documentation only: the user guide's line 1464 is longer than its neighbours; wrap it when next in the file. Not a finding.
+
+Open for a person: M1 to M11 above (M7(b) and M11 are the additions in this pass).
