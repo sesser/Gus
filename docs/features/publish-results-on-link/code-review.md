@@ -34,4 +34,28 @@ Close, but not ready: one Should-fix (C1). A hidden app (⌘H) counts as "no lib
 - `/security-review` is **not needed**: no parser, subprocess, file write outside the library or network code is added or changed.
 
 ## Follow-up
-(After the engineer's fixes.)
+See **Second pass** below: C1, C2 and C3 Fixed in 1d8d5c1.
+
+### Second pass (commit 1d8d5c1)
+
+Reviewed: `1c8cce4..1d8d5c1` (one commit: `LibraryModal.swift`, `PublishResultsRequest.swift`, `DebugPublishCommands.swift`, two test files, the guide, `status.md`). Build and tests: `swift build` clean; full `swift test` 1780 tests in 239 suites passed (my run; the two new tests are the +2 over the first pass).
+
+**C1: Fixed (1d8d5c1).** `hasLibraryWindow` now passes `NSApp.isHidden` into `PublishResultsRequest.hasWindow(exists:isVisible:isMiniaturized:appIsHidden:)`, which is `exists && (isVisible || isMiniaturized || appIsHidden)`. That is the state I measured in the first pass (`visible false appHidden true mini false` after `NSApp.hide`). `hiddenAppHasItsWindow` covers the truth table, a run ending while hidden, and a request waiting behind a sheet while hidden; the engineer reports it fails 3 expectations without the term. The scripted runs in `status.md` (hide, run ends, `attachedSheet false`; unhide, `attachedSheet true`; with Export up; minimized plus hidden) answer my question about SwiftUI attaching the sheet on unhide. I did not re-run them (no `open`, no activation). A window ordered out while the app shows still counts as closed. One harmless edge: a window ordered out, then the app hidden, counts as open, so the request sets the SwiftUI flag with no window to show it; the sheet appears if the window returns, and a closed library window quits the app anyway. Spaces and full screen remain the engineer's open check M7 (reading of the API, not observed); I agree it is a manual check.
+
+**C2: Fixed.** The source-reading test now scans `finish`, `showResults`, `endKeywordEntry` and the whole `LibraryWindowObserver.swift` besides the results section, against one forbidden list, and the busy and window rules are pure functions with behavioral tests (`eachBlockerWaits`, `hiddenAppHasItsWindow`). Two residual points, no action needed: `eachBlockerWaits` checks an OR of five booleans, so it pins the signature and wiring more than logic (the wiring text test covers the other half); and `body(of:)` with `components(...).last` scans the whole file when a signature is renamed, so a rename makes the test stricter, not silently blind.
+
+**C3: Fixed.** The `publish menucopy` doc comment now says it writes the real general pasteboard, and so does `publish results copy`. Nothing new writes it. qa-tester should avoid both commands (the engineer notes this in `status.md`).
+
+#### New code in 1d8d5c1
+
+| # | Severity | Where | Finding |
+|---|---|---|---|
+| none | | | No new findings. |
+
+- **F2 predicate (`mustWait` with `presetReportWaits`): no deadlock, no stranded request.** `presetSheetWaits` is set only in `openPresetSheetWhenFree` while `otherModalIsUp` is true, and cleared in `modalDidClose` when `!otherModalIsUp` (right before the report opens and `showsPresetSheet` takes over as the blocker). Every modal that sets it has a close path that calls `modalDidClose` (`onDismiss`, or `MainView`'s `dialogIsUp` watcher), and `modalDidClose` ends with `openWaitingPublishResults()`. Both event orders work: `didEndSheet` first leaves the results waiting (`presetSheetWaits` still true), then `onDismiss` opens the report and the results wait for its close; `onDismiss` first opens the report, then the release sees `showsPresetSheet`. The early `return` after `publish.sheetDidClose()` is safe: that detour puts the Server sheet up, whose own close calls `modalDidClose` again. The preset manager closing releases the results through its `onDismiss`. A request cannot sit with `presetSheetWaits` true and no modal up unless a modal's close event is lost, and that would already strand the report today.
+- **Pure functions and tests:** `mustWait` and `hasWindow` are `public static` on a `Sendable` value type in PhotoCore, no state; the tests are deterministic (booleans and UUIDs, no clock, no ordering): structural argument, no run count needed. `LibraryModel` passes each input verbatim (checked against the wiring test).
+- **Widened source test:** the strings it requires exist in the current files (it passes); `activate(` also matches `deactivate(`, which makes it stricter only. `unhideWithoutActivation` in the debug file is not scanned (debug code, and it does not match `unhide(`).
+- **Debug commands:** `hideapp` calls `NSApp.hide(nil)` and `unhideapp` calls `NSApp.unhideWithoutActivation()`, both inside the existing main-actor `publish window` handler; neither changes a photo, so no undo group; neither prints a link, address or key (`publish opening` adds a boolean `appHidden`). A script that hides the app and ends without `unhideapp` leaves it hidden until `quit`, which is acceptable for a scratch-library copy.
+- **Concurrency, rules:** `NSApp.isHidden` is read on the main actor (`LibraryModel` is main-actor). No new string, brand value, persisted name, migration, render change or dependency; the guide edit matches the behavior.
+
+Follow-up status for the first pass: C1 Fixed, C2 Fixed, C3 Fixed, all in `1d8d5c1`. No open findings from this review.
