@@ -928,6 +928,9 @@ final class PublishModel: ServerSheetHost {
     private func finish(_ run: PublishRun) {
         var run = run
         if run.endedAt == nil { run.endedAt = Date() }
+        // As stored before this ending replaces it: a Retry Failed ends with its run's earlier link
+        // attached, which is not a link made now (issue #326, design §2).
+        let addedLink = PublishResultsRequest.endAddedLink(replacing: runs.first { $0.id == run.id }, with: run)
         if let index = runs.firstIndex(where: { $0.id == run.id }) { runs[index] = run } else { runs.append(run) }
         release(run.id)
         // An album the run made is remembered as an existing album (R7): the
@@ -948,6 +951,8 @@ final class PublishModel: ServerSheetHost {
         library?.cardImport.publishedRecordsChanged()
         // A publish ended: the results sheet's Retry Failed follows (review D-12).
         if library?.showsPublishResults == true { readLaterPublications() }
+        // A link was made: its results come up by themselves, or wait for the window (issue #326).
+        if addedLink { library?.openPublishResultsWhenFree(run.id) }
     }
 
     /// The slot goes, with the Activity job; nothing is reported.

@@ -60,7 +60,7 @@ struct MainView: View {
         .sheet(isPresented: $model.showsLookTableSheet, onDismiss: { model.modalDidClose() }) {
             LookTableBrowserSheet(model: model)
         }
-        .sheet(isPresented: $model.showsPresetSheet) {
+        .sheet(isPresented: $model.showsPresetSheet, onDismiss: { model.modalDidClose() }) {
             PresetManagerSheet(model: model)
         }
         // Remove from Library… and Remove Project from Library… (library-ops

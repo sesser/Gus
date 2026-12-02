@@ -242,8 +242,14 @@ final class LibraryModel {
     var showsPublishSheet = false {
         didSet { if oldValue, !showsPublishSheet { publish.sheetClosed() } }
     }
-    /// The Publish Results sheet is up (`LibraryModal.publishResults`).
-    var showsPublishResults = false
+    /// The Publish Results sheet is up (`LibraryModal.publishResults`). However it
+    /// comes up, a request for it that was waiting is met (issue #326).
+    var showsPublishResults = false {
+        didSet { if showsPublishResults { publishResultsRequest.resultsOpened() } }
+    }
+    /// The results of a run that made a share link, waiting for the window to
+    /// be free (issue #326; `LibraryModal.swift`).
+    var publishResultsRequest = PublishResultsRequest()
     /// The Merge to HDR sheet is up (`LibraryModal.merge`).
     var showsMergeSheet = false {
         didSet { if !showsMergeSheet { merge.sheetClosed() } }
@@ -441,6 +447,9 @@ final class LibraryModel {
         // Leaving full screen by a system route ends review; the window
         // stays out of full screen.
         observer.onDidExitFullScreen = { [weak self] in self?.exitReview(restoringFullScreen: false) }
+        // A sheet of any kind has gone from the window (SwiftUI's, or a panel or alert `WindowModal`
+        // attached): the share-link results that waited behind it go on (issue #326).
+        observer.onDidEndSheet = { [weak self] in self?.openWaitingPublishResults() }
         return observer
     }()
     @ObservationIgnored private var searchFocusPending = false

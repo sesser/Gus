@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import PhotoCore
 
 /// Every sheet, confirmation dialog and alert that SwiftUI presents on the
 /// library window, other than the preset manager: the one list the window's
@@ -11,7 +13,9 @@ import Foundation
 /// `.dialog` (`MainView` watches `dialogIsUp`). Otherwise a report can open
 /// over it. `LibraryModalTests` fails when `MainView` and `SidebarView`
 /// present more than this lists. Panels and alerts run through `WindowModal`
-/// (AppKit) are not covered.
+/// (AppKit) are not in the list; the results sheet a share link brings up
+/// (issue #326) also waits for them, by reading the window's attached sheet
+/// (`publishResultsMustWait`).
 enum LibraryModal: CaseIterable {
     case export, lookTables, sidebarSheet, sidebarDeletion, removal, importSummary, merge, copyAdjustments, publish, publishServer, publishResults
 
@@ -64,12 +68,53 @@ extension LibraryModel {
     }
 
     /// A sheet, dialog or alert of the window has closed: a waiting report opens, unless one is still up.
+    /// Then the results of a run that made a share link, if they wait.
     func modalDidClose() {
         // Publish's Server sheet comes up in its place first (publishing design §4).
         if publish.sheetDidClose() { return }
-        guard presetSheetWaits, !otherModalIsUp else { return }
-        presetSheetWaits = false
-        presetManagerPage = .report
-        showsPresetSheet = true
+        if presetSheetWaits, !otherModalIsUp {
+            presetSheetWaits = false
+            presetManagerPage = .report
+            showsPresetSheet = true
+        }
+        // After the report, when both wait: it is up now, so the results wait for its close.
+        openWaitingPublishResults()
+    }
+
+    // MARK: Publish Results by itself (issue #326)
+
+    /// Anything is up on the library window that the results sheet must not
+    /// come up over (design §3): a `LibraryModal`, the preset manager (which
+    /// `otherModalIsUp` leaves out), the ⌘K keyword panel (a transient
+    /// popover that a sheet would close with the words typed in it), or a
+    /// sheet AppKit attached (`WindowModal`'s panels and alerts: the window's
+    /// `didEndSheet` releases the wait).
+    var publishResultsMustWait: Bool {
+        otherModalIsUp || showsPresetSheet || keywordEntry != nil || windowObserver.window?.attachedSheet != nil
+    }
+
+    /// A library window is open to hold the sheet. A minimized window counts
+    /// (it is not visible, and keeps its sheet); a closed one does not.
+    var hasLibraryWindow: Bool {
+        guard let window = windowObserver.window else { return false }
+        return window.isVisible || window.isMiniaturized
+    }
+
+    /// A run that made a share link has ended: its results open now, or wait
+    /// until nothing is up. No call that activates the app, orders the window
+    /// forward or restores it: the sheet is a state change on the window's
+    /// own binding, so it is on the window when the person comes back (R4).
+    func openPublishResultsWhenFree(_ runID: UUID) {
+        if let id = publishResultsRequest.requested(for: runID, windowIsOpen: hasLibraryWindow,
+                                                    resultsAreUp: showsPublishResults, mustWait: publishResultsMustWait) {
+            publish.showResults(id)
+        }
+    }
+
+    /// A sheet, popover or panel that blocked the results has closed.
+    func openWaitingPublishResults() {
+        if let id = publishResultsRequest.released(windowIsOpen: hasLibraryWindow, mustWait: publishResultsMustWait) {
+            publish.showResults(id)
+        }
     }
 }

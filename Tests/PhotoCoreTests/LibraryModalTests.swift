@@ -43,4 +43,59 @@ struct LibraryModalTests {
         let main = try String(contentsOf: RepositoryFiles.url(Self.views[0]), encoding: .utf8)
         #expect(main.contains(".onChange(of: model.dialogIsUp)"))
     }
+
+    // MARK: The results of a share-link run wait for all of these (issue #326)
+
+    static func source(_ path: String) throws -> String {
+        try String(contentsOf: RepositoryFiles.url(path), encoding: .utf8)
+    }
+
+    @Test("The preset manager counts as busy for the results and drains the wait when it closes (design §3 item 2)")
+    func presetManagerDrainsTheQueue() throws {
+        let main = try Self.source(Self.views[0])
+        let line = try #require(main.components(separatedBy: "\n").first { $0.contains(".sheet(") && $0.contains("showsPresetSheet") })
+        #expect(line.contains("onDismiss: { model.modalDidClose() }"))
+        let modal = try Self.source("Sources/PhotoApp/Model/LibraryModal.swift")
+        let busy = try #require(modal.components(separatedBy: "var publishResultsMustWait: Bool {").last?
+            .components(separatedBy: "\n    }").first)
+        // Every modal, the preset manager, the ⌘K panel and a sheet AppKit attached.
+        for part in ["otherModalIsUp", "showsPresetSheet", "keywordEntry != nil", "attachedSheet != nil"] {
+            #expect(busy.contains(part), "\(part)")
+        }
+        // The report opens before the results when both wait.
+        let close = try #require(modal.components(separatedBy: "func modalDidClose() {").last?
+            .components(separatedBy: "\n    }").first)
+        let report = try #require(close.range(of: "showsPresetSheet = true"))
+        let results = try #require(close.range(of: "openWaitingPublishResults()"))
+        #expect(report.lowerBound < results.lowerBound)
+    }
+
+    @Test("Closing the ⌘K panel and a sheet ending on the window release a waiting results sheet (design §3 items 3 and 4)")
+    func otherClosesReleaseTheQueue() throws {
+        let keywords = try Self.source("Sources/PhotoApp/Model/KeywordActions.swift")
+        let end = try #require(keywords.components(separatedBy: "func endKeywordEntry(adding names: [String]) {").last?
+            .components(separatedBy: "\n    }").first)
+        #expect(end.contains("openWaitingPublishResults()"))
+        // Any sheet gone from the window (SwiftUI's, or a panel or alert `WindowModal` attached) releases the wait,
+        // once the window's attachedSheet has cleared: the window's own notification, not an `onDismiss`.
+        let observer = try Self.source("Sources/PhotoApp/Model/LibraryWindowObserver.swift")
+        #expect(observer.contains("NSWindow.didEndSheetNotification"))
+        #expect(try Self.source("Sources/PhotoApp/Model/LibraryModel.swift")
+            .contains("observer.onDidEndSheet = { [weak self] in self?.openWaitingPublishResults() }"))
+    }
+
+    @Test("Opening the results never activates the app, orders the window, notifies or touches the pasteboard (R4, R7)")
+    func openingTakesNothing() throws {
+        let modal = try Self.source("Sources/PhotoApp/Model/LibraryModal.swift")
+        let results = try #require(modal.components(separatedBy: "// MARK: Publish Results by itself").last)
+        for call in ["activate(", "makeKeyAndOrderFront", "orderFront", "deminiaturize", "makeKey", "requestUserAttention",
+                     "UNUserNotification", "NSPasteboard", "NSUserNotification"] {
+            #expect(!results.contains(call), "\(call)")
+        }
+        let publish = try Self.source("Sources/PhotoApp/Model/PublishModel.swift")
+        let finish = try #require(publish.components(separatedBy: "private func finish(_ run: PublishRun) {").last?
+            .components(separatedBy: "\n    }").first)
+        #expect(finish.contains("PublishResultsRequest.endAddedLink(replacing: runs.first { $0.id == run.id }, with: run)"))
+        #expect(finish.contains("if addedLink { library?.openPublishResultsWhenFree(run.id) }"))
+    }
 }
