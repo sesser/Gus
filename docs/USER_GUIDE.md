@@ -1417,7 +1417,10 @@ When a run ends, Activity says what happened (published, already on the server,
 skipped, stacked, not stacked, videos left out, failed, not finished, not
 published because publishing stopped), with **Show Results…**; **File ▸
 Publish Results…** opens the results of the run that ended last (a retry's ending counts), and
-the **Run** pop-up earlier ones, latest first. The results list every failed, unfinished and unstacked photo
+the **Run** pop-up earlier ones, latest first. Only a run that made a share
+link also opens **Publish Results** on the library window by itself when it ends,
+so **Copy Link** is in front of you (see **Share links**); every other ending, and
+a Retry Failed, only posts to Activity. The results list every failed, unfinished and unstacked photo
 with its reason. **Retry Failed** repeats only what did not succeed, with the
 run's server, settings and choices: it uploads no photo twice (except after a
 lost answer, described above), makes no second album or stack, and finishes
@@ -1455,9 +1458,22 @@ external domain when one is set in Immich, otherwise the address you saved;
 when that is a local-network or `http://` address, the results say the link
 works only on that network, and when the external domain is a plain `http://`
 address they say **It isn't encrypted: its address starts with http://.**
-Activity says whether a link was made, and **Copy Link** in the results (or
-**File ▸ Copy Share Link**, for the run that ended last) copies it; the
-results show only where it points, never the address itself. The app keeps
+When a run makes a link, **Publish Results** opens on the library window by
+itself, with the **Share Link** section first; **Copy Link** copies the link,
+and **Done** (or Esc) closes the sheet. If another sheet or alert is up when
+the run ends (Export, the preset manager, a file panel, a question) or the
+⌘K keyword panel is open, the results wait and open once it has closed,
+without touching what you typed in it. The sheet doesn't bring the app to
+the front or take the keyboard from another app: if the app is in the
+background, or the window is minimized or not in front, the results are on
+the window when you bring it forward. With no library window open nothing
+opens. Every run that makes a link opens it, and a link you make later from
+**Create Link…** is shown in the sheet you are already looking at. Nothing is
+copied to the pasteboard and no notification is sent. Activity also says
+whether a link was made, with **Show Results…**, and **Copy Link** in the
+results (or **File ▸ Copy Share Link**, for the run that ended last) copies it,
+also after you have closed the sheet; **File ▸ Publish Results…** opens it
+again. The results show only where the link points, never the address itself. The app keeps
 the link until you quit, and never stores it or the password: write the
 password down, since it can't be shown again.
 
