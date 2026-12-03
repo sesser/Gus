@@ -128,4 +128,14 @@ open -n /tmp/gus-qa325/Gus.app --args --library-root /tmp/gus-qa325/lib
 
 ## Follow-up
 
-Open: P1. Sign-off: not yet recorded.
+Open: none.
+
+### Owner's sign-off
+
+- Signed off by the owner on 2026-12-03.
+- Commit signed off: 9d96154 (the QA commit). The code under test is 835d2c4; no source or test change since.
+- Checks left open: none. The owner did P1 and signed off with nothing open.
+
+| Item | Status |
+| --- | --- |
+| P1 | Done by the owner, 2026-12-03 |
