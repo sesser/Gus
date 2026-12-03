@@ -338,6 +338,7 @@ extension CardImportModel: ServerSheetHost {
                 // Marks come from the catalog; if it can't be read, none are shown
                 // and the importer still skips linked photos.
                 let ids = page.assets.map(\.id)
+                let number = browse.marks.beginReading()
                 let reading = (try? await catalog?.remoteLibraryMarks(provider: browse.service.provider,
                                                                       address: address.normalized, among: ids))
                     ?? RemoteLibraryMarks.Reading()
@@ -345,7 +346,7 @@ extension CardImportModel: ServerSheetHost {
                 browse.isLoadingPage = false
                 let isFirst = !browse.loadedFirstPage
                 browse.loadedFirstPage = true
-                browse.marks.replace(among: ids, with: reading)
+                browse.marks.replace(among: ids, with: reading, number: number)
                 // A page may repeat a photo the last one ended with (offsets
                 // move when photos are added): appended once.
                 let new = page.assets.filter { browse.assetsByURL[$0.gridURL] == nil }
@@ -356,6 +357,9 @@ extension CardImportModel: ServerSheetHost {
                 if !kept.isEmpty {
                     selection.formUnion(new.filter { !browse.isInLibrary($0.id) }.map(\.gridURL).filter(kept.contains))
                 }
+                // A change of the library began a read while this page's was out:
+                // that read didn't list these photos, and this one may be older.
+                if browse.marks.latestReading != number { libraryMarksChanged() }
                 if isFirst {
                     AccessibilityText.announce(String(localized: "\(browse.assets.count) photos loaded",
                                                       comment: "VoiceOver: a server's first page arrived"),
@@ -563,14 +567,19 @@ extension CardImportModel: ServerSheetHost {
     /// Nothing is sent to the server. When the catalog can't be read the marks
     /// stay as they were.
     public func libraryMarksChanged() {
-        guard let browse, let address = browse.address, let catalog = library?.catalog, !browse.assets.isEmpty else { return }
+        guard let browse, let address = browse.address, let catalog = library?.catalog else { return }
+        // Numbered even with nothing listed yet: a page whose read is out sees that
+        // a change happened meanwhile and reads again once it has landed.
+        let number = browse.marks.beginReading()
+        guard !browse.assets.isEmpty else { return }
         let ids = browse.assets.map(\.id)
         Task {
             guard let reading = try? await catalog.remoteLibraryMarks(provider: browse.service.provider,
                                                                       address: address.normalized, among: ids),
                   self.browse === browse else { return }
-            // Only the photos asked about: a page that landed meanwhile keeps its own marks.
-            let changes = browse.marks.replace(among: ids, with: reading)
+            // Only the photos asked about, and only where no newer read has answered:
+            // a page that landed meanwhile keeps its own marks.
+            let changes = browse.marks.replace(among: ids, with: reading, number: number)
             guard !changes.isEmpty else { return }
             shots = shots.map { shot in
                 guard let asset = browse.assetsByURL[shot.id],

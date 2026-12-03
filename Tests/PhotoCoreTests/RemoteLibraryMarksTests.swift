@@ -14,12 +14,12 @@ struct RemoteLibraryMarksTests {
     @Test("A read replaces the answers for the ids it asked about and leaves the others alone")
     func replacesAmongTheIdsAsked() {
         var marks = Marks()
-        let first = marks.replace(among: ["a", "b", "c"], with: .init(linked: ["a"], published: ["b"]))
+        let first = marks.replace(among: ["a", "b", "c"], with: .init(linked: ["a"], published: ["b"]), number: marks.beginReading())
         #expect(first == .init(marked: ["a", "b"], unmarked: []))
         #expect(marks.isInLibrary("a") && marks.isInLibrary("b") && !marks.isInLibrary("c"))
 
         // The photo behind "a" was removed; "b" is outside the second read.
-        let second = marks.replace(among: ["a", "c"], with: .init())
+        let second = marks.replace(among: ["a", "c"], with: .init(), number: marks.beginReading())
         #expect(second == .init(marked: [], unmarked: ["a"]))
         #expect(!marks.isInLibrary("a"))
         #expect(marks.isInLibrary("b"))
@@ -29,10 +29,62 @@ struct RemoteLibraryMarksTests {
     @Test("A photo both imported and published stays In Library while either record remains")
     func staysWhileEitherRemains() {
         var marks = Marks()
-        marks.replace(among: ["a"], with: .init(linked: ["a"], published: ["a"]))
-        let changes = marks.replace(among: ["a"], with: .init(linked: [], published: ["a"]))
+        marks.replace(among: ["a"], with: .init(linked: ["a"], published: ["a"]), number: marks.beginReading())
+        let changes = marks.replace(among: ["a"], with: .init(linked: [], published: ["a"]), number: marks.beginReading())
         #expect(changes.isEmpty)
         #expect(marks.isInLibrary("a") && marks.linked.isEmpty)
+    }
+
+    @Test("An older read applied after a newer one is ignored for the ids the newer one answered (#325 C2)")
+    func olderReadingIsDropped() {
+        var marks = Marks()
+        // Read 1 starts, a removal happens, read 2 starts; read 2 lands first.
+        let older = marks.beginReading()
+        let newer = marks.beginReading()
+        #expect(older < newer && marks.latestReading == newer)
+        let landed = marks.replace(among: ["a", "b"], with: .init(published: ["b"]), number: newer)
+        #expect(landed == .init(marked: ["b"], unmarked: []))
+
+        // Read 1 saw "a" still published and "b" not yet: neither answer may stand.
+        let late = marks.replace(among: ["a", "b"], with: .init(published: ["a"]), number: older)
+        #expect(late.isEmpty)
+        #expect(!marks.isInLibrary("a") && marks.isInLibrary("b"))
+    }
+
+    @Test("The really published photo keeps its mark when an older read finishes late (#325 C2)")
+    func publishedPhotoKeepsItsMark() {
+        var marks = Marks()
+        let beforePublish = marks.beginReading()
+        let afterPublish = marks.beginReading()
+        marks.replace(among: ["a"], with: .init(published: ["a"]), number: afterPublish)
+        // The read begun before the record existed lands last and says "not published".
+        let late = marks.replace(among: ["a"], with: .init(), number: beforePublish)
+        #expect(late.isEmpty)
+        #expect(marks.isInLibrary("a") && marks.published == ["a"])
+    }
+
+    @Test("A read only loses to a newer read for the ids the newer read answered")
+    func olderReadingStandsForOtherIDs() {
+        var marks = Marks()
+        let page = marks.beginReading()
+        let refresh = marks.beginReading()
+        // The refresh listed only the first page; the older read is for a second one.
+        marks.replace(among: ["a"], with: .init(), number: refresh)
+        let changes = marks.replace(among: ["b", "c"], with: .init(linked: ["b"]), number: page)
+        #expect(changes == .init(marked: ["b"], unmarked: []))
+        #expect(marks.isInLibrary("b") && !marks.isInLibrary("c"))
+    }
+
+    @Test("A read with a number later than the last answer for an id replaces it; the same number may repeat")
+    func laterOrEqualNumbersApply() {
+        var marks = Marks()
+        let first = marks.beginReading()
+        marks.replace(among: ["a", "a"], with: .init(linked: ["a"]), number: first)
+        #expect(marks.isInLibrary("a"))
+        let second = marks.beginReading()
+        let changes = marks.replace(among: ["a"], with: .init(), number: second)
+        #expect(changes.unmarked == ["a"])
+        #expect(marks.latestReading == second)
     }
 
     @Test("Removing photos from the library takes their marks: imported, published and both (#325, issue #28 R17)")
@@ -54,7 +106,7 @@ struct RemoteLibraryMarksTests {
             let ids = ["linked", "published", "both", "unrelated"]
             var marks = Marks()
             marks.replace(among: ids, with: try await f.catalog.remoteLibraryMarks(provider: .immich, address: f.address,
-                                                                                    among: ids))
+                                                                                    among: ids), number: marks.beginReading())
             #expect(marks.linked == ["linked", "both"] && marks.published == ["published", "both"])
             #expect(ids.map(marks.isInLibrary) == [true, true, true, false])
 
@@ -65,15 +117,15 @@ struct RemoteLibraryMarksTests {
             // Remove the imported photo and the one that was both; the published one stays.
             try await f.catalog.removePhotos(versionIDs: [a, c])
             let after = try await f.catalog.remoteLibraryMarks(provider: .immich, address: f.address, among: ids)
-            let changes = marks.replace(among: ids, with: after)
+            let changes = marks.replace(among: ids, with: after, number: marks.beginReading())
             #expect(changes.unmarked == ["linked", "both"] && changes.marked.isEmpty)
             #expect(ids.map(marks.isInLibrary) == [false, true, false, false])
 
             // Removing the last one empties the marks.
             try await f.catalog.removePhotos(versionIDs: [b])
             marks.replace(among: ids, with: try await f.catalog.remoteLibraryMarks(provider: .immich, address: f.address,
-                                                                                    among: ids))
-            #expect(marks == Marks())
+                                                                                    among: ids), number: marks.beginReading())
+            #expect(marks.linked.isEmpty && marks.published.isEmpty)
         }
     }
 

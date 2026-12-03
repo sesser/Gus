@@ -4,7 +4,7 @@ Issue: #325 · Complexity: Routine
 
 Owner: swift-macos-engineer. Bug fix, branch `bug/immich-in-library-stale-after-remove`, from `develop` at `750e74d`.
 
-**Status: Done.** Next step: code-reviewer, then qa-tester (the designer only if the owner wants the in-place update looked at: no layout, copy or string changed).
+**Status: Done** (review fixes C1 and C2 made, see Review fixes). Next step: code-reviewer's second pass, then qa-tester (the designer only if the owner wants the in-place update looked at: no layout, copy or string changed).
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -33,7 +33,9 @@ Other paths that delete a version or image (all of `Sources/`: `DELETE FROM imag
 - Remove from Library and Remove Project from Library (`removePhotos`, `removeProject`): both end in
   `LibraryModel.removalDidFinish`. Fixed there.
 - Undo of Duplicate (`removeCopies`): a copy that was published since is removed with its record. Fixed there too.
-- Undo/redo of a merge (`removeMergedMaster`): the merged master is a new file with no link or record; no change.
+- Undo of Merge to HDR (`removeMergedMaster`): the merged master is a new file with no link or record *at merge time*,
+  but a merged photo can be published afterwards, and Undo then deletes its image and, by cascade, its record. Fixed
+  there too (code review C1; the first version of this note dismissed the path wrongly).
 - Undo of a removal: there is none (removal clears the undo stack and the guide says it cannot be undone), so "undo puts
   the mark back" can't happen; a restored photo has no link row either. Redo of Duplicate restores a copy without its
   publish record, as before; a copy then correctly shows no mark.
@@ -56,10 +58,10 @@ record across removing the *server* (R17, R22), not across removing the photo; t
 - `CardImportModel.libraryMarksChanged()` replaces `publishedRecordsChanged()`: reads the catalog again for the listed
   photos, and updates the grid in place both ways (a photo that stopped being In Library gets its check box, tooltip and
   full opacity back and is not checked; one that became In Library is unchecked, as before). It is called after a
-  publish run records (as before), after a removal (`removalDidFinish`, window open or closed) and after Undo of Duplicate.
+  publish run records (as before), after a removal (`removalDidFinish`, window open or closed), after Undo of Duplicate
+  and after Undo of Merge to HDR.
 - No request is added: the catalog is the only thing read. If it can't be read the marks stay as they were.
-- Accepted narrow race: a page whose catalog read finished just before a removal committed could apply its (older) answer
-  after the refresh. It needs a page request in flight at the moment of the removal; Rescan fixes it.
+- Reads are ordered (C2, see Review fixes), so an older catalog reading never overrides a newer one.
 
 **Test that fails without the fix.** `PhotoCoreTests` can't reach `ServerBrowse` (PhotoUI has no test target), so the rule
 sits in `RemoteLibraryMarks`, tested in `RemoteLibraryMarksTests`. With `replace` made add-only (what the old
@@ -78,15 +80,49 @@ sits in `RemoteLibraryMarks`, tested in `RemoteLibraryMarksTests`. With `replace
 
 The end-to-end failing run on the unfixed bundle (the bug as the owner saw it) is under Debug-script results.
 
+## Review fixes
+
+Second round, from `code-review.md` (first pass, 750e74d..667d84e). Out of scope and not touched: Redo of Duplicate and
+of Merge to HDR losing publish records (`restoreCopies`, `restoreMergedMaster`), a separate pre-existing bug.
+
+| Finding | Fix | Check |
+|---|---|---|
+| C1 (Should fix): Undo of Merge to HDR deleted a published merged photo's record without telling the import window | `MergeModel.registerUndo`: `model.cardImport.libraryMarksChanged()` after `removeMergedMaster` returns non-nil (before the "removed" message), as Undo of Duplicate does. The Bug section above now lists the path as fixed | Debug script (below, "C1"): unfixed bundle `marked 1`, `1`, then `0` only after Rescan; fixed `marked 1`, `0`, `0`. `LibraryModel` is in the app target, which `swift test` can't load, so this is the script's check |
+| C2 (Nit, fixed): an older catalog reading applied after a newer one wins, now that `replace` can drop marks (two `libraryMarksChanged` tasks, or a page read finishing after a removal) | `RemoteLibraryMarks` numbers its reads: `beginReading()` before the catalog read starts, and `replace(among:with:number:)` ignores a reading for any id a higher-numbered reading has answered already (per id, so a page's older reading still answers the new ids a refresh did not list). `loadPage` and `libraryMarksChanged` take a number on the main actor before their read. `libraryMarksChanged` takes one even with nothing listed yet, and a page whose number is no longer the latest calls `libraryMarksChanged()` after it has landed, so a removal that happened while the page was out is read for the page's photos too (this closes the page race the first version accepted) | `RemoteLibraryMarksTests`: `olderReadingIsDropped`, `publishedPhotoKeepsItsMark`, `olderReadingStandsForOtherIDs`, `laterOrEqualNumbersApply`. With the number check removed (`for id in ids`), `olderReadingIsDropped` and `publishedPhotoKeepsItsMark` fail (4 expectations) |
+
+Why a newer number is always the fresher answer: a change calls `libraryMarksChanged()` after its write has committed,
+so a reading numbered after the call sees the change; a later change numbers its own reading. A reading numbered earlier
+whose query happens to run later therefore only loses to a reading that has seen at least as much. The tests are pure
+value tests (no timing, shared state or pool order), deterministic by structure. The interleaving itself (a read taking
+longer than the gap between two triggers) can't be driven by the debug script; the unit tests state it as an order of
+`beginReading` and `replace` calls.
+
+**Debug-script results.** Copies of `build/Gus.app` with identifier `me.sesser.gus.debugtest.bug325c1`, ad hoc signed;
+scratch `--library-root` copies of a `photobench` library (`generate --jpeg 2 --dng 0 --heic 0 --videos 0 --brackets 1`,
+then `import`); no activated launch, no clipboard command. C1 script: `wait 2; sidebar builtin all; search RAW_10; wait 1;
+selectall; merge sheet; merge start; import open; wait 2; import server fake start 6; import server fake fault permissions
+all; import server add Home fake; wait 2; publish sheet; publish album none; publish stacking off; publish start;
+publish wait; import server rescan; wait 2; print items; import server print; undo; wait 2; print items; import server
+print; import server rescan; wait 2; import server print; quit`. (`merge start` alone waits for the merge; a following
+`merge wait` made the later `undo` find nothing to undo.)
+
+| `marked` | after publishing the merged photo and Rescan | after Undo Merge to HDR (items `RAW_101 RAW_102 RAW_103`) | after Rescan |
+|---|---|---|---|
+| Without the C1 call | 1 | 1 | 0 |
+| With it | 1 | 0 (also `0 of 7 selected`) | 0 |
+
+Regression check on the fixed bundle: import 2 photos, `import close`, remove IMG_0002 (`removephotos; alert press
+Remove`), `import open`: `marked 2` then `1`, and `1` after Rescan, as before.
+
 ## Baseline and results
 
 - Baseline: `swift build` clean on `750e74d`.
 - `swift build`: clean, no warnings, after the change.
-- `swift test`: 1784 tests in 240 suites passed (117 s); a second full run also had no failures.
-- CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` → Build complete (42.48 s).
+- `swift test`: after the review fixes, 1788 tests in 240 suites passed (116 s), no warnings.
+- CI toolchain, after the review fixes: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` → Build complete (14.43 s).
 - `Scripts/build-app.sh` builds (bundle used below).
 
-## Debug-script results
+## Debug-script results (first round)
 
 Copies of `build/Gus.app` with identifier `me.sesser.gus.debugtest.bug325`, re-signed ad hoc, a scratch `--library-root` on
 each launch (empty, or a copy of a `photobench` library), the fake server, the in-memory key store. No activated launch, no
@@ -115,6 +151,6 @@ does not describe removal, and the behavior it describes is unchanged, so it is 
 
 ## Out of scope, noticed
 
-- Redo of Duplicate restores a copy without its `remotePublication` rows (`restoreCopies`), so a published copy loses its
+- Redo of Duplicate (`restoreCopies`) and of Merge to HDR (`restoreMergedMaster`) restore no `remotePublication` rows. For a copy: it loses its
   records once Undo then Redo. By R17 a removed photo loses its records, so this follows the rule, but Redo bringing the
   copy back without them is a loss. Not touched; a proposed issue is in the report.
