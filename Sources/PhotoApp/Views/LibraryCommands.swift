@@ -57,8 +57,23 @@ struct LibraryCommands: Commands {
         viewCommands
         photoCommands
         adjustCommands
+        windowCommands
         SidebarCommands()
         ToolbarCommands()
+    }
+
+    // MARK: Window
+
+    /// Window ▸ Activity (⌘0), after the system's Minimize and Zoom (the toolbar
+    /// item's command, activity-item-persistent design §7). Its title never changes:
+    /// it closes an open popover and opens a closed one.
+    private var windowCommands: some Commands {
+        CommandGroup(after: .windowSize) {
+            Divider()
+            Button("Activity") { model?.toggleActivityPopover() }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(!can { $0.canShowActivity })
+        }
     }
 
     // MARK: File

@@ -178,45 +178,47 @@ struct ActivityLogTests {
         #expect(log.messages.last?.title == nil)
         #expect(log.messages[1].title == "Set Rating")
         log.setPopoverShown(true)
-        log.setPopoverShown(false)
         #expect(!log.unseenHasWarning)
     }
 
-    /// Issue #56: the click on an idle item marked its messages read at once,
-    /// which hid the item, the popover's anchor, so no popover opened.
-    @Test func openingThePopoverLeavesTheItemAndItsMessagesUntilItCloses() {
+    /// Issue #327 (AC5, R4): opening reads every message and keeps every message,
+    /// closing and reopening lists them again. This supersedes #56's "read when
+    /// the popover closes" (the item no longer hides, so it is not the anchor's
+    /// problem), and #56's showsItem.
+    @Test func openingThePopoverReadsTheMessagesAndKeepsThem() {
         var log = ActivityLog()
-        #expect(!log.showsItem(jobsRunning: false))
         log.post("This entry can't be applied.", title: "Revert to Earlier Edit", isWarning: true)
-        #expect(log.showsItem(jobsRunning: false))
+        log.post("Imported: 4. Already in the library: 0.", title: "Add Folder “Trip”")
+        #expect(log.unseenCount == 2)
+        #expect(log.unseenHasWarning)
 
         log.setPopoverShown(true)
         #expect(log.isPopoverShown)
-        #expect(log.showsItem(jobsRunning: false))
-        // Still unread, so the idle item keeps its warning symbol under the popover.
-        #expect(log.unseenCount == 1)
-        #expect(log.unseenHasWarning)
+        #expect(log.unseenCount == 0)
+        #expect(!log.unseenHasWarning)
+        #expect(log.messages.count == 2)
 
-        // Posted while the popover is open: it lists them, so closing reads them too.
-        log.post("Imported: 4. Already in the library: 0.", title: "Add Folder “Trip”")
-        #expect(log.unseenCount == 2)
         log.setPopoverShown(false)
         #expect(!log.isPopoverShown)
         #expect(log.unseenCount == 0)
-        #expect(!log.unseenHasWarning)
-        #expect(!log.showsItem(jobsRunning: false))
-        #expect(log.messages.count == 2)
+        log.setPopoverShown(true)
+        #expect(log.messages.map(\.text) == ["This entry can't be applied.", "Imported: 4. Already in the library: 0."])
     }
 
-    @Test func theItemStaysWhenItsJobEndsUnderAnOpenPopover() {
+    @Test func aMessagePostedUnderAnOpenPopoverIsReadAtOnce() {
         var log = ActivityLog()
-        #expect(log.showsItem(jobsRunning: true))
         log.setPopoverShown(true)
-        // The job ended without a message: nothing unread, nothing running.
+        log.post("Exported 3 photos.", title: "Export")
+        log.post("Could not write 1 photo.", title: "Export", isWarning: true)
         #expect(log.unseenCount == 0)
-        #expect(log.showsItem(jobsRunning: false))
+        #expect(!log.unseenHasWarning)
+        #expect(log.badge(jobsRunning: false) == .none)
         log.setPopoverShown(false)
-        #expect(!log.showsItem(jobsRunning: false))
+        #expect(log.unseenCount == 0)
+        #expect(log.messages.count == 2)
+        // Closed again: the next one is unread.
+        log.post("Done.")
+        #expect(log.unseenCount == 1)
     }
 
     @Test func closingAPopoverThatIsNotOpenReadsNothing() {
@@ -224,7 +226,78 @@ struct ActivityLogTests {
         log.post("Exported 3 photos.")
         log.setPopoverShown(false)
         #expect(log.unseenCount == 1)
-        #expect(log.showsItem(jobsRunning: false))
+    }
+
+    @Test func clearRemovesTheMessagesAndTheUnreadStateAndNothingElse() {
+        var log = ActivityLog()
+        log.post("a", isWarning: true)
+        log.post("b")
+        let before = log.messages.map(\.id)
+        log.clear()
+        #expect(log.messages.isEmpty)
+        #expect(log.unseenCount == 0)
+        #expect(!log.unseenHasWarning)
+        #expect(log.badge(jobsRunning: false) == .none)
+        // An open popover stays open (design §6.2), and ids are not reused.
+        log.setPopoverShown(true, anchor: .window)
+        log.clear()
+        #expect(log.isPopoverShown)
+        #expect(log.anchor == .window)
+        log.post("a", isWarning: true)
+        #expect(!before.contains(log.messages[0].id))
+    }
+
+    @Test func clearOnAnEmptyLogChangesNothing() {
+        var log = ActivityLog()
+        let empty = log
+        log.clear()
+        #expect(log == empty)
+    }
+
+    @Test func theToggleOpensOnTheAnchorAskedForAndClosesWhateverItIs() {
+        var log = ActivityLog()
+        log.togglePopover(opening: .window)
+        #expect(log.isPopoverShown)
+        #expect(log.anchor == .window)
+        // Pressed again with the popover open: never a second one (AC8).
+        log.togglePopover(opening: .item)
+        #expect(!log.isPopoverShown)
+        log.togglePopover(opening: .item)
+        #expect(log.isPopoverShown)
+        #expect(log.anchor == .item)
+        // Opening on the other anchor while open is a no-op: one popover at a time.
+        log.setPopoverShown(true, anchor: .window)
+        #expect(log.anchor == .item)
+    }
+
+    @Test func theBadgeIsTheCountTheWarningOrNothing() {
+        var log = ActivityLog()
+        #expect(log.badge(jobsRunning: false) == .none)
+        log.post("Imported 3 look-up tables.")
+        log.post("Merged “a” into “b”.")
+        #expect(log.badge(jobsRunning: false) == .count(2))
+        log.post("Could not save the change.", isWarning: true)
+        #expect(log.badge(jobsRunning: false) == .warning(unread: 3))
+        // A running job shows in its place; the badge returns when it ends.
+        #expect(log.badge(jobsRunning: true) == .none)
+        #expect(log.badge(jobsRunning: false) == .warning(unread: 3))
+        log.setPopoverShown(true)
+        #expect(log.badge(jobsRunning: false) == .none)
+    }
+
+    /// AC7: 21 distinct messages keep 20; the same message twice is one row at the end.
+    @Test func twentyOneDistinctMessagesKeepTwentyAndARepeatMovesToTheEnd() {
+        var log = ActivityLog()
+        for index in 0..<21 { log.post("message \(index)") }
+        #expect(log.messages.count == 20)
+        #expect(log.messages.first?.text == "message 1")
+        #expect(log.messages.last?.text == "message 20")
+        log.post("message 5")
+        #expect(log.messages.count == 20)
+        #expect(log.messages.filter { $0.text == "message 5" }.count == 1)
+        #expect(log.messages.last?.text == "message 5")
+        // The repeat is unread again, but never more unread than there are messages.
+        #expect(log.unseenCount <= log.messages.count)
     }
 
     @Test func keepsTwentyByDefault() {

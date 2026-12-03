@@ -1,3 +1,4 @@
+import AppKit
 import PhotoCore
 import PhotoUI
 import SwiftUI
@@ -21,25 +22,24 @@ struct ActivityJob: Identifiable {
     var spinsWhenIndeterminate = false
 }
 
-/// The toolbar's Activity item (section 1 of docs/UI_REDESIGN.md): the
-/// running job's progress and label, and a popover with every job (Stop) and
-/// the recent messages that used to go to the status bar. Rendering previews
-/// and suggesting keywords show only after they have run a few seconds.
+/// The toolbar's Activity item (section 1 of docs/UI_REDESIGN.md, and
+/// docs/features/activity-item-persistent): always in the toolbar. Idle it
+/// shows a log symbol, with a badge while messages are unread; while a job
+/// runs, the job's progress and label. Its popover has every job (Stop) and
+/// the messages, which stay until cleared. Rendering previews and suggesting
+/// keywords show only after they have run a few seconds.
 struct ActivityToolbarItem: View {
     let model: LibraryModel
 
-    /// While a job runs, while there are messages not yet read, and while the
-    /// popover is open. Whether the popover is open is kept on the model's
-    /// `activity`, not in this view, so that `LibraryToolbar` can read it
-    /// here: the item it hides is the popover's anchor.
-    static func isVisible(_ model: LibraryModel) -> Bool {
-        model.activity.showsItem(jobsRunning: !jobs(model).isEmpty)
-    }
+    /// The identifier SwiftUI's toolbar gives the item contains this.
+    static let toolbarIdentifier = "activity"
 
     var body: some View {
         let jobs = Self.jobs(model)
+        let badge = model.activity.badge(jobsRunning: !jobs.isEmpty)
+        let unread = ActivityText.unread(badge)
         Button {
-            model.setActivityPopoverShown(true)
+            model.setActivityPopoverShown(true, anchor: .item)
         } label: {
             HStack(spacing: 6) {
                 if let job = jobs.first {
@@ -49,24 +49,20 @@ struct ActivityToolbarItem: View {
                         ProgressView().controlSize(.small)
                     }
                     Text(job.toolbarTitle ?? job.title).monospacedDigit().toolbarStatusText()
-                } else if model.activity.showsItem(jobsRunning: false) {
-                    // Idle with unread messages: which kind, the popover says the rest.
-                    // Also while the popover is open after its last job ended
-                    // without a message: the item never stays without a label.
-                    Image(systemName: model.activity.unseenHasWarning ? "exclamationmark.triangle" : "info.circle")
-                        .accessibilityLabel(model.activity.messages.last?.text ?? String(localized: "Activity"))
+                } else {
+                    ActivityRestLabel(badge: badge)
                 }
             }
             .toolbarCapsuleInset()
         }
         .buttonStyle(.borderless)
-        .help(jobs.isEmpty ? (model.activity.messages.last?.text ?? String(localized: "Activity")) : String(localized: "Activity"))
+        .help(unread ?? String(localized: "Activity"))
+        // A name, and the unread count as its value. While a job runs the
+        // label is the visible job text, as before.
+        .accessibilityLabel(jobs.isEmpty ? Text("Activity") : Text(jobs[0].toolbarTitle ?? jobs[0].title))
+        .accessibilityValue(unread ?? "")
         // The set is the popover closing (a click outside it, Escape).
-        .popover(isPresented: Binding(get: { model.activity.isPopoverShown },
-                                      set: { model.setActivityPopoverShown($0) }),
-                 arrowEdge: .bottom) {
-            ActivityPopover(model: model)
-        }
+        .activityPopover(model: model, anchor: .item)
     }
 
     /// Running jobs, the most important first.
@@ -183,11 +179,105 @@ struct ActivityToolbarItem: View {
     }
 }
 
-private struct ActivityPopover: View {
+extension View {
+    /// The Activity popover, shown while the log's popover is open on `anchor`
+    /// (design §8): the toolbar item's, and the one on the fallback spot in
+    /// the content. At most one is bound to an open popover.
+    func activityPopover(model: LibraryModel, anchor: ActivityLog.Anchor) -> some View {
+        popover(isPresented: Binding(
+            get: { model.activity.isPopoverShown && model.activity.anchor == anchor },
+            set: { if !$0, model.activity.anchor == anchor { model.setActivityPopoverShown(false) } }),
+                arrowEdge: .bottom) {
+            ActivityPopover(model: model)
+        }
+    }
+}
+
+/// The item's resting label: a log symbol, and the unread badge in its top
+/// trailing corner. The label always reserves the badge's room, so the badge
+/// appearing moves nothing (design §2, §3).
+struct ActivityRestLabel: View {
+    let badge: ActivityLog.Badge
+
+    var body: some View {
+        Image(systemName: ActivityBadgeMetrics.symbol)
+            .padding(.trailing, ActivityBadgeMetrics.reservedTrailing)
+            .padding(.vertical, ActivityBadgeMetrics.reservedVertical)
+            .overlay(alignment: .topTrailing) {
+                ActivityBadgeView(badge: badge)
+                    .accessibilityHidden(true)
+            }
+    }
+}
+
+/// Sizes of the badge (design §3). Monochrome, so no color is named here.
+enum ActivityBadgeMetrics {
+    /// A log; never the "i" in a circle (design §2).
+    static let symbol = "list.bullet.rectangle"
+    /// The count's capsule: as high as wide for one digit.
+    static let size: CGFloat = 14
+    /// The warning's triangle.
+    static let triangleSize: CGFloat = 14
+    /// Room the label keeps for the badge: beside the symbol, and above and below
+    /// it (both, so the symbol stays centered on its neighbors').
+    static let reservedTrailing: CGFloat = 10
+    static let reservedVertical: CGFloat = 6
+    /// The popover's message list scrolls above this height (design §6.3) and
+    /// never takes more of the screen than `maxScreenFraction`.
+    static let listMaxHeight: CGFloat = 360
+    static let maxScreenFraction: CGFloat = 0.5
+}
+
+/// A capsule with the count, or a triangle with an exclamation mark for a
+/// warning: different shapes, so no state depends on color (design §3).
+struct ActivityBadgeView: View {
+    let badge: ActivityLog.Badge
+
+    var body: some View {
+        switch badge {
+        case .none:
+            EmptyView()
+        case .count(let count):
+            Text(count.formatted())
+                .font(.caption2.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(.background)
+                .padding(.horizontal, 4)
+                .frame(minWidth: ActivityBadgeMetrics.size, minHeight: ActivityBadgeMetrics.size)
+                .background(.primary, in: Capsule())
+        case .warning:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: ActivityBadgeMetrics.triangleSize))
+                .foregroundStyle(.primary)
+        }
+    }
+}
+
+/// The item's help text and accessibility value (design §9): the unread count,
+/// never a message's text, so nothing from a link-making run reaches them.
+enum ActivityText {
+    /// Nil with nothing unread (or while a job runs: the badge is none then).
+    static func unread(_ badge: ActivityLog.Badge) -> String? {
+        switch badge {
+        case .none:
+            nil
+        case .count(let count):
+            String(localized: "\(count) unread messages", comment: "Activity item: tooltip and accessibility value, with the number of unread messages")
+        case .warning(let count):
+            String(localized: "\(count) unread messages, including a warning",
+                   comment: "Activity item: tooltip and accessibility value, when one of the unread messages is a warning")
+        }
+    }
+}
+
+struct ActivityPopover: View {
     let model: LibraryModel
+    /// The message list's height at the popover's width, to size its scroll area.
+    @State private var listHeight: CGFloat = 0
 
     var body: some View {
         let jobs = ActivityToolbarItem.jobs(model)
+        let messages = model.activity.messages
         VStack(alignment: .leading, spacing: 10) {
             ForEach(jobs) { job in
                 VStack(alignment: .leading, spacing: 4) {
@@ -209,10 +299,47 @@ private struct ActivityPopover: View {
                     }
                 }
             }
-            if !jobs.isEmpty, !model.activity.messages.isEmpty {
+            if !jobs.isEmpty, !messages.isEmpty {
                 Divider()
             }
-            // The action's undo name, with the message as detail.
+            if !messages.isEmpty {
+                // Scrolls above a height cap; jobs above and Clear below stay put
+                // (design §6.3). An AppKit scroll view: CLAUDE.md, "No SwiftUI
+                // `ScrollView` under the toolbar" (docs/features/activity-item-persistent/status.md).
+                AppKitScrollView {
+                    ActivityMessageRows(model: model)
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { listHeight = $0 }
+                }
+                .frame(height: min(listHeight, Self.maxListHeight))
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("Clear") { model.clearActivity() }
+                        .help("Remove all messages")
+                }
+            }
+            if jobs.isEmpty, messages.isEmpty {
+                Text("Nothing is running.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .frame(width: 320)
+    }
+
+    /// The smaller of the design's cap and a share of the screen's visible height.
+    private static var maxListHeight: CGFloat {
+        let screen = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.height ?? .infinity
+        return min(ActivityBadgeMetrics.listMaxHeight, screen * ActivityBadgeMetrics.maxScreenFraction)
+    }
+}
+
+/// The messages, newest first: the action's undo name with the message as detail.
+private struct ActivityMessageRows: View {
+    let model: LibraryModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
             ForEach(model.activity.messages.reversed()) { message in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: message.isWarning ? "exclamationmark.triangle" : "info.circle")
@@ -230,7 +357,7 @@ private struct ActivityPopover: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         // A publish run's results (issue #28, design §10.1): the
-                        // popover closes, then the sheet opens.
+                        // popover closes, then the sheet opens. The message stays (R9).
                         if let id = message.actionID.flatMap(PublishText.runID(fromAction:)) {
                             Button(PublishText.showResults) {
                                 model.setActivityPopoverShown(false)
@@ -240,15 +367,10 @@ private struct ActivityPopover: View {
                             .disabled(model.otherModalIsUp || model.publish.isBeingRetried(id))
                         }
                     }
+                    Spacer(minLength: 0)
                 }
                 .accessibilityElement(children: message.actionID == nil ? .combine : .contain)
             }
-            if jobs.isEmpty, model.activity.messages.isEmpty {
-                Text("Nothing is running.")
-                    .foregroundStyle(.secondary)
-            }
         }
-        .padding(14)
-        .frame(width: 320)
     }
 }

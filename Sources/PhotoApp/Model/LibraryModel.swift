@@ -765,10 +765,22 @@ final class LibraryModel {
         }
     }
 
-    /// The Activity popover opened or closed; closing it marks the messages
-    /// read (`ActivityLog.setPopoverShown`).
-    func setActivityPopoverShown(_ shown: Bool) {
-        activity.setPopoverShown(shown)
+    /// The Activity popover opened (on `anchor`) or closed; opening it marks the
+    /// messages read (`ActivityLog.setPopoverShown`).
+    func setActivityPopoverShown(_ shown: Bool, anchor: ActivityLog.Anchor = .item) {
+        activity.setPopoverShown(shown, anchor: anchor)
+    }
+
+    /// Window ▸ Activity (⌘0): closes the popover when it is open, otherwise opens
+    /// it on the item, or on the fallback spot when the item is not on screen
+    /// (narrow window, hidden toolbar; design §8).
+    func toggleActivityPopover() {
+        activity.togglePopover(opening: ActivityAnchorProbe.itemIsOnScreen(in: window) ? .item : .window)
+    }
+
+    /// The popover's Clear: every message goes, running jobs are left alone.
+    func clearActivity() {
+        activity.clear()
     }
 
     func setBatchAutoProgress(_ progress: (done: Int, total: Int)?, title: String? = nil, toolbarTitle: String? = nil) {

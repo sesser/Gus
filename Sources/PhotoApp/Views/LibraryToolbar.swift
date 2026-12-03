@@ -74,7 +74,6 @@ struct LibraryToolbar: CustomizableToolbarContent {
         ToolbarItem(id: "size") { SizeControl(model: model) }
         ToolbarItem(id: "activity", placement: .status) { ActivityToolbarItem(model: model) }
             .customizationBehavior(.disabled)
-            .hidden(!ActivityToolbarItem.isVisible(model))
     }
 
     /// Separates the groups on macOS 26; the earlier design groups by itself.

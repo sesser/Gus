@@ -298,8 +298,17 @@ in the toolbar (the Filter and Sort menu, and **View ▸ Filter** and **Sort
 By**); each sidebar source keeps its own, and the source selected last is
 selected again at launch. Photos that stop matching stay visible until the
 filter changes, so they do not jump away while you cull. The toolbar's
-Activity item shows imports, exports, merges and other work in progress, with
-Stop, and the latest messages.
+**Activity** item (also **Window ▸ Activity**, ⌘0) is always there. It shows
+imports, exports, merges and other work in progress, with **Stop**. When work
+ends, or something needs saying, Activity keeps a message: the item shows a
+number for the **unread messages**, or a triangle with an exclamation mark when
+one of them is a warning. Opening Activity reads them, and a message posted
+while it is open is read at once. The messages stay (the latest 20, a repeated
+one moves to the top) until you **Clear** them, which leaves running work alone,
+or quit: nothing is saved between launches. When the item is not in view (the
+toolbar is hidden), **Window ▸ Activity** opens the list at the top of the
+window; with it open, the command closes it. The command is dimmed while a sheet or
+alert is up and in Review.
 
 A RAW file and a JPEG or HEIC with the same name in the same folder are a
 pair. **View ▸ Group RAW+JPEG Pairs** shows each pair once, as the RAW unless
@@ -1415,8 +1424,9 @@ you get a second copy. Quitting while publishing asks first.
 
 When a run ends, Activity says what happened (published, already on the server,
 skipped, stacked, not stacked, videos left out, failed, not finished, not
-published because publishing stopped), with **Show Results…**; **File ▸
-Publish Results…** opens the results of the run that ended last (a retry's ending counts), and
+published because publishing stopped), with **Show Results…**, which stays on the message for as long as the message is in
+Activity; **File ▸ Publish Results…**, which does not depend on Activity, opens the
+results of the run that ended last (a retry's ending counts), and
 the **Run** pop-up earlier ones, latest first. Only a run that made a share
 link also opens **Publish Results** on the library window by itself when it ends,
 so **Copy Link** is in front of you (see **Share links**); every other ending, and
