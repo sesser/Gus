@@ -35,10 +35,13 @@ public final class ServerBrowse {
     public internal(set) var dates: CaptureDateRange?
     public internal(set) var assets: [RemoteAsset] = []
     @ObservationIgnored var assetsByURL: [URL: RemoteAsset] = [:]
-    public internal(set) var linked: Set<String> = []
-    /// Published to this server from this library (publishing R20): marked
-    /// In Library like a linked photo.
-    public internal(set) var published: Set<String> = []
+    /// What the catalog said last about the listed photos: imported from this
+    /// server (`linked`), or published to it from this library (`published`,
+    /// publishing R20, marked In Library like a linked photo). Each read
+    /// replaces its photos' answers, so a removed photo loses its mark (#325).
+    public internal(set) var marks = RemoteLibraryMarks()
+    public var linked: Set<String> { marks.linked }
+    public var published: Set<String> { marks.published }
     public internal(set) var nextCursor: String?
     public internal(set) var isLoadingPage = false
     public internal(set) var loadedFirstPage = false
@@ -80,7 +83,7 @@ public final class ServerBrowse {
 
     /// Imported from this server or published to it from this library (R20).
     public func isInLibrary(_ id: String) -> Bool {
-        linked.contains(id) || published.contains(id)
+        marks.isInLibrary(id)
     }
 
     func setClient(_ client: (any RemotePhotoSource)?) {
@@ -334,18 +337,15 @@ extension CardImportModel: ServerSheetHost {
                 let page = try await client.page(scope: scope, cursor: cursor, ownerID: owner)
                 // Marks come from the catalog; if it can't be read, none are shown
                 // and the importer still skips linked photos.
-                let linked = (try? await catalog?.linkedRemoteIDs(provider: browse.service.provider,
-                                                                  address: address.normalized,
-                                                                  among: page.assets.map(\.id))) ?? []
-                let published = (try? await catalog?.publishedRemoteIDs(provider: browse.service.provider,
-                                                                        address: address.normalized,
-                                                                        among: page.assets.map(\.id))) ?? []
+                let ids = page.assets.map(\.id)
+                let reading = (try? await catalog?.remoteLibraryMarks(provider: browse.service.provider,
+                                                                      address: address.normalized, among: ids))
+                    ?? RemoteLibraryMarks.Reading()
                 guard !Task.isCancelled, self.browse === browse else { return }
                 browse.isLoadingPage = false
                 let isFirst = !browse.loadedFirstPage
                 browse.loadedFirstPage = true
-                browse.linked.formUnion(linked)
-                browse.published.formUnion(published)
+                browse.marks.replace(among: ids, with: reading)
                 // A page may repeat a photo the last one ended with (offsets
                 // move when photos are added): appended once.
                 let new = page.assets.filter { browse.assetsByURL[$0.gridURL] == nil }
@@ -554,25 +554,34 @@ extension CardImportModel: ServerSheetHost {
 
     // MARK: Publishing (issue #28)
 
-    /// A publish run wrote records: photos the window lists that are now
-    /// published are marked In Library in place, and unchecked (design §11).
-    public func publishedRecordsChanged() {
+    /// The library's links or publish records for the listed photos may have
+    /// changed (a publish run wrote records; photos were removed from the
+    /// library, which takes their links and records with them, issue #28 R17):
+    /// the catalog is read again and the grid follows in place, without
+    /// reloading. A photo that became In Library is unchecked (design §11); one
+    /// that stopped being In Library can be checked and imported again (#325).
+    /// Nothing is sent to the server. When the catalog can't be read the marks
+    /// stay as they were.
+    public func libraryMarksChanged() {
         guard let browse, let address = browse.address, let catalog = library?.catalog, !browse.assets.isEmpty else { return }
         let ids = browse.assets.map(\.id)
         Task {
-            guard let published = try? await catalog.publishedRemoteIDs(provider: browse.service.provider,
-                                                                        address: address.normalized, among: ids),
-                  self.browse === browse, !published.subtracting(browse.published).isEmpty else { return }
-            browse.published.formUnion(published)
+            guard let reading = try? await catalog.remoteLibraryMarks(provider: browse.service.provider,
+                                                                      address: address.normalized, among: ids),
+                  self.browse === browse else { return }
+            // Only the photos asked about: a page that landed meanwhile keeps its own marks.
+            let changes = browse.marks.replace(among: ids, with: reading)
+            guard !changes.isEmpty else { return }
             shots = shots.map { shot in
-                guard let asset = browse.assetsByURL[shot.id], browse.isInLibrary(asset.id) else { return shot }
-                var marked = shot
-                marked.files = marked.files.map { file in
+                guard let asset = browse.assetsByURL[shot.id],
+                      changes.marked.contains(asset.id) || changes.unmarked.contains(asset.id) else { return shot }
+                var changed = shot
+                changed.files = changed.files.map { file in
                     var file = file
-                    file.isDuplicate = true
+                    file.isDuplicate = browse.isInLibrary(asset.id)
                     return file
                 }
-                return marked
+                return changed
             }
             selection = selection.filter { url in browse.assetsByURL[url].map { !browse.isInLibrary($0.id) } ?? true }
         }

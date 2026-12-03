@@ -98,6 +98,8 @@ extension LibraryModel {
             model.persist { [weak model] in
                 if isUndo {
                     step.removed = try await catalog.removeCopies(versionIDs: step.copies.map(\.copyVersionID))
+                    // A copy published since goes with its publish record (#325).
+                    model?.cardImport.libraryMarksChanged()
                     await model?.hideCopies(step)
                 } else {
                     try await catalog.restoreCopies(step.removed)

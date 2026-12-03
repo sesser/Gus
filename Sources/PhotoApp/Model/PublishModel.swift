@@ -879,7 +879,7 @@ final class PublishModel: ServerSheetHost {
         job.onFullySent = debugOnFullySent
         // Each upload is marked In Library in the import window as it is
         // recorded, not when the run ends (design §11, review F14).
-        job.onRecorded = { [weak library] _ in Task { @MainActor in library?.cardImport.publishedRecordsChanged() } }
+        job.onRecorded = { [weak library] _ in Task { @MainActor in library?.cardImport.libraryMarksChanged() } }
         return job
     }
 
@@ -948,7 +948,7 @@ final class PublishModel: ServerSheetHost {
         library?.report(lines.joined(separator: "\n"), action: PublishText.jobTitle(run.service.name),
                         warning: counts.isWarning(ending: run.ending) || run.linkWarns, announcing: lines.first ?? "",
                         actionID: PublishText.resultsActionID(run.id))
-        library?.cardImport.publishedRecordsChanged()
+        library?.cardImport.libraryMarksChanged()
         // A publish ended: the results sheet's Retry Failed follows (review D-12).
         if library?.showsPublishResults == true { readLaterPublications() }
         // A link was made: its results come up by themselves, or wait for the window (issue #326).
