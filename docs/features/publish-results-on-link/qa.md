@@ -105,4 +105,6 @@ Covered by script, so not on the owner's list: Retry Failed does not reopen the 
 
 ## Follow-up
 
-None yet. When the owner signs off, this section records the sign-off, the commit signed off, its date and any checks left open (P1 to P8).
+Reruns after fixes: none were needed (no findings; Q list empty).
+
+Owner's sign-off (step 5 of `docs/WORKFLOW.md`): signed off on 2026-12-02 at commit 3e2745c (the QA commit; the code under test is 1d8d5c1). The owner's words: "Sign off". The owner named no checks as left open at sign-off, so none are carried to the standing manual-checks issue (#82).
