@@ -6,8 +6,9 @@ Owner: swift-macos-engineer. Branch `feature/activity-item-persistent`, from
 `develop` at `0c2a2a7`; design at `20fe20b`. Spec: the issue body (PRD) and
 `design.md` in this folder.
 
-**Status: Done**, with the open checks below. Next: code-reviewer and the
-designer, then qa-tester.
+**Status: Done**, with the open checks below. Review fixes (C1 to C4, designer
+notes 1 and 2) are recorded under Review fixes. Next: code-reviewer second pass,
+then qa-tester.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -16,7 +17,7 @@ States: Not started · In progress · Done · Blocked · Deferred.
 | What | Command | Result |
 |---|---|---|
 | Baseline, before the change | `swift build` | Build complete, no warnings |
-| Full suite | `swift test` | 1796 tests in 241 suites passed (final run, see Final runs) |
+| Full suite | `swift test` | 1798 tests in 241 suites passed (final run, see Final runs) |
 | Bundles | `Scripts/build-app.sh all` | Gus.app and Gus Importer.app built and signed (final run) |
 | CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Xcode_26.3.app is present on this Mac) |
 | Goldens | not run with `UPDATE_GOLDENS`; none changed | `git status` shows no golden |
@@ -157,11 +158,31 @@ Nothing for the README: no change to requirements, build commands or layout.
 `docs/SCOPE.md`'s Activity entries and `docs/UI_REDESIGN.md` l.279 are the
 product manager's at Ship.
 
+## Review fixes
+
+Code review (`code-review.md`) and design review (`review.md`) on `7ba95d7`.
+
+| # | Finding | Fix |
+|---|---|---|
+| C1 | A repeat counted as a new unread message even when the copy it removed was unread (post "x", open and close, post "a" three times gave unseen 2) | `ActivityLog.post`: the unread messages are always the last `unseenCount`, so removing a duplicate at an index in that range takes one off the count before the new one adds one; a read duplicate moves to the end and becomes unread. `unseenHasWarning` is now computed from the messages still unread (`messages.suffix(unseenCount)`), so a repeat of an unread warning by a plain message, or a warning trimmed by the limit, no longer leaves the warning on. |
+| C2 | The AC7 test asserted `<=` | `twentyOneDistinctMessagesKeepTwentyAndARepeatMovesToTheEnd` asserts `unseenCount == 20` and `.count(20)`. New `aRepeatOfAnUnreadMessageIsCountedOnce` (the C1 sequence, the read-repeat case and the warning case) and `theUnreadCountMatchesAnIndependentCountInEverySequence` (400 steps of posts, repeats, opens, closes and clears at limits 3 and 20, compared with a list that marks each message itself: count, messages and warning flag after every step; fixed seed, no clock or shared state, so deterministic by construction). Failing run on the unfixed code: `aRepeatOfAnUnreadMessageIsCountedOnce` failed at `log.unseenCount == 1` and the sequence test failed on count and warning flag (several steps); the AC7 test with `== 20` passes on the old code (the old `min` cap gives 20 there), so the C1 sequence is the one that fails without the fix. After the fix: 14 tests in `ActivityLogTests` pass. |
+| C3 | `ActivityText.unread` into PhotoCore | **Not moved.** PhotoCore has no `String(localized:)` anywhere and no String Catalog: the catalog is in `PhotoUI/Resources`, `LocalizationTests` scans only the app targets, and PhotoCore takes its UI strings from the caller (`Catalog/Copies.swift`: "the app passes localized ones"). A `String(localized:)` in PhotoCore would resolve in no bundle in the tests and escape the catalog check; the plural variants would not be tested either. The tests that do exist for it stay: the catalog entries with `one`/`other` and comments, and `theItemNeverReadsAMessageForItsHelpOrItsValue`. The choice between the two strings remains a two-case `switch` in PhotoApp (no test target); the scripted run covers both (`help '2 unread messages, including a warning'`, `'1 unread message'`). |
+| C4 | `activity post warning` with no text posted an empty message | The command prints `debug-script: activity post needs a text after warning` and posts nothing (re-run on the bundle copy: warning-only refused, messages stayed 0; `activity post` alone already printed `unknown activity command`). |
+| Designer 1 | `ActivityAnchorProbe` matched `.contains("activity")` | The item's real identifier, from `toolbar` in a script run on a copy of the bundle, is exactly `activity` (the others: `import export publish mode size filter search inspector`, plus `com.apple.SwiftUI…` and `NSToolbar…` system ones). The probe now uses `== ActivityToolbarItem.toolbarIdentifier`. Re-run: `itemOnScreen true` with the toolbar visible. |
+| Designer 2 | `listHeight` starts at 0 | **Left to M2.** The first height would be an estimate of wrapped message text at 320 pt minus padding; an estimate that is too high or low still makes one step, and nothing here can show whether the step is visible. M2 now also looks for it. |
+
 ## Final runs
 
-On commit `27e5ccf` (Dec 3, 2026): `swift test` 1796 tests in 241 suites passed, 0
-failures; the CI toolchain build (`Xcode_26.3.app`, `--build-tests`, scratch path
-`.build-xcode26.3`) Build complete; `Scripts/build-app.sh all` built both bundles
-with no warnings; `git status` clean afterwards. The scripted checks above ran on a
-bundle built from the same sources (the last source change was the Window menu's
-separator, re-checked with `menuitems`).
+After the review fixes, on the tree committed as the review-fixes commit
+(Dec 3, 2026): `swift test` 1798 tests in 241 suites passed, 0 failures (two tests
+added); `Scripts/build-app.sh all` built both bundles with no warnings;
+`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`
+Build complete; the scripted checks of the review fixes (probe `itemOnScreen`
+true, false with the toolbar hidden and true again; `activity post warning`
+refused; the `help` text) ran on a copy of that bundle (identifier
+`<release id>.debugtest`, scratch library, never activated). `git status` clean
+afterwards.
+
+First pass, on commit `27e5ccf`: `swift test` 1796 tests in 241 suites passed;
+the CI toolchain build and `Scripts/build-app.sh all` clean. The scripted checks
+in the acceptance table ran on a bundle built from the same sources.
