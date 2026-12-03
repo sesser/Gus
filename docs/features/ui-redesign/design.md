@@ -450,3 +450,8 @@ item (the arrow points at a blank capsule and VoiceOver finds an unlabeled
 button); keeping the finished job's progress and title (it says a job is
 running when none is). `info.circle` here means "Activity", the item's
 neutral idle form; the triangle is still only for an unread warning.
+
+**Superseded by #327 (2026-12-03).** A1 (read on close) and A2 (`info.circle`
+under an open popover) no longer apply: the Activity item is always in the
+toolbar, messages are read when the popover opens and are kept until cleared.
+See `docs/features/activity-item-persistent/design.md` §5.
