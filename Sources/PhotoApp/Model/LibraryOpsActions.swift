@@ -302,6 +302,8 @@ extension LibraryModel {
         await refreshKeywords()
         await refreshSidebar()
         await refreshDiskChanges()
+        // Their server links and publish records went with them (#325).
+        cardImport.libraryMarksChanged()
         AccessibilityText.announce(announcement)
     }
 }

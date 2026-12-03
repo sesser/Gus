@@ -501,6 +501,8 @@ final class MergeModel {
                     step.removed = try await catalog.removeMergedMaster(imageID: step.master.imageID)
                     // Nothing was there to take out (a Redo couldn't put it back): nothing to say.
                     guard step.removed != nil else { return }
+                    // A merged photo published since goes with its publish record (#325).
+                    model.cardImport.libraryMarksChanged()
                     model.report(MergeText.removedFromLibrary(step.url.lastPathComponent, path: step.url.path),
                                  action: MergeText.title)
                     await self?.hide(step)
