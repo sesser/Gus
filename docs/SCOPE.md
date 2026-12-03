@@ -210,15 +210,40 @@ again.
 Activity popover (`docs/features/activity-popover/`, bug fix, issue #56,
 branch `bug/activity-popover-anchor`): clicking the toolbar's Activity item
 with nothing running and unread messages made the item vanish and the
-messages count as read, so its popover never opened. Now the item stays while
-its popover is open and the messages are read when it closes, not when it
-opens; while a job runs nothing changed. The rule is `ActivityLog.showsItem`
-and `setPopoverShown` in PhotoCore (`Browser/ActivityLog.swift`; the app's
-`ActivityToolbarItem` binds to `isPopoverShown`). The debug script gained
+messages count as read, so its popover never opened. The fix kept the item
+while its popover was open; its "item hides once read" rule and the `showsItem`
+rule are superseded by the next entry (#327). The debug script gained
 `activity open|close|snapshot|click`. No rendering changed. Shipped, checks
 pending: P7 and P8 (overflow menu and window close; VoiceOver), P9 (second
 click with a real mouse while a job runs) and P10 (macOS 15 and 26) in
 `docs/features/activity-popover/qa.md`.
+
+Activity item that stays (`docs/features/activity-item-persistent/`, issue
+#327, shipped 2026-12-03): the toolbar's Activity item is always there, with
+a list symbol (not the old "i" in a circle), and no longer disappears when the
+log is empty or its messages are read. While a job runs it shows progress and
+title as before (Jobs, Stop, the 5-second delay and ordering unchanged). Unread
+messages show a badge: the count (a capsule with digits) or, when any unread
+message is a warning, a triangle with "!"; shape, not color, tells them
+apart, and the help text and accessibility value give the count, never a
+message. Opening the popover marks messages read (this supersedes #56's "read
+when it closes") and keeps them; a message posted under an open popover is read
+at once. Messages leave only through the new Clear row (all at once, running
+jobs untouched) or the 20-message limit; a repeat moves to the end and counts
+once as unread. A publish run's message keeps its Show Results… for as long as
+it is in the log. Window ▸ Activity (⌘0, after Zoom) toggles the same popover;
+it is dimmed under a sheet and in review mode, and if the toolbar is hidden the
+popover anchors at the top of the browser column. The log is memory only: it
+starts empty at each launch and nothing is written to disk. Known limits: the
+drawn badge and menu states are looks for a person (the toolbar's glass is
+blank in a snapshot); ⌘0 with the popover itself as the key window may do
+nothing (Escape or a click outside closes it); the popover list's first height
+is measured after it appears and may step once. Code: PhotoCore
+`Browser/ActivityLog.swift` (`badge`, `clear`, `togglePopover`); PhotoApp
+`ActivityToolbarItem`, `ActivityAnchorProbe`. The debug script's `activity`
+commands gained `toggle`, `window`, `clear`, `post`, `badge`, and `print
+activity` reports the item state; `toolbar visible on|off` and `print menustate`
+check the rest. No rendering changed.
 
 Library operations (`docs/features/library-ops/`, issue #61): rename a
 project in place (sidebar, File ▸ Rename, row menu; one undo step; catalog
