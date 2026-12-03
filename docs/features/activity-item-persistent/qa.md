@@ -254,4 +254,18 @@ Covered by script and so not asked of a person: read on open and a message poste
 
 ## Follow-up
 
-None yet. Reruns after fixes, and the owner's sign-off (commit, date and any checks left open), are recorded here.
+### Owner's sign-off
+
+- **Signed off:** 2026-12-03, by the owner, after the "For a person" checks P1 to P5.
+- **Commit signed off:** `ed3fc31` (this QA commit). Code under test: `9b3979f`; the last source change was `6263374`, with nothing under `Sources/`, `Tests/`, `Scripts/` or `Package.swift` since.
+- **Checks left open:** none. The owner named none.
+
+| P | Covers | Done by the owner |
+| --- | --- | --- |
+| P1 | E-M1, D-M1, D-M7 (AC2, AC4) | 2026-12-03 |
+| P2 | E-M2, D-M2 | 2026-12-03 |
+| P3 | E-M3, D-M3 (AC8) | 2026-12-03 |
+| P4 | E-M4, D-M4 (AC8) | 2026-12-03 |
+| P5 | E-M5, D-M5 (AC9) | 2026-12-03 |
+
+No findings were open at sign-off, and no rerun was needed. Nothing was added to the standing manual-checks issue (#82), since no check is left open.
