@@ -794,6 +794,52 @@
         }
       }
     },
+    "%lld unread messages" : {
+      "comment" : "Activity item: tooltip and accessibility value with the number of unread messages",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unread message"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unread messages"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld unread messages, including a warning" : {
+      "comment" : "Activity item: tooltip and accessibility value when one of the unread messages is a warning",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unread message, including a warning"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unread messages, including a warning"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld of the %lld photos have masks or spots. They are placed in the corrected frame, so they can move away from what they cover now. You can undo the change." : {
       "comment" : "Alert message before a paste or preset that moves the corrected frame: photos whose frame would move and that hold masks or spots, over the photos receiving it",
       "localizations" : {
@@ -2072,7 +2118,7 @@
       }
     },
     "Activity" : {
-      "comment" : "Toolbar item: running jobs and recent messages",
+      "comment" : "Toolbar item (tooltip and accessibility label) and Window menu command: running jobs and recent messages",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6934,7 +6980,7 @@
       }
     },
     "Clear" : {
-      "comment" : "Clears the rating and flag filters; empties a fringe slot (slot menu)",
+      "comment" : "Clears the rating and flag filters; empties a fringe slot (slot menu); removes every message in the Activity popover",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14065,6 +14111,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove"
+          }
+        }
+      }
+    },
+    "Remove all messages" : {
+      "comment" : "Activity popover: tooltip of the Clear button",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove all messages"
           }
         }
       }
