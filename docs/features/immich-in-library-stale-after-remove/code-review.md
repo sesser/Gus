@@ -6,6 +6,9 @@ Build and tests: `swift build` clean; full `swift test` passed, 1784 tests in 24
 
 ## Verdict
 
+Second pass (835d2c4): ready for QA. C1 and C2 are fixed, and the fix commit adds no new finding; see Follow-up.
+
+First pass:
 Not ready yet: the fix is correct for the paths it covers, but it misses one more path that removes a
 published photo, Undo of Merge to HDR (C1), which leaves the same stale In Library mark the issue
 reports. That is a one-line call like the one added for Undo of Duplicate. C2 is an optional
@@ -86,4 +89,24 @@ fixed, the Redo branches need a `libraryMarksChanged()` call too.
 
 ## Follow-up
 
-(For the second pass.)
+Second pass, 2026-12-02, on commit 835d2c4 (667d84e..835d2c4). Build and tests: `swift build` clean; full
+`swift test` passed, 1788 tests in 240 suites (114 s).
+
+| # | Result | Commit | Note |
+|---|--------|--------|------|
+| C1 | Fixed | 835d2c4 | `MergeModel.registerUndo` calls `model.cardImport.libraryMarksChanged()` after `removeMergedMaster` has committed and returned non-nil, inside the `persist` closure, as Undo of Duplicate does. It registers no undo and writes nothing, so the step still records exactly what it changed. The engineer's debug-script run shows `marked 1` → `0` on Undo with the call and `1` → `1` without it. The Bug section now lists the path. |
+| C2 | Fixed | 835d2c4 | Reads are numbered per id (see below). It also closes the page race the first version accepted. |
+
+### Review of 835d2c4
+
+No new findings.
+
+- **Per-id numbering is correct.** `beginReading()` runs on the main actor in both callers (`ServerBrowse` and `CardImportModel` are `@MainActor`, and both `Task {}` bodies inherit it), before the catalog read is issued. Every caller of `libraryMarksChanged()` calls it after its write has committed: `removalDidFinish`, Undo of Duplicate and of Merge to HDR inside `persist` after the `await`, and `PublishModel`'s `onRecorded` and run end. So a read numbered after a change sees it. A read numbered earlier whose query happens to run later can only lose to one that has seen at least as much. A newer change numbers a read of its own. `replace` skips an id only when a higher number has answered *that id*, so a page's older read still answers the new ids that a refresh never listed (`olderReadingStandsForOtherIDs`). `<=` lets the same number repeat for an id listed twice. Reads that never apply (cancelled page, failed `libraryMarksChanged` read, `self.browse !== browse`) leave no `answeredBy` entry and can't block a later one. A page whose catalog read fails still applies an empty reading under its number, which drops marks for its ids. That is the pre-existing "if it can't be read, none are shown". Any later `libraryMarksChanged` (higher number) overrides it.
+- **The page re-trigger can't loop or storm.** It fires only from a page `Task` that landed uncancelled and whose number is no longer the latest. `libraryMarksChanged()` never loads a page or calls itself, so the chain ends there. One page is out at a time (`isLoadingPage`; `reloadPhotos` cancels the previous page, which returns at `guard !Task.isCancelled` before the check). So the worst case is one extra catalog read per page landed. That happens, for example, during a publish run, when every `onRecorded` bumps the number. One harmless spurious re-trigger exists: a cancelled page whose `client.page` returned before the cancel still takes a number. If that lands after the replacing page took its own, the replacing page sees a later number and reads once more.
+- **Moving the empty-assets guard below `beginReading()` is right.** A removal while the first page is out (Rescan, or just chose the server) has nothing listed to read. It numbers anyway, so that page reads again once it has landed. Without that, the page's pre-removal reading would stand.
+- **Per-id state is bounded.** `answeredBy` gains one `Int` per distinct asset id listed in this `ServerBrowse`. It is never pruned, like the `linked` and `published` sets before it (first pass). But ids are unique per server, so it is bounded by the server's asset count, and it goes when another server is chosen. Rescan and album changes re-list the same ids and overwrite them. That is a few MB for a 100 000-asset server at worst, which is not a finding.
+- **`Equatable`.** `RemoteLibraryMarks` now compares `latestReading` and `answeredBy` too. Nothing in `Sources/` compares marks. The one test that did (`marks == Marks()`) now checks the two sets, which is what it meant.
+- **Observation.** `marks` is an observed property of the `@Observable` `ServerBrowse`, and `beginReading()` is a mutation, so each read now notifies observers once more than before (at begin as well as at apply). The grid reads `browse.published` and `browse.linked` only in `configure`, from AppKit data-source calls, so I found no visible effect. Noted so it isn't re-checked.
+- **Tests.** The four new `RemoteLibraryMarksTests` are pure value tests (no catalog, timing, shared state or pool order), so they are deterministic by structure, and no run count is needed. Without the `where` clause in `replace`, `olderReadingIsDropped` makes `late` non-empty and leaves "a" marked, and `publishedPhotoKeepsItsMark` drops "a". So both fail, as the engineer's mutation run says (4 expectations). The interleaving itself is in app code with no test target. The tests state it as an order of `beginReading` and `replace` calls, which is the right level.
+- **Scope.** The Redo gap is still out of scope and untouched. `Catalog.restoreCopies` and `Catalog.restoreMergedMaster` don't restore `remotePublication` rows. Neither is in the diff: `restoreCopies` appears only as an unchanged context line of the `DuplicateActions` hunk, and the `MergeModel` hunk is in the Undo branch only. The proposed follow-up issue stands. If that issue is fixed, both Redo branches need a `libraryMarksChanged()` call too.
+- No new UI string, persisted name, migration, dependency, network request, parser or subprocess.
