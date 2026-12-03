@@ -54,6 +54,8 @@ extension LibraryModel {
         }
         keywordEntry = nil
         NotificationCenter.default.post(name: .browserShouldTakeFocus, object: self)
+        // Results of a share-link run waited for the panel (issue #326).
+        openWaitingPublishResults()
     }
 
     // MARK: Assigning

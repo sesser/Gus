@@ -18,6 +18,10 @@ final class LibraryWindowObserver {
     /// The window left full screen, by any route (⌃⌘F, the green button,
     /// the menu): review ends.
     var onDidExitFullScreen: (() -> Void)?
+    /// A sheet has gone from the window, whoever attached it: after the
+    /// window's `attachedSheet` has cleared, which a SwiftUI sheet's
+    /// `onDismiss` does not wait for (issue #326).
+    var onDidEndSheet: (() -> Void)?
 
     init(onChange: @escaping (_ isKey: Bool, _ browserHasKeyboard: Bool, _ sidebarHasKeyboard: Bool) -> Void) {
         self.onChange = onChange
@@ -40,6 +44,11 @@ final class LibraryWindowObserver {
             forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.onDidExitFullScreen?() }
+        })
+        keyObservers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.didEndSheetNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.onDidEndSheet?() }
         })
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             keyObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {

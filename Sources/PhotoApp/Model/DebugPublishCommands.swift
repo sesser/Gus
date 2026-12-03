@@ -47,10 +47,25 @@ import PhotoUI
 ///     publish results link                the results' Share Link section: rows, captions, Create Link…
 ///     publish results copy [<n>]          Copy Link on the n-th made link (1-based); prints the pasteboard's
 ///                                         host and whether it holds a link and the concealed marker, never the address
-///     publish menucopy                    File ▸ Copy Share Link, then the pasteboard as above
+///     publish menucopy                    File ▸ Copy Share Link, then the pasteboard as above. WRITES THE REAL
+///                                         GENERAL PASTEBOARD (a fake-server link, concealed), replacing what the
+///                                         person had copied; so does `publish results copy`. Run neither in a
+///                                         check that does not need the clipboard
+///     publish pasteboard                  the pasteboard as above, with its change count (a run's end must not change it)
 ///     publish linkpage open|cancel|create [nowait]|wait|print | password <text> | confirm <text> | metadata on|off
 ///                                         Create Link…'s page (create waits for its end unless nowait; wait
 ///                                         waits for the results' run's create, the page open or not)
+///     publish opening                     whether the results sheet is up, whether a run's results wait for the
+///                                         window (issue #326), what keeps them waiting, and the app's and
+///                                         window's state (active, key, minimized, attached sheet); never a link
+///     publish window alert | endalert     an alert run through `WindowModal` on the library window, and its end
+///                                         (the AppKit-attached sheets the results sheet waits for)
+///     publish window miniaturize|deminiaturize|hide|show
+///                                         the library window as the Dock or a close would leave it, without
+///                                         activating the app (hide is orderOut: a closed window's state)
+///     publish window hideapp | unhideapp  the app hidden as ⌘H does (`NSApp.hide`: every window ordered out,
+///                                         so isVisible is false) and shown again without activating it
+///                                         (`unhideWithoutActivation`; `unhide` would activate the app)
 @MainActor
 enum DebugPublishCommands {
     static func run(_ words: [String], model: LibraryModel) async {
@@ -257,6 +272,12 @@ enum DebugPublishCommands {
             await linkPage(rest, publish: publish)
         case "menu":
             printMenu(model)
+        case "pasteboard":
+            printPasteboard()
+        case "opening":
+            printOpening(model)
+        case "window":
+            await windowCommand(rest.first, model: model)
         case "job":
             let job = ActivityToolbarItem.jobs(model).first { $0.id == "publish" }
             print("debug-script: publish job '\(job?.title ?? "-")' '\(job?.detail ?? "-")' "
@@ -398,6 +419,51 @@ enum DebugPublishCommands {
         printResultsLinks(publish)
     }
 
+    /// The results sheet's by-itself opening (issue #326): its state and the window's.
+    private static func printOpening(_ model: LibraryModel) {
+        let window = model.windowObserver.window
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier
+        let blockers: [String] = [
+            model.otherModalIsUp ? "modal" : nil,
+            model.showsPresetSheet ? "presetManager" : nil,
+            model.keywordEntry != nil ? "keywordPanel" : nil,
+            window?.attachedSheet != nil ? "attachedSheet" : nil,
+        ].compactMap { $0 }
+        let waiting = model.publishResultsRequest.waiting.map { id in
+            model.publish.endedRuns.reversed().firstIndex { $0.id == id }.map { "run \($0 + 1)" } ?? "unknown run"
+        }
+        print("debug-script: publish opening up \(model.showsPublishResults) waiting \(waiting ?? "-") "
+              + "blockedBy \(blockers.isEmpty ? "-" : blockers.joined(separator: ",")) "
+              + "appActive \(NSApp.isActive) appHidden \(NSApp.isHidden) appFrontmost \(front) "
+              + "windowOpen \(model.hasLibraryWindow) "
+              + "visible \(window?.isVisible ?? false) key \(window?.isKeyWindow ?? false) "
+              + "miniaturized \(window?.isMiniaturized ?? false) attachedSheet \(window?.attachedSheet != nil) "
+              + "runs \(model.publish.endedRuns.count) activity \(model.activity.messages.count)")
+    }
+
+    /// Puts the library window where the Dock or a close leaves it, with no activation.
+    private static func windowCommand(_ word: String?, model: LibraryModel) async {
+        guard let window = model.windowObserver.window else { return print("debug-script: publish window none") }
+        switch word {
+        case "miniaturize": window.miniaturize(nil)
+        case "deminiaturize": window.deminiaturize(nil)
+        case "alert":
+            let alert = NSAlert()
+            alert.messageText = "Debug alert"
+            Task { _ = await WindowModal.run(alert, in: window) }
+        case "endalert":
+            if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+        case "hideapp": NSApp.hide(nil)
+        case "unhideapp": NSApp.unhideWithoutActivation()
+        case "hide": window.orderOut(nil)
+        case "show": window.orderFront(nil)
+        default: break
+        }
+        // Miniaturizing animates into the Dock; a sheet ending or coming up takes a moment.
+        try? await Task.sleep(for: .milliseconds(word == nil ? 0 : 700))
+        printOpening(model)
+    }
+
     private static func printMenu(_ model: LibraryModel) {
         let state = LibraryMenuState(model)
         let stop = state.stoppableJob.map { "\($0)" } ?? "-"
@@ -490,7 +556,7 @@ enum DebugPublishCommands {
         let key = url.map { ShareLinkAddress.isKey($0.lastPathComponent) } ?? false
         let concealed = pasteboard.types?.contains(PublishModel.concealedType) == true
         print("debug-script: publish pasteboard link \(isLink) host \(isLink ? host : "-") key \(key ? "present" : "-") "
-              + "scheme \(isLink ? url?.scheme ?? "-" : "-") concealed \(concealed)")
+              + "scheme \(isLink ? url?.scheme ?? "-" : "-") concealed \(concealed) changeCount \(pasteboard.changeCount)")
     }
 
     private static func linkPage(_ words: [String], publish: PublishModel) async {

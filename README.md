@@ -196,7 +196,8 @@ I built this with Claude. AI did the work, I did the orchestration.
   run left undone until you quit. It is one way, not a sync
 - An Immich share link for what you publish: turn on Create share link for a
   run and it ends with a link to the album (every photo in it) or, without an
-  album, to the run's photos, which Copy Link puts on the clipboard. View only
+  album, to the run's photos. When the run ends the results open by
+  themselves, and Copy Link there puts the link on the clipboard. View only
   at first; you can show metadata, allow downloads, set an expiry and a
   password. Each run makes a new link, and Gus never stores the link or the
   password, never changes or removes a link (do that in Immich), and says when

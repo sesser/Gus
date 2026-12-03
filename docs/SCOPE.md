@@ -1417,6 +1417,60 @@ completed, affecting only the link. Shipped; the owner signed off 2026-11-30 at
 `docs/features/publish-share-links/qa.md`). VoiceOver and macOS 26 are covered
 by CI only; nothing checks macOS 15.
 
+Publish Results opens by itself for a run that made a share link
+(`docs/features/publish-results-on-link/`, issue #326, branch
+`feature/publish-results-on-link`; PRD in the issue): when a run ends with a
+link made, the same Publish Results sheet File ▸ Publish Results… shows (Share
+Link first, Copy Link, Done) comes up on the library window, so the link is in
+front of the person. This supersedes publishing-engine P9's "no alert at the end"
+and share-links design §6.1 for those runs only; every other ending (no option,
+a Stop or fault, no photo published, none filed, a refused, failed or possibly
+lost link) and every Retry Failed still posts to Activity only, and the results
+are reached from Show Results… or File ▸ Publish Results…. Every link-making
+run opens it, not the first only (owner, Q1); nothing is remembered and there
+is no don't-show-again choice. "Made a link" is decided by the ending adding a
+made link to the run as stored (`PublishResultsRequest.endAddedLink`), which is
+why a Retry Failed on a run that already has a link doesn't reopen it. If a
+modal is up the sheet waits for the window and opens when the modal closes: an
+Export, Publish, Server or other SwiftUI sheet, an alert or open panel
+(`WindowModal`), the preset manager and a preset report waiting (the report
+opens first), and the ⌘K keywords popover; none is dismissed and typed text is
+kept. A newer run's sheet replaces a waiting one (the older stays in the Run
+pop-up). The run's ending never activates the app, orders or restores the
+window, notifies, bounces the Dock or touches the pasteboard (a test reads the
+opening path's source for each call): with the app in the background, or hidden
+(⌘H, counted as having its window), or the window minimized, the sheet is held
+and is on the window when the person brings it back. With no library window
+open nothing opens and nothing is queued; the results are still reached from
+Activity and the menu. The Activity message stays, as do File ▸ Copy Share Link
+and Copy Link; the link is never copied automatically and no key or address
+reaches the Activity text, logs or debug output (searched by QA, 0 matches).
+Closing the sheet leaves the run and its link; reopening works. The sheet, its
+content and the strings are unchanged (no new string). Code: PhotoCore
+`Remote/PublishResultsRequest.swift` (the rules, no AppKit), PhotoApp
+`Model/LibraryModal.swift`, `PublishModel.finish`, `LibraryWindowObserver`
+(`didEndSheetNotification`), `KeywordActions.endKeywordEntry`; tests
+`PublishResultsRequestTests`, `LibraryModalTests` (PhotoApp has no test target,
+so the wiring is checked by reading the source and by the scripts). Debug script:
+`publish opening`, `publish window miniaturize|deminiaturize|hide|show|hideapp|
+unhideapp|alert|endalert`, `publish pasteboard`, `preset close manager`. No
+migration, no `PreviewCacheKey.currentPipelineVersion` bump (13), no golden
+moved, no package, no request added. Known and left: a window full screen on
+its own Space while the person is on another Space was reasoned from the API
+(a window on another Space stays ordered in, so it should count as having its
+window) and not observed, by script or by a person; if it fails the fix is one
+more term in `PublishResultsRequest.hasWindow`. Not observable by script: the
+Dock bounce or thumbnail, real typing in a covered sheet, a sidebar rename or
+search field with the app in front (kept in the scripted check, where the
+window is never key), and the look of Done as the accent-filled default. A
+rating digit typed just as the sheet comes up goes to the sheet (design §4). The
+Publish sheet can't be up when a run ends (a new publish is refused while one
+runs), so AC7 is covered by the shared rule and a unit test only. Shipped; the
+owner signed off 2026-12-02 at 3e2745c, no check named as left open (the
+checks for a person, P1 to P8, were not recorded one by one,
+`docs/features/publish-results-on-link/qa.md`). VoiceOver and macOS 26 are
+covered by CI only; nothing checks macOS 15.
+
 ## Not yet
 
 Not yet: publishing to Apple Photos (#299) or to servers other than Immich,

@@ -626,11 +626,12 @@ enum DebugScript {
                       + "page \(model.presetManagerPage == .report ? "report" : "list") "
                       + "waits \(model.presetSheetWaits) attached \(attached)")
             case "close":
-                // preset close removal|summary: answers the removal question (Cancel) or the summary alert (OK).
+                // preset close removal|summary|manager: answers the removal question (Cancel) or the summary alert (OK), or closes the preset manager.
                 switch rest.dropFirst().first {
                 case "removal": model.cancelRemoval()
                 case "summary": model.presetImportSummary = nil
-                default: print("debug-script: preset close takes removal or summary")
+                case "manager": model.showsPresetSheet = false
+                default: print("debug-script: preset close takes removal, summary or manager")
                 }
                 try? await Task.sleep(for: .milliseconds(500))
             case "reportpage":
