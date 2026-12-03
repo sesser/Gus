@@ -159,4 +159,9 @@ product manager's at Ship.
 
 ## Final runs
 
-Recorded in the table at the top.
+On commit `27e5ccf` (Dec 3, 2026): `swift test` 1796 tests in 241 suites passed, 0
+failures; the CI toolchain build (`Xcode_26.3.app`, `--build-tests`, scratch path
+`.build-xcode26.3`) Build complete; `Scripts/build-app.sh all` built both bundles
+with no warnings; `git status` clean afterwards. The scripted checks above ran on a
+bundle built from the same sources (the last source change was the Window menu's
+separator, re-checked with `menuitems`).
