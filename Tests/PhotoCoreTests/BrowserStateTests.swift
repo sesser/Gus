@@ -296,8 +296,74 @@ struct ActivityLogTests {
         #expect(log.messages.count == 20)
         #expect(log.messages.filter { $0.text == "message 5" }.count == 1)
         #expect(log.messages.last?.text == "message 5")
-        // The repeat is unread again, but never more unread than there are messages.
-        #expect(log.unseenCount <= log.messages.count)
+        // All 20 were unread, and the repeat was one of them: still 20 unread.
+        #expect(log.unseenCount == 20)
+        #expect(log.badge(jobsRunning: false) == .count(20))
+    }
+
+    /// C1 of the code review: a repeat whose older copy was already unread is
+    /// one unread message, not two; one whose copy was read becomes unread.
+    @Test func aRepeatOfAnUnreadMessageIsCountedOnce() {
+        var log = ActivityLog()
+        log.post("x")
+        log.setPopoverShown(true)
+        log.setPopoverShown(false)
+        #expect(log.unseenCount == 0)
+        log.post("a")
+        log.post("a")
+        log.post("a")
+        #expect(log.messages.map(\.text) == ["x", "a"])
+        #expect(log.unseenCount == 1)
+        #expect(log.badge(jobsRunning: false) == .count(1))
+        // A repeat of the read one moves it to the end and makes it unread.
+        log.post("x")
+        #expect(log.messages.map(\.text) == ["a", "x"])
+        #expect(log.unseenCount == 2)
+        // And a repeat of an unread warning by a plain one leaves no warning unread.
+        var warned = ActivityLog()
+        warned.post("e", isWarning: true)
+        warned.post("e")
+        #expect(warned.unseenCount == 1)
+        #expect(warned.badge(jobsRunning: false) == .count(1))
+    }
+
+    /// The unread count is the number of unread messages in every sequence of
+    /// posts, opens, closes and clears: compared with a list that marks each
+    /// message itself (a fixed pseudo-random sequence, no clock or shared state).
+    @Test func theUnreadCountMatchesAnIndependentCountInEverySequence() {
+        struct Row { var text: String; var warning: Bool; var unread: Bool }
+        var seed: UInt64 = 0x2545F4914F6CDD1D
+        func next(_ bound: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(bound))
+        }
+        for limit in [3, 20] {
+            var log = ActivityLog(limit: limit)
+            var rows: [Row] = []
+            var open = false
+            for step in 0..<400 {
+                switch next(8) {
+                case 0:
+                    open.toggle()
+                    log.setPopoverShown(open)
+                    if open { for index in rows.indices { rows[index].unread = false } }
+                case 1 where step % 5 == 0:
+                    log.clear()
+                    rows.removeAll()
+                default:
+                    let text = "m\(next(6))"
+                    let warning = next(4) == 0
+                    log.post(text, isWarning: warning)
+                    rows.removeAll { $0.text == text }
+                    rows.append(Row(text: text, warning: warning, unread: !open))
+                    if rows.count > limit { rows.removeFirst(rows.count - limit) }
+                }
+                let unread = rows.filter(\.unread)
+                #expect(log.messages.map(\.text) == rows.map(\.text), Comment(rawValue: "limit \(limit) step \(step)"))
+                #expect(log.unseenCount == unread.count, Comment(rawValue: "limit \(limit) step \(step)"))
+                #expect(log.unseenHasWarning == unread.contains { $0.warning }, Comment(rawValue: "limit \(limit) step \(step)"))
+            }
+        }
     }
 
     @Test func keepsTwentyByDefault() {

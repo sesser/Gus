@@ -7,9 +7,11 @@ import AppKit
 enum ActivityAnchorProbe {
     static func itemIsOnScreen(in window: NSWindow?) -> Bool {
         guard let toolbar = window?.toolbar, toolbar.isVisible else { return false }
-        // `visibleItems` leaves out what the overflow menu holds.
+        // `visibleItems` leaves out what the overflow menu holds. SwiftUI hands the
+        // `ToolbarItem(id:)` over as its bare id (`toolbar` in the debug script lists
+        // `activity` beside `import`, `export`, ...), so an exact match is right.
         return toolbar.visibleItems?.contains {
-            $0.itemIdentifier.rawValue.contains(ActivityToolbarItem.toolbarIdentifier)
+            $0.itemIdentifier.rawValue == ActivityToolbarItem.toolbarIdentifier
                 && $0.view?.window != nil && $0.view?.isHiddenOrHasHiddenAncestor == false
         } ?? false
     }

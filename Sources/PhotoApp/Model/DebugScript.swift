@@ -767,8 +767,13 @@ enum DebugScript {
                 // `activity post [warning] <text>`: a message as an action's report posts it.
                 // Not a change to photos, so no undo group (`changing`).
                 let warning = rest[1] == "warning"
-                model.postActivity(rest.dropFirst(warning ? 2 : 1).joined(separator: " "), action: "Debug", warning: warning)
-                try? await Task.sleep(for: .milliseconds(300))
+                let text = rest.dropFirst(warning ? 2 : 1).joined(separator: " ")
+                if text.isEmpty {
+                    print("debug-script: activity post needs a text after warning")
+                } else {
+                    model.postActivity(text, action: "Debug", warning: warning)
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
             case "badge" where rest.count == 2:
                 // The item's resting label in each state, drawn on its own (the toolbar's
                 // glass is blank in a snapshot): `activity badge <path>`, one PNG per appearance.

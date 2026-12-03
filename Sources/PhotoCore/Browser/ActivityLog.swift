@@ -55,15 +55,21 @@ public struct ActivityLog: Hashable, Sendable {
 
     public mutating func post(_ text: String, title: String? = nil, isWarning: Bool = false, at date: Date = Date(),
                               actionID: String? = nil) {
-        // The same message again (a repeated error) moves to the end.
-        messages.removeAll { $0.text == text && $0.title == title && $0.actionID == actionID }
+        // The same message again (a repeated error) moves to the end. The unread
+        // messages are always the last `unseenCount`; if the copy being removed was
+        // one of them, the new one replaces it in the count instead of adding to it.
+        if let old = messages.firstIndex(where: { $0.text == text && $0.title == title && $0.actionID == actionID }) {
+            if old >= messages.count - unseenCount { unseenCount -= 1 }
+            messages.remove(at: old)
+        }
         messages.append(Message(id: nextID, title: title, text: text, isWarning: isWarning, date: date, actionID: actionID))
         nextID += 1
         if messages.count > limit { messages.removeFirst(messages.count - limit) }
-        // Posted under an open popover, it is read as it arrives.
+        // Posted under an open popover, it is read as it arrives (nothing is unread then).
         guard !isPopoverShown else { return }
         unseenCount = min(unseenCount + 1, messages.count)
-        unseenHasWarning = unseenHasWarning || isWarning
+        // The warning flag follows the messages still unread, not every one ever posted.
+        unseenHasWarning = messages.suffix(unseenCount).contains { $0.isWarning }
     }
 
     /// The popover opened (on `anchor`) or closed. Opening it marks every
