@@ -1302,7 +1302,9 @@ press **Publish**. The sheet:
   and **Edit “‹name›”…**, which open the server sheet in place of this one and
   bring it back after. The sheet opens on the destination you last published
   to; the first time, on your only server or the first by name, or on
-  **Apple Photos** when no server is saved.
+  **Apple Photos** when no server is saved. The sheet's title names the
+  destination: **Publish ‹n› Photos to “‹name›”** (a long name is shortened in
+  the middle) or **Publish ‹n› Photos to Apple Photos**.
   Opening the sheet checks the chosen server, and choosing another checks that
   one; nothing else contacts a server. A server added for importing over
   `http://` is publishable too, with no second question, and the sheet always
@@ -1556,10 +1558,12 @@ the next publish; the description is not.
 If adding to Photos is turned off for the app, the sheet says **Adding to
 Photos is turned off**, dims **Publish** and sends nothing: turn it on in
 System Settings ▸ Privacy & Security ▸ Photos (**Open System Settings…** goes
-there), then come back to the app, or choose **Check Again**. If it is
+there), then come back to the app, or choose **Check Again** (which says
+**Still turned off.** if nothing has changed yet). If it is
 restricted on this Mac (by Screen Time or a management profile, say), the
-sheet says **Photos access is restricted on this Mac**: the app can't change
-that. After the app is rebuilt or replaced, macOS can keep an answer that no
+sheet says **Photos access is restricted on this Mac** (**Still
+restricted.** after a **Check Again** that finds no change): the app can't
+change that. After the app is rebuilt or replaced, macOS can keep an answer that no
 longer matches it, so publishing reads as turned off even though the setting
 is on. **Still off after you turned it on?** under the message shows the line
 that clears it for this copy of the app, `tccutil reset Photos ‹bundle id›`

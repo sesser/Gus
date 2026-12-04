@@ -20,7 +20,7 @@ struct PublishSheet: View {
             case .folderMap: PublishFolderMapPage(model: model)
             }
         }
-        .frame(width: 560)
+        .frame(width: PublishSheetMetrics.width)
         .frame(minHeight: 480, idealHeight: 640)
         .presentationSizing(.fitted)
         // Skip or New Copy (design §8): Skip is the default; Cancel returns to the sheet.
@@ -63,7 +63,7 @@ private struct PublishMainPage: View {
     var body: some View {
         VStack(spacing: 0) {
             PublishHeader(model: model)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, PublishSheetMetrics.padding)
                 .padding(.vertical, 14)
             Divider()
             if publish.servers.isEmpty, publish.isLoading {
@@ -86,8 +86,12 @@ private struct PublishMainPage: View {
         }
     }
 
-    /// Publish's hint: what dims it in the Share Link section, else the start issue.
+    /// Publish's hint: Apple Photos' access when it dims it (design review
+    /// F4), what dims it in the Share Link section, else the start issue.
     private var publishHint: String {
+        if publish.photoLibraryChosen, let issue = PublishText.photoLibraryAccessIssue(publish.photoAccess) {
+            return issue
+        }
         if publish.shareLink.isOn, !publish.missing.shareLink.isEmpty {
             return PublishText.shareLinkNeeds(publish.missing.shareLink)
         }
@@ -123,7 +127,7 @@ private struct PublishHeader: View {
 
     var body: some View {
         let publish = model.publish
-        HStack(spacing: 12) {
+        HStack(spacing: PublishSheetMetrics.thumbnailGap) {
             Group {
                 if let image = publish.editor.previewImage {
                     Image(decorative: image, scale: 1).resizable().scaledToFill()
@@ -131,12 +135,14 @@ private struct PublishHeader: View {
                     Color(nsColor: Palette.cell)
                 }
             }
-            .frame(width: 44, height: 44)
+            .frame(width: PublishSheetMetrics.thumbnail, height: PublishSheetMetrics.thumbnail)
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(PublishText.title(publish.versionIDs.count))
-                    .font(.system(size: 13, weight: .semibold))
+                // Where the photos go (design review F1): fitted, one line.
+                Text(PublishHeaderTitle.text(for: publish))
+                    .font(Font(PublishHeaderTitle.font))
+                    .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 Text(subtitle)
                     .font(.system(size: 11))
@@ -154,6 +160,41 @@ private struct PublishHeader: View {
         guard skipped > 0 else { return source }
         return [source, String(localized: "\(skipped) videos are skipped", comment: "Export sheet: videos are not exported")]
             .joined(separator: " · ")
+    }
+}
+
+/// The publish sheet's fixed width and the header's measures, which decide
+/// how much of a server's name fits in the title.
+enum PublishSheetMetrics {
+    static let width: CGFloat = 560
+    /// The header's side padding.
+    static let padding: CGFloat = 20
+    static let thumbnail: CGFloat = 44
+    static let thumbnailGap: CGFloat = 12
+    /// The header title's line: the sheet less its padding, the thumbnail
+    /// and its gap (464 pt).
+    static var titleWidth: CGFloat { width - 2 * padding - thumbnail - thumbnailGap }
+}
+
+/// The header's title (design review F1): **Publish ‹n› Photos to Apple
+/// Photos**, or **to “‹server›”** with the name shortened in the middle to fit
+/// one line, words and count whole (`MiddleTruncation`); the plain **Publish
+/// ‹n› Photos** while no destination is chosen. The Publish button keeps the
+/// plain form.
+@MainActor
+enum PublishHeaderTitle {
+    /// The title's 13 pt semibold system font, also what it is measured in.
+    static var font: NSFont { NSFont.systemFont(ofSize: 13, weight: .semibold) }
+
+    static func text(for publish: PublishModel) -> String {
+        let count = publish.versionIDs.count
+        if publish.photoLibraryChosen { return PublishText.titleToApplePhotos(count) }
+        guard let name = publish.service?.name else { return PublishText.title(count) }
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        return MiddleTruncation.fit(name, maxWidth: Double(PublishSheetMetrics.titleWidth),
+                                    line: { PublishText.titleToServer(count, server: $0) }) {
+            Double(ceil(($0 as NSString).size(withAttributes: attributes).width))
+        }
     }
 }
 

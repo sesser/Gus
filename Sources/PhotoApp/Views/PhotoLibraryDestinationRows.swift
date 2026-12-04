@@ -45,8 +45,14 @@ private struct PhotoLibraryAccessBlock: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Check Again") { publish.readPhotoAccess() }
+                Button("Check Again") { publish.checkPhotoAccessAgain() }
                 Button(PublishText.openSystemSettings) { publish.openPhotoSettings() }
+                // Check Again found nothing changed (design review F3).
+                if let still = publish.photoAccessStillLine {
+                    Text(still)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
             }
             if offersReset {
                 DisclosureGroup(PublishText.staleGrantLabel, isExpanded: $showsReset) {

@@ -34,6 +34,17 @@ enum PublishText {
         String(localized: "Publish \(count) Photos", comment: "Publish sheet: title and the default button")
     }
 
+    /// The header's title with Apple Photos chosen (design review F1).
+    static func titleToApplePhotos(_ count: Int) -> String {
+        String(localized: "Publish \(count) Photos to Apple Photos", comment: "Publish sheet: header title with Apple Photos chosen")
+    }
+
+    /// The header's title with a server chosen (design review F1); the name
+    /// may come shortened in the middle.
+    static func titleToServer(_ count: Int, server: String) -> String {
+        String(localized: "Publish \(count) Photos to “\(server)”", comment: "Publish sheet: header title; the server's name")
+    }
+
     static func offlineLine(_ count: Int) -> String {
         String(localized: "\(count) originals are offline and won't be published.", comment: "Publish sheet header")
     }
@@ -574,6 +585,18 @@ enum PublishText {
         String(localized: "Photos not yet uploaded when you stopped aren't included.", comment: "Publish results: beside Retry Failed")
     }
 
+    /// Beside Retry Failed for a stopped Apple Photos run: photos are added
+    /// there, not uploaded (design review F2).
+    static var retryLeavesOutPhotoLibrary: String {
+        String(localized: "Photos not yet added when you stopped aren't included.",
+               comment: "Publish results: beside Retry Failed for an Apple Photos run")
+    }
+
+    /// Beside Retry Failed for `run`.
+    static func retryLeavesOut(_ run: PublishRun) -> String {
+        run.isPhotoLibrary ? retryLeavesOutPhotoLibrary : retryLeavesOut
+    }
+
     /// In Retry Failed's place when a later publish sent every photo it
     /// would cover (review D-12).
     static var retryAlreadySent: String {
@@ -976,6 +999,16 @@ extension PublishText {
         switch access {
         case .denied?: accessDeniedTitle
         case .restricted?: accessRestrictedTitle
+        default: nil
+        }
+    }
+
+    /// Beside Check Again when it found the same state (design review F3):
+    /// denied (and an unknown state, read as denied) or restricted.
+    static func photoAccessStill(_ access: PhotoLibraryAccess?) -> String? {
+        switch access {
+        case .denied?: String(localized: "Still turned off.", comment: "Publish sheet: Check Again found Apple Photos access still off")
+        case .restricted?: String(localized: "Still restricted.", comment: "Publish sheet: Check Again found Apple Photos access still restricted")
         default: nil
         }
     }

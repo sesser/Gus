@@ -175,7 +175,12 @@ final class PublishModel: ServerSheetHost {
     private(set) var photoLibraryChosen = false
     /// Its add-only access as last read without prompting (design §3.3), or
     /// as the request made at Publish answered it; nil before any read.
-    private(set) var photoAccess: PhotoLibraryAccess?
+    private(set) var photoAccess: PhotoLibraryAccess? {
+        didSet { if photoAccess != oldValue { photoAccessUnchanged = false } }
+    }
+    /// Check Again found the same blocked state (design review F3): its line
+    /// shows until the state changes or the sheet opens again.
+    private(set) var photoAccessUnchanged = false
     /// Publish was pressed and the system's permission request is up (design §3.5).
     private(set) var isWaitingForPermission = false
     /// Opens System Settings at a URL (Open System Settings…, design §3.3):
@@ -278,6 +283,7 @@ final class PublishModel: ServerSheetHost {
         connectionChangedLine = false
         photoLibraryChosen = false
         photoAccess = nil
+        photoAccessUnchanged = false
         isWaitingForPermission = false
         // Nothing from the last opening counts until this one has checked
         // its server (review F9).
@@ -450,6 +456,7 @@ final class PublishModel: ServerSheetHost {
         noneLinked = true
         savedChoices = nil
         shareLink.isOn = false
+        photoAccessUnchanged = false
         let choices = rememberedPhotoLibraryChoices() ?? .firstRun(exportSettings: library.export.settings)
         editor.settings = choices.settings
         presetID = choices.presetID
@@ -465,6 +472,22 @@ final class PublishModel: ServerSheetHost {
     func readPhotoAccess() {
         guard photoLibraryChosen, let photoLibrary else { return }
         photoAccess = photoLibrary.accessStatus()
+    }
+
+    /// Check Again (design §3.3): reads access, and when it is still off,
+    /// says so beside the buttons and announces it, so the press shows it was
+    /// heard (design review F3). Coming back to the app says nothing.
+    func checkPhotoAccessAgain() {
+        let before = photoAccess
+        readPhotoAccess()
+        guard photoLibraryChosen, photoAccess == before, let line = PublishText.photoAccessStill(photoAccess) else { return }
+        photoAccessUnchanged = true
+        AccessibilityText.announce(line, priority: .medium)
+    }
+
+    /// The line Check Again left, while the state it found lasts (F3).
+    var photoAccessStillLine: String? {
+        photoAccessUnchanged ? PublishText.photoAccessStill(photoAccess) : nil
     }
 
     /// The app became active while the sheet is up: a setting changed in

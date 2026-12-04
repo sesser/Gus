@@ -81,11 +81,13 @@ import PhotoUI
 ///                                         space, invalid, interrupted, other
 ///     publish photos hold                 the next add is held, as Photos still working on it
 ///     publish photos release [<cause>]    ends the held add: accepted, or failing with the cause
+///     publish photos noid                 the next add is accepted with no identifier (code review C2)
 ///     publish photos waithold             until an add is held
 ///     publish photos stopathandover       stops the run as the next add is handed to Photos
 ///     publish photos activate | checkagain
 ///                                         posts the app-became-active notification the sheet reads access
-///                                         on, or the denied block's Check Again
+///                                         on, or the denied block's Check Again (then the state and the
+///                                         "Still …" line it shows)
 ///     publish photos settings             Open System Settings… then the address asked for
 ///     publish photos copy                 Copy Command, then the pasteboard's text; what the general pasteboard
 ///                                         held before is written back after the read
@@ -356,7 +358,8 @@ enum DebugPublishCommands {
         let publish = model.publish
         var lines: [String] = []
         lines.append("sheet \(model.showsPublishSheet ? "open" : "closed") page \(publish.page) "
-                     + "title '\(PublishText.title(publish.versionIDs.count))' videos \(publish.skippedVideos) "
+                     + "title '\(PublishHeaderTitle.text(for: publish))' button '\(PublishText.title(publish.versionIDs.count))' "
+                     + "videos \(publish.skippedVideos) "
                      + "offline \(publish.offlinePhotos) hdr \(publish.hdrPhotos) "
                      + "hdrSettingLine '\(PublishText.hdrSettingLine(publish.editor.settings) ?? "-")'")
         let service = publish.service
@@ -445,12 +448,13 @@ enum DebugPublishCommands {
             lines.append("photos access \(access) line '\(PublishText.permissionNotAsked)'")
         case .denied?:
             lines.append("photos access \(access) block '\(PublishText.accessDeniedTitle)' '\(PublishText.accessDeniedDetail)' "
-                         + "buttons [Check Again, \(PublishText.openSystemSettings)] disclosure '\(PublishText.staleGrantLabel)'")
+                         + "buttons [Check Again, \(PublishText.openSystemSettings)] disclosure '\(PublishText.staleGrantLabel)' "
+                         + "still '\(publish.photoAccessStillLine ?? "-")'")
             lines.append("photos disclosure '\(PublishText.staleGrantText)' command '\(publish.resetCommand)' "
                          + "button '\(PublishText.copyCommand)'")
         case .restricted?:
             lines.append("photos access \(access) block '\(PublishText.accessRestrictedTitle)' '\(PublishText.accessRestrictedDetail)' "
-                         + "buttons [Check Again, \(PublishText.openSystemSettings)]")
+                         + "buttons [Check Again, \(PublishText.openSystemSettings)] still '\(publish.photoAccessStillLine ?? "-")'")
         case .authorized?, nil:
             lines.append("photos access \(access)")
         }
@@ -539,7 +543,9 @@ enum DebugPublishCommands {
             NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
             try? await Task.sleep(for: .milliseconds(100))
         case "checkagain":
-            publish.readPhotoAccess()
+            publish.checkPhotoAccessAgain()
+            print("debug-script: publish photos checkagain access \(publish.photoAccess.map { "\($0)" } ?? "-") "
+                  + "still '\(publish.photoAccessStillLine ?? "-")'")
         case "settings":
             publish.openPhotoSettings()
             print("debug-script: publish photos settings opened \(settingsOpened)")
@@ -643,8 +649,9 @@ enum DebugPublishCommands {
         let refusal = publish.retryRefusal(run).map(PublishText.retryRefusal)
         let retry = if publish.retrySentByLaterRuns(run) { "absent caption '\(PublishText.retryAlreadySent)'" }
             else if publish.offersRetry(run) { refusal == nil ? "enabled" : "dimmed '\(refusal!)'" } else { "absent" }
+        let leavesOut = run.retryLeavesOutUnreached ? "true caption '\(PublishText.retryLeavesOut(run))'" : "false"
         print("debug-script: publish results retry \(retry) "
-              + "leavesOut \(run.retryLeavesOutUnreached) album \(run.album)")
+              + "leavesOut \(leavesOut) album \(run.album)")
         printResultsLinks(publish)
     }
 

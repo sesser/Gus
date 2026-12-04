@@ -178,7 +178,7 @@ struct PublishResultsSheet: View {
                 if let refusal {
                     Caption(text: PublishText.retryRefusal(refusal))
                 } else if run.retryLeavesOutUnreached {
-                    Caption(text: PublishText.retryLeavesOut)
+                    Caption(text: PublishText.retryLeavesOut(run))
                 }
             }
             Spacer()
