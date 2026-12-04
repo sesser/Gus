@@ -9,6 +9,9 @@ description: >
 # HEAD^1 is the base on a pull request's merge commit and the previous tip on
 # a push. --no-renames lists both ends of a move, so moving a file out of the
 # code counts as code. If the comparison fails, everything runs.
+# The file list goes to grep as a here-string, not through a pipe: grep -q stops
+# at its first match, and a printf still writing would die of SIGPIPE, which
+# pipefail turns into a failed pipeline and `!` into true (code=false).
 # docs/USER_GUIDE.md is code although it is Markdown under docs/: the Help
 # Books are built from it, and a broken link or marker in it fails the build.
 
@@ -26,8 +29,8 @@ runs:
         code=true
         if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] \
           && files=$(git diff --no-renames --name-only HEAD^1 HEAD) && [ -n "$files" ] \
-          && ! printf '%s\n' "$files" | grep -qvE '^(docs/|\.claude/)|\.md$|^\.gitignore$' \
-          && ! printf '%s\n' "$files" | grep -qx 'docs/USER_GUIDE\.md'; then
+          && ! grep -qvE '^(docs/|\.claude/)|\.md$|^\.gitignore$' <<<"$files" \
+          && ! grep -qx 'docs/USER_GUIDE\.md' <<<"$files"; then
           code=false
         fi
         echo "code=$code" | tee -a "$GITHUB_OUTPUT"

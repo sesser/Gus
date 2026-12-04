@@ -184,6 +184,22 @@ confirm each fix in their own file. The commit hashes are on the branch.
 | F1 | The opening said "the first item of the Help menu" | Fixed, in the wording the review gave: "In the app, **Help ▸ ‹app name› Help** opens this guide, and **Help ▸ Search** finds its topics." Both books carry it (read in the built `index.html`) | f47e54d |
 | F2 | Table wrapper not keyboard-reachable; long tokens did not wrap | Fixed: `<div class="table" role="region" aria-label="‹topic title, escaped›" tabindex="0">`, and `code, td { overflow-wrap: anywhere; }` in `help.css`. The focus ring is untouched (a test checks the stylesheet has no `outline`). Tests: `listsAndTables` (updated) and `tableWrapperAndWrapping`. On screen: M4 (Tab reaches the table, arrows scroll it) | d4693ef |
 | Designer's ruling §14.4 | Clause splits | Stands: no wording change | none |
+| C6 | Both detection lines piped `printf` into `grep -q`, so under `pipefail` a SIGPIPE made `!` true and the job set `code=false` | Fixed (owner ruling 2026-12-04, both lines: the new `docs/USER_GUIDE.md` line and the older docs-filter line): `detect-code-changes/action.yml` now reads `grep … <<<"$files"` in both; behavior is otherwise identical, and a comment says why there is no pipe. Results below | see below |
+
+**C6 run results.** I extracted the step's `run:` block from the old and the new `action.yml` and ran each under `bash --noprofile --norc -eo pipefail` (GitHub's invocation; the bash here is macOS 3.2.57, no newer bash installed), with `GITHUB_EVENT_NAME=push`, a scratch `GITHUB_OUTPUT`, and a stub `git` on `PATH` printing the list under test. Each list ran 10 times per version:
+
+| File list | Expected | New (10 runs) | Old (10 runs) |
+| --- | --- | --- | --- |
+| the guide alone | true | 10 true | 10 true |
+| `docs/features/x/status.md` alone | false | 10 false | 10 false |
+| `README.md` plus the guide | true | 10 true | 10 true |
+| `Sources/PhotoCore/a.swift` | true | 10 true | 10 true |
+| `docs/archive/USER_GUIDE.md` | false | 10 false | 10 false |
+| 8,000 `docs/features/…/status.md` names (335 KB) then the guide | true | 10 true | 10 true |
+| the guide, then the same 8,000 names | true | 10 true | 10 false (the C6 bug) |
+| 2,000 `Sources/…` names (94 KB) | true | 10 true | 10 false (the older line's bug) |
+
+The old version's failures are deterministic (grep exits at its first match while `printf` is still writing; 10 of 10), so the fix is shown by the unfixed script failing. The new version cannot take a SIGPIPE: no pipe is left in the condition. Scripts and lists are in the session scratchpad, not committed.
 
 ## Manual checks (for a person)
 
