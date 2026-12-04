@@ -4,8 +4,9 @@ import PhotoCore
 /// Debug scripts' `helpmenu` (both apps): whether the menu bar has a Help
 /// menu that AppKit treats as the help menu, which is where it puts the
 /// search field that finds menu commands, the items in it (enabled, key,
-/// action), and whether the bundle declares a Help Book and the system
-/// accepts it (`registerBooks`, which does not open Help Viewer).
+/// action), and whether the bundle declares a Help Book and what it
+/// declares is there (the folder, its identifier and its access page; this
+/// does not open Help Viewer).
 @MainActor
 public enum HelpMenuProbe {
     public static func print() {
