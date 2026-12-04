@@ -67,9 +67,12 @@ struct InAppHelpTests {
         let book = try Self.book(audience)
         let text = Self.allText(book)
         let lines = try GuideMarkers.lines(of: Self.guide, for: audience)
+        let name = try Self.name(for: audience)
         var checked = 0
         for line in lines where !line.text.hasPrefix("# ") { // the guide's own title: the book's is "‹name› Help"
-            for fragment in Self.shown(line.text) {
+            // The one placeholder the book fills is the app's name; every other is shown as written.
+            for shown in Self.shown(line.text) {
+                let fragment = shown.replacingOccurrences(of: HelpBook.appNameToken, with: name)
                 checked += 1
                 #expect(text.contains(fragment), "USER_GUIDE.md:\(line.number) is not in the \(audience.rawValue) book: \(fragment)")
             }
@@ -203,6 +206,26 @@ struct InAppHelpTests {
             #expect(before == after, "\(before.path)")
         }
         #expect(try #require(other.pages.first { $0.path == "index.html" }).html.contains("Zyxwv Help"))
+    }
+
+    @Test("R5: the contents page's opening names this book's menu item, from the build values", arguments: BookAudience.allCases)
+    func openingNamesTheHelpItem(audience: BookAudience) throws {
+        let name = try Self.name(for: audience)
+        let book = try Self.book(audience)
+        let contents = try #require(book.pages.first { $0.path == "index.html" }).html
+        #expect(contents.contains("<strong>Help ▸ \(name) Help</strong> opens this guide"), "\(audience)")
+        // Each book names only its own menu item (the importer's name starts with the library's,
+        // so compare whole items).
+        let other = try Self.name(for: audience == .library ? .importer : .library)
+        if other != name { #expect(!contents.contains("Help ▸ \(other) Help")) }
+        for page in book.pages where page.html.contains(HelpBook.appNameToken) {
+            Issue.record("\(page.path) still has \(HelpBook.appNameToken)")
+        }
+        // Menu labels with a variable part are meant literally and survive in the topics.
+        let text = Self.allText(book)
+        for placeholder in ["‹name›", "‹n›", "‹bundle id›", "‹server name›"] where audience == .library {
+            #expect(text.contains(placeholder), "\(placeholder) is gone from the library book")
+        }
     }
 
     @Test("R5: the guide itself never names the product")

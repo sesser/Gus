@@ -27,6 +27,51 @@ struct HelpBookTests {
         }
     }
 
+    // MARK: App name placeholder
+
+    static let withToken = """
+        # User guide
+
+        Open **Help ▸ ‹app name› Help**, or `‹app name›` itself. Pick ‹name› or ‹n› & ‹server name›.
+
+        ## Chapter
+
+        ### Topic
+
+        Labels like **Show ‹name›** and “‹app name› & Co” stay readable in ‹app name›'s own text.
+        """
+
+    @Test("The guide's app-name placeholder becomes each book's own name, escaped, in text, code and descriptions",
+          arguments: BookAudience.allCases)
+    func appNameIsFilled(audience: BookAudience) throws {
+        let name = audience == .library ? "Fab <&> \"Lab\"" : "Fab Importer"
+        let escaped = audience == .library ? "Fab &lt;&amp;&gt; &quot;Lab&quot;" : "Fab Importer"
+        let book = try HelpBook.build(guide: Self.withToken, audience: audience, name: name)
+        let contents = try #require(book.pages.first { $0.path == "index.html" }).html
+        #expect(contents.contains("<strong>Help ▸ \(escaped) Help</strong>"))
+        #expect(contents.contains("<code>\(escaped)</code>"))
+        let topic = try #require(book.pages.first { $0.path == "topic.html" }).html
+        #expect(topic.contains("“\(escaped) &amp; Co” stay readable in \(escaped)'s own text."))
+        // The description is plain text, filled too (and escaped once, in the attribute).
+        #expect(topic.contains("content=\"Labels like Show ‹name› and “\(escaped) &amp; Co” stay readable in \(escaped)'s own text.\""))
+        #expect(book.topics.first?.description.contains(name) == true)
+        for page in book.pages { #expect(!page.html.contains(HelpBook.appNameToken), "\(page.path)") }
+    }
+
+    @Test("Placeholders for the variable part of a menu label are not touched")
+    func otherPlaceholdersStay() throws {
+        let contents = try #require(try Self.pages(Self.withToken, name: "Zed")["index.html"])
+        #expect(contents.contains("Pick ‹name› or ‹n› &amp; ‹server name›."))
+        let topic = try #require(try Self.pages(Self.withToken, name: "Zed")["topic.html"])
+        #expect(topic.contains("<strong>Show ‹name›</strong>"))
+    }
+
+    @Test("A heading with the app-name placeholder fails the build rather than ship it")
+    func tokenInHeadingFails() {
+        let source = "# User guide\n\nLead.\n\n## Chapter\n\n### About ‹app name›\n\nText.\n"
+        #expect(Self.message(source).contains("‹app name›"))
+    }
+
     // MARK: Markers (R11)
 
     static let marked = """

@@ -21,6 +21,11 @@ public struct HelpBook: Equatable, Sendable {
     public let pages: [Page]
     public let topics: [TopicSummary]
 
+    /// The guide's placeholder for the app's name ("**Help ▸ ‹app name› Help**"). The guide is
+    /// brand-neutral, so each book fills it with its own name. No other `‹…›` is touched: the
+    /// guide's others stand for the variable part of a menu label and are meant literally.
+    public static let appNameToken = "‹app name›"
+
     /// The contents page, the book's access page.
     public static let contentsPath = "index.html"
     public static let stylesheetPath = "help.css"
@@ -29,7 +34,8 @@ public struct HelpBook: Equatable, Sendable {
     ///
     /// - Parameters:
     ///   - name: The app's display name, from the build's brand values. It is the only place
-    ///     the product's name enters the book: the title of the contents page.
+    ///     the product's name enters the book: the title of the contents page, and wherever the
+    ///     guide's text has `appNameToken` (the contents page's opening line).
     /// - Throws: `HelpBookError` for a guide that cannot be made into a book (a marker that
     ///   never closes, a link to a topic that is not in this book, a table that is not
     ///   rectangular, a topic with no text).
@@ -41,7 +47,7 @@ public struct HelpBook: Equatable, Sendable {
         let slugs = Set(guide.topics.map(\.slug))
         var pages: [Page] = []
         var summaries: [TopicSummary] = []
-        let renderer = Renderer(slugs: slugs, book: audience)
+        let renderer = Renderer(slugs: slugs, book: audience, name: name)
 
         let topics = guide.topics
         for (index, topic) in topics.enumerated() {
@@ -55,6 +61,11 @@ public struct HelpBook: Equatable, Sendable {
         }
         pages.insert(Page(path: contentsPath, html: try renderer.contents(guide, title: title)), at: 0)
         pages.append(Page(path: stylesheetPath, html: stylesheet))
+        // The token is filled in text, code and descriptions; one left anywhere else (a heading)
+        // would ship as the placeholder, so the build says so.
+        if let page = pages.first(where: { $0.html.contains(appNameToken) }) {
+            throw HelpBookError("\(appNameToken) is left in \(page.path); the guide may use it in running text only, not in a heading")
+        }
         return HelpBook(title: title, pages: pages, topics: summaries)
     }
 }
@@ -63,6 +74,13 @@ public struct HelpBook: Equatable, Sendable {
 struct Renderer {
     let slugs: Set<String>
     let book: BookAudience
+    /// The app's display name, for the guide's `HelpBook.appNameToken`.
+    let name: String
+
+    /// `text` with the app-name token replaced by the name. Not yet escaped.
+    func filled(_ text: String) -> String {
+        text.replacingOccurrences(of: HelpBook.appNameToken, with: name)
+    }
 
     // MARK: Inline
 
@@ -72,8 +90,8 @@ struct Renderer {
 
     private func html(_ inline: Inline, line: Int) throws -> String {
         switch inline {
-        case .text(let text): return Renderer.escape(text)
-        case .code(let text): return "<code>\(Renderer.escape(text))</code>"
+        case .text(let text): return Renderer.escape(filled(text))
+        case .code(let text): return "<code>\(Renderer.escape(filled(text)))</code>"
         case .strong(let inner): return "<strong>\(try html(inner, line: line))</strong>"
         case .emphasis(let inner): return "<em>\(try html(inner, line: line))</em>"
         case .link(let inner, let anchor):
@@ -136,7 +154,7 @@ struct Renderer {
             case .table(let header, _): text = "Columns: " + header.map(\.plain).joined(separator: ", ") + "."
             case .subheading: continue
             }
-            if !text.isEmpty { return Renderer.firstSentence(of: text, limit: 150) }
+            if !text.isEmpty { return Renderer.firstSentence(of: filled(text), limit: 150) }
         }
         return topic.title
     }
