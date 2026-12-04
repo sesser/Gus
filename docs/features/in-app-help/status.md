@@ -186,6 +186,10 @@ confirm each fix in their own file. The commit hashes are on the branch.
 | Designer's ruling §14.4 | Clause splits | Stands: no wording change | none |
 | C6 | Both detection lines piped `printf` into `grep -q`, so under `pipefail` a SIGPIPE made `!` true and the job set `code=false` | Fixed (owner ruling 2026-12-04, both lines: the new `docs/USER_GUIDE.md` line and the older docs-filter line): `detect-code-changes/action.yml` now reads `grep … <<<"$files"` in both; behavior is otherwise identical, and a comment says why there is no pipe. Results below | 8f4ffcf |
 
+| O1 | Owner finding at sign-off (2026-12-04): each book's contents page showed the guide's placeholder literally, "In the app, **Help ▸ ‹app name› Help** opens this guide…" (library and importer, seen in Help Viewer). Expected "Help ▸ Gus Help" and "Help ▸ Gus Importer Help". The designer had accepted the literal placeholder; the owner's finding overrides that | Root cause: F1's wording put the token in the guide, and nothing in `HelpBook.build` filled it. Fixed: `Renderer.filled(_:)` replaces `HelpBook.appNameToken` (`‹app name›`, and only it) with the `--name` the build passes (the value that also titles the book), in running text, code spans and topic descriptions, before escaping. A token left anywhere else (a heading) makes `build` throw, so it cannot ship as a placeholder. `docs/USER_GUIDE.md` is unchanged (`guideDoesNotNameTheProduct` passes). The other `‹…›` (`‹name›`, `‹n›`, `‹bundle id›`, `‹server name›`, `‹album or All Photos›`, `‹total›`) are untouched. Tests: `InAppHelpTests.openingNamesTheHelpItem` (both books: own menu item, not the other's, no token in any page, the other placeholders still in the library book), `HelpBookTests.appNameIsFilled` (both audiences, a name with `<`, `&` and `"` escaped; text, code span, description), `otherPlaceholdersStay`, `tokenInHeadingFails`. With the fill disabled, 17 tests failed (run); `everyLineIsInTheBook` now replaces the token with the name before comparing. Read in the built books: library "Help ▸ Gus Help", importer "Help ▸ Gus Importer Help", no `‹app name›` in any page | 8b7df0c |
+
+**AC7 and O1.** `nameComesFromTheBuildValues` (the name is in `index.html` only; another name changes that page only) needed no change: the token occurs only in the contents page's opening, so the fill lands on `index.html` alone. If a later guide edit put the token in a topic, that test would fail on purpose, since the name would then be on a topic page and AC7's wording ("only from the build values", the contents page) would need a ruling; the token in a topic's text is the one case it would catch.
+
 **C6 run results.** I extracted the step's `run:` block from the old and the new `action.yml` and ran each under `bash --noprofile --norc -eo pipefail` (GitHub's invocation; the bash here is macOS 3.2.57, no newer bash installed), with `GITHUB_EVENT_NAME=push`, a scratch `GITHUB_OUTPUT`, and a stub `git` on `PATH` printing the list under test. Each list ran 10 times per version:
 
 | File list | Expected | New (10 runs) | Old (10 runs) |
@@ -269,7 +273,14 @@ On `HelpCheck.app` (a copy of `build/Gus.app`, identifier `me.sesser.gus.helpche
 code-reviewer (opus, see Complexity) and the designer's review, then qa-tester. The owner's M1 and M3 decide
 whether the system registers the book; if they fail, come back to the engineer with what Help Viewer showed.
 
-## Final run
+## Final run (after O1, 8b7df0c)
+
+`swift test` (1872 tests in 246 suites passed after 113.7 s, exit 0); `Scripts/build-app.sh all` (exit 0, both
+bundles built and signed); `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build
+--build-tests --scratch-path .build-xcode26.3` (Build complete, exit 0; no warning from the files touched). No
+launch was made. Both built `index.html` files read: "Help ▸ Gus Help" and "Help ▸ Gus Importer Help".
+
+## Earlier final run
 
 After the last source edit (d4693ef), in this order: `Scripts/build-app.sh all` (exit 0, both bundles built
 and signed); `swift test` (1868 tests in 246 suites passed after 120.8 s, exit 0);
