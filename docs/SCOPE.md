@@ -1590,9 +1590,41 @@ TIFF, iCloud, a shell launch, a real signing identity and the sheet's looks), al
 passed, no check left open (`docs/features/publish-apple-photos/qa.md`).
 VoiceOver and macOS 26 are covered by CI only; nothing checks macOS 15.
 
+In-app help (`docs/features/in-app-help/`, issue #107, branch
+`feature/in-app-help`): Help ▸ ‹name› Help opens the user guide as an Apple Help
+Book in Help Viewer, in both apps, and Help ▸ Search finds its topics; the item
+comes first, then a separator and About (`HelpCommands` in `PhotoUI/Help/`,
+`HelpBookDeclaration` in PhotoCore, the Help menu still the system's). The book
+is made from `docs/USER_GUIDE.md` by `Scripts/build-app.sh` (`Sources/HelpBook`,
+the `help-book` tool, indexed with `/usr/bin/hiutil`; no package added) and is
+not committed. The guide's `##` chapters and `###` topics make the pages and a
+contents page; `<!-- book: … -->` markers (library, importer, not in the book)
+give the library app the whole guide, the importer three topics (import and
+"About the importer"), and neither the `photocli`, `swift run`, Development
+options and Scripting text. Cross references are links, no page links outside
+the book, and the build fails naming a broken link or a missing file. The app
+name is filled from the build values (the guide's `‹app name›` token; the owner
+found it unfilled at sign-off, fixed). The book is offline and loads nothing
+remote. A change to `docs/USER_GUIDE.md` is a code change: it changes what
+ships (CI counts it so). Known limits: English only; Help Viewer caches a book
+by identifier and version, so a rebuild or update that keeps the version can
+show stale pages until `helpd` and Help Viewer are quit and the cached book's
+folder under `~/Library/Group Containers/group.com.apple.helpviewer.content/Library/Caches/`
+is deleted (`hiutil -P` does not clear it; no fix asked); no contextual help
+buttons that open a topic from a window (#341); the guide has no topic for the
+Adjust tab's basic controls (#340); the long Immich topics (importing from, and
+publishing to, a server) stay single pages (`design.md` §14). Two nits left
+unfixed by the owner's choice: a link error cites the paragraph's first line
+rather than the link's (Q1), and the `build` doc comment's Throws list omits
+the token error (C7). Shipped; the owner signed off 2026-12-04 at 54ae57a and
+ran every person check (the book opening from both apps, search, links, light
+and dark, offline, the importer's book), none left open
+(`docs/features/in-app-help/qa.md`).
+
 ## Not yet
 
-Not yet: albums in Apple Photos (full access), replacing a photo there, finding
+Not yet: help in other languages, contextual help buttons (#341), a guide
+topic for the Adjust tab's basics (#340), albums in Apple Photos (full access), replacing a photo there, finding
 out whether a published photo is still in Photos, Apple Photos' caption and
 keywords from the macOS 27 calls (waiting for CI on Xcode 27), publishing to
 servers other than Immich,

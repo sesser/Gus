@@ -42,11 +42,13 @@ case $KIND in
     library)
         PREFIX=
         SWIFT_PRODUCT=PhotoApp
+        BOOK_AUDIENCE=library
         INFO_TEMPLATE="$ROOT/Support/Info.plist"
         ;;
     importer)
         PREFIX=IMPORTER_
         SWIFT_PRODUCT=PhotoImporter
+        BOOK_AUDIENCE=importer
         INFO_TEMPLATE="$ROOT/Support/Importer-Info.plist"
         ;;
     *)
@@ -96,6 +98,7 @@ swift_build() {
 
 swift_build --product "$SWIFT_PRODUCT"
 swift_build --product catalog-strings
+swift_build --product help-book
 swift_build --product app-icon
 BIN=$(swift_build --show-bin-path)
 
@@ -143,6 +146,16 @@ plutil -lint -s "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 "$BIN/catalog-strings" "$ROOT/Sources/PhotoUI/Resources/Localizable.xcstrings" "$APP/Contents/Resources"
+
+# The Help Book: docs/USER_GUIDE.md, cut to this app's topics, as pages in Resources/Help.help
+# with a search index (hiutil). Info.plist names it (CFBundleHelpBookFolder, and
+# CFBundleHelpBookName, which is the book's own bundle identifier). A guide that cannot be made
+# into a book (a link to a topic that isn't there, a marker left open, no hiutil) fails the build.
+"$BIN/help-book" "$ROOT/docs/USER_GUIDE.md" "$BOOK_AUDIENCE" \
+    --name "$PRODUCT_DISPLAY_NAME" \
+    --identifier "$PRODUCT_BUNDLE_IDENTIFIER.help" \
+    --version "$MARKETING_VERSION" --build "$CURRENT_PROJECT_VERSION" \
+    "$APP/Contents/Resources"
 
 ICONSET="$ROOT/build/$SWIFT_PRODUCT.iconset"
 "$BIN/app-icon" "$ROOT/Support/AppIcon.png" "$ICONSET"

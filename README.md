@@ -44,6 +44,9 @@ I built this with Claude. AI did the work, I did the orchestration.
   Finder (⇧⌘R), and remove photos or a whole project from the library
   (⌘⌫ and Remove Project from Library). Removing changes the catalog only:
   your files and sidecars are never touched, and a removal can't be undone
+- Built-in help in both apps: Help ▸ Gus Help (Help ▸ Gus Importer Help in the
+  importer) opens the user guide in Help Viewer, one page per topic, and Help ▸
+  Search finds its topics. It works offline and is English only
 - An About window (app menu or Help, in both apps) with the version, the
   projects Gus stands on and what each gave it, a link to each, and Gus's own
   copyright and license. The full license texts open from it once the app
@@ -269,7 +272,8 @@ than Immich, albums in Apple Photos or replacing a photo there, finding what you
 videos or HDR (#312), publishing from `photocli`, importing videos or Immich's
 own edits, HDR export as HEIC (#313) or TIFF, HDR export of HLG, PQ and
 floating-point DNG photos (#314), and a control for how strong a gain-map
-photo's HDR is (#288). Metadata is never written into original files; it goes to
+photo's HDR is (#288), help in other languages, and help buttons that open a
+topic from a window (#341). Metadata is never written into original files; it goes to
 XMP sidecars.
 
 ## Requirements
@@ -318,6 +322,12 @@ swift build
 swift test
 ```
 
+The build also turns `docs/USER_GUIDE.md` into each bundle's Help Book
+(`Help.help` in `Contents/Resources`) and needs `/usr/bin/hiutil`, which macOS
+provides; it fails with a message if the guide can't be turned into a book. A
+change to the guide changes what ships. After a rebuild that keeps the same
+version, Help Viewer may keep showing the old pages until its cache is cleared.
+
 `swift run photocli help` lists the command-line tool's commands. GRDB is
 the only package dependency. LibRaw 0.22.3 is vendored in `Sources/CLibRaw`
 under the LGPL 2.1 (see `THIRD_PARTY_NOTICES.md`) and decodes raw files the
@@ -337,8 +347,8 @@ macOS raw decoder can't.
 
 | Path | Contents |
 |---|---|
-| `Sources/PhotoCore` | Catalog (GRDB), import, metadata, edits, masks and rendering, camera color (`CameraColor/`), presets, previews, sidecars, export, server connections for Immich import and publishing (`Remote/`), publishing to Apple Photos (`PhotoLibrary/`) |
-| `Sources/PhotoUI` | UI shared by both apps: the import window, the About window, grid pieces, palette, String Catalog |
+| `Sources/PhotoCore` | Catalog (GRDB), import, metadata, edits, masks and rendering, camera color (`CameraColor/`), presets, previews, sidecars, export, server connections for Immich import and publishing (`Remote/`), publishing to Apple Photos (`PhotoLibrary/`), the Help Book declaration (`Help/`) |
+| `Sources/PhotoUI` | UI shared by both apps: the import window, the About window, the Help menu item (`Help/`), grid pieces, palette, String Catalog |
 | `Sources/PhotoApp` | The library app: window and toolbar, grid, loupe, inspector, sidebar, sheets |
 | `Sources/PhotoImporter` | The standalone importer |
 | `Sources/PhotoCLI` | `photocli` |
@@ -346,6 +356,7 @@ macOS raw decoder can't.
 | `Sources/PhotoFixtures` | Synthetic JPEG, HEIC and DNG files and a fake Immich server and a fake Photos library, for tests and benchmarks (the library app also links it, so its debug script can start the fakes) |
 | `Sources/PhotoBench` | Synthetic library generator (`--brackets` makes HDR merge series), test scene files and profiling, `photobench merge` included (`photobench`) |
 | `Sources/StringCatalogCompiler` | Compiles the String Catalog for the build script |
+| `Sources/HelpBook`, `Sources/HelpBookCompiler` | Turn `docs/USER_GUIDE.md` into the two Help Books (`help-book`, run by the build script) |
 | `Sources/AppIconCompiler` | Turns `Support/AppIcon.png` into the app icon |
 | `Tests/PhotoCoreTests` | Tests, golden images and CPU reference implementations |
 | `Branding.xcconfig` | Product name and identifiers (see [RENAMING.md](RENAMING.md)) |

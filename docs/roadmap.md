@@ -53,7 +53,7 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 
 ## Now (maximum three)
 
-Empty: the owner picks the next item from Next.
+Nothing is in Now. Move one item up from Next to start it.
 
 ## Next
 
@@ -63,7 +63,6 @@ Order set by the owner (2026-11-30).
 1. [#85](https://github.com/sesser/Gus/issues/85) `dng-export`: No DNG output
 1. [#90](https://github.com/sesser/Gus/issues/90) `stacks`: No hand-made or burst stacks
 1. [#151](https://github.com/sesser/Gus/issues/151) `panorama-merge`: No way to merge overlapping photos into a panorama
-1. [#107](https://github.com/sesser/Gus/issues/107) `in-app-help`: The app has no help
 
 ## Later
 

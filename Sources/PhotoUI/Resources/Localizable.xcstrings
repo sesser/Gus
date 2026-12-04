@@ -67,6 +67,17 @@
         }
       }
     },
+    "%@ Help" : {
+      "comment" : "Help menu: opens the app's help in Help Viewer; the argument is the app's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Help"
+          }
+        }
+      }
+    },
     "%@ is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3 or (at your option) any later version. It is distributed in the hope that it will be useful, but without any warranty; see the license for details." : {
       "comment" : "About window: the free-software statement (the GPL's short notice, as in the README); the argument is the project's name (the library app's name, also in the standalone importer). Not the license text itself",
       "localizations" : {

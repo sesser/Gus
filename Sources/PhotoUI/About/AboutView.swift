@@ -49,8 +49,9 @@ public struct AboutScenes: Scene {
     }
 }
 
-/// App menu ▸ About ‹name› (in place of the system's panel) and Help ▸
-/// About ‹name›: the same item twice, opening the one About window.
+/// App menu ▸ About ‹name› (in place of the system's panel). Help ▸ About
+/// ‹name› is the same item, opening the one About window; it sits in the Help
+/// group, which `HelpCommands` owns.
 ///
 /// It reads no focused value: it has no state to follow and must work with
 /// no key window, with a sheet up, and in the importer, which has no library.
@@ -65,11 +66,6 @@ public struct AboutCommands: Commands {
 
     public var body: some Commands {
         CommandGroup(replacing: .appInfo) {
-            Button(AboutText.aboutTitle(appName)) { openWindow(id: AboutWindowID.about) }
-        }
-        // Replaces SwiftUI's "‹app› Help", which only says there is no help;
-        // the Help menu and its search field stay.
-        CommandGroup(replacing: .help) {
             Button(AboutText.aboutTitle(appName)) { openWindow(id: AboutWindowID.about) }
         }
     }
