@@ -165,7 +165,7 @@ The importer, for P4: `open -n "build/Gus Importer.app" --args --library-root "$
 
 ## Follow-up
 
-Reruns after fixes and the owner's sign-off go here.
+Reruns after fixes and the owner's sign-off go here. The sign-off is at the end.
 
 ### Rerun after O1 (fix 8b7df0c; branch at 6c0ca62), 2026-12-04
 
@@ -190,3 +190,21 @@ Result: O1 is fixed; AC7 and AC11 still pass; no new finding. P4's expected lead
 | Q1 | Open (nit) |
 | O1 | Fixed (8b7df0c), confirmed by tests, the built books and `helpmenu` |
 | P1 to P9 | Open |
+
+### Owner's sign-off, 2026-12-04
+
+The owner signed off on 2026-12-04 at commit 54ae57a (the bundles they checked were built from that source). Recorded by qa-tester from the main session's relay; nothing committed by me.
+
+- **Checks left open: none.** The owner named none, so P1 to P9 count as done by the owner. The Open entries above (AC3, AC4, AC5, AC11 and the P rows) are closed by this sign-off.
+- **O1** (the literal "‹app name›" on the contents page), found by the owner at the first round of checks: fixed in 8b7df0c and confirmed by the owner (and earlier by the rerun above).
+- **Nits left unfixed by the owner's choice:** Q1 (a link error cites the paragraph's first line, not the link's) and C7 (the `build` doc comment's Throws list does not name the token error). Neither blocks; no issue was asked for.
+
+**Known limit of P8 (observed by the owner while checking O1).** After a rebuild, Help Viewer kept showing the old page. helpd caches the book by identifier and version (`me.sesser.gus.help*0.1.0`) in `~/Library/Group Containers/group.com.apple.helpviewer.content/Library/Caches/`, and `hiutil -P` did not clear that copy. What cleared it: quit `helpd` and Help Viewer (the Tips process), then delete that cached book's folder. So a rebuild, or an update that keeps the same version, can show stale help until the version changes or the cache is cleared. This is wider than P8's own hint (`hiutil -P`, or `rm -rf ~/Library/Caches/com.apple.helpd`), which did not suffice here. The owner did not ask for a fix.
+
+| Item | Final result |
+| --- | --- |
+| AC3, AC4, AC5, AC11 | Done by the owner (P1 to P9) |
+| O1 | Fixed (8b7df0c), confirmed |
+| P1 to P9 | Done by the owner, none left open |
+| P8 | Done; known limit above (stale cache for an unchanged version) |
+| Q1, C7 | Nits, not fixed, by the owner's choice |
