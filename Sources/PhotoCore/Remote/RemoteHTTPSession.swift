@@ -635,6 +635,13 @@ public final class RemoteUploadEnding: Sendable {
     /// When the run began to end, if it has.
     public var endedAt: ContinuousClock.Instant? { started.withLock { $0 } }
 
+    /// Returns once the ending's deadline has come, setting it if this is
+    /// the run's first cancellation (an Apple Photos add in hand, issue #299
+    /// R10: the same bound, never a second one).
+    func waitForDeadline() async {
+        await waitUntil(deadline())
+    }
+
     /// Ends `task` as the run ends, setting the deadline if this is the run's
     /// first cancellation: a body not fully sent is cancelled now; one fully
     /// sent is left to answer until the deadline, then cancelled (a no-op

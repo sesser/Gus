@@ -53,13 +53,20 @@ struct PublishResultsSheet: View {
 
     private func header(_ run: PublishRun) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(PublishText.jobTitle(run.service.name))
+            Text(PublishText.jobTitle(for: run))
                 .font(.system(size: 13, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
             Text(subtitle(run))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
+            // The way out of an Apple Photos access or library stop (issue #299, design §6.1).
+            if case .stopped(.photoLibrary(let stop))? = run.ending, let line = PublishText.photoLibraryStopLine(stop) {
+                Text(line)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             // Ended runs only (review F8).
             if publish.endedRuns.count > 1 {
                 Picker("Run", selection: Binding(get: { run.id }, set: { publish.resultsRunID = $0 })) {
@@ -171,7 +178,7 @@ struct PublishResultsSheet: View {
                 if let refusal {
                     Caption(text: PublishText.retryRefusal(refusal))
                 } else if run.retryLeavesOutUnreached {
-                    Caption(text: PublishText.retryLeavesOut)
+                    Caption(text: PublishText.retryLeavesOut(run))
                 }
             }
             Spacer()

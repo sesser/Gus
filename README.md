@@ -202,6 +202,18 @@ I built this with Claude. AI did the work, I did the orchestration.
   password. Each run makes a new link, and Gus never stores the link or the
   password, never changes or removes a link (do that in Immich), and says when
   a link works only on your local network
+- Publish to Apple Photos (the same File ▸ Publish…): choose Apple Photos as
+  the destination and the selected photos are added to your Photos library as
+  new photos, rendered as Export would write them (always standard range, no
+  videos). macOS asks for permission the first time you publish, and Gus asks
+  only to add: it never reads, changes or deletes anything already in Photos,
+  and makes no albums. Publishing a photo again asks whether to skip it or add
+  a new copy, going by Gus's own records of what it published (it can't tell
+  whether you have since deleted the photo in Photos). Stop waits up to 10
+  seconds for the photo being added; one whose answer comes later may land in
+  Photos with no record, and a later publish adds it again. With Copyright and
+  contact only, or None, Gus sets the photo's date in Photos from its capture
+  date. If iCloud Photos is on, published photos go to iCloud
 - ExifTool is used for metadata when it's installed, ImageIO otherwise
 
 **Command line**
@@ -232,7 +244,8 @@ them on their originals, and, only when you turn it on, create a share link
 address). It never reads, changes or removes a share link, and never sends a
 request that updates or deletes anything on the server, though creating a stack makes Immich replace the stack
 the original was in, and photos of that stack sitting in Immich's trash can
-drop out of it. A server must use `https://`; plain `http://` is allowed only
+drop out of it. Publishing to Apple Photos stays on the Mac: it sends nothing over a
+network, and only the library app (not the importer or `photocli`) can reach Photos. A server must use `https://`; plain `http://` is allowed only
 on your local network and only after Gus tells you the key and photos cross
 the network unencrypted and you confirm. A certificate macOS doesn't trust is
 never accepted silently: you see its fingerprint and may trust that one
@@ -252,7 +265,7 @@ camera's tone curve for JPEG merges, sky and named-object masks, DCP camera prof
 burst stacks, black and white for part of a photo (through a mask), mapping of Lightroom black and white settings on import,
 hierarchical keywords, importing straight from a camera over USB, a second
 backup destination on import, importing from or publishing to servers other
-than Immich, publishing to Apple Photos (#299), finding what you've published or changed since (#298), publishing
+than Immich, albums in Apple Photos or replacing a photo there, finding what you've published or changed since (#298), publishing
 videos or HDR (#312), publishing from `photocli`, importing videos or Immich's
 own edits, HDR export as HEIC (#313) or TIFF, HDR export of HLG, PQ and
 floating-point DNG photos (#314), and a control for how strong a gain-map
@@ -289,7 +302,11 @@ open build/*.app
 
 `Scripts/build-app.sh` builds a release `.app` in `build/` and signs it ad
 hoc. `Scripts/build-app.sh importer` builds the standalone importer, `all`
-builds both, and `CONFIGURATION=debug` gives a debug build.
+builds both, and `CONFIGURATION=debug` gives a debug build. To sign with a
+code-signing identity from your keychain instead, set `SIGNING_IDENTITY` to its
+name (`SIGNING_IDENTITY="<name>" Scripts/build-app.sh`); the build fails if that
+identity isn't there. An ad hoc rebuild can lose the permission macOS gave the
+app for Photos; a stable identity keeps it.
 
 To build and run the tests without making a bundle:
 
@@ -320,13 +337,13 @@ macOS raw decoder can't.
 
 | Path | Contents |
 |---|---|
-| `Sources/PhotoCore` | Catalog (GRDB), import, metadata, edits, masks and rendering, camera color (`CameraColor/`), presets, previews, sidecars, export, server connections for Immich import and publishing (`Remote/`) |
+| `Sources/PhotoCore` | Catalog (GRDB), import, metadata, edits, masks and rendering, camera color (`CameraColor/`), presets, previews, sidecars, export, server connections for Immich import and publishing (`Remote/`), publishing to Apple Photos (`PhotoLibrary/`) |
 | `Sources/PhotoUI` | UI shared by both apps: the import window, the About window, grid pieces, palette, String Catalog |
 | `Sources/PhotoApp` | The library app: window and toolbar, grid, loupe, inspector, sidebar, sheets |
 | `Sources/PhotoImporter` | The standalone importer |
 | `Sources/PhotoCLI` | `photocli` |
 | `Sources/CLibRaw` | LibRaw's source, vendored and built by `Package.swift`; never edited |
-| `Sources/PhotoFixtures` | Synthetic JPEG, HEIC and DNG files and a fake Immich server, for tests and benchmarks (the library app also links it, so its debug script can start the fake server) |
+| `Sources/PhotoFixtures` | Synthetic JPEG, HEIC and DNG files and a fake Immich server and a fake Photos library, for tests and benchmarks (the library app also links it, so its debug script can start the fakes) |
 | `Sources/PhotoBench` | Synthetic library generator (`--brackets` makes HDR merge series), test scene files and profiling, `photobench merge` included (`photobench`) |
 | `Sources/StringCatalogCompiler` | Compiles the String Catalog for the build script |
 | `Sources/AppIconCompiler` | Turns `Support/AppIcon.png` into the app icon |

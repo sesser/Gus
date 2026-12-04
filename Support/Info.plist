@@ -92,6 +92,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connects to the server you add, on your local network, to import photos from it and publish photos to it.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>This app adds the photos you publish to your Photos library. It can't see, change or delete anything already in your library.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticTermination</key>

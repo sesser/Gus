@@ -19250,17 +19250,6 @@
         }
       }
     },
-    "Publish the selected photos to a server" : {
-      "comment" : "Publishing (issue #28)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Publish the selected photos to a server"
-          }
-        }
-      }
-    },
     "Show Results…" : {
       "comment" : "Publishing (issue #28)",
       "localizations" : {
@@ -19381,28 +19370,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The key couldn't be read"
-          }
-        }
-      }
-    },
-    "Add a Server to Publish To" : {
-      "comment" : "Publishing (issue #28)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add a Server to Publish To"
-          }
-        }
-      }
-    },
-    "Photos are published to an Immich server." : {
-      "comment" : "Publishing (issue #28)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Photos are published to an Immich server."
           }
         }
       }
@@ -22270,6 +22237,581 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "This link opens the %lld photos of this run that are on the server."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Publish the selected photos to Apple Photos or a server" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publish the selected photos to Apple Photos or a server"
+          }
+        }
+      }
+    },
+    "Publishing stopped. Photos added to Apple Photos: %lld of %lld." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publishing stopped. Photos added to Apple Photos: %lld of %lld."
+          }
+        }
+      }
+    },
+    "Apple Photos" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Photos"
+          }
+        }
+      }
+    },
+    "Publish to Apple Photos" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publish to Apple Photos"
+          }
+        }
+      }
+    },
+    "Access to Photos was turned off" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access to Photos was turned off"
+          }
+        }
+      }
+    },
+    "Access to Photos is restricted on this Mac" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access to Photos is restricted on this Mac"
+          }
+        }
+      }
+    },
+    "The Photos library isn't available" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Photos library isn't available"
+          }
+        }
+      }
+    },
+    "The System Photo Library was switched" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The System Photo Library was switched"
+          }
+        }
+      }
+    },
+    "Turn it on in System Settings ▸ Privacy & Security ▸ Photos, then choose Retry Failed." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn it on in System Settings ▸ Privacy & Security ▸ Photos, then choose Retry Failed."
+          }
+        }
+      }
+    },
+    "System Settings ▸ Privacy & Security ▸ Photos shows the current setting." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System Settings ▸ Privacy & Security ▸ Photos shows the current setting."
+          }
+        }
+      }
+    },
+    "Its disk may not be connected. Connect it, then choose Retry Failed." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its disk may not be connected. Connect it, then choose Retry Failed."
+          }
+        }
+      }
+    },
+    "not published: there isn't enough free space to add it." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: there isn't enough free space to add it."
+          }
+        }
+      }
+    },
+    "not published: Photos couldn't use the file." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: Photos couldn't use the file."
+          }
+        }
+      }
+    },
+    "not published: Photos was interrupted while adding it, even after trying again." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: Photos was interrupted while adding it, even after trying again."
+          }
+        }
+      }
+    },
+    "not published: Photos couldn't add it." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: Photos couldn't add it."
+          }
+        }
+      }
+    },
+    "not published: access to Photos was turned off." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: access to Photos was turned off."
+          }
+        }
+      }
+    },
+    "not published: access to Photos is restricted on this Mac." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: access to Photos is restricted on this Mac."
+          }
+        }
+      }
+    },
+    "not published: the Photos library isn't available." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the Photos library isn't available."
+          }
+        }
+      }
+    },
+    "not published: the System Photo Library was switched." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the System Photo Library was switched."
+          }
+        }
+      }
+    },
+    "Photos are added to your Photos library as new photos. This app can't see, change or delete anything already in it." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos are added to your Photos library as new photos. This app can't see, change or delete anything already in it."
+          }
+        }
+      }
+    },
+    "If iCloud Photos is on, published photos are uploaded to iCloud with everything in the file." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If iCloud Photos is on, published photos are uploaded to iCloud with everything in the file."
+          }
+        }
+      }
+    },
+    "macOS asks for permission the first time you publish." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS asks for permission the first time you publish."
+          }
+        }
+      }
+    },
+    "Waiting for permission…" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for permission…"
+          }
+        }
+      }
+    },
+    "Adding to Photos is turned off" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding to Photos is turned off"
+          }
+        }
+      }
+    },
+    "Turn on Photos for this app in System Settings ▸ Privacy & Security ▸ Photos, then choose Check Again. Nothing was sent." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on Photos for this app in System Settings ▸ Privacy & Security ▸ Photos, then choose Check Again. Nothing was sent."
+          }
+        }
+      }
+    },
+    "Photos access is restricted on this Mac" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos access is restricted on this Mac"
+          }
+        }
+      }
+    },
+    "Something on this Mac, such as Screen Time or a management profile, doesn't let this app add photos, and the app can't change that. System Settings ▸ Privacy & Security ▸ Photos shows the current setting. Nothing was sent." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something on this Mac, such as Screen Time or a management profile, doesn't let this app add photos, and the app can't change that. System Settings ▸ Privacy & Security ▸ Photos shows the current setting. Nothing was sent."
+          }
+        }
+      }
+    },
+    "Open System Settings…" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open System Settings…"
+          }
+        }
+      }
+    },
+    "Still off after you turned it on?" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still off after you turned it on?"
+          }
+        }
+      }
+    },
+    "After the app is rebuilt or replaced, macOS can keep an old answer that no longer matches it. To clear it, paste this line into Terminal, then choose Check Again." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After the app is rebuilt or replaced, macOS can keep an old answer that no longer matches it. To clear it, paste this line into Terminal, then choose Check Again."
+          }
+        }
+      }
+    },
+    "Copy Command" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Command"
+          }
+        }
+      }
+    },
+    "Command copied" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command copied"
+          }
+        }
+      }
+    },
+    "Each file is added with its name. Ratings, flags and labels are never sent." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each file is added with its name. Ratings, flags and labels are never sent."
+          }
+        }
+      }
+    },
+    "Location is included. Photos decides which of a file's tags it shows." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Location is included. Photos decides which of a file's tags it shows."
+          }
+        }
+      }
+    },
+    "Location is left out. Photos decides which of a file's tags it shows." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Location is left out. Photos decides which of a file's tags it shows."
+          }
+        }
+      }
+    },
+    "The files carry only creator, copyright and contact details: no capture date, title, caption or keywords. The capture date is set on each photo as it is added." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The files carry only creator, copyright and contact details: no capture date, title, caption or keywords. The capture date is set on each photo as it is added."
+          }
+        }
+      }
+    },
+    "The files carry no metadata, only the picture. The capture date is set on each photo as it is added." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The files carry no metadata, only the picture. The capture date is set on each photo as it is added."
+          }
+        }
+      }
+    },
+    "Checking access to Photos…" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking access to Photos…"
+          }
+        }
+      }
+    },
+    "Adding %lld of %lld" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding %lld of %lld"
+          }
+        }
+      }
+    },
+    "Stopping. Waiting for Photos to finish adding…" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopping. Waiting for Photos to finish adding…"
+          }
+        }
+      }
+    },
+    "Photos already added to Apple Photos stay there. Photos that failed can't be retried after quitting, and the rest are not published." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos already added to Apple Photos stay there. Photos that failed can't be retried after quitting, and the rest are not published."
+          }
+        }
+      }
+    },
+    "%lld photos were published before" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo was published before"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos were published before"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Photos not yet added when you stopped aren't included." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos not yet added when you stopped aren't included."
+          }
+        }
+      }
+    },
+    "Still turned off." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still turned off."
+          }
+        }
+      }
+    },
+    "Still restricted." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still restricted."
+          }
+        }
+      }
+    },
+    "Skip leaves it out. New Copy adds it to Apple Photos again as a new photo, even if you have changed it since; nothing already in your library is replaced or deleted. The app knows only that it published it before, not whether you have deleted it since." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip leaves it out. New Copy adds it to Apple Photos again as a new photo, even if you have changed it since; nothing already in your library is replaced or deleted. The app knows only that it published it before, not whether you have deleted it since."
+          }
+        }
+      }
+    },
+    "Skip leaves them out. New Copy adds them to Apple Photos again as new photos, including any you have changed since; nothing already in your library is replaced or deleted. The app knows only that it published them before, not whether you have deleted them since." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip leaves them out. New Copy adds them to Apple Photos again as new photos, including any you have changed since; nothing already in your library is replaced or deleted. The app knows only that it published them before, not whether you have deleted them since."
+          }
+        }
+      }
+    },
+    "Publish %lld Photos to Apple Photos" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Publish %lld Photo to Apple Photos"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Publish %lld Photos to Apple Photos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Publish %lld Photos to “%@”" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Publish %lld Photo to “%@”"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Publish %lld Photos to “%@”"
                 }
               }
             }

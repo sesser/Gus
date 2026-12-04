@@ -113,6 +113,9 @@ public enum PublishStop: Hashable, Sendable {
     /// A retry's server check failed before anything was sent; what it found
     /// (review D-5).
     case checkFailed(ConnectionCheckResult)
+    /// Apple Photos (issue #299, R12): access or the library stopped the run,
+    /// or a retry's access check found access off.
+    case photoLibrary(PhotoLibraryStop)
 
     public var isFault: Bool { self != .stopped }
 }

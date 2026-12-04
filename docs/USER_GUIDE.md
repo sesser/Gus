@@ -1290,14 +1290,21 @@ files when it is done.
 **Publishing to an Immich server** (**File ▸ Publish…**, ⌥⌘E; the toolbar's
 **Publish**; **Publish…** in a photo's context menu) uploads the selected
 photos, or the one in the loupe, to one of the Immich servers you added, with
-their adjustments, and puts each on top of its original there. Targets are
+their adjustments, and puts each on top of its original there. The same sheet
+publishes to **Apple Photos** instead (see **Publishing to Apple Photos**
+below): **Destination** chooses which, for each run. Targets are
 Export's: a RAW+JPEG pair is published once, from its RAW; each copy is its
 own photo; videos are left out and counted; a photo whose original is offline
 fails and the rest go on. Each photo is published as it is saved when you
 press **Publish**. The sheet:
 
-- **Server**: one of your servers, or **Add Server…** and **Edit “‹name›”…**,
-  which open the server sheet in place of this one and bring it back after.
+- **Destination**: **Apple Photos**, one of your servers, or **Add Server…**
+  and **Edit “‹name›”…**, which open the server sheet in place of this one and
+  bring it back after. The sheet opens on the destination you last published
+  to; the first time, on your only server or the first by name, or on
+  **Apple Photos** when no server is saved. The sheet's title names the
+  destination: **Publish ‹n› Photos to “‹name›”** (a long name is shortened in
+  the middle) or **Publish ‹n› Photos to Apple Photos**.
   Opening the sheet checks the chosen server, and choosing another checks that
   one; nothing else contacts a server. A server added for importing over
   `http://` is publishable too, with no second question, and the sheet always
@@ -1306,17 +1313,18 @@ press **Publish**. The sheet:
   sheet checks it again and keeps your choices. If that happens while
   **Publish** is checking the server, or while the question about photos
   already published is up, that Publish is given up: nothing is uploaded or changed on the server, the
-  question closes, and under **Server** the sheet says **This server's address
+  question closes, and under **Destination** the sheet says **This server's address
   or certificate changed. Nothing was published.** until you press **Publish**
   again (which uses the new address) or choose, add or save a server. A new name
   or key alone gives nothing up. If the chosen server is
-  removed there, the sheet chooses no other: **Server** reads **None** with
-  **This server was removed.**, its albums, folder map and checks are gone,
-  and **Publish** and **Check Originals** are dimmed until you choose or add a
-  server; **Show in**, stacking, the file settings and the description stay.
-  The same happens if you were editing that server from this sheet: **Save**
-  saves nothing, and the publish sheet comes back as just described (or with
-  no saved server, if it was the last).
+  removed there, the sheet chooses no other destination, not even Apple
+  Photos: **Destination** reads **None** with **This server was removed.**
+  (also when it was your last server), its albums, folder map and checks are
+  gone, and **Publish** and **Check Originals** are dimmed until you choose a
+  destination or add a server; **Show in**, stacking, the file settings and
+  the description stay. The same happens if you were editing that server from
+  this sheet: **Save** saves nothing, and the publish sheet comes back as just
+  described.
 - **Album**: **None**, **New Album…** (a name; an album of that name may already
   exist, and the sheet says a second one will be made), or one of your albums.
   **Show in**: **Timeline** or **Archive**, set when the photo is uploaded. With
@@ -1516,6 +1524,86 @@ filed; a link to photos doesn't change, and **Create Link for ‹n› More
 Photos…** makes another for them. Show metadata and Allow download are
 remembered for the server; the rest is chosen each time.
 
+**Publishing to Apple Photos.** Choose **Apple Photos** under **Destination**
+in the publish sheet to add the selected photos to your System Photo Library
+(the library the Photos app uses for iCloud Photos) as new photos, with their
+adjustments. Each is the file Export would write with the same settings, under
+its name; a RAW+JPEG pair goes once, from its RAW, each copy is its own photo,
+and videos are left out and counted, as for a server. The app asks macOS for
+permission to *add* photos only: it never sees, changes or deletes anything
+already in Photos, and creates no album. macOS asks for that permission the
+first time you press **Publish** with Apple Photos chosen, not before; the
+sheet says so until it has been answered. Every publish adds new photos:
+nothing in Photos is ever replaced.
+
+With Apple Photos chosen the sheet shows only **Destination** and **Files**:
+albums, **Show in**, share links and stacking are Immich's, and their choices
+stay as they were for your server. The **Files** section works as for a
+server, the presets, **Edit Settings…** and **Description** included, and its
+caption says what each file carries at the chosen metadata level. Ratings,
+flags and labels are never sent, and the app sets no title, caption, keywords
+or location on the photo: only what the file carries reaches Photos, and
+Photos decides which of a file's tags it shows. At **Copyright and contact
+only** and **None** the file has no capture date, so the app sets the photo's
+date in Photos to the capture date as it is added: the exact moment when the
+photo recorded its time zone offset, and otherwise the capture's clock time
+taken as UTC, which Photos may show shifted by your Mac's time zone (a photo
+with no capture date gets none). At the other levels Photos reads the date
+from the file. If
+iCloud Photos is on, published photos are uploaded to iCloud with everything
+in the file, as the sheet says. The file settings and preset you used last for
+Apple Photos, and that Apple Photos was the destination, are remembered for
+the next publish; the description is not.
+
+If adding to Photos is turned off for the app, the sheet says **Adding to
+Photos is turned off**, dims **Publish** and sends nothing: turn it on in
+System Settings ▸ Privacy & Security ▸ Photos (**Open System Settings…** goes
+there), then come back to the app, or choose **Check Again** (which says
+**Still turned off.** if nothing has changed yet). If it is
+restricted on this Mac (by Screen Time or a management profile, say), the
+sheet says **Photos access is restricted on this Mac** (**Still
+restricted.** after a **Check Again** that finds no change): the app can't
+change that. After the app is rebuilt or replaced, macOS can keep an answer that no
+longer matches it, so publishing reads as turned off even though the setting
+is on. **Still off after you turned it on?** under the message shows the line
+that clears it for this copy of the app, `tccutil reset Photos ‹bundle id›`
+with the bundle identifier of the copy you are running; **Copy Command**
+copies it. Paste it into Terminal, then choose **Check Again**, and the next
+**Publish** asks again.
+
+**Publishing again to Apple Photos.** When photos were published to Apple
+Photos before, the app asks once: **Skip** (the default) leaves them out, **New
+Copy** adds them again as new photos, and **Cancel** sends nothing. Every photo
+the app has published to Apple Photos is asked about, whether or not you have
+edited it or changed the file settings since, as for a server; New Copy adds
+the photo as it is now. The question rests only on the app's own record of
+what it published, since the app can't look in your Photos library: a photo
+you deleted in Photos is still counted as published before, and New Copy puts
+it back. Access to Photos is read again when you answer: if it was turned off
+in the meantime, nothing is published and the sheet says so. Publishing to
+Apple Photos and to a server are separate: neither asks about the other's
+photos. A switched or restored System Photo Library is not noticed either.
+
+The run goes in the background, in Activity, as **Publish to Apple Photos**
+(**Adding ‹n› of ‹total›**), with **Stop**, **File ▸ Stop Publishing** and the
+quit question; one publish runs at a time, to any destination. Each photo is
+recorded as soon as Photos accepts it, before the next is handed over. Photos
+can't cancel a photo it has started adding, so **Stop** waits for it (Activity
+says **Stopping. Waiting for Photos to finish adding…**) for at most 10
+seconds; a photo Photos accepts in that time is recorded and counted. If
+Photos answers later than that, the photo may be in Photos with no record: a
+later publish doesn't ask about it and simply adds a second copy. Access turned off or
+restricted during a run, or the Photos library becoming unavailable or
+switched, stops the run; the results say which, and how to turn access on
+again. Not enough space, a file Photos can't use, or a photo Photos couldn't
+add (after two more tries when it was interrupted) fails only that photo, with
+the reason. **Retry Failed** repeats only the photos that weren't added, with
+the run's settings and no question; it first checks access to Photos
+(**Checking access to Photos…**), so after turning access back on it needs
+nothing else. The rendered files are temporary and are removed when the run
+ends. The standalone importer and `photocli` can't publish to Apple Photos, and
+a scripted or test launch of the app never reaches your Photos library.
+
 **History**: in the loupe, the **History** panel at the bottom of the inspector
 (under the Info and Adjust tabs) lists the changes made to the open photo's
 adjustments, newest first, each with its name ("Exposure", "Crop", "Paste
@@ -1610,6 +1698,12 @@ the launch has `--debug-script` or `--benchmark-scroll`, it first shows an
 alert that says so; a scripted launch ends at once, without one. The
 bundle identifier only separates preferences, so without this a test copy
 would open your library.
+
+`Scripts/build-app.sh` signs the bundle ad hoc. With `SIGNING_IDENTITY` set
+to a code-signing identity in your keychain (its name, part of it, or its
+SHA-1, as `security find-identity -v -p codesigning` lists them) it signs with
+that identity instead, so macOS keeps the app's Photos permission across
+rebuilds; an identity that isn't there fails the build.
 
 `photobench` generates synthetic libraries and profiles import, preview
 generation, cache reads and catalog queries. See

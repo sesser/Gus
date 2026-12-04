@@ -20,11 +20,11 @@ struct PublishSheet: View {
             case .folderMap: PublishFolderMapPage(model: model)
             }
         }
-        .frame(width: 560)
+        .frame(width: PublishSheetMetrics.width)
         .frame(minHeight: 480, idealHeight: 640)
         .presentationSizing(.fitted)
         // Skip or New Copy (design §8): Skip is the default; Cancel returns to the sheet.
-        .alert(PublishText.questionTitle(publish.question?.published ?? 0, server: publish.service?.name ?? ""),
+        .alert(questionTitle,
                isPresented: Binding(get: { publish.question != nil }, set: { if !$0 { publish.question = nil } }),
                presenting: publish.question) { _ in
             Button(PublishText.skip) { publish.answer(skip: true) }
@@ -32,8 +32,24 @@ struct PublishSheet: View {
             Button(PublishText.newCopy) { publish.answer(skip: false) }
             Button("Cancel", role: .cancel) { publish.question = nil }
         } message: { question in
-            Text(PublishText.questionMessage(published: question.published, total: question.total))
+            Text(question.isPhotoLibrary
+                 ? PublishText.photoLibraryQuestionMessage(published: question.published, total: question.total)
+                 : PublishText.questionMessage(published: question.published, total: question.total))
         }
+        // A Photos setting changed in System Settings shows on coming back
+        // (issue #299, design §3.3).
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            publish.applicationBecameActive()
+        }
+    }
+
+    /// The question's title for its destination (design §8; Apple Photos' §4).
+    private var questionTitle: String {
+        guard let question = publish.question else { return "" }
+        if let service = question.service {
+            return PublishText.questionTitle(question.published, server: service.name)
+        }
+        return PublishText.photoLibraryQuestionTitle(question.published)
     }
 }
 
@@ -47,24 +63,17 @@ private struct PublishMainPage: View {
     var body: some View {
         VStack(spacing: 0) {
             PublishHeader(model: model)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, PublishSheetMetrics.padding)
                 .padding(.vertical, 14)
             Divider()
             if publish.servers.isEmpty, publish.isLoading {
-                // The servers are being read: no empty state yet (review F9).
+                // The servers are being read: nothing chosen yet (review F9).
                 ProgressView()
                     .controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if publish.servers.isEmpty {
-                ContentUnavailableView {
-                    Label(PublishText.noServerTitle, systemImage: "server.rack")
-                } description: {
-                    Text(PublishText.noServerDetail)
-                } actions: {
-                    Button("Add Server…") { publish.showServerSheet(editing: false) }
-                }
-                .frame(maxHeight: .infinity)
             } else {
+                // No empty state: Apple Photos is always a destination
+                // (issue #299, design §3.1), and Add Server… is in the pop-up.
                 // Nothing in the form changes while Publish is being
                 // confirmed; Cancel stays on (review F1).
                 PublishForm(model: model)
@@ -77,8 +86,12 @@ private struct PublishMainPage: View {
         }
     }
 
-    /// Publish's hint: what dims it in the Share Link section, else the start issue.
+    /// Publish's hint: Apple Photos' access when it dims it (design review
+    /// F4), what dims it in the Share Link section, else the start issue.
     private var publishHint: String {
+        if publish.photoLibraryChosen, let issue = PublishText.photoLibraryAccessIssue(publish.photoAccess) {
+            return issue
+        }
         if publish.shareLink.isOn, !publish.missing.shareLink.isEmpty {
             return PublishText.shareLinkNeeds(publish.missing.shareLink)
         }
@@ -89,7 +102,8 @@ private struct PublishMainPage: View {
         HStack(spacing: 12) {
             if publish.isConfirming {
                 ProgressView().controlSize(.small)
-                Text("Checking…").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(publish.isWaitingForPermission ? PublishText.waitingForPermission : String(localized: "Checking…"))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
             } else if let issue = publish.startIssue {
                 AnnouncedIssue(text: issue)
             }
@@ -113,7 +127,7 @@ private struct PublishHeader: View {
 
     var body: some View {
         let publish = model.publish
-        HStack(spacing: 12) {
+        HStack(spacing: PublishSheetMetrics.thumbnailGap) {
             Group {
                 if let image = publish.editor.previewImage {
                     Image(decorative: image, scale: 1).resizable().scaledToFill()
@@ -121,12 +135,14 @@ private struct PublishHeader: View {
                     Color(nsColor: Palette.cell)
                 }
             }
-            .frame(width: 44, height: 44)
+            .frame(width: PublishSheetMetrics.thumbnail, height: PublishSheetMetrics.thumbnail)
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(PublishText.title(publish.versionIDs.count))
-                    .font(.system(size: 13, weight: .semibold))
+                // Where the photos go (design review F1): fitted, one line.
+                Text(PublishHeaderTitle.text(for: publish))
+                    .font(Font(PublishHeaderTitle.font))
+                    .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 Text(subtitle)
                     .font(.system(size: 11))
@@ -147,8 +163,43 @@ private struct PublishHeader: View {
     }
 }
 
+/// The publish sheet's fixed width and the header's measures, which decide
+/// how much of a server's name fits in the title.
+enum PublishSheetMetrics {
+    static let width: CGFloat = 560
+    /// The header's side padding.
+    static let padding: CGFloat = 20
+    static let thumbnail: CGFloat = 44
+    static let thumbnailGap: CGFloat = 12
+    /// The header title's line: the sheet less its padding, the thumbnail
+    /// and its gap (464 pt).
+    static var titleWidth: CGFloat { width - 2 * padding - thumbnail - thumbnailGap }
+}
+
+/// The header's title (design review F1): **Publish ‹n› Photos to Apple
+/// Photos**, or **to “‹server›”** with the name shortened in the middle to fit
+/// one line, words and count whole (`MiddleTruncation`); the plain **Publish
+/// ‹n› Photos** while no destination is chosen. The Publish button keeps the
+/// plain form.
+@MainActor
+enum PublishHeaderTitle {
+    /// The title's 13 pt semibold system font, also what it is measured in.
+    static var font: NSFont { NSFont.systemFont(ofSize: 13, weight: .semibold) }
+
+    static func text(for publish: PublishModel) -> String {
+        let count = publish.versionIDs.count
+        if publish.photoLibraryChosen { return PublishText.titleToApplePhotos(count) }
+        guard let name = publish.service?.name else { return PublishText.title(count) }
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        return MiddleTruncation.fit(name, maxWidth: Double(PublishSheetMetrics.titleWidth),
+                                    line: { PublishText.titleToServer(count, server: $0) }) {
+            Double(ceil(($0 as NSString).size(withAttributes: attributes).width))
+        }
+    }
+}
+
 /// An `info.circle` line, 11 pt secondary.
-private struct InfoLine: View {
+struct InfoLine: View {
     let text: String
 
     var body: some View {
@@ -187,10 +238,14 @@ private struct PublishForm: View {
         ScrollViewReader { proxy in
             Form {
                 serverSection
-                albumSection
-                // Who can see it, after how it is filed (issue #297, design §2.1).
-                ShareLinkSection(publish: publish)
-                stackingSection
+                // Immich's own concepts: hidden for Apple Photos, their values
+                // kept for the server (issue #299, design §3.2).
+                if !publish.photoLibraryChosen {
+                    albumSection
+                    // Who can see it, after how it is filed (issue #297, design §2.1).
+                    ShareLinkSection(publish: publish)
+                    stackingSection
+                }
                 filesSection
             }
             .formStyle(.grouped)
@@ -202,19 +257,36 @@ private struct PublishForm: View {
         }
     }
 
-    // MARK: Server (design §3.3)
+    // MARK: Destination (design §3.3; Apple Photos' design §3.1)
+
+    private var destinationTitle: String {
+        if publish.photoLibraryChosen { return PublishText.applePhotos }
+        return publish.service?.name ?? String(localized: "None")
+    }
 
     private var serverSection: some View {
-        Section("Server") {
-            LabeledContent("Server") {
-                Menu(publish.service?.name ?? String(localized: "None")) {
-                    Picker("Server", selection: Binding(get: { publish.serviceID },
-                                                        set: { id in
-                                                            guard let service = publish.servers.first(where: { $0.id == id }) else { return }
-                                                            Task { await publish.choose(service) }
-                                                        })) {
+        Section(PublishText.destination) {
+            LabeledContent(PublishText.destination) {
+                Menu(destinationTitle) {
+                    Picker(PublishText.destination, selection: Binding(get: { publish.destinationChoice },
+                                                                       set: { choice in
+                        switch choice {
+                        case .photoLibrary?:
+                            Task { await publish.choosePhotoLibrary() }
+                        case .server(let id)?:
+                            guard let service = publish.servers.first(where: { $0.id == id }) else { return }
+                            Task { await publish.choose(service) }
+                        case nil:
+                            break
+                        }
+                    })) {
+                        // Apple Photos first: always there, nothing to check (design §3.1).
+                        if publish.photoLibrary != nil {
+                            Text(PublishText.applePhotos).tag(PublishModel.DestinationChoice.photoLibrary as PublishModel.DestinationChoice?)
+                            if !publish.servers.isEmpty { Divider() }
+                        }
                         ForEach(publish.servers) { service in
-                            Text(service.name).tag(service.id as Int64?)
+                            Text(service.name).tag(service.id.map { PublishModel.DestinationChoice.server($0) })
                         }
                     }
                     .pickerStyle(.inline)
@@ -233,6 +305,9 @@ private struct PublishForm: View {
             // The chosen server was removed in the import window (review D-13).
             if publish.chosenServerRemoved {
                 AnnouncedIssue(text: PublishText.chosenServerRemoved)
+            }
+            if publish.photoLibraryChosen {
+                PhotoLibraryDestinationRows(publish: publish)
             }
             if let service = publish.service {
                 Caption(text: service.address)
@@ -267,6 +342,7 @@ private struct PublishForm: View {
     /// failed check, else a missing permission.
     private var serverHint: String {
         if publish.chosenServerRemoved { return PublishText.chosenServerRemoved }
+        if publish.photoLibraryChosen { return PublishText.photoLibraryAccessIssue(publish.photoAccess) ?? "" }
         if publish.connectionChangedLine { return PublishText.connectionChanged }
         if case .failed(let result) = publish.check { return PublishText.checkTitle(result, service: publish.service) }
         return publish.missing.server.isEmpty ? "" : PublishText.cantPublish(publish.missing.server)
@@ -496,7 +572,9 @@ private struct PublishForm: View {
             if !publish.descriptionIsSent {
                 Caption(text: PublishText.descriptionNotSent(publish.editor.settings.metadata))
             }
-            Caption(text: PublishText.filesCaption(publish.editor.settings.metadata))
+            Caption(text: publish.photoLibraryChosen
+                    ? PublishText.photoLibraryFilesCaption(publish.editor.settings.metadata)
+                    : PublishText.filesCaption(publish.editor.settings.metadata))
         }
     }
 }

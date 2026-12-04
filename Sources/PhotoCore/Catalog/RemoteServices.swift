@@ -4,6 +4,9 @@ import GRDB
 /// Who a server is (R22): a value, so a later source adds rows, not tables.
 public enum RemoteProvider: String, Codable, Hashable, Sendable {
     case immich
+    /// The person's Photos library (issue #299): publication records only,
+    /// at `PhotoLibraryPublishing.address`; never a saved connection.
+    case applePhotos
 }
 
 /// A saved server connection (issue #271, R1, R22). The key is never here: it
