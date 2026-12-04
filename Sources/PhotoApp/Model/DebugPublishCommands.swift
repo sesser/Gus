@@ -84,10 +84,11 @@ import PhotoUI
 ///     publish photos waithold             until an add is held
 ///     publish photos stopathandover       stops the run as the next add is handed to Photos
 ///     publish photos activate | checkagain
-///                                         the app-became-active read, or the denied block's Check Again
+///                                         posts the app-became-active notification the sheet reads access
+///                                         on, or the denied block's Check Again
 ///     publish photos settings             Open System Settings… then the address asked for
-///     publish photos copy                 Copy Command, then the pasteboard's text. WRITES THE REAL GENERAL
-///                                         PASTEBOARD, as `publish results copy` does
+///     publish photos copy                 Copy Command, then the pasteboard's text; what the general pasteboard
+///                                         held before is written back after the read
 ///     publish photos print                the fake's calls: status reads, requests, each add with its name,
 ///                                         creation date, size and identifier
 ///     publish destination photos          chooses Apple Photos in the Destination pop-up
@@ -532,7 +533,9 @@ enum DebugPublishCommands {
         case "stopathandover":
             publish.debugOnHandedOver = { Task { @MainActor in model.publish.cancel() } }
         case "activate":
-            publish.applicationBecameActive()
+            // The notification the sheet observes, as coming back from System Settings (M6).
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            try? await Task.sleep(for: .milliseconds(100))
         case "checkagain":
             publish.readPhotoAccess()
         case "settings":
@@ -540,9 +543,21 @@ enum DebugPublishCommands {
             print("debug-script: publish photos settings opened \(settingsOpened)")
             return
         case "copy":
+            // What was on the pasteboard is put back after the read.
+            let pasteboard = NSPasteboard.general
+            let saved = (pasteboard.pasteboardItems ?? []).map { item in
+                item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
+            }
             publish.copyResetCommand()
-            print("debug-script: publish photos pasteboard '\(NSPasteboard.general.string(forType: .string) ?? "-")' "
-                  + "announcement '\(PublishText.commandCopied)'")
+            let copied = pasteboard.string(forType: .string)
+            print("debug-script: publish photos pasteboard '\(copied ?? "-")' newline \(copied?.hasSuffix("\n") ?? false) "
+                  + "types \(pasteboard.types?.map(\.rawValue) ?? []) announcement '\(PublishText.commandCopied)'")
+            pasteboard.clearContents()
+            pasteboard.writeObjects(saved.map { entries in
+                let item = NSPasteboardItem()
+                for (type, data) in entries { item.setData(data, forType: type) }
+                return item
+            })
             return
         case "print":
             break
