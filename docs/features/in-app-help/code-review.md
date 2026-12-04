@@ -153,3 +153,28 @@ repeat them beyond the one full run.
 
 **Verdict after the second pass.** Ready for QA. C1 to C5 are fixed. C6 is a Nit that can be fixed on this
 branch with one line, or left as it is.
+
+### Third pass
+
+Third pass, 2026-12-04, on d7b688a..309e38d (8f4ffcf, 309e38d). Only `.github/actions/detect-code-changes/action.yml`
+and `status.md` changed, so I did not rebuild or rerun `swift test`; the second pass's run stands for the Swift code.
+The owner ruled on 2026-12-04 that both detection lines are fixed on this branch, so the separate issue for the
+older line is not filed.
+
+| # | Result | Commit | Notes |
+| --- | --- | --- | --- |
+| C6 | Fixed | 8f4ffcf | Both lines now read `grep … <<<"$files"`; no pipe is left in the condition, so `pipefail` has nothing to turn into a failure. The input is the same as before: `$(…)` strips trailing newlines and the here-string adds one, as `printf '%s\n'` did. Patterns, `-v`, `-x` and the order of the two tests are unchanged. The new comment says why there is no pipe. |
+
+**Why the bash version does not matter.** The engineer ran only macOS bash 3.2; the `macos-26` runner's `bash`
+is newer (5.x). Structural argument: bash expands a here-string and writes all of it (to a temporary file in
+3.2 and 5.0; from 5.1, to a pipe when it fits the pipe's buffer and a temporary file otherwise) while setting up
+the command's redirections, before `grep` is started. `grep` cannot exit while that write is in progress, and
+a write that fits the buffer never blocks, so no SIGPIPE can occur in any version; the remaining data in a pipe
+is simply discarded when `grep` exits. I also ran the new `run:` block under `bash --noprofile --norc -eo
+pipefail` (3.2 here, stub `git`), 30 runs per list: the guide then 8,000 `docs/features/…` names 30 of 30
+`true`; 2,000 `Sources/…` names 30 of 30 `true`; `docs/…`, `.claude/…` and `.gitignore` only 30 of 30 `false`;
+one `docs/features/…` file 30 of 30 `false`; `workflow_dispatch` `true`. With the structural argument, the
+count is a sanity check, not the evidence. The engineer's 10-of-10 failures of the old script show the fix is
+needed (the failure is deterministic once the list exceeds the pipe buffer).
+
+**Verdict after the third pass.** C1 to C6 are fixed; no findings are open. Ready for QA (running now).
