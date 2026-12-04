@@ -652,7 +652,7 @@ struct LibraryCommands: Commands {
                 if let editor = model?.editor { editor.setHDR(!editor.adjustments.hdrIsOn) }
             }
             .disabled(!can { $0.canSetHDR })
-            Button("Auto Exposure") { model?.autoExposure() }
+            Button("Auto Tone") { model?.autoTone() }
                 .disabled(!can(adjustsTargets))
             blackAndWhiteMenu
             Button("Reset All Adjustments") { model?.resetAllAdjustments() }

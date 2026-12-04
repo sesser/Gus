@@ -2195,10 +2195,10 @@ final class AdjustmentEditor {
 
     // MARK: Auto
 
-    func autoExposure() {
-        measure(String(localized: "Auto Exposure", comment: "Undo action name")) { adjuster, url, values in
-            let ev = try adjuster.exposure(source: url, adjustments: values)
-            return { $0.exposure.ev = ev }
+    func autoTone() {
+        measure(String(localized: "Auto Tone", comment: "Undo action name")) { adjuster, url, values in
+            let tone = try adjuster.tone(source: url, adjustments: values)
+            return { tone.apply(to: &$0) }
         }
     }
 

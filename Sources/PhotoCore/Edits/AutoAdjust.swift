@@ -152,7 +152,7 @@ public struct RawDefaults: Sendable, Hashable {
     }
 }
 
-/// Measures an image to suggest exposure and white balance. Results are plain
+/// Measures an image to suggest its tone and white balance. Results are plain
 /// numbers written into the adjustments, so renders stay reproducible.
 public struct AutoAdjuster: Sendable {
     /// Long edge of the reduced copy that is measured.
@@ -164,31 +164,18 @@ public struct AutoAdjuster: Sendable {
         self.generator = generator
     }
 
-    // MARK: Exposure
+    // MARK: Tone
 
-    /// Stops that bring the image's average brightness near mid grey without
-    /// pushing its brightest half percent past white. Measured with every other
-    /// adjustment as it is.
-    public func exposure(source: URL, adjustments: Adjustments) throws -> Double {
-        var measured = adjustments
-        measured.exposure = Exposure()
-        let image = try generator.image(source: source, stack: measured.editStack, longEdge: Self.measureSize, draft: true)
-        guard let pixels = PixelSample(image, engine: generator.engine) else { return 0 }
-        return Self.exposure(for: pixels.luminances())
-    }
-
-    static func exposure(for luminances: [Double]) -> Double {
-        let values = luminances.filter { $0.isFinite && $0 >= 0 }.sorted()
-        guard !values.isEmpty else { return 0 }
-        // Geometric mean, ignoring pure black so it cannot pull the mean to zero.
-        let logs = values.map { log2(max($0, 1e-4)) }
-        let meanLog = logs.reduce(0, +) / Double(logs.count)
-        let toMidGrey = log2(0.18) - meanLog
-        let bright = values[min(values.count - 1, Int(Double(values.count) * 0.995))]
-        let toClip = bright > 0 ? log2(0.98 / bright) : toMidGrey
-        // Highlights may hold exposure back, but by one stop at most.
-        let ev = max(min(toMidGrey, toClip), toMidGrey - 1)
-        return (min(max(ev, -4), 4) * 20).rounded() / 20
+    /// Exposure, Highlights, Shadows, Whites and Blacks for the photo
+    /// (`AutoTone.measure`), measured on a 256 px render with the values it
+    /// sets at their defaults and every other adjustment as it is. Both the
+    /// Adjust tab's button and the grid's batch command call this, so the two
+    /// give the same values for the same photo.
+    public func tone(source: URL, adjustments: Adjustments) throws -> AutoTone {
+        let image = try generator.image(source: source, stack: AutoTone.neutralized(adjustments).editStack,
+                                        longEdge: Self.measureSize, draft: true)
+        guard let pixels = PixelSample(image, engine: generator.engine) else { return .neutral }
+        return AutoTone.measure(luminances: pixels.luminances())
     }
 
     // MARK: White balance

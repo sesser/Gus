@@ -68,7 +68,7 @@ enum DebugAdjustCommands {
         case "scrub":
             await scrub(arguments, editor: editor)
         case "auto":
-            if arguments.first == "wb" { editor.autoWhiteBalance() } else { editor.autoExposure() }
+            if arguments.first == "wb" { editor.autoWhiteBalance() } else { editor.autoTone() }
             try? await Task.sleep(for: .milliseconds(50))
             while editor.isMeasuring { try? await Task.sleep(for: .milliseconds(50)) }
         case "reset":

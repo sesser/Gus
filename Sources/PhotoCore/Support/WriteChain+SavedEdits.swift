@@ -3,7 +3,7 @@ import Foundation
 /// Photos' saved edits, read in order with the window's write chain
 /// (reads-beside-write-chain, issue #64).
 ///
-/// A batch change (paste, a preset, Auto Exposure, their undo) reaches the
+/// A batch change (paste, a preset, Auto Tone, their undo) reaches the
 /// catalog only when its write lands on the chain. A read of the catalog
 /// beside the chain can therefore get a photo's stack from before a change
 /// already made: Copy Adjustments right after a paste then copies the values

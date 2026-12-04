@@ -23,7 +23,7 @@ private final class SaveGate {
 
 /// The reads that take a photo's saved edits for a command or a display
 /// (reads-beside-write-chain, issue #64): Copy Adjustments and Save as
-/// Preset from the grid (`savedAdjustments`), batch Auto Exposure's and a
+/// Preset from the grid (`savedAdjustments`), batch Auto Tone's and a
 /// measuring paste's measurement (`savedEditStacks`), the preset previews'
 /// base and the offline machine learning badge (`savedAdjustments`).
 ///
@@ -131,7 +131,7 @@ struct SavedEditsReadTests {
             values.tone.highlights = -40
             return values
         }
-        // Auto Exposure (or a measuring paste) on the selection, before the change lands.
+        // Auto Tone (or a measuring paste) on the selection, before the change lands.
         let read = Task {
             started.open()
             return try await chain.savedEditStacks(forVersions: ids, in: catalog)

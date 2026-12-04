@@ -69,14 +69,14 @@ extension LibraryModel {
         }
     }
 
-    /// Auto Exposure: each photo measured from its master with its own
+    /// Auto Tone: each photo measured from its master with its own
     /// adjustments, then all set as one undo step.
-    func autoExposure() {
+    func autoTone() {
         if mode == .loupe {
-            editor.autoExposure()
+            editor.autoTone()
             return
         }
-        let actionName = String(localized: "Auto Exposure", comment: "Undo action name")
+        let actionName = String(localized: "Auto Tone", comment: "Undo action name")
         let selection = batchSelection(action: actionName, needsMaster: { _ in true })
         let sources = selection.versionIDs.compactMap { id -> (Int64, URL)? in
             guard let item = item(versionID: id), let url = sourceURL(for: item) else { return nil }
@@ -100,23 +100,23 @@ extension LibraryModel {
             }
             // After pending saves, so each photo is measured with the values it has now.
             guard let stored = try? await writes.savedEditStacks(forVersions: sources.map(\.0), in: catalog) else { return }
-            var measured: [Int64: Double] = [:]
+            var measured: [Int64: AutoTone] = [:]
             for (index, (id, url)) in sources.enumerated() {
                 guard !Task.isCancelled else { return }
                 if let stack = stored.stacks[id],
-                   let ev = await Task.detached(priority: .userInitiated, operation: {
-                       try? adjuster.exposure(source: url, adjustments: Adjustments(stack: stack))
+                   let tone = await Task.detached(priority: .userInitiated, operation: {
+                       try? adjuster.tone(source: url, adjustments: Adjustments(stack: stack))
                    }).value {
-                    measured[id] = ev
+                    measured[id] = tone
                 }
                 guard batchAutoRun.owns(run) else { return }
                 setBatchAutoProgress((index + 1, sources.count))
             }
             guard !Task.isCancelled else { return }
-            let exposures = measured
-            changeAdjustments(ofVersions: Array(exposures.keys), actionName: actionName) { id, values in
+            let tones = measured
+            changeAdjustments(ofVersions: Array(tones.keys), actionName: actionName) { id, values in
                 var values = values
-                if let ev = exposures[id] { values.exposure.ev = ev }
+                tones[id]?.apply(to: &values)
                 return values
             }
         }

@@ -196,7 +196,7 @@ enum PhotoContextMenu {
             }))
         }
         if adjusts {
-            menu.addItem(ActionMenuItem(String(localized: "Auto Exposure")) { model.autoExposure() })
+            menu.addItem(ActionMenuItem(String(localized: "Auto Tone")) { model.autoTone() })
         }
         if state.canResetAll {
             menu.addItem(ActionMenuItem(String(localized: "Reset All Adjustments")) { model.resetAllAdjustments() })
