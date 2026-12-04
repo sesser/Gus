@@ -111,13 +111,16 @@ struct AboutWiringTests {
         try String(contentsOf: RepositoryFiles.url(path), encoding: .utf8)
     }
 
-    @Test("R8: the About item replaces the system's in the app menu and SwiftUI's in Help, and both open the one window")
+    @Test("R8: the About item replaces the system's in the app menu and is in Help, and both open the one window")
     func commandsReplaceBothItems() throws {
         let source = try Self.source("Sources/PhotoUI/About/AboutView.swift")
         #expect(source.contains("CommandGroup(replacing: .appInfo)"))
-        #expect(source.contains("CommandGroup(replacing: .help)"))
-        let opens = source.components(separatedBy: "Button(AboutText.aboutTitle(appName)) { openWindow(id: AboutWindowID.about) }")
-        #expect(opens.count - 1 == 2, "both items should open the About window by its id")
+        // The Help group is `HelpCommands`' (issue #107): ‹name› Help, a separator, About.
+        let help = try Self.source("Sources/PhotoUI/Help/HelpCommands.swift")
+        #expect(help.contains("CommandGroup(replacing: .help)"))
+        let item = "Button(AboutText.aboutTitle(appName)) { openWindow(id: AboutWindowID.about) }"
+        #expect(source.components(separatedBy: item).count - 1 == 1, "the app menu's item opens the About window by its id")
+        #expect(help.components(separatedBy: item).count - 1 == 1, "Help's item opens the About window by its id")
         // One window by construction: a Window scene, not a group of them.
         #expect(source.contains("Window(AboutText.aboutTitle(appName), id: AboutWindowID.about)"))
     }
@@ -132,7 +135,7 @@ struct AboutWiringTests {
         let scenes = try #require(source.range(of: "AboutScenes(appName: \(name))"), "\(path)")
         let mainWindow = try #require(source.range(of: "Window("), "\(path)")
         #expect(mainWindow.lowerBound < scenes.lowerBound, "\(path): a Window scene that comes first is shown at launch")
-        // The Help group is the About commands', not emptied a second time.
+        // The Help group is `HelpCommands`', not emptied a second time.
         #expect(!source.contains("CommandGroup(replacing: .help)"), "\(path)")
     }
 
