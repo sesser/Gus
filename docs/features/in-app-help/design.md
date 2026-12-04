@@ -753,3 +753,33 @@ drop):
 3. *Contextual help buttons* (enhancement; PRD non-goal today): a "?" in the
    Publish and Export sheets that opens the matching topic, once topic
    titles are stable.
+
+## 14. Rulings from the design review (2026-12-04)
+
+Answers to the engineer's Design questions in `status.md`; the review is
+[`review.md`](review.md).
+
+- **14.1 Topic length (amends §5.1 item 1).** A topic longer than about 120
+  lines that has **no sub-leads of its own** stays one page. That covers
+  Importing from an Immich server (137 lines) and Publishing to an Immich
+  server (128). Reasons: a split would need headings that are not in the
+  guide, cut at paragraph edges where the longest paragraph is still about
+  60 lines, so the pages stay walls of text; Help Viewer's in-page find
+  (⌘F) covers finding a passage; and the cure that works (an authored lead
+  per paragraph) is the "edit the guide for readers" pass the owner declined
+  to file. The rule's split-at-sub-leads half stands for any topic that has
+  them; none over 120 lines does today. This is a known limit, not a defect
+  to fix on this branch.
+- **14.2 Description of a topic with no sentence.** Leave the generated
+  "Columns: key, grid, loupe." on Keyboard shortcuts. Do not special-case a
+  topic: the same cause gives weak descriptions on Culling and filtering
+  ("Changes are saved to the catalog immediately.") and Data locations (a
+  path), and one authored lead per topic fixes all three, which is again the
+  readers' pass. The generator must not invent a better sentence (§3.1).
+- **14.3 Book icon (Q-E2).** Not needed. It is a Should; Help Viewer falls
+  back to its own default if a book names none, and nothing in the HIG asks
+  for one. Do not build it blind (a wrong `HPDBookIconPath` fails silently).
+  What Help Viewer shows without it is a check for the owner at M1 and M3;
+  only if it shows something that looks broken does it become a bug issue.
+  (Judgment: I have not seen current Help Viewer's use of the icon, so this
+  is not verified.)
