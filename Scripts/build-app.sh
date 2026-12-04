@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds an app with SwiftPM and assembles an ad-hoc signed .app bundle in build/.
+# Builds an app with SwiftPM and assembles a signed .app bundle in build/ (ad hoc
+# unless SIGNING_IDENTITY names an identity).
 # Every brand-dependent value comes from Branding.xcconfig, the same way an Xcode
 # project would use it, so this script never names the product.
 #
@@ -7,12 +8,27 @@
 #   Scripts/build-app.sh importer              the standalone importer
 #   Scripts/build-app.sh all                   both
 #   CONFIGURATION=debug Scripts/build-app.sh   builds a debug bundle
+#   SIGNING_IDENTITY="Apple Development: …" Scripts/build-app.sh
+#                                              signs with that keychain identity (its name, or
+#                                              part of it, or its SHA-1) instead of ad hoc
+#
+# A bundle signed with a stable identity keeps its privacy grants (Photos) across
+# rebuilds; an ad-hoc one is a new client to macOS each time its code changes.
 
 set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 CONFIGURATION=${CONFIGURATION:-release}
 KIND=${1:-library}
+SIGNING_IDENTITY=${SIGNING_IDENTITY:-}
+
+# A named identity that isn't there fails the build; it never falls back to ad hoc.
+if [ -n "$SIGNING_IDENTITY" ] &&
+    ! security find-identity -v -p codesigning | grep -F -q -- "$SIGNING_IDENTITY"; then
+    echo "error: SIGNING_IDENTITY names a code-signing identity that isn't available: $SIGNING_IDENTITY" >&2
+    echo "       (security find-identity -v -p codesigning lists the valid ones; unset SIGNING_IDENTITY to sign ad hoc)" >&2
+    exit 1
+fi
 
 case $KIND in
     all)
@@ -130,7 +146,11 @@ ICONSET="$ROOT/build/$SWIFT_PRODUCT.iconset"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 
-codesign --force --sign - --timestamp=none "$APP"
+if [ -n "$SIGNING_IDENTITY" ]; then
+    codesign --force --sign "$SIGNING_IDENTITY" --timestamp=none "$APP"
+else
+    codesign --force --sign - --timestamp=none "$APP"
+fi
 # Finder and the Dock cache icons by bundle; a fresh date makes them look again.
 touch "$APP"
 echo "$APP"
