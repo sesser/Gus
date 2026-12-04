@@ -53,7 +53,7 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 
 ## Now (maximum three)
 
-1. [#107](https://github.com/sesser/Gus/issues/107) `in-app-help`: The app has no help. Picked by the owner 2026-12-04 and moved up from Next.
+Nothing is in Now. Move one item up from Next to start it.
 
 ## Next
 
