@@ -67,4 +67,59 @@ For the owner and product manager. These are not findings: they are code facts t
 
 ## Follow-up
 
-(Second pass: each finding with Fixed, Not fixed (and why) or Withdrawn, and the commit.)
+| # | Result | Commit | Check |
+|---|---|---|---|
+| C1 | **Fixed** | 6caa026 | Two layers. (1) `answer(skip:)`'s `.photoLibrary` branch reads `destination.accessStatus()` (a status read, never a request), sets `photoAccess` and starts nothing unless `.authorized`. The read and `startPhotoLibrary` run in the same main-actor task with no `await` between them, so nothing can interleave. Not determined (reset while the question was up) also starts nothing, and the next Publish asks. (2) `PhotoLibraryPublishJob.run` reads the status once before `perform`. When access is off it returns `.stopped(.photoLibrary(stop))` with every item `.pending`, no `beforeFirstPhoto`, no progress, no render, no record and no request. `runReadsAccessFirst` covers denied, restricted and notDetermined. The failure trace in C1 now ends at the denied block, with the sheet up and nothing claimed. |
+| C2 | **Fixed** (the engineer's approach, not the one C2 suggested) | 6caa026 | `add` returns `String?`. The adapter no longer throws after a committed change. The job maps nil or empty to `unidentified:<UUID>` and records it as added. See the C2 notes under the Second pass. `acceptedWithoutIdentifier` covers it. |
+| C3 | **Fixed** | 684e0c4 | `sed -n -E 's/^[[:space:]]*[0-9]+\)[[:space:]]+//p'` keeps only the numbered identity lines, less their number. Checked here on sample output: an identity line passes its hash and quoted name, and `     0 valid identities found` gives nothing, so `SIGNING_IDENTITY=valid` fails the pre-check (exit 1). Substring matching of a name or hash is unchanged and is what `codesign -s` accepts. |
+
+## Second pass
+
+Date: 2026-12-03. Reviewed: b99a332..5fbced7. The code commits are 684e0c4, 6caa026 and f43ed41. cc63b82 changes only `status.md`, and 5fbced7 (the designer's second pass) only `review.md`. All five commits are signed (`%G?` = G). Build and tests: `swift build` clean; `swift test` **1822 tests in 244 suites passed** (116 s); the three Apple Photos suites (24 tests) **30 of 30 runs clean** here. Together with the engineer's 30, that is 60 clean runs, which bounds a remaining flake below about 1 in 20 at 95%. The CI toolchain build was not repeated (`status.md` records it clean at f43ed41). The app was not launched.
+
+### Verdict
+
+Ready for QA. C1 to C3 are fixed, RI-a and RI-b are built as the revised PRD (R7/AC6, R9/AC8) states, and F1 to F4 are in. Immich runs are unchanged (R16); the only Immich-visible change is the header the owner approved. No new findings.
+
+### New behavior reviewed
+
+- **RI-a (R7, AC6).** `publishedBefore(_:catalog:)` is now the set of version ids with any `.applePhotos` record at `photos:system-library`. It no longer reads `ExportJob` items or digests, so a pipeline bump or a settings change can no longer skip the question. Immich records are still excluded: the provider and address filter is in `Catalog.publications`, and the test checks it. Both alert forms say photos changed since are included. The designer's second pass confirms the singular wording (`review.md`). The stale catalog keys were replaced, not left behind.
+- **RI-b (R9, AC8).**
+  - With `offsetSeconds != nil` the asset gets `captureDate` itself. That is the true instant: `ImageMetadata` stores an offset-bearing capture as its UTC instant, as `LocalDate.string` relies on.
+  - With no offset, it gets `uploadDate(captureDate, offsetSeconds: nil, …)`, which is `captureDate` unchanged: the floating wall-clock time stored as UTC, #28's rule.
+  - An offset of 0 gives the same date by either branch.
+  - `PublishJob.uploadDate` and every Immich caller are untouched.
+  - `metadataLevels` runs a real JPEG at 10:00 +02:00 through the reader and checks 08:00Z, and one with no offset at 10:00Z. So the test checks the stored semantics, not just the arithmetic.
+- **C2's `unidentified:<uuid>` records.**
+  - `remotePublication.remoteId` is `NOT NULL` with a non-unique index, and a fresh UUID per add keeps records distinct (the test checks two such adds).
+  - No reader parses an Apple Photos `remoteId`. `RemotePublications.swift:107` and `RemoteLibraryMarks.swift:98` filter by provider and address, and only Immich addresses reach them.
+  - A PhotoKit local identifier (`<UUID>/L0/001`) can never start with `unidentified:`.
+  - The value is generic, with no product name.
+  - The record makes the photo count as published, so a later publish asks about it (RI-a) and Retry Failed leaves it out (`retryCandidates == [b]`, and only `b.jpg` is re-added). This is more truthful than C2's suggested "not added" variant, and it is consistent with R6.
+- **C1's access reads and concurrency.**
+  - The model's read is on the main actor. It is a synchronous TCC status read, the same kind of call `readPhotoAccess` already made there.
+  - The job's read happens in nonisolated `run` (called from `executePhotoLibrary`'s task). `PHPhotoLibrary.authorizationStatus(for:)` is thread-safe, and `mayCall` reads only the bundle id and launch options.
+  - The fake's read takes its lock.
+  - No state is shared across the two reads, so there is no race to reason about beyond the status changing between them, and either read then stops the run before anything is rendered.
+  - A run stopped by the job's read ends as a fault (`isFault`), so `retryCandidates` includes its unreached photos. That matches a mid-run access stop, and the retry checks access again.
+- **F1 header.**
+  - `PublishHeaderTitle` names Apple Photos or the server.
+  - The server name is fitted with the existing `MiddleTruncation.fit` (binary search, at least two characters kept). It is measured in the same 13 pt semibold `NSFont` the `Text` uses, at 464 pt. That is the header's full text column: the trailing `Spacer` takes nothing a title needs.
+  - `.lineLimit(1)` guards any rounding.
+  - The plain title shows with no destination. The Publish button keeps `PublishText.title`.
+  - Both plural keys are in the catalog.
+- **F2.** `retryLeavesOut(run)` picks the Apple Photos caption only when `run.isPhotoLibrary`. Immich gets the old string.
+- **F3.**
+  - `photoAccessUnchanged` is set only by Check Again when the state is the same and blocked.
+  - It is cleared by `photoAccess`'s `didSet` on any change, on sheet open and on choosing Apple Photos.
+  - A change on Check Again (for example denied to restricted) shows no line, as `status.md` R1 records.
+  - The activation read never sets it.
+- **F4.** The hint is `photoLibraryAccessIssue(photoAccess)` exactly when `canPublishToPhotoLibrary` dims for access (denied or restricted). notDetermined, which leaves Publish enabled, gives no hint.
+- **R16 (Immich unchanged).** No file under `Sources/PhotoCore/Remote/` changed in these commits. The server branch of `answer(skip:)` is byte-identical. The only Immich-visible changes are the header title (approved in the PRD's R16 and AC15 revision) and the debug script's status line, which now prints `title` (header) and `button` separately.
+- **Tests.**
+  - `runReadsAccessFirst` and `acceptedWithoutIdentifier` would fail without the change. The first stops before `beforeFirstPhoto`. The second relies on the `.added(nil)` path, which did not compile before.
+  - **Determinism:** structural, and it holds.
+    - `runReadsAccessFirst` returns before any task is spawned.
+    - `acceptedWithoutIdentifier` hands its queued outcomes to adds in sequence order: `AddTurns` admits photo *n* only after 1..*n*−1 end their turns, whatever order the renders finish in.
+    - Neither test has a held add, a deadline or a sleep.
+  - Run evidence is below. No golden, tolerance or migration changed.
