@@ -156,17 +156,37 @@ The importer, for P4: `open -n "build/Gus Importer.app" --args --library-root "$
 - **P1 (M1: AC3, AC4, AC11's library half).** In the library app, open the Help menu. Look for: the search field first, then **Gus Help**, a separator, **About Gus**, and no key shown on either item. Choose **Gus Help**. Help Viewer should open on a page titled "Gus Help" with seven chapters and the topics under them. If nothing opens, or Help Viewer says it has no book, that is the one open half of the book's registration from a bundle in `build/`: note what it showed and come back. Also note what the book's icon and title bar look like (design ruling 14.3: only something that looks broken becomes a bug).
 - **P2 (M3: AC5).** Help ▸ Search, type `sidecar`. Look for: a Help Topics result **XMP sidecars** (with a description line, if Help Viewer shows one) next to any matching menu commands; choosing it opens that topic. Also type `keyboard` and note what the description line says (design ruling 14.2 accepts "Columns: key, grid, loupe.").
 - **P3 (M2, and M10 if it fails).** Press ⌘?. Look for: the Help menu opens with the search field ready, and the book is not opened. If ⌘? does nothing at all (no menu opens), say so: the design's choice rests on it, and the fix would be to give **Gus Help** that key.
-- **P4 (M8 and M11: AC11).** In the importer: the Help menu shows the search field, **Gus Importer Help**, a separator, **About Gus Importer**. Choose the first: the title is "Gus Importer Help", with three topics (About the importer, Importing from a card or folder, Import options). Search `job code`: a topic is found. Search `sidecar`: no library topic such as XMP sidecars appears (the About topic mentions sidecars, so it may). On the contents page of each book the opening reads "**Help ▸ ‹app name› Help** opens this guide, and **Help ▸ Search** finds its topics" (the placeholder is literal in both books; the designer accepted it).
+- **P4 (M8 and M11: AC11).** In the importer: the Help menu shows the search field, **Gus Importer Help**, a separator, **About Gus Importer**. Choose the first: the title is "Gus Importer Help", with three topics (About the importer, Importing from a card or folder, Import options). Search `job code`: a topic is found. Search `sidecar`: no library topic such as XMP sidecars appears (the About topic mentions sidecars, so it may). On the contents page of each book the opening reads "**Help ▸ Gus Importer Help** opens this guide, and **Help ▸ Search** finds its topics" in the importer's, and "**Help ▸ Gus Help** …" in the library's (P9 checks the lead).
 - **P5 (M4).** In the library book: open **Publishing to an Immich server**, follow its link to **Share links**, go Back, use the Contents link. Open **Keyboard shortcuts** and narrow the window: the table scrolls and the page does not. With the keyboard, Tab should reach the table and the arrows scroll it (F2).
 - **P6 (M5, M6).** With a topic open, switch System Settings ▸ Appearance between Light and Dark and turn Increase Contrast on and off: text, links, the table's lines and inline code stay legible and the page background follows. Use Help Viewer's text-size controls: the page scales and nothing overlaps or clips.
 - **P7 (M7, may be left open).** With Wi-Fi off, help still opens and searches. Tests and my scan show no page loads anything from outside, so this is a confirmation, not a risk.
 - **P8 (M9, may be left open).** Edit a sentence in `docs/USER_GUIDE.md`, rebuild, quit Help Viewer and reopen the topic: the new sentence shows. If the old one does, `hiutil -P` quits Help Viewer and purges its caches (or `rm -rf ~/Library/Caches/com.apple.helpd`). Undo the edit afterwards.
+- **P9 (O1, M11).** On the contents page of each book (the library's in P1, the importer's in P4), read the first sentence: it names that book's own menu item exactly as the Help menu shows it ("Help ▸ Gus Help", "Help ▸ Gus Importer Help"), and the text "‹app name›" appears nowhere in either book. Other angle-bracket placeholders in the library book (‹name›, ‹n›, ‹bundle id›, ‹server name›, ‹album or All Photos›, ‹total›) are meant to stay.
 
 ## Follow-up
 
 Reruns after fixes and the owner's sign-off go here.
 
+### Rerun after O1 (fix 8b7df0c; branch at 6c0ca62), 2026-12-04
+
+The owner's finding O1: each book's contents page showed "‹app name›" literally. Fixed in 8b7df0c (`status.md`, O1); code review (fourth pass) and the designer's follow-up confirm it. Nothing under `Sources/`, `Tests/`, `Scripts/` or `Package.swift` changed after 8b7df0c.
+
+- **Suites.** `swift test --filter "InAppHelpTests|HelpBookTests"`: 50 tests in 2 suites pass, among them `InAppHelpTests.openingNamesTheHelpItem` ("R5: the contents page's opening names this book's menu item, from the build values", both books), `AC7: the product name is in the contents page and nowhere else, whatever it is` and the fill tests in `HelpBookTests`. Full `swift test`: 1872 tests in 246 suites pass.
+- **Build.** `Scripts/build-app.sh all` completes (library and importer; the importer's book has 3 topics).
+- **The built books** (`build/Gus.app` and `build/Gus Importer.app`, `Contents/Resources/Help.help`), read with `grep` over every file of each book:
+  - Library `index.html`: "Help ▸ Gus Help". Importer: "Help ▸ Gus Importer Help".
+  - `‹app name›` (and the words "app name") occur in no file of either book: 0 files each.
+  - Other placeholders stay in the library book: ‹name› (10), ‹n› (4), ‹album or All Photos›, ‹bundle id›, ‹server name›, ‹total› (1 each). The importer's book has none (its three topics use none).
+- **Lead tied to the menu title.** A scratch copy of each bundle (own identifier `….debugtest`, ad-hoc signed, `--library-root` on a photobench library, not activated), script `wait 2; helpmenu; quit`:
+  - Library: items `[Gus Help, —, About Gus]`, book `me.sesser.gus.help` found, identifier matches, access page true.
+  - Importer: items `[Gus Importer Help, —, About Gus Importer]`, book `me.sesser.gus.importer.help` found, identifier matches, access page true.
+  The first menu item's title is the name in each book's lead.
+- **After the run.** No `Gus` or `Gus Importer` process is running; nothing under `~/Library/Application Support/Gus` is newer than when I started; no launch was activated and Help Viewer was not opened. `git status` is clean before this file.
+
+Result: O1 is fixed; AC7 and AC11 still pass; no new finding. P4's expected lead is updated and P9 is new (the owner reads the corrected lead in both books in Help Viewer, the one thing the script cannot show).
+
 | Item | Result |
 | --- | --- |
 | Q1 | Open (nit) |
-| P1 to P8 | Open |
+| O1 | Fixed (8b7df0c), confirmed by tests, the built books and `helpmenu` |
+| P1 to P9 | Open |
