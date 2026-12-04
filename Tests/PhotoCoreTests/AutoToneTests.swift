@@ -150,7 +150,7 @@ struct AutoToneTests {
 
     // MARK: AC4
 
-    @Test("AC4: a dark scene gets its shadows opened, a crowded one its highlights recovered")
+    @Test("AC4: a dark scene gets Shadows and Exposure above 0, a crowded one Highlights below 0, Blacks never above 0")
     func setsTheToneSliders() {
         let dark = AutoTone.measure(luminances: Self.dark)
         #expect(dark.shadows > 0)
@@ -158,7 +158,7 @@ struct AutoToneTests {
         let crowded = AutoTone.measure(luminances: Self.crowded)
         #expect(crowded.highlights < 0)
         #expect(crowded.whites <= 0)
-        // Auto never pushes highlights, whites or blacks up.
+        // Auto never pushes highlights, whites or blacks up (a positive Blacks would lift the blacks).
         for scene in [Self.dark, Self.average, Self.bright, Self.crowded] {
             let tone = AutoTone.measure(luminances: scene)
             #expect(tone.highlights <= 0 && tone.whites <= 0 && tone.blacks <= 0 && tone.shadows >= 0)
@@ -261,6 +261,136 @@ struct AutoToneTests {
         }
     }
 
+    @Test("R4: a scene one stop under mid grey is brightened by about half a stop, not all of it")
+    func oneStopUnderGetsHalf() {
+        // Symmetric in log space, so its geometric mean (the old Auto's key) is its median.
+        let scene = Self.scene(median: 0.09, sigma: 0.5, seed: 14)
+        let tone = AutoTone.measure(luminances: scene)
+        #expect(abs(tone.exposure - 0.5) <= 0.1)
+        #expect(Self.oldExposure(scene).toMidGrey > 0.9)
+    }
+
+    // MARK: AC11
+
+    /// The darkest tones of `scene` after Exposure, as the Blacks rule reads them.
+    static func darkest(_ scene: [Double], exposure: Double) -> Double {
+        let unclipped = scene.filter { $0 < AutoTone.clipLine }.sorted()
+        return unclipped[Int(Double(unclipped.count) * AutoTone.blackPercentile)] * exp2(exposure)
+    }
+
+    static func included(_ scene: [Double]) -> [Double] {
+        scene.filter { $0 >= AutoTone.blackFloor && $0 < AutoTone.clipLine }
+    }
+
+    /// The Blacks value Auto would set without R13, and the largest change in stops that value makes
+    /// to an included tone, from the renderer model.
+    static func blacksProposal(_ scene: [Double]) -> (blacks: Double, change: Double) {
+        var tone = AutoTone.measure(luminances: scene)
+        tone.blacks = 0
+        let blacks = AutoTone.proposedBlacks(darkest: darkest(scene, exposure: tone.exposure))
+        return (blacks, AutoTone.largestChange(ofBlacks: blacks, in: tone, over: included(scene)))
+    }
+
+    @Test("AC11: a snow scene gets Blacks 0, because the value would change no included tone by 0.05 EV")
+    func snowGetsNoBlacks() {
+        let snow = Self.bright
+        let proposal = Self.blacksProposal(snow)
+        // The value the rule would otherwise set: a large negative number (the model's -77).
+        #expect(proposal.blacks == -77)
+        // BLOCKED (Requirements issue 1 in status.md): the largest change over every included tone is
+        // set by the scene's darkest tail and is 0.32 EV, so by R13's definition as written Auto keeps
+        // Blacks here. Remove the known-issue wrapper when the PRD says which tones the 0.05 EV reads.
+        withKnownIssue("R13's definition and AC11's snow scene disagree: see status.md") {
+            #expect(proposal.change < AutoTone.blacksMinimumChange)
+            #expect(AutoTone.measure(luminances: snow).blacks == 0)
+        }
+    }
+
+    @Test("AC11: Blacks stay 0 where they would change no included tone by 0.05 EV, and are set where they would")
+    func blacksNeedAChange() {
+        // Two percent of the picture just above the shadow line, the rest at mid grey: the value
+        // asked for is -4 and moves the darkest tone by far less than a twentieth of a stop.
+        let nearly = Array(repeating: 0.0475, count: 20) + Array(repeating: 0.18, count: 980)
+        let small = Self.blacksProposal(nearly)
+        #expect(small.blacks < 0)
+        #expect(small.change < AutoTone.blacksMinimumChange)
+        #expect(AutoTone.measure(luminances: nearly).blacks == 0)
+
+        // A flat scene: the value moves its tones by more than that, and Auto sets it.
+        let flat = Self.scene(median: 0.12, sigma: 0.3, seed: 10)
+        let big = Self.blacksProposal(flat)
+        #expect(big.blacks < 0)
+        #expect(big.change >= AutoTone.blacksMinimumChange)
+        #expect(AutoTone.measure(luminances: flat).blacks == big.blacks)
+    }
+
+    @Test("AC11: Blacks are never above 0")
+    func blacksNeverRaised() {
+        for scene in [Self.dark, Self.average, Self.bright, Self.crowded, Self.scene(median: 0.12, sigma: 0.3, seed: 10),
+                      Self.scene(median: 0.03, sigma: 0.2, seed: 15), Self.scene(median: 0.9, sigma: 0.05, seed: 11)] {
+            #expect(AutoTone.measure(luminances: scene).blacks <= 0)
+        }
+    }
+
+    // MARK: AC12
+
+    /// 90 % neutral 0.001, 9 % neutral 0.045 (two stops under mid grey), 1 % saturated blue: red and
+    /// green 0, blue `blue`. The patch's luminance is 0.0593 × `blue`, far below its brightest channel.
+    static func bluePatch(_ blue: Double, count: Int = 10_000) -> [AutoTone.Sample] {
+        Array(repeating: AutoTone.Sample(neutral: 0.001), count: count * 90 / 100)
+            + Array(repeating: AutoTone.Sample(neutral: 0.045), count: count * 9 / 100)
+            + Array(repeating: AutoTone.Sample(luminance: 0.0593 * blue, peak: blue), count: count / 100)
+    }
+
+    static func share(atOrAbove line: Double, _ pixels: [AutoTone.Sample], after tone: AutoTone) -> Double {
+        Double(pixels.filter { AutoTone.rendered($0, tone) >= line }.count) / Double(pixels.count)
+    }
+
+    @Test("AC12: a saturated blue patch keeps its brightest channel under white, which luminance alone would not")
+    func blueIsProtected() {
+        let pixels = Self.bluePatch(0.7)
+        let patch = pixels.last!
+        // Built so: the headroom of the brightest channel is 0.485 EV, the luminance's over 4 EV.
+        #expect(abs(log2(0.98 / patch.peak) - 0.485) < 0.001)
+        #expect(log2(0.98 / patch.luminance) > 4)
+
+        let tone = AutoTone.measure(pixels: pixels)
+        #expect(AutoTone.rendered(patch, tone) <= AutoTone.clipLine, "\(tone)")
+        #expect(Self.share(atOrAbove: AutoTone.clipLine, pixels, after: tone)
+                <= Self.share(atOrAbove: AutoTone.clipLine, pixels, after: .neutral) + Self.tolerance)
+        // The key asks for +1 EV (half of the two stops the 0.045 pixels lie under mid grey): Auto
+        // gets there with the sliders or stops short of it, never by letting blue pass white.
+        #expect(tone.exposure <= 1.0)
+
+        // What the test is for: the same scene measured by luminance alone asks for +1 EV with no
+        // recovery, and blue (0.7 × 2 = 1.4 before any lift) ends above white.
+        let byLuminance = AutoTone.measure(luminances: pixels.map(\.luminance))
+        #expect(byLuminance.exposure == 1.0)
+        #expect(AutoTone.rendered(patch, byLuminance) > AutoTone.clipLine)
+        #expect(Self.share(atOrAbove: AutoTone.clipLine, pixels, after: byLuminance) >= 0.01 - 1e-9)
+    }
+
+    @Test("AC12: whatever the blue, Auto leaves it under white")
+    func blueStaysUnderWhite() {
+        for blue in [0.3, 0.5, 0.7, 0.9] {
+            let pixels = Self.bluePatch(blue)
+            let tone = AutoTone.measure(pixels: pixels)
+            #expect(AutoTone.rendered(pixels.last!, tone) <= AutoTone.clipLine, "blue \(blue): \(tone)")
+        }
+    }
+
+    @Test("AC12: a patch already clipped in blue does not lower Exposure for the rest of the picture")
+    func clippedBlueIsIgnored() {
+        let clipped = Self.bluePatch(1.0)
+        let rest = Array(clipped.dropLast(clipped.count / 100))
+        let withPatch = AutoTone.measure(pixels: clipped)
+        let without = AutoTone.measure(pixels: rest)
+        #expect(withPatch.exposure >= without.exposure)
+        #expect(withPatch == without)
+        // The rest of the picture does get its lift (the key is +1 EV).
+        #expect(without.exposure > 0.9)
+    }
+
     // MARK: The model against the renderer
 
     @Test("The renderer keeps the highlights the model keeps")
@@ -288,6 +418,32 @@ struct AutoToneTests {
         #expect(Self.median(after) >= Self.median(before))
         let center = 101 * 256 + 111
         #expect(abs(after[center] / AutoTone.rendered(before[center], tone) - 1) < 0.03)
+    }
+
+    @Test("The renderer keeps a saturated patch under white as the model says")
+    func rendererKeepsBlue() throws {
+        func block(_ red: Double, _ green: Double, _ blue: Double, _ rect: CGRect) -> CIImage {
+            CIImage(color: CIColor(red: red, green: green, blue: blue, colorSpace: RenderEngine.workingColorSpace)!)
+                .cropped(to: rect)
+        }
+        let frame = CGRect(x: 0, y: 0, width: 256, height: 192)
+        let scene = block(0.045, 0.045, 0.045, frame)
+        let image = block(0, 0, 0.7, CGRect(x: 100, y: 80, width: 40, height: 40)).composited(over: scene)
+        let engine = RenderEngine()
+        let before = try #require(PixelSample(image, engine: engine)).samples()
+        // The reduction reads what the patch is: a brightest channel far above its luminance.
+        let center = 100 * 256 + 120
+        #expect(abs(before[center].peak - 0.7) < 0.01)
+        #expect(before[center].luminance < 0.05)
+        let tone = AutoTone.measure(pixels: before)
+        var adjustments = Adjustments()
+        tone.apply(to: &adjustments)
+        let rendered = AdjustmentRenderer().render(adjustments, to: image, context: RenderContext(scale: 1, isRaw: false))
+        let after = try #require(PixelSample(rendered, engine: engine)).samples()
+        #expect(after[center].peak <= AutoTone.clipLine, "\(tone): \(after[center])")
+        #expect(abs(after[center].peak / AutoTone.rendered(before[center], tone) - 1) < 0.03)
+        let clipped = after.filter { $0.peak >= AutoTone.clipLine }.count
+        #expect(Double(clipped) / Double(after.count) <= Self.tolerance)
     }
 }
 

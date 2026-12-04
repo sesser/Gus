@@ -5,20 +5,23 @@ Issue: #344 · Complexity: Routine
 Owner: swift-macos-engineer. Branch `feature/auto-tone`. Spec: the PRD (issue #344's body, approved
 2026-12-04) and [`design.md`](design.md).
 
-**State: Done.** Every criterion AC1 to AC9 is built and has a test; AC6 and the undo name are also
-checked in the bundle with the debug script; AC10 is the owner's manual check. Nothing is blocked. Two
-Requirements issues and no Design questions (below).
+**State: Blocked on one item.** Round 2 (the PRD's revision of 2026-12-04, rulings 8 to 11) is built and
+tested except AC11's snow scene: R13's definition, followed as written, leaves the snow scene at Blacks
+-77 (Requirements issue 1). Every other criterion, AC1 to AC9 and AC12, is built and tested; AC6 and the
+undo name are also checked in the bundle with the debug script (round 1); AC10 is the owner's manual
+check. No Design questions. Done needs the PRD's ruling on that item.
 
 ## Build and test
 
 | Check | Command | Result |
 | --- | --- | --- |
 | Baseline before any change | `swift build` | Build complete, no failures |
-| New suites | `swift test --filter "AutoTone\|Auto adjustments"` | 17 tests in 2 suites passed |
+| Baseline, round 2 | `swift build` | Build complete, clean tree |
+| New suites | `swift test --filter "AutoTone\|Auto Tone\|Auto adjustments"` | 25 tests in 2 suites passed, 2 known issues (AC11's snow scene, below) |
 | Guide, strings, branding | `swift test --filter "HelpBook\|InAppHelp\|Localization\|Branding"` | 60 tests in 4 suites passed |
-| Full tests | `swift test` | 1888 tests in 248 suites passed (114 s), on the final sources |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4); no warning from the files this branch touches |
-| Bundle | `Scripts/build-app.sh` | built and signed; the help book has 53 topics (52 before: the new Auto Tone topic) |
+| Full tests | `swift test` | 1896 tests in 248 suites passed (112 s), 2 known issues (the same), on the final sources |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, round 2 sources); no warning or error |
+| Bundle | `Scripts/build-app.sh` | built and signed in round 1 (53 topics); not rebuilt in round 2, which changes no resource, string or guide text |
 
 `/Applications/Xcode_26.3.app` exists on this Mac (a symlink to `Xcode-26.3.0.app`), so the pinned path
 was used.
@@ -48,10 +51,35 @@ was used.
   replaced, Undo, each photo measured on its own); the one old mention now says Auto Tone; "Auto
   Exposure" no longer appears in the guide.
 
+### Round 2 (rulings 8 to 11, issue #344's revised PRD)
+
+- `AutoTone.measure(pixels:)` takes `AutoTone.Sample`s (Rec. 2020 luminance and brightest channel);
+  `measure(luminances:)` stays as the neutral-pixel form (peak = luminance) the scene tests use.
+  `PixelSample.samples()` builds them from the RGBA the measuring render already read back
+  (`luminances()` stays for the tests that use it). `AutoAdjuster.tone` calls it.
+- Clipping and headroom (R1, R2, AC12) read the brightest channel: a pixel at or above 0.98 in any
+  channel is clipped and ignored; the Exposure cap is the 99.5th percentile of the brightest channel;
+  luminance still sets the median, the key, Shadows' percentile and Blacks' (R3, R4).
+- `AutoTone.rendered(Sample, tone)` models the renderer for a coloured pixel: Exposure scales every
+  channel, the local gain (Shadows, negative Highlights) reads the pixel's luminance, and the tone table
+  acts on the brightest channel. This matters: Shadows lifts by luminance, so a saturated pixel of low
+  luminance is lifted as a grey one is, and Highlights (local, by luminance) barely touches it; Whites
+  (per channel) is what holds it. Hence the search is no longer on one "top" number: `clips(tone)` counts
+  how many of the brightest 2 % of the protected pixels (by brightest channel) end at or above 0.98 and
+  allows half a percent of the pool, as the old percentile check did. Highlights/Whites take the smallest
+  shared fraction for which that holds; if even the whole range does not hold it, Shadows come back
+  until it does (exercised by a blue patch at 0.9 in the scene tests' output: Exposure 0.1, Shadows 55).
+- Near-black stays luminance for the key and the included set, and by brightest channel for the pool of
+  protected pixels, so a dark but saturated pixel is not left unguarded.
+- R13: `largestChange(ofBlacks:in:over:)` is the largest change in stops, by the model, that the Blacks
+  value makes to any included tone; `proposedBlacks(darkest:)` is the flat-picture value as before.
+  Blacks is set only when the change is at least `blacksMinimumChange` (0.05). Blacks is searched after
+  Highlights and Whites; those are found with Blacks 0, which can only leave the top slightly lower.
+
 ## The measurement (summary; the doc comment on `AutoTone` is the full account)
 
-Pixels at or above 0.98 are clipped and ignored (R2); pixels under 0.18/32 (five stops below grey) are
-near-black and ignored (R3); fewer than 0.5 % of the picture left means no measurement. Over the rest:
+Pixels whose brightest channel is at or above 0.98 are clipped and ignored (R2); pixels whose luminance
+is under 0.18/32 (five stops below grey) are near-black and ignored for the key (R3); fewer than 0.5 % of the picture left means no measurement. Over the rest:
 
 - **Exposure**: the median brought half way to mid grey in stops (so the scene's key is kept, R4; an
   average scene stays put, R11), held where the 99.5th percentile would pass 0.98 unless Highlights and
@@ -61,21 +89,24 @@ near-black and ignored (R3); fewer than 0.5 % of the picture left means no measu
 - **Shadows**: lift the 10th percentile to two stops under grey, plus whatever part of the key Exposure
   was not allowed; solved with `LocalToneCurve.stops`, which is linear in the slider.
 - **Blacks**: never lift; only a flat picture (1st percentile above two stops under grey and not above
-  grey) gets them, 0 at the line to -100 at mid grey.
+  grey) gets them, 0 at the line to -100 at mid grey, and only when that changes some included tone by
+  0.05 EV or more (R13).
 
 ## Acceptance criteria
 
 | AC | Result | Test or check |
 | --- | --- | --- |
-| AC1 R1, R2 | Done | `AutoToneTests.neverNewlyClips` (dark, average, bright, crowded scenes: near-white share after, through the renderer's curves, is not above before + 0.5 pp); `clippedSkyIsIgnored` (10, 30 and 60 % clipped sky: the result equals the one with the sky cropped out, every value) |
+| AC1 R1, R2 | Done | `AutoToneTests.neverNewlyClips` (dark, average, bright, crowded scenes: near-white share after, through the renderer's curves, is not above before + 0.5 pp; neutral pixels, so brightest channel = luminance; the coloured case is AC12); `clippedSkyIsIgnored` (10, 30 and 60 % clipped sky: the result equals the one with the sky cropped out, every value) |
 | AC2 R1, R3 | Done | `nearBlackDoesNotDriveExposure` (the PRD's scene: headroom 0.971, Exposure at most 0.996 and the patch at or under 0.98; old math reproduced in the test: mean -9.20 EV, +6.73, held to +5.73, clamped +4; new at least 3 EV lower); `nearBlackShareDoesNotMatter` |
 | AC3 R4 | Done | `keepsTheKey` (median after: dark < average < bright; dark above its value before) |
-| AC4 R5, R6 | Done | `setsTheToneSliders` (dark: Shadows > 0 and Exposure > 0; crowded: Highlights < 0, Whites <= 0; Highlights, Whites, Blacks never positive); `leavesTheRest` (Contrast and the other modules equal). See Requirements issue 1 on "Blacks below 0" |
+| AC4 R5, R6 | Done | `setsTheToneSliders` (dark: Shadows > 0 and Exposure > 0; crowded: Highlights < 0, Whites <= 0; Highlights, Whites, Blacks never positive); `leavesTheRest` (Contrast and the other modules equal). Wording corrected by ruling 11 (Shadows above 0, Blacks never raised): `setsTheToneSliders` asserts Shadows and Exposure above 0 for dark, Highlights below 0 for crowded, and Blacks at most 0 for every scene |
 | AC5 R7 | Done | `plainSliderValues` (same render hash as the values entered by hand; only the `exposure` and `tone` operations; whole steps in range; `PreviewCacheKey.currentPipelineVersion == 13` pinned). No golden or pipeline change |
 | AC6 R8 | Done | `AutoToneFileTests.oneUndoStep` (catalog: one change, undone to the exact earlier stack, redone to the same values). In the bundle, with the debug script, clicking the button (`click`) on a photo with Exposure 2, Contrast 15, Highlights 30 gives Exposure -0.15, Contrast 15, Highlights gone; `print undo` says `'Auto Tone'`; one `undo` restores 2 / 15 / 30; redo is offered as `'Auto Tone'` |
 | AC7 R9 | Done | `AutoToneFileTests.idempotent` (the values applied then measured again are equal; hand-set Light values, the group turned off and the stored-stack round trip all measure the same; Contrast changes the result, as it must). Bundle: pressing Auto twice gives the same stack |
-| AC8 R10, R11 | Done | `gridAndTabAgree` (the live values and the stack the grid reads, `Adjustments(stack:)`, give identical values, three photos; both call `AutoAdjuster.tone`); `averageSceneStaysClose` (Exposure within 0.3 EV of the old math, the other four within ±20) |
+| AC8 R10, R11 | Done | `gridAndTabAgree` (the live values and the stack the grid reads, `Adjustments(stack:)`, give identical values, three photos; both call `AutoAdjuster.tone`); `averageSceneStaysClose` (the average scene only: Exposure within 0.3 EV of the old math, the other four within ±20); `oneStopUnderGetsHalf` (R4: a scene one stop under gets Exposure +0.5 ±0.1, not the old +1, and is not compared with the old math) |
 | AC9 R12 | Done | `rawsByEitherDecoder` (the existing synthetic DNG fixtures: `AutoAdjuster.tone` through whichever decoder this Mac gives each, and LibRaw's decode of the same file measured directly; where the system does not read the file the two agree within 0.5 EV). On this Mac the system reads these DNGs, so the LibRaw path is the direct measurement |
+| AC11 R13 | **Blocked in part** (Requirements issue 1) | `blacksNeedAChange` (a scene whose Blacks value would be -4 and changes its darkest tone by under 0.05 EV, change computed by `largestChange`, gets 0; the flat scene's -51 changes tones by 0.20 EV and is set), `blacksNeverRaised` (seven scenes, never above 0), `blacksOnlyForAFlatPicture` (flat below 0; average, dark, high-key 0). `snowGetsNoBlacks` asserts the model's -77 and keeps the two assertions that fail (change under 0.05 EV; Blacks 0) inside `withKnownIssue`: the change is 0.317 EV |
+| AC12 R1, R2 | Done | `blueIsProtected` (90 % 0.001, 9 % 0.045, 1 % blue 0.7: headroom 0.485 EV and the patch's luminance headroom over 4 EV asserted; after Auto the blue channel ends at 0.9775, no pixel at or above 0.98; the luminance-only measurement of the same scene gives +1.0 and blue ends at 1.40 with 1 % clipped); `blueStaysUnderWhite` (blue 0.3, 0.5, 0.7, 0.9); `clippedBlueIsIgnored` (B = 1.0: the whole result equals the rest of the picture's, Exposure +1.0); `rendererKeepsBlue` (a real image through `AdjustmentRenderer` with Auto's values: blue patch at or under 0.98, within 3 % of the model, no new clipping). **Fails on the luminance-only code**: with `measure(pixels:)` temporarily reading only the luminances, `blueIsProtected`, `blueStaysUnderWhite` and `rendererKeepsBlue` fail (blue ends at 1.40, 1.0, 1.8 in the model and 1.401 in the renderer); reverted |
 | AC10 R1 to R5 | Open: manual | The owner's engine-bay CR2 (below) |
 
 Also: `rendererAgreesWithTheModel` renders a real image (a deep shadow with a mid-bright and a bright
@@ -97,14 +128,10 @@ purpose, as the old Auto disregarded it, and the reduction averages away single 
 what it was (one 256 px draft render, sorting 44 000 numbers, a few dozen evaluations of the curves).
 The measure also agrees with the renderer where it matters (`rendererAgreesWithTheModel`).
 
-Two limits, neither fixed here (A4 asked for the 256 px size and R1 names luminance):
+Two limits, one now closed:
 
-1. **Luminance, not the brightest channel.** The clipping test reads Rec. 2020 luminance, as the old
-   one did. A saturated color clips in one channel at a luminance well under 0.98 (pure blue at
-   luminance 0.06), so a saturated light or sky can still lose a channel when Exposure rises. The
-   owner's yellow box (red and green high) is close to its luminance, so it should be fine; a blue
-   subject is the risk. Measuring the highest channel instead is a small change to the measurement
-   and an enhancement, proposed below.
+1. **Luminance, not the brightest channel**: closed in round 2 (ruling 10, AC12): the headroom and the
+   clipping test read the brightest of R, G, B.
 2. **Local Highlights is smoothed.** Negative Highlights is the renderer's local tone curve, which
    reads a smoothed luminance, so the pixels at the edge of a small bright patch next to deep shadow
    get a little less recovery than the model says (about 0.15 EV in the rendered test, edge pixels
@@ -120,38 +147,48 @@ Two limits, neither fixed here (A4 asked for the 256 px size and R1 names lumina
 - **Highlights and Whites move together** (the same percentage). The PRD asks only that both help.
 - **Whites, Highlights and Blacks are never positive**, Shadows never negative: Auto Tone never pushes
   tones up, and Blacks never lifts (it would raise true blacks and fight "stays dark").
-- **Blacks on a bright photo**: a high-key picture whose darkest tone is under mid grey (snow) gets a
-  large negative Blacks value (-77 on the test's snow scene); the slider acts on the low tones only, so
-  the picture hardly moves, but the number looks big. Say if it should be 0 there.
+- **Blacks on a bright photo**: ruling 9 asks for 0 where the value would change little. See Requirements
+  issue 1: by R13's definition as written the test's snow scene still gets -77.
 - The engine-bay result on the real photo is unknown (no CR2 here): on the test's dark scene (median 2.6
-  stops under grey, a 1 % bright patch at 0.55) it gives Exposure +1.25, Highlights -23, Whites -23,
+  stops under grey, a 1 % bright patch at 0.55) it gives (round 2 values: see the tests) about Exposure +1.25, Highlights -23, Whites -23,
   Shadows +49, Blacks 0, where the old math gave +1.45.
 
 ## Requirements issues (for the product manager)
 
-1. **AC4's "Blacks below 0 (opening the shadows)".** In the renderer a negative Blacks value deepens
-   the blacks and a positive one lifts them, so below 0 does not open anything. AC4 says "Shadows
-   above 0 or Blacks below 0", and Shadows above 0 is what the test checks; Blacks is only ever lowered
-   (for a flat picture). Wording slip, no requirement change needed.
-2. **R4 and R11 pull against each other for a scene that is only a little dark or bright.** Auto Tone
-   keeps its key (half the distance to grey) where today's Auto goes all the way; R11 is met for
-   an average scene only. Confirm that is what the owner wants for a scene one stop under.
+1. **R13 and AC11 disagree on the snow scene (blocking AC11).** R13 reads "the largest change it makes
+   to any included tone"; AC11 expects Blacks 0 on the snow scene (`AutoToneTests.bright`, the scene
+   that asked for -77) with that change under 0.05 EV. Measured with `AutoTone.rendered`, the -77 changes
+   the snow scene's included tones by up to **0.317 EV**, so R13 as written keeps -77 there and AC11's
+   first sentence cannot hold. The cause is the maximum: it is set by the darkest tail of the scene
+   (one tone in 20 000), where the slider's reach is largest. In stops, for Blacks -77 on that scene:
+   median tone 0.015, 10th percentile 0.054, 1st percentile 0.118, maximum 0.317; on the flat scene
+   (Blacks -51, which should stay): median 0.064, 10th 0.099, 1st 0.136, maximum 0.196. No scene can
+   satisfy both "darkest included tones above mid grey" and "the model asked for -77": Blacks is only
+   proposed when the 1st percentile after Exposure is at or under mid grey, and then the slider moves
+   the tones around it by 0.09 EV or more at -100 and by more than 0.05 EV for any value of about -20 or
+   lower, so R13 as defined only ever zeroes values of a few points (the test scene with -4).
+   Options: (a) keep R13 as written: snow keeps -77 (ruling 9's intent is not met; AC11 and its test
+   change); (b) read the change at the median included tone instead of the maximum: snow 0.015 -> 0,
+   flat 0.064 -> -51, a change in `largestChange` and its call (one line, a day's test edit);
+   (c) read it at the 10th percentile: snow 0.054, so snow is not zeroed; no help. **Recommendation: (b)**,
+   it separates the two scenes the owner has in mind, and "the picture hardly moves" is about typical
+   tones, not one pixel in 20 000. Until ruled, the code follows R13 as written and the two failing
+   assertions of `snowGetsNoBlacks` sit inside `withKnownIssue`, so the suite is green and any change
+   that makes them pass reports itself.
+2. **R4 and R11** (round 1, resolved by ruling 8, kept for the record): confirmed as built.
+3. **AC4's "Blacks below 0"** (round 1, resolved by ruling 11): corrected in the PRD.
 
 ## Design questions
 
 None. The design was followed as written. The button sits in a 20 pt slot as designed; the debug script's
 `buttons` lists the hosted control at 16 pt, as it lists the reset arrows.
 
-## Proposed follow-ups (for the main session to file)
+## Follow-ups
 
-- **enhancement**: "Auto Tone: protect the brightest channel, not only luminance". Body: the highlight
-  headroom reads luminance; a saturated color (blue lights, sky) clips a channel under luminance 0.98.
-  Measure the highest of R, G, B for the headroom (and the model in `AutoTone.rendered`), keeping the
-  luminance for the key. From #344's open question 7.
-- **bug (tooling)**: "Debug script: `click` is not an undo-grouped command". A `click` that changes a
-  photo (any inspector button that registers undo asynchronously, such as Auto Tone) crashes the app
-  with SIGSEGV in `LibraryMenuState.init` because `click` is missing from `changing` in `DebugScript`
-  (CLAUDE.md names the hazard). Adding it made the same click work here (checked, not committed).
+- "Debug script: `click` is not an undo-grouped command" is filed as #345 (a `click` that changes a photo
+  crashes the app because `click` is missing from `changing` in `DebugScript`). Not fixed here.
+- The "brightest channel" enhancement proposed in round 1 is no longer a follow-up: it is in scope (ruling
+  10, AC12) and built.
 
 ## README
 

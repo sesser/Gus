@@ -175,7 +175,7 @@ public struct AutoAdjuster: Sendable {
         let image = try generator.image(source: source, stack: AutoTone.neutralized(adjustments).editStack,
                                         longEdge: Self.measureSize, draft: true)
         guard let pixels = PixelSample(image, engine: generator.engine) else { return .neutral }
-        return AutoTone.measure(luminances: pixels.luminances())
+        return AutoTone.measure(pixels: pixels.samples())
     }
 
     // MARK: White balance
@@ -316,6 +316,15 @@ struct PixelSample {
     func luminances() -> [Double] {
         stride(from: 0, to: rgba.count, by: 4).map {
             0.2627 * Double(rgba[$0]) + 0.6780 * Double(rgba[$0 + 1]) + 0.0593 * Double(rgba[$0 + 2])
+        }
+    }
+
+    /// Luminance and brightest channel of every pixel (Auto Tone's measurement).
+    func samples() -> [AutoTone.Sample] {
+        stride(from: 0, to: rgba.count, by: 4).map {
+            let red = Double(rgba[$0]), green = Double(rgba[$0 + 1]), blue = Double(rgba[$0 + 2])
+            return AutoTone.Sample(luminance: 0.2627 * red + 0.6780 * green + 0.0593 * blue,
+                                   peak: max(red, green, blue))
         }
     }
 
