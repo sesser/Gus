@@ -1496,9 +1496,106 @@ checks for a person, P1 to P8, were not recorded one by one,
 `docs/features/publish-results-on-link/qa.md`). VoiceOver and macOS 26 are
 covered by CI only; nothing checks macOS 15.
 
+Publish to Apple Photos (`docs/features/publish-apple-photos/`, issue #299,
+branch `feature/publish-apple-photos`; PRD in the issue; spike #333): the same
+File ▸ Publish… sheet has a **Destination** pop-up (it was Server): Apple Photos
+first, then the saved Immich servers, Add Server…. A run goes to one destination;
+the library app only, not the standalone importer or `photocli`. The header names
+the destination ("Publish ‹n› Photos to Apple Photos" or to “‹name›”, for Immich
+too); the "No saved server" state is gone because Apple Photos is always a
+choice. Targets and rendering are Export's, as for Immich (`ExportSettings`
+unchanged, always SDR, the naming setting's file name, videos left out and
+counted, a RAW+JPEG pair once from its RAW, each virtual copy on its own, an
+offline original failing that photo only). Each file is added to the System Photo
+Library as a new photo, one at a time in grid order. Access is add-only
+(`.addOnly`): nothing already in Photos is read, changed or deleted, no album is
+made or filled, there is no Replace, and the app sets no title, caption,
+keywords, rating, flag, label, favorite or location; metadata reaches Photos only
+through the rendered file at the chosen level (the Files caption says what the
+file carries). The permission is asked at the first Publish to Apple Photos, never
+at launch or on opening the sheet. Not asked, denied, restricted and authorized
+are handled: denied and restricted stop the run before anything is rendered, name
+the state and offer Open System Settings…, Check Again (**Still turned off.** or
+**Still restricted.** when nothing changed) and, in a disclosure, a `tccutil
+reset Photos <bundle id>` line with Copy Command for a stale grant; Publish is
+dimmed while access is off, and the sheet notices access turned on in System
+Settings without a button. A Skip or New Copy answer re-reads access and starts
+nothing if it is off, and the job reads it again before rendering. Dates: at All
+and All except location the file's own date is used and none is set; at
+Copyright and contact only and None the asset's creation date is set from the
+capture date, the exact moment when the capture's time-zone offset is known,
+else #28's rule (the wall-clock time labelled UTC), so a photo with no offset
+may show shifted by the Mac's time zone in Photos (checked by the owner, P4).
+Records: every added photo is recorded the moment Photos accepts it, in
+`remotePublication` with provider `applePhotos`, the fixed address
+`photos:system-library`, no service and the asset's local identifier (an add
+Photos accepted with no identifier is recorded as `unidentified:<uuid>` and
+counts as added); no migration, and every reader of the table filters by
+provider and address, so the Import window's marks and a server's address
+handling never see these. They go with a photo removed from the library; nothing
+else deletes a row. Photos already published (any with an Apple Photos record,
+edited since or not, since the render digest holds export settings and the
+pipeline version and Photos has no duplicate check) are asked about once, Skip
+(default) or New Copy; the wording says "published before", never "in Photos",
+because a deleted photo and a restored or switched library look the same to the
+app. Immich's records and Apple Photos' are separate. Photos' errors: access
+off, restricted, the library offline and a switched System Photo Library stop
+the run; no space and an invalid file fail that photo; an interrupted add is
+retried a bounded number of times, then fails the photo. The run is one
+background Activity job (**Publish to Apple Photos**; one publish at a time
+across destinations, Stop, File ▸ Stop Publishing, the quit question, not on the
+undo stack), Publish Results… lists every failed and unfinished photo, and Retry
+Failed repeats only unfinished ones with the run's choices, checking access
+first. Remembered per destination: file settings or preset and the last
+destination (`publish.lastServer` takes `photo-library`, and
+`publish.photoLibrary.choices`, in preferences, saved when a run starts); the
+Skip or New Copy answer is asked every run. Rendered files go in the per-launch
+temporary folder (as for Immich) and are removed when the run ends; no original
+or sidecar is passed to Photos. `Support/Info.plist` has
+`NSPhotoLibraryAddUsageDescription` (plain English, no product name) and no
+read-write key; the importer's has neither. `Scripts/build-app.sh` signs with the
+keychain identity named by `SIGNING_IDENTITY` when set (failing before building
+if the keychain doesn't list it) and ad hoc otherwise. Code: PhotoCore
+`PhotoLibrary/` (`PhotoLibraryDestination`, `PhotoLibraryPublishJob`,
+`PhotoLibraryPublishing`; `PublishRendering` lifted out of `PublishJob`
+unchanged, which is otherwise untouched, and shares the run model and records);
+PhotoApp `SystemPhotoLibrary.swift` (the only file that imports `Photos`,
+constructed only by a normal bundled launch of the library app; every call
+re-checks the launch rule and fails closed, so `swift test`, `photocli` and
+`--debug-script` launches never reach PhotoKit and use `FakePhotoLibrary`),
+`PublishModel`, `Views/PublishSheet.swift`, `PhotoLibraryDestinationRows`,
+`PublishText`; tests in the suites "Apple Photos publishing rules", "… runs" and
+"… boundaries" (24 tests). Debug script: `publish photos …`, `publish
+destination photos`, `publish quit`. No catalog migration, no
+`PreviewCacheKey.currentPipelineVersion` bump (13), no golden moved, no package;
+Photos is a local framework, so no network code and the Immich allowlist is not
+involved. Known and left, all by the owner's ruling: add-only access means no
+albums and no Replace (albums need full access and are not planned); PhotoKit
+cannot cancel an add in progress, so Stop waits at most 10 s for the add in hand
+and an answer after that is not recorded and may leave a photo in Photos with
+no record, which a later publish does not ask about and so adds a second copy
+(the user guide says so); the macOS 27 caption and keywords calls are not used
+until CI builds with Xcode 27 (no code CI cannot compile); an ad hoc signed
+rebuild may lose the Photos grant or read as denied until the stale grant is
+cleared, unless `SIGNING_IDENTITY` is set; whether a recorded identifier still
+resolves is unverified and nothing here depends on it; a deleted, restored or
+switched Photos library is not noticed; Photos is not known to refuse a
+duplicate file, so New Copy makes a second photo; quitting while Stopping asks
+nothing (as for Immich); an Immich publish stopped during a photo's catalog read
+reports it removed from the library (older, in `PublishJob`, see the follow-up
+issue). Shipped; the owner signed off 2026-12-04 at f9b6586 and ran every
+person check, P1 to P14 (the permission prompt, denied and stale-grant routes,
+pixels and names in Photos, dates and metadata at each level, a second copy, 16-bit
+TIFF, iCloud, a shell launch, a real signing identity and the sheet's looks), all
+passed, no check left open (`docs/features/publish-apple-photos/qa.md`).
+VoiceOver and macOS 26 are covered by CI only; nothing checks macOS 15.
+
 ## Not yet
 
-Not yet: publishing to Apple Photos (#299) or to servers other than Immich,
+Not yet: albums in Apple Photos (full access), replacing a photo there, finding
+out whether a published photo is still in Photos, Apple Photos' caption and
+keywords from the macOS 27 calls (waiting for CI on Xcode 27), publishing to
+servers other than Immich,
 reading, listing, changing or removing share links, a custom link name,
 description or visitor uploads, keeping a share link after quitting, Published to and Changed since published filters
 (#298), named publish destinations, several servers or destinations in one run,
