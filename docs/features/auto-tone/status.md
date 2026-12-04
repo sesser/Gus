@@ -162,14 +162,12 @@ Two limits, one now closed:
    first sentence cannot hold. The cause is the maximum: it is set by the darkest tail of the scene
    (one tone in 20 000), where the slider's reach is largest. In stops, for Blacks -77 on that scene:
    median tone 0.015, 10th percentile 0.054, 1st percentile 0.118, maximum 0.317; on the flat scene
-   (Blacks -51, which should stay): median 0.064, 10th 0.099, 1st 0.136, maximum 0.196. No scene can
-   satisfy both "darkest included tones above mid grey" and "the model asked for -77": Blacks is only
-   proposed when the 1st percentile after Exposure is at or under mid grey, and then the slider moves
-   the tones around it by 0.09 EV or more at -100 and by more than 0.05 EV for any value of about -20 or
-   lower, so R13 as defined only ever zeroes values of a few points (the test scene with -4).
+   (Blacks -51, which should stay): median 0.064, 10th 0.099, 1st 0.136, maximum 0.196. Note also that "darkest included tones above mid grey" cannot go with "the model asked for -77":
+   Blacks is only proposed when the 1st percentile after Exposure is at or under mid grey (the snow scene's
+   is 0.13 after Exposure -0.8; its raw values lie higher before Exposure moves them).
    Options: (a) keep R13 as written: snow keeps -77 (ruling 9's intent is not met; AC11 and its test
    change); (b) read the change at the median included tone instead of the maximum: snow 0.015 -> 0,
-   flat 0.064 -> -51, a change in `largestChange` and its call (one line, a day's test edit);
+   flat 0.064 -> -51, a small change in `largestChange` and its call, and in the tests;
    (c) read it at the 10th percentile: snow 0.054, so snow is not zeroed; no help. **Recommendation: (b)**,
    it separates the two scenes the owner has in mind, and "the picture hardly moves" is about typical
    tones, not one pixel in 20 000. Until ruled, the code follows R13 as written and the two failing
