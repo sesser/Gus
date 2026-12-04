@@ -5,7 +5,7 @@ Issue: #107 · Complexity: Routine
 Owner: swift-macos-engineer. Branch `feature/in-app-help`. Spec: the PRD (issue #107's body,
 approved 2026-12-04) and [`design.md`](design.md).
 
-**State: Done.** Every acceptance criterion is built and has a test or a named manual check; nothing is
+**State: Done** (first-pass findings fixed, see Findings). Every acceptance criterion is built and has a test or a named manual check; nothing is
 blocked. Open for the owner: the on-screen checks in "For a person" below (Help Viewer is a separate app
 the debug script cannot see). One Complexity question for the main session (see "Complexity").
 
@@ -169,6 +169,22 @@ Whether that makes it `hard` for the code reviewer's model (opus) is the main se
 I would run the reviewer on opus for it, since the converter is also a new parser. `/security-review` is not
 needed in my view: nothing is read from outside the repository and nothing runs at launch.
 
+## Findings
+
+First-pass reviews ([`code-review.md`](code-review.md), [`review.md`](review.md)), fixed on 2026-12-04. The reviewers
+confirm each fix in their own file. The commit hashes are on the branch.
+
+| # | Finding | Result | Commit |
+| --- | --- | --- | --- |
+| C1 | CI treated `docs/USER_GUIDE.md` as documentation | Fixed (owner ruling): `detect-code-changes/action.yml` reports `code=true` when the changed files include `docs/USER_GUIDE.md`, alone or with other docs. Checked the shell logic on four file lists (docs only: false; guide alone: true; guide with docs: true; source: true). The `docs/WORKFLOW.md` exception was the main session's (3612439), not edited here | b78628e |
+| C2 | `importerTopics` had the product name typed in | Fixed: both names come from `Self.name(for:)` | 347b771 |
+| C3 | `HelpMenuProbe` doc comment named `registerBooks` | Fixed: the comment says what the probe checks (folder, identifier, access page) | bd65623 |
+| C4 | A `### Index` topic or an empty slug would overwrite or break the contents page | Fixed: `GuideParser.parse` throws a `HelpBookError` with the line for the slug `index` (any case) and for an empty slug. New test `reservedSlugs`; it fails on the unfixed parser (run, four expectations failed) and `Indexes` still builds | d4693ef |
+| C5 | `developerSentencesAreMarked` passed on a bare count that the development chapters alone satisfied | Fixed: the test counts developer lines only before `## Development options` (at least eight: the eight sentences are still in the guide), requires every one to be in a not-in-book region, and checks no page of either book holds `photocli` or `swift run`. Not run against a guide with the eight deleted (by reading: the count is of topic lines only, the 8 are lines 626, 847, 1041, 1197, 1296, 1619, 1820, 1844) | 347b771 |
+| F1 | The opening said "the first item of the Help menu" | Fixed, in the wording the review gave: "In the app, **Help ▸ ‹app name› Help** opens this guide, and **Help ▸ Search** finds its topics." Both books carry it (read in the built `index.html`) | f47e54d |
+| F2 | Table wrapper not keyboard-reachable; long tokens did not wrap | Fixed: `<div class="table" role="region" aria-label="‹topic title, escaped›" tabindex="0">`, and `code, td { overflow-wrap: anywhere; }` in `help.css`. The focus ring is untouched (a test checks the stylesheet has no `outline`). Tests: `listsAndTables` (updated) and `tableWrapperAndWrapping`. On screen: M4 (Tab reaches the table, arrows scroll it) | d4693ef |
+| Designer's ruling §14.4 | Clause splits | Stands: no wording change | none |
+
 ## Manual checks (for a person)
 
 The debug script cannot see Help Viewer, and a test launch that opens it would take focus from whoever is
@@ -239,7 +255,8 @@ whether the system registers the book; if they fail, come back to the engineer w
 
 ## Final run
 
-After the last source edit, in this order: `Scripts/build-app.sh all` (exit 0, both bundles built and
-signed); `swift test` (1866 tests in 246 suites passed after 108.4 s, exit 0); the CI toolchain command
-(`Build complete`, exit 0, the scratch build already held the edited files' build). `git status` is clean
-apart from this file.
+After the last source edit (d4693ef), in this order: `Scripts/build-app.sh all` (exit 0, both bundles built
+and signed); `swift test` (1868 tests in 246 suites passed after 120.8 s, exit 0);
+`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path
+.build-xcode26.3` (Build complete, exit 0, no warning from the files this pass touched). The earlier run's
+numbers (1866 tests) are superseded: two tests were added.
