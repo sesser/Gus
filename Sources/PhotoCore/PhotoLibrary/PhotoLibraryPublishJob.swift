@@ -63,22 +63,23 @@ public struct PhotoLibraryPublishJob: Sendable {
 
     /// Retry Failed over `run` (R11): access is checked first, as the job's
     /// checking phase (design §5, §6.3), and asked for if never answered.
-    /// Nil when it was stopped before it started on any photo, its check
-    /// included: that Stop is not an ending, and the run stays as it was
-    /// (publishing review D-10). Access off ends the run at the check (D-5).
+    /// Called off when it was stopped before it started on any photo, its
+    /// check included: that Stop is not an ending, and the run stays as it was
+    /// (publishing review D-10). Access off ends the run at the check (D-5),
+    /// as a server's failed check does.
     public func retry(_ run: PublishRun, progress: @escaping @Sendable (PublishProgress) -> Void = { _ in }) async
-        -> PublishRun? {
+        -> PublishRetryOutcome {
         var access = destination.accessStatus()
         if access == .notDetermined { access = await destination.requestAccess() }
-        if Task.isCancelled { return nil }
+        if Task.isCancelled { return .calledOff }
         if let stop = access.stop {
             var ended = run
             ended.ending = .stopped(.photoLibrary(stop))
             ended.endedAt = Date()
-            return ended
+            return .checkStopped(ended)
         }
         let outcome = await perform(run, retrying: true, progress: progress)
-        return outcome.calledOff ? nil : outcome.run
+        return outcome.calledOff ? .calledOff : .ran(outcome.run)
     }
 
     private func perform(_ run: PublishRun, retrying: Bool,

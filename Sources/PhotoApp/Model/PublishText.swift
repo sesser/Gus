@@ -11,7 +11,9 @@ enum PublishText {
     static var resultsMenuTitle: String { String(localized: "Publish Results…", comment: "File menu: the last publish run's results") }
     static var stopMenu: String { String(localized: "Stop Publishing", comment: "File menu (⌘.): stops the running publish") }
     static var toolbarLabel: String { String(localized: "Publish", comment: "Toolbar item") }
-    static var toolbarHelp: String { String(localized: "Publish the selected photos to a server", comment: "Toolbar item tooltip") }
+    static var toolbarHelp: String {
+        String(localized: "Publish the selected photos to Apple Photos or a server", comment: "Toolbar item tooltip")
+    }
     static var showResults: String { String(localized: "Show Results…", comment: "Activity: opens a publish run's results") }
 
     static func jobTitle(_ name: String) -> String {
@@ -91,8 +93,6 @@ enum PublishText {
                                      purpose: .publishing)?.detail ?? ""
         }
     }
-    static var noServerTitle: String { String(localized: "Add a Server to Publish To", comment: "Publish sheet with no saved server") }
-    static var noServerDetail: String { String(localized: "Photos are published to an Immich server.", comment: "Publish sheet with no saved server") }
     static var loadingAlbums: String { String(localized: "Loading albums…", comment: "Publish sheet: the album pop-up while albums load") }
     static var newAlbumItem: String { String(localized: "New Album…", comment: "Publish sheet: album pop-up item") }
     static var chooseAlbum: String { String(localized: "Choose an Album", comment: "Publish sheet: album pop-up when the remembered album is gone") }
@@ -402,11 +402,18 @@ enum PublishText {
             if stop == .stopped {
                 let done = run.items.filter(\.isAccepted).count
                 // Two numbers and no noun after them (review D-6).
-                lines.append(String(localized: "Publishing stopped. Photos on the server: \(done) of \(run.items.count).",
-                                    comment: "Publish results: the person stopped"))
+                lines.append(run.isPhotoLibrary
+                    ? String(localized: "Publishing stopped. Photos added to Apple Photos: \(done) of \(run.items.count).",
+                             comment: "Publish results: the person stopped an Apple Photos run")
+                    : String(localized: "Publishing stopped. Photos on the server: \(done) of \(run.items.count).",
+                             comment: "Publish results: the person stopped"))
             } else {
                 lines.append(String(localized: "Publishing stopped: \(stopTitle(stop, service: run.service)).",
                                     comment: "Publish results: a fault stopped the run"))
+                // The way out, in the row and not only in the sheet (design §6.1).
+                if case .photoLibrary(let photoStop) = stop, let line = photoLibraryStopLine(photoStop) {
+                    lines.append(line)
+                }
             }
         }
         if counts.published > 0 {
@@ -903,5 +910,145 @@ extension PublishText {
         case .librarySwitched:
             String(localized: "not published: the System Photo Library was switched.", comment: "Publish results: Apple Photos")
         }
+    }
+
+    /// The run's Activity title and results header: a server's name, or Apple Photos'.
+    static func jobTitle(for run: PublishRun) -> String {
+        run.isPhotoLibrary ? photoLibraryJobTitle : jobTitle(run.service.name)
+    }
+
+    // MARK: The sheet (design §3)
+
+    static var destination: String { String(localized: "Destination", comment: "Publish sheet: section and row") }
+
+    static var photoLibraryCaption: String {
+        String(localized: "Photos are added to your Photos library as new photos. This app can't see, change or delete anything already in it.",
+               comment: "Publish sheet: under Destination with Apple Photos chosen")
+    }
+
+    static var iCloudNote: String {
+        String(localized: "If iCloud Photos is on, published photos are uploaded to iCloud with everything in the file.",
+               comment: "Publish sheet: under Destination with Apple Photos chosen")
+    }
+
+    static var permissionNotAsked: String {
+        String(localized: "macOS asks for permission the first time you publish.",
+               comment: "Publish sheet: Apple Photos access not asked yet")
+    }
+
+    static var waitingForPermission: String {
+        String(localized: "Waiting for permission…", comment: "Publish sheet button bar: the Photos permission request is up")
+    }
+
+    static var accessDeniedTitle: String {
+        String(localized: "Adding to Photos is turned off", comment: "Publish sheet: Apple Photos access denied")
+    }
+
+    static var accessDeniedDetail: String {
+        String(localized: "Turn on Photos for this app in System Settings ▸ Privacy & Security ▸ Photos, then choose Check Again. Nothing was sent.",
+               comment: "Publish sheet: Apple Photos access denied")
+    }
+
+    static var accessRestrictedTitle: String {
+        String(localized: "Photos access is restricted on this Mac", comment: "Publish sheet: Apple Photos access restricted")
+    }
+
+    static var accessRestrictedDetail: String {
+        String(localized: "Something on this Mac, such as Screen Time or a management profile, doesn't let this app add photos, and the app can't change that. System Settings ▸ Privacy & Security ▸ Photos shows the current setting. Nothing was sent.",
+               comment: "Publish sheet: Apple Photos access restricted")
+    }
+
+    static var openSystemSettings: String {
+        String(localized: "Open System Settings…", comment: "Publish sheet: opens Privacy & Security ▸ Photos")
+    }
+
+    static var staleGrantLabel: String {
+        String(localized: "Still off after you turned it on?", comment: "Publish sheet: disclosure under Apple Photos access denied")
+    }
+
+    static var staleGrantText: String {
+        String(localized: "After the app is rebuilt or replaced, macOS can keep an old answer that no longer matches it. To clear it, paste this line into Terminal, then choose Check Again.",
+               comment: "Publish sheet: disclosure text; the Terminal command follows")
+    }
+
+    /// The Destination pop-up's hint while Apple Photos is blocked.
+    static func photoLibraryAccessIssue(_ access: PhotoLibraryAccess?) -> String? {
+        switch access {
+        case .denied?: accessDeniedTitle
+        case .restricted?: accessRestrictedTitle
+        default: nil
+        }
+    }
+
+    static var copyCommand: String { String(localized: "Copy Command", comment: "Publish sheet: copies the Terminal command") }
+    static var commandCopied: String { String(localized: "Command copied", comment: "Announcement after Copy Command") }
+
+    /// The Files caption with Apple Photos chosen (design §3.4).
+    static func photoLibraryFilesCaption(_ level: ExportSettings.Metadata) -> String {
+        let base = String(localized: "Each file is added with its name. Ratings, flags and labels are never sent.",
+                          comment: "Publish sheet: Files caption with Apple Photos chosen; a sentence about the level follows")
+        let detail = switch level {
+        case .all:
+            String(localized: "Location is included. Photos decides which of a file's tags it shows.",
+                   comment: "Publish sheet: Files caption with Apple Photos chosen, All metadata")
+        case .noLocation:
+            String(localized: "Location is left out. Photos decides which of a file's tags it shows.",
+                   comment: "Publish sheet: Files caption with Apple Photos chosen, All except location")
+        case .copyright:
+            String(localized: "The files carry only creator, copyright and contact details: no capture date, title, caption or keywords. The capture date is set on each photo as it is added.",
+                   comment: "Publish sheet: Files caption with Apple Photos chosen, Copyright and contact only")
+        case .none:
+            String(localized: "The files carry no metadata, only the picture. The capture date is set on each photo as it is added.",
+                   comment: "Publish sheet: Files caption with Apple Photos chosen, None")
+        }
+        return base + " " + detail
+    }
+
+    // MARK: Skip or New Copy (design §4)
+
+    static func photoLibraryQuestionTitle(_ count: Int) -> String {
+        String(localized: "\(count) photos were published before", comment: "Skip or New Copy alert title for Apple Photos")
+    }
+
+    static func photoLibraryQuestionMessage(published: Int, total: Int) -> String {
+        let base = published == 1
+            ? String(localized: "Skip leaves it out. New Copy adds it to Apple Photos again as a new photo; nothing already in your library is replaced or deleted. The app knows only that it published it before, not whether you have deleted it since.",
+                     comment: "Skip or New Copy alert message for Apple Photos: one photo was published before")
+            : String(localized: "Skip leaves them out. New Copy adds them to Apple Photos again as new photos; nothing already in your library is replaced or deleted. The app knows only that it published them before, not whether you have deleted them since.",
+                     comment: "Skip or New Copy alert message for Apple Photos")
+        let others = total - published
+        guard others > 0 else { return base }
+        return base + " " + String(localized: "The other \(others) photos are published either way.", comment: "Skip or New Copy alert message")
+    }
+
+    // MARK: Running (design §5)
+
+    static var checkingPhotoAccess: String {
+        String(localized: "Checking access to Photos…", comment: "Activity: an Apple Photos retry checks access")
+    }
+
+    static func photoLibraryDetail(_ progress: PublishProgress) -> String {
+        switch progress.phase {
+        case .checking, .waiting:
+            checkingPhotoAccess
+        case .rendering:
+            String(localized: "Rendering \(progress.current) of \(progress.total)", comment: "Activity: publishing")
+        case .uploading, .linking:
+            String(localized: "Adding \(progress.current) of \(progress.total)", comment: "Activity: publishing to Apple Photos")
+        case .ending where progress.awaitsAnswer:
+            String(localized: "Stopping. Waiting for Photos to finish adding…", comment: "Activity: an ending Apple Photos run waits for its add")
+        case .ending:
+            String(localized: "Stopping…", comment: "Activity: a publish is ending, no answer awaited")
+        }
+    }
+
+    /// The running job's detail line, by destination.
+    static func detail(_ progress: PublishProgress, name: String, photoLibrary: Bool) -> String {
+        photoLibrary ? photoLibraryDetail(progress) : detail(progress, name: name)
+    }
+
+    static var photoLibraryQuitMessage: String {
+        String(localized: "Photos already added to Apple Photos stay there. Photos that failed can't be retried after quitting, and the rest are not published.",
+               comment: "Quit alert in the library app: an Apple Photos publish runs")
     }
 }

@@ -346,7 +346,7 @@ struct PhotoLibraryRunTests {
             #expect(first.items[2].failures == [.photoLibrary(.notEnoughSpace)])
             #expect(first.retryCandidates == [ids[1], ids[2]])
             let before = f.library.adds.count
-            let retried = try #require(await f.job().retry(first))
+            let retried = try #require(await f.job().retry(first).ended(stopAsked: false))
             #expect(f.library.adds.count == before + 2)
             #expect(f.library.adds.dropFirst(before).map(\.request.fileName) == ["b.jpg", "c.jpg"])
             // The run's settings: Copyright and contact only sets the date.
@@ -417,13 +417,19 @@ struct PhotoLibraryRunTests {
             // Still off: the retry stops at its check, adds nothing and asks nothing.
             f.library.access = .denied
             let adds = f.library.adds.count
-            let checked = try #require(await f.job().retry(first))
+            let outcome = await f.job().retry(first)
+            guard case .checkStopped(let checked) = outcome else {
+                Issue.record("expected a stop at the check, got \(outcome)")
+                return
+            }
+            // A Stop asked before the app acted on it wins (D-10).
+            #expect(outcome.ended(stopAsked: true) == nil)
             #expect(checked.ending == .stopped(.photoLibrary(.accessDenied)) && !checked.hasBeenRetried)
             #expect(f.library.adds.count == adds && f.library.requests == 0)
             // Reset in System Settings: the retry asks once, is granted, and adds only b.
             f.library.access = .notDetermined
             f.library.setRequestAnswer(.authorized)
-            let retried = try #require(await f.job().retry(checked))
+            let retried = try #require(await f.job().retry(checked).ended(stopAsked: false))
             #expect(f.library.requests == 1)
             #expect(retried.ending == .completed && retried.counts.published == 2)
             #expect(f.library.adds.dropFirst(adds).map(\.request.fileName) == ["b.jpg"])
@@ -445,7 +451,11 @@ struct PhotoLibraryRunTests {
             task.cancel()
             // The prompt answered later has no effect on the run (design §5).
             f.library.answerRequest(.authorized)
-            #expect(await task.value == nil)
+            let outcome = await task.value
+            guard case .calledOff = outcome else {
+                Issue.record("expected the retry called off, got \(outcome)")
+                return
+            }
             #expect(f.library.adds.count == 1)
         }
     }

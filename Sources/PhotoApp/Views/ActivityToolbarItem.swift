@@ -126,13 +126,17 @@ struct ActivityToolbarItem: View {
         // has ended, whatever a photo reports meanwhile (review F2, D-1).
         if var progress = model.publish.progress {
             let name = model.publish.jobName
+            let photoLibrary = model.publish.jobIsPhotoLibrary
             let ending = model.publish.isEnding
             if ending { progress.phase = .ending }
             // Making the share link: a spinner in place of the bar (issue #297, design §5).
             let indeterminate = ending || progress.phase == .checking || progress.phase == .linking
-            jobs.append(ActivityJob(id: "publish", title: PublishText.jobTitle(name),
-                                    toolbarTitle: ToolbarMetrics.statusLine(name: name) { PublishText.jobTitle($0) },
-                                    detail: PublishText.detail(progress, name: name),
+            // An Apple Photos run has a fixed title, no server name in it (issue #299, design §5).
+            let title = photoLibrary ? PublishText.photoLibraryJobTitle : PublishText.jobTitle(name)
+            let toolbarTitle = photoLibrary ? PublishText.photoLibraryJobTitle
+                : ToolbarMetrics.statusLine(name: name) { PublishText.jobTitle($0) }
+            jobs.append(ActivityJob(id: "publish", title: title, toolbarTitle: toolbarTitle,
+                                    detail: PublishText.detail(progress, name: name, photoLibrary: photoLibrary),
                                     progress: indeterminate ? nil : Double(progress.done) / Double(max(progress.total, 1)),
                                     stop: { model.publish.cancel() }, stopDisabled: ending, spinsWhenIndeterminate: true))
         }
