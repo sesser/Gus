@@ -23,8 +23,11 @@ KIND=${1:-library}
 SIGNING_IDENTITY=${SIGNING_IDENTITY:-}
 
 # A named identity that isn't there fails the build; it never falls back to ad hoc.
+# Only the numbered identity lines count ('  1) <hash> "<name>"'), less their
+# number, never the "N valid identities found" summary.
 if [ -n "$SIGNING_IDENTITY" ] &&
-    ! security find-identity -v -p codesigning | grep -F -q -- "$SIGNING_IDENTITY"; then
+    ! security find-identity -v -p codesigning | sed -n -E 's/^[[:space:]]*[0-9]+\)[[:space:]]+//p' |
+        grep -F -q -- "$SIGNING_IDENTITY"; then
     echo "error: SIGNING_IDENTITY names a code-signing identity that isn't available: $SIGNING_IDENTITY" >&2
     echo "       (security find-identity -v -p codesigning lists the valid ones; unset SIGNING_IDENTITY to sign ad hoc)" >&2
     exit 1
