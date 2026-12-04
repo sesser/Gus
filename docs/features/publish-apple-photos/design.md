@@ -1,9 +1,9 @@
 # Publish to Apple Photos: design
 
 Owner: apple-ui-designer. Date: 2026-12-03.
-Issue: #299. Status: complete against the PRD as approved 2026-12-03. Three
-Requirements issues are open for the product manager (§14); each has a working
-assumption, so the engineer can start. No Design question is open.
+Issue: #299. Status: complete against the PRD as approved 2026-12-03. The three
+Requirements issues (§14) were resolved by the owner on 2026-12-03, each
+confirming the design's reading. No Design question is open.
 
 **Inputs.**
 
@@ -654,27 +654,31 @@ Not decisions; things to settle or confirm. Report any addition as a Design ques
 
 ## 14. Requirements issues (for the product manager)
 
+All three resolved by the owner on 2026-12-03; each confirms the design's reading.
+
 **RI-1. R19 lists "Skip or New Copy default" among remembered choices.** R7 says Skip
 is the default, and Immich does not remember the answer: it is asked every time with
 Skip pre-selected, because the reflex answer should be the one that adds nothing.
-*Working assumption (used above):* the answer is not remembered; what is remembered
-is the render settings, the preset and the last destination. AC18 ("the choices made
-for this destination are back") then covers those. *Please confirm or amend R19.*
+*Resolved 2026-12-03:* Skip or New Copy is asked every run, Skip is the default, and
+the answer is not remembered. What is remembered is the render settings, the preset
+and the last destination. AC18 ("the choices made for this destination are back")
+covers those. The PRD's R19 is being amended to match.
 
 **RI-2. R16 says Immich publishing is unchanged, and R1 puts Apple Photos beside the
 servers.** Two visible changes follow that are not behavior but are visible: the
 section and row are labelled **Destination** where they said **Server**, and the "No
 saved server" state of the sheet can no longer appear (Apple Photos is always a
-choice). *Working assumption:* both are accepted as part of R1, and "unchanged"
-means what a run does, not what the sheet is called. *Please confirm, or say if a
-scripted check of the old state is to be kept.*
+choice). *Resolved 2026-12-03:* "Immich unchanged" means what an Immich run does,
+not what the sheet is called. The **Destination** label and the loss of the "No saved
+server" state are accepted as part of R1.
 
 **RI-3. R10 says a photo already handed to Photos when Stop arrives is recorded, and
 PhotoKit cannot cancel a change in progress.** The design waits for the add in hand
 for at most 10 s, like Immich's quit wait. A change that answers later than that is not
 recorded, so the photo may be in Photos with no record, and a later New Copy makes a
-second one. *Working assumption:* accepted, stated in the user guide as Immich's R17
-is. *Please add it as a known limit to the PRD or say a longer wait is wanted.*
+second one. *Resolved 2026-12-03:* the 10 s Stop bound and its consequence (a photo
+in Photos with no record, so New Copy can make a second) are an accepted known limit,
+stated in the user guide as Immich's R17 is.
 
 ## 15. Rulings
 
