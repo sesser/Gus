@@ -206,9 +206,39 @@ M1 and M3. Added by this review:
   after F1 (**Help ▸ ‹app name› Help**), and the importer's book says
   "Gus Importer Help" in its title bar.
 
+## Follow-up (2026-12-04): fixes for F1 and F2 confirmed
+
+Checked at `2248ced` (fixes `f47e54d` and `d4693ef`) against `docs/USER_GUIDE.md`,
+the rebuilt books under `build/` and `help.css`. Files only: I did not open
+Help Viewer, so what a reader sees on screen is still M1 to M4 and M11.
+
+| # | Result | Evidence |
+| --- | --- | --- |
+| F1 | **Confirmed fixed** | `docs/USER_GUIDE.md` lines 4 to 5 read "In the app, **Help ▸ ‹app name› Help** opens this guide, and **Help ▸ Search** finds its topics." The built `index.html` of the library book and of the importer's book both carry it, as `<strong>` runs. The "first item" wording is gone, so T10 closes. |
+| F2, table wrapper | **Confirmed fixed** | The only table in either book (Keyboard shortcuts, library book) is wrapped in `<div class="table" role="region" aria-label="Keyboard shortcuts" tabindex="0">`; the label is the topic's title, and the header row still has `th scope="col"`. `help.css` has no `outline` rule, so the system focus ring shows (§4.4). |
+| F2, long tokens | **Confirmed fixed** | `help.css` line 13: `code, td { overflow-wrap: anywhere; }`. |
+
+Two notes, neither a finding.
+
+- The lead now says "‹app name›" literally in both books, including the
+  importer's whose title bar says "Gus Importer Help". That is the guide's own
+  placeholder convention (the opening is one source for both books) and reads
+  correctly in both: the reader sees the menu item's name replaced by a
+  placeholder, as the About topic does. Judgment: acceptable. A book that
+  filled in the real name would need a marker the guide does not have;
+  not worth it.
+- Only one table exists in the books, so the region role has one instance.
+  The Tab-to-scroll behavior is a manual check (M4), unchanged.
+
+**Open findings: none.** The feature has no design-review finding left open.
+
+M4 and M11 stand as written above; M11 should now be read as "the lead
+reads **Help ▸ ‹app name› Help** and **Help ▸ Search**" in both books.
+
 ## Summary for the issue
 
 Model: claude-sonnet-5-5 · tier: routine
+Follow-up (2026-12-04): F1 and F2 confirmed fixed at 2248ced, no design finding open; remaining are the owner's on-screen M1 to M4 and M11 (see Manual checks). Earlier summary follows.
 Design review: pass with one low finding. The Help menu (explicit item, then About; dimmed with no book, no key on either), both books and the guide's structure, markers, links and terms match design.md; both Design questions ruled and recorded in design.md §14 (Immich pages stay whole; keep the generated description; no book icon needed).
 Findings: F1 the opening says "first item of the Help menu" (it is the search field; reword to Help ▸ ‹app name› Help); F2 table wrapper not keyboard-reachable and long tokens do not wrap (optional).
 Open: owner's on-screen M1 and M3 (does Help Viewer open and search the book); M10 only if ⌘? does nothing.

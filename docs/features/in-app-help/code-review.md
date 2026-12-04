@@ -118,4 +118,38 @@ left (C3).
 
 ## Follow-up
 
-(Second pass: each finding Fixed, Not fixed (and why) or Withdrawn, with the commit.)
+Second pass, 2026-12-04, on 7a6318f..2248ced (a07289e, 3612439, b78628e through 2248ced). Build and tests:
+`swift build --build-tests` clean; `swift test` 1868 tests in 246 suites passed (118.2 s; the two new tests are
+`reservedSlugs` and `tableWrapperAndWrapping`).
+
+| # | Result | Commit | Notes |
+| --- | --- | --- | --- |
+| C1 | Fixed | b78628e, 3612439 | The second condition, `! printf '%s\n' "$files" \| grep -qx 'docs/USER_GUIDE\.md'`, keeps `code=false` only when every file is documentation and none of them is exactly `docs/USER_GUIDE.md`. I ran the condition under GitHub's `bash --noprofile --norc -eo pipefail`: guide alone gives true, a `docs/features/…` file alone false, `README.md` plus the guide true, `Sources/a.swift` true, `docs/USER_GUIDE.md.bak` and `docs/archive/USER_GUIDE.md` false (`-x` matches the whole line, `\.` the dot). `--no-renames` lists both ends of a move of the guide. Both jobs in `build.yml` read this one output, so nothing else filters paths. The guide is the only Markdown file the build reads (`build-app.sh:154`). `RemoteBoundaryTests` and `DetectionMaskSourceTests` also read it, so this closes a test gap that predates the branch too. The `docs/WORKFLOW.md` wording is accurate: CI now builds and tests a guide change, and it sits where a reader of "touches only `docs/` … without building" sees it. The rest of the file stays consistent: the engineer owns the guide and changes it with the behavior; a merge conflict in the guide that is resolved by hand gets no second code pass, but the full run before Ship and CI both build the book now. One small flaw in the new line is C6. |
+| C2 | Fixed | 347b771 | Both names come from `Self.name(for:)` (`Branding.xcconfig`). No brand literal is left in `Tests/` (the two `Gus` hits are a comment in `BrandingTests` and an issue reference). |
+| C3 | Fixed | bd65623 | The comment now names what `bookState()` checks: the folder, its identifier and its access page. |
+| C4 | Fixed | d4693ef | `Topic.slug` lowercases first, so `Index` and `INDEX` reach the `== "index"` check. That check runs before the duplicate check, over every topic. The only other file the book writes beside the pages is `help.css`, and a slug cannot contain `.`, so no other name can collide. `reservedSlugs` covers both errors, checks that `Indexes` still builds, and checks that the message names the line. The engineer saw it fail on the unfixed parser (`status.md`); I did not re-run that. |
+| C5 | Fixed | 347b771 | `## Development options` (line 1864) comes before `## Scripting` (1897), so the cut leaves both development chapters out. Before 1864, exactly eight lines hold `photocli` or `` `swift run` `` (626, 847, 1041, 1197, 1296, 1619, 1820, 1844), so deleting any one makes `inTopics.count >= 8` fail. The `#expect(development < lines.endIndex)` guard stops a renamed chapter from turning the cut off without anyone noticing. The new check that no page of either book holds `photocli` or `swift run` tests AC8 against the output itself. |
+| F1, F2 | Code correct (the designer confirms the design in `review.md`) | f47e54d, d4693ef | `aria-label` goes through `Renderer.escape`, which escapes `"`, so a title cannot break the attribute (`Fish &amp; Chips` is tested). Contents-page tables are labeled with the book title. One wrapper per table. The stylesheet does not touch `outline`. |
+| C6 (new) | Nit, open | b78628e | See below. |
+
+**C6 (Nit, new), `.github/actions/detect-code-changes/action.yml:30`.** The new line pipes into `grep -q`, which
+stops reading at its first match. GitHub runs `shell: bash` with `-o pipefail`, so if `printf` is still
+writing, it dies of SIGPIPE (status 141). The pipeline then fails, `!` turns that into true, and the job sets
+`code=false`, which is the opposite of what the line is for. That needs more than one pipe buffer (64 KiB) of file
+names with the guide among them. Reproduced in the scratchpad: the guide followed by 8,000
+`docs/features/…/status.md` names (415 KB) gives `code=false` 5 runs of 5; 2,000 short names (49 KB) give
+`code=true`. A documentation-only PR that large is unlikely, hence Nit. The fix needs no pipe:
+`! grep -qx 'docs/USER_GUIDE\.md' <<<"$files"`. The line above it, which predates this branch and is not
+changed by it, has the same flaw where it matters more: with 2,000 `Sources/…` names (89 KB), it gives
+`code=false` and CI builds nothing. A change that renames or reformats some 1,500 files is plausible. That
+should be its own issue, not this branch's (proposed in the report). The here-string fixes both lines.
+
+**Design question closed.** The designer's ruling §14.4 (a07289e) allows the clause splits and limits them to
+punctuation, capitals and sentence ends, with no word changes. That matches my word comparison.
+
+**Determinism.** The new tests are pure: they build books from strings in memory, run no `hiutil`, share
+only the static guide string and have no timing dependence. That is the structural argument. I did not
+repeat them beyond the one full run.
+
+**Verdict after the second pass.** Ready for QA. C1 to C5 are fixed. C6 is a Nit that can be fixed on this
+branch with one line, or left as it is.
