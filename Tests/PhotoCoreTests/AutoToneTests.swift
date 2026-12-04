@@ -282,41 +282,37 @@ struct AutoToneTests {
         scene.filter { $0 >= AutoTone.blackFloor && $0 < AutoTone.clipLine }
     }
 
-    /// The Blacks value Auto would set without R13, and the largest change in stops that value makes
-    /// to an included tone, from the renderer model.
+    /// The Blacks value Auto would set without R13, and the change in stops that value makes to the
+    /// median included tone, from the renderer model.
     static func blacksProposal(_ scene: [Double]) -> (blacks: Double, change: Double) {
         var tone = AutoTone.measure(luminances: scene)
         tone.blacks = 0
         let blacks = AutoTone.proposedBlacks(darkest: darkest(scene, exposure: tone.exposure))
-        return (blacks, AutoTone.largestChange(ofBlacks: blacks, in: tone, over: included(scene)))
+        return (blacks, AutoTone.medianChange(ofBlacks: blacks, in: tone, over: included(scene)))
     }
 
-    @Test("AC11: a snow scene gets Blacks 0, because the value would change no included tone by 0.05 EV")
+    @Test("AC11: a snow scene gets Blacks 0, because the value would change its median tone by under 0.05 EV")
     func snowGetsNoBlacks() {
         let snow = Self.bright
         let proposal = Self.blacksProposal(snow)
-        // The value the rule would otherwise set: a large negative number (the model's -77).
+        // The value the rule would otherwise set: a large negative number (the model's -77) ...
         #expect(proposal.blacks == -77)
-        // BLOCKED (Requirements issue 1 in status.md): the largest change over every included tone is
-        // set by the scene's darkest tail and is 0.32 EV, so by R13's definition as written Auto keeps
-        // Blacks here. Remove the known-issue wrapper when the PRD says which tones the 0.05 EV reads.
-        withKnownIssue("R13's definition and AC11's snow scene disagree: see status.md") {
-            #expect(proposal.change < AutoTone.blacksMinimumChange)
-            #expect(AutoTone.measure(luminances: snow).blacks == 0)
-        }
+        // ... that moves the median tone by far less than 0.05 EV (about 0.015), so Auto leaves it out.
+        #expect(proposal.change < AutoTone.blacksMinimumChange)
+        #expect(AutoTone.measure(luminances: snow).blacks == 0)
     }
 
-    @Test("AC11: Blacks stay 0 where they would change no included tone by 0.05 EV, and are set where they would")
+    @Test("AC11: Blacks stay 0 where they would change the median tone by under 0.05 EV, and are set where they would not")
     func blacksNeedAChange() {
         // Two percent of the picture just above the shadow line, the rest at mid grey: the value
-        // asked for is -4 and moves the darkest tone by far less than a twentieth of a stop.
+        // asked for is -4 and moves the median tone by far less than a twentieth of a stop.
         let nearly = Array(repeating: 0.0475, count: 20) + Array(repeating: 0.18, count: 980)
         let small = Self.blacksProposal(nearly)
         #expect(small.blacks < 0)
         #expect(small.change < AutoTone.blacksMinimumChange)
         #expect(AutoTone.measure(luminances: nearly).blacks == 0)
 
-        // A flat scene: the value moves its tones by more than that, and Auto sets it.
+        // A flat scene: the value moves its median tone by more than that, and Auto sets it.
         let flat = Self.scene(median: 0.12, sigma: 0.3, seed: 10)
         let big = Self.blacksProposal(flat)
         #expect(big.blacks < 0)

@@ -5,11 +5,11 @@ Issue: #344 · Complexity: Routine
 Owner: swift-macos-engineer. Branch `feature/auto-tone`. Spec: the PRD (issue #344's body, approved
 2026-12-04) and [`design.md`](design.md).
 
-**State: Blocked on one item.** Round 2 (the PRD's revision of 2026-12-04, rulings 8 to 11) is built and
-tested except AC11's snow scene: R13's definition, followed as written, leaves the snow scene at Blacks
--77 (Requirements issue 1). Every other criterion, AC1 to AC9 and AC12, is built and tested; AC6 and the
-undo name are also checked in the bundle with the debug script (round 1); AC10 is the owner's manual
-check. No Design questions. Done needs the PRD's ruling on that item.
+**State: Done.** Every criterion AC1 to AC9, AC11 and AC12 is built and has a test; AC6 and the undo name
+are also checked in the bundle with the debug script (round 1); AC10 is the owner's manual check. Round 2
+(the PRD's revision of 2026-12-04, rulings 8 to 11) is built, and ruling 12 (the owner's option (b) on R13,
+2026-12-04: Blacks' change is judged at the median included tone) is built. Nothing is blocked. No Design
+questions, no open Requirements issues.
 
 ## Build and test
 
@@ -17,10 +17,10 @@ check. No Design questions. Done needs the PRD's ruling on that item.
 | --- | --- | --- |
 | Baseline before any change | `swift build` | Build complete, no failures |
 | Baseline, round 2 | `swift build` | Build complete, clean tree |
-| New suites | `swift test --filter "AutoTone\|Auto Tone\|Auto adjustments"` | 25 tests in 2 suites passed, 2 known issues (AC11's snow scene, below) |
+| New suites | `swift test --filter "AutoTone\|Auto Tone\|Auto adjustments"` | 25 tests in 2 suites passed (after ruling 12) |
 | Guide, strings, branding | `swift test --filter "HelpBook\|InAppHelp\|Localization\|Branding"` | 60 tests in 4 suites passed |
-| Full tests | `swift test` | 1896 tests in 248 suites passed (112 s), 2 known issues (the same), on the final sources |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, round 2 sources); no warning or error |
+| Full tests | `swift test` | 1896 tests in 248 suites passed (112 s), on the final sources (after ruling 12) |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, final sources after ruling 12); no warning or error |
 | Bundle | `Scripts/build-app.sh` | built and signed in round 1 (53 topics); not rebuilt in round 2, which changes no resource, string or guide text |
 
 `/Applications/Xcode_26.3.app` exists on this Mac (a symlink to `Xcode-26.3.0.app`), so the pinned path
@@ -71,9 +71,11 @@ was used.
   until it does (exercised by a blue patch at 0.9 in the scene tests' output: Exposure 0.1, Shadows 55).
 - Near-black stays luminance for the key and the included set, and by brightest channel for the pool of
   protected pixels, so a dark but saturated pixel is not left unguarded.
-- R13: `largestChange(ofBlacks:in:over:)` is the largest change in stops, by the model, that the Blacks
-  value makes to any included tone; `proposedBlacks(darkest:)` is the flat-picture value as before.
-  Blacks is set only when the change is at least `blacksMinimumChange` (0.05). Blacks is searched after
+- R13 (ruling 12): `medianChange(ofBlacks:in:over:)` is the change in stops, by the model, that the Blacks
+  value makes to the median included tone; `proposedBlacks(darkest:)` is the flat-picture value as before.
+  Blacks is set only when the change is at least `blacksMinimumChange` (0.05). (First built as the largest
+  change over every included tone; that gave 0.317 EV on the snow scene, set by its darkest tail, and the
+  owner ruled for the median.) Blacks is searched after
   Highlights and Whites; those are found with Blacks 0, which can only leave the top slightly lower.
 
 ## The measurement (summary; the doc comment on `AutoTone` is the full account)
@@ -89,8 +91,8 @@ is under 0.18/32 (five stops below grey) are near-black and ignored for the key 
 - **Shadows**: lift the 10th percentile to two stops under grey, plus whatever part of the key Exposure
   was not allowed; solved with `LocalToneCurve.stops`, which is linear in the slider.
 - **Blacks**: never lift; only a flat picture (1st percentile above two stops under grey and not above
-  grey) gets them, 0 at the line to -100 at mid grey, and only when that changes some included tone by
-  0.05 EV or more (R13).
+  grey) gets them, 0 at the line to -100 at mid grey, and only when that changes the median included tone
+  by 0.05 EV or more (R13).
 
 ## Acceptance criteria
 
@@ -105,7 +107,7 @@ is under 0.18/32 (five stops below grey) are near-black and ignored for the key 
 | AC7 R9 | Done | `AutoToneFileTests.idempotent` (the values applied then measured again are equal; hand-set Light values, the group turned off and the stored-stack round trip all measure the same; Contrast changes the result, as it must). Bundle: pressing Auto twice gives the same stack |
 | AC8 R10, R11 | Done | `gridAndTabAgree` (the live values and the stack the grid reads, `Adjustments(stack:)`, give identical values, three photos; both call `AutoAdjuster.tone`); `averageSceneStaysClose` (the average scene only: Exposure within 0.3 EV of the old math, the other four within ±20); `oneStopUnderGetsHalf` (R4: a scene one stop under gets Exposure +0.5 ±0.1, not the old +1, and is not compared with the old math) |
 | AC9 R12 | Done | `rawsByEitherDecoder` (the existing synthetic DNG fixtures: `AutoAdjuster.tone` through whichever decoder this Mac gives each, and LibRaw's decode of the same file measured directly; where the system does not read the file the two agree within 0.5 EV). On this Mac the system reads these DNGs, so the LibRaw path is the direct measurement |
-| AC11 R13 | **Blocked in part** (Requirements issue 1) | `blacksNeedAChange` (a scene whose Blacks value would be -4 and changes its darkest tone by under 0.05 EV, change computed by `largestChange`, gets 0; the flat scene's -51 changes tones by 0.20 EV and is set), `blacksNeverRaised` (seven scenes, never above 0), `blacksOnlyForAFlatPicture` (flat below 0; average, dark, high-key 0). `snowGetsNoBlacks` asserts the model's -77 and keeps the two assertions that fail (change under 0.05 EV; Blacks 0) inside `withKnownIssue`: the change is 0.317 EV |
+| AC11 R13 | Done | `snowGetsNoBlacks` (the model's -77 is what the rule would set; its change at the median included tone is 0.015 EV, under 0.05; Auto's Blacks is 0), `blacksNeedAChange` (a scene whose value would be -4 changes its median tone by under 0.05 EV and gets 0; the flat scene's -51 changes its median by 0.064 EV and is set), `blacksNeverRaised` (seven scenes, never above 0), `blacksOnlyForAFlatPicture` (flat below 0; average, dark, high-key 0) |
 | AC12 R1, R2 | Done | `blueIsProtected` (90 % 0.001, 9 % 0.045, 1 % blue 0.7: headroom 0.485 EV and the patch's luminance headroom over 4 EV asserted; after Auto the blue channel ends at 0.9775, no pixel at or above 0.98; the luminance-only measurement of the same scene gives +1.0 and blue ends at 1.40 with 1 % clipped); `blueStaysUnderWhite` (blue 0.3, 0.5, 0.7, 0.9); `clippedBlueIsIgnored` (B = 1.0: the whole result equals the rest of the picture's, Exposure +1.0); `rendererKeepsBlue` (a real image through `AdjustmentRenderer` with Auto's values: blue patch at or under 0.98, within 3 % of the model, no new clipping). **Fails on the luminance-only code**: with `measure(pixels:)` temporarily reading only the luminances, `blueIsProtected`, `blueStaysUnderWhite` and `rendererKeepsBlue` fail (blue ends at 1.40, 1.0, 1.8 in the model and 1.401 in the renderer); reverted |
 | AC10 R1 to R5 | Open: manual | The owner's engine-bay CR2 (below) |
 
@@ -147,32 +149,18 @@ Two limits, one now closed:
 - **Highlights and Whites move together** (the same percentage). The PRD asks only that both help.
 - **Whites, Highlights and Blacks are never positive**, Shadows never negative: Auto Tone never pushes
   tones up, and Blacks never lifts (it would raise true blacks and fight "stays dark").
-- **Blacks on a bright photo**: ruling 9 asks for 0 where the value would change little. See Requirements
-  issue 1: by R13's definition as written the test's snow scene still gets -77.
+- **Blacks on a bright photo**: ruling 9 asks for 0 where the value would change little; by ruling 12 "little"
+  is a change under 0.05 EV at the median included tone, which the test's snow scene meets (0.015) and gets 0.
 - The engine-bay result on the real photo is unknown (no CR2 here): on the test's dark scene (median 2.6
   stops under grey, a 1 % bright patch at 0.55) it gives (round 2 values: see the tests) about Exposure +1.25, Highlights -23, Whites -23,
   Shadows +49, Blacks 0, where the old math gave +1.45.
 
 ## Requirements issues (for the product manager)
 
-1. **R13 and AC11 disagree on the snow scene (blocking AC11).** R13 reads "the largest change it makes
-   to any included tone"; AC11 expects Blacks 0 on the snow scene (`AutoToneTests.bright`, the scene
-   that asked for -77) with that change under 0.05 EV. Measured with `AutoTone.rendered`, the -77 changes
-   the snow scene's included tones by up to **0.317 EV**, so R13 as written keeps -77 there and AC11's
-   first sentence cannot hold. The cause is the maximum: it is set by the darkest tail of the scene
-   (one tone in 20 000), where the slider's reach is largest. In stops, for Blacks -77 on that scene:
-   median tone 0.015, 10th percentile 0.054, 1st percentile 0.118, maximum 0.317; on the flat scene
-   (Blacks -51, which should stay): median 0.064, 10th 0.099, 1st 0.136, maximum 0.196. Note also that "darkest included tones above mid grey" cannot go with "the model asked for -77":
-   Blacks is only proposed when the 1st percentile after Exposure is at or under mid grey (the snow scene's
-   is 0.13 after Exposure -0.8; its raw values lie higher before Exposure moves them).
-   Options: (a) keep R13 as written: snow keeps -77 (ruling 9's intent is not met; AC11 and its test
-   change); (b) read the change at the median included tone instead of the maximum: snow 0.015 -> 0,
-   flat 0.064 -> -51, a small change in `largestChange` and its call, and in the tests;
-   (c) read it at the 10th percentile: snow 0.054, so snow is not zeroed; no help. **Recommendation: (b)**,
-   it separates the two scenes the owner has in mind, and "the picture hardly moves" is about typical
-   tones, not one pixel in 20 000. Until ruled, the code follows R13 as written and the two failing
-   assertions of `snowGetsNoBlacks` sit inside `withKnownIssue`, so the suite is green and any change
-   that makes them pass reports itself.
+1. **R13 and AC11 disagreed on the snow scene** (resolved, ruling 12). R13 read the largest change over every
+   included tone, which is 0.317 EV for the snow scene's -77 (set by its darkest tail), so Blacks stayed at
+   -77. Measured at the median instead: snow 0.015 EV (Blacks 0), flat scene 0.064 EV (-51 stays). The owner
+   chose that (option (b)); built as `medianChange`.
 2. **R4 and R11** (round 1, resolved by ruling 8, kept for the record): confirmed as built.
 3. **AC4's "Blacks below 0"** (round 1, resolved by ruling 11): corrected in the PRD.
 

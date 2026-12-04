@@ -53,9 +53,10 @@ import Foundation
 ///   proportion to the stops between. A picture with real blacks is left
 ///   alone, and Blacks never lift (Shadows open a dark scene). The slider moves
 ///   a tone by `blacks * 0.15 * (1 - v)^4` (`ToneTable.tone`), so its reach
-///   falls steeply toward the bright end; where that value would change no
-///   included tone by `blacksMinimumChange` (0.05 stops, Exposure's own step),
-///   as `rendered` measures it, they stay 0 (R13).
+///   falls steeply toward the bright end; where that value would change the
+///   median included tone by less than `blacksMinimumChange` (0.05 stops,
+///   Exposure's own step), as `rendered` measures it, they stay 0 (R13,
+///   ruling 12): a high-key picture hardly moves, whatever its darkest tail does.
 public struct AutoTone: Sendable, Equatable {
     public var exposure: Double = 0
     public var highlights: Double = 0
@@ -120,7 +121,7 @@ public struct AutoTone: Sendable, Equatable {
     static let minimumShare = 0.005
     /// The brightest share of the protected pixels `measure` checks against the clip line.
     static let guardShare = 0.02
-    /// Blacks that would change no included tone by this much (stops, Exposure's own step) stay 0.
+    /// Blacks that would change the median included tone by less than this (stops, Exposure's own step) stay 0.
     static let blacksMinimumChange = 0.05
     static let exposureStep = 0.05
     static let exposureLimit = 4.0
@@ -223,10 +224,10 @@ public struct AutoTone: Sendable, Equatable {
 
         // Blacks: only a flat picture, in proportion to how far its darkest tones lie above the
         // shadow line; none for a high-key one (above mid grey the slider has no reach), and none
-        // where they would change no included tone by `blacksMinimumChange` (R13).
+        // where they would change the median included tone by under `blacksMinimumChange` (R13).
         let darkest = percentile(unclipped.map(\.luminance).sorted(), blackPercentile) * exp2(exposure)
         let blacks = proposedBlacks(darkest: darkest)
-        if blacks < 0, largestChange(ofBlacks: blacks, in: tone, over: included) >= blacksMinimumChange {
+        if blacks < 0, medianChange(ofBlacks: blacks, in: tone, over: included) >= blacksMinimumChange {
             tone.blacks = blacks
         }
         return tone
@@ -240,19 +241,20 @@ public struct AutoTone: Sendable, Equatable {
         return -(log2(darkest / shadowLine) / log2(midGrey / shadowLine) * 100).rounded()
     }
 
-    /// The largest change, in stops, that setting Blacks to `blacks` makes to
-    /// any of the neutral tones `luminances` (the model's, `rendered`), with
-    /// the rest of `tone` as it is.
-    static func largestChange(ofBlacks blacks: Double, in tone: AutoTone, over luminances: [Double]) -> Double {
+    /// The change, in stops, that setting Blacks to `blacks` makes to the
+    /// median of the neutral tones `luminances` (the model's, `rendered`), with
+    /// the rest of `tone` as it is. The median, not the largest change: that is
+    /// set by the scene's darkest tail, where the slider reaches furthest.
+    static func medianChange(ofBlacks blacks: Double, in tone: AutoTone, over luminances: [Double]) -> Double {
+        guard !luminances.isEmpty else { return 0 }
+        let median = luminances.sorted()[luminances.count / 2]
         var with = tone
         with.blacks = blacks
         var without = tone
         without.blacks = 0
-        return luminances.reduce(0) { largest, luminance in
-            let before = rendered(luminance, without), after = rendered(luminance, with)
-            guard before > 0, after > 0 else { return largest }
-            return max(largest, abs(log2(after / before)))
-        }
+        let before = rendered(median, without), after = rendered(median, with)
+        guard before > 0, after > 0 else { return 0 }
+        return abs(log2(after / before))
     }
 
     // MARK: The renderer's curves
