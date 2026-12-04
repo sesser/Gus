@@ -385,6 +385,7 @@ enum PublishText {
             String(localized: "The API key is missing \(permission)", comment: "Publish results: a permission stopped the run")
         // What a retry's check found, in its own title (review D-5).
         case .checkFailed(let result): checkTitle(result, service: service)
+        case .photoLibrary(let stop): photoLibraryStopTitle(stop)
         }
     }
 
@@ -525,6 +526,8 @@ enum PublishText {
             return "\(published) " + String(localized: "not stacked.", comment: "Publish results") + " " + Self.cause(cause)
         case .record(let reason):
             return "\(published) " + String(localized: "the app couldn't record it.", comment: "Publish results") + " " + reason
+        case .photoLibrary(let failure):
+            return photoLibraryFailure(failure)
         }
     }
 
@@ -829,5 +832,76 @@ enum PublishText {
     static var connectionChanged: String {
         String(localized: "This server's address or certificate changed. Nothing was published.",
                comment: "Publish sheet: under Server, after a Publish was given up")
+    }
+}
+
+// MARK: - Apple Photos (issue #299, design §2 to §8)
+
+extension PublishText {
+    /// The destination's name in the pop-up, titles and the Run pop-up.
+    static var applePhotos: String { String(localized: "Apple Photos", comment: "Publish sheet: the Apple Photos destination") }
+
+    /// Activity title and results header for an Apple Photos run (design §5).
+    static var photoLibraryJobTitle: String {
+        String(localized: "Publish to Apple Photos", comment: "Activity title and results sheet title for an Apple Photos run")
+    }
+
+    /// Why an Apple Photos run stopped, after "Publishing stopped:" (design §6.1).
+    static func photoLibraryStopTitle(_ stop: PhotoLibraryStop) -> String {
+        switch stop {
+        case .accessDenied:
+            String(localized: "Access to Photos was turned off", comment: "Publish results: an Apple Photos run stopped")
+        case .accessRestricted:
+            String(localized: "Access to Photos is restricted on this Mac", comment: "Publish results: an Apple Photos run stopped")
+        case .libraryOffline:
+            String(localized: "The Photos library isn't available", comment: "Publish results: an Apple Photos run stopped")
+        case .librarySwitched:
+            String(localized: "The System Photo Library was switched", comment: "Publish results: an Apple Photos run stopped")
+        }
+    }
+
+    /// The line that follows an access or library stop in the Activity row
+    /// and the results header (design §6.1); nil for a switched library.
+    static func photoLibraryStopLine(_ stop: PhotoLibraryStop) -> String? {
+        switch stop {
+        case .accessDenied:
+            String(localized: "Turn it on in System Settings ▸ Privacy & Security ▸ Photos, then choose Retry Failed.",
+                   comment: "Publish results: after an Apple Photos access stop")
+        case .accessRestricted:
+            String(localized: "System Settings ▸ Privacy & Security ▸ Photos shows the current setting.",
+                   comment: "Publish results: after an Apple Photos restricted stop")
+        case .libraryOffline:
+            String(localized: "Its disk may not be connected. Connect it, then choose Retry Failed.",
+                   comment: "Publish results: after the Photos library went offline")
+        case .librarySwitched:
+            nil
+        }
+    }
+
+    /// One photo's Apple Photos failure (design §6.2); the system's words follow where it gave any.
+    static func photoLibraryFailure(_ failure: PhotoLibraryFailure) -> String {
+        func withReason(_ sentence: String, _ reason: String?) -> String {
+            reason.map { sentence + " " + $0 } ?? sentence
+        }
+        return switch failure {
+        case .notEnoughSpace:
+            String(localized: "not published: there isn't enough free space to add it.", comment: "Publish results: Apple Photos")
+        case .invalidFile(let reason):
+            withReason(String(localized: "not published: Photos couldn't use the file.", comment: "Publish results: Apple Photos"),
+                       reason)
+        case .interrupted:
+            String(localized: "not published: Photos was interrupted while adding it, even after trying again.",
+                   comment: "Publish results: Apple Photos")
+        case .other(let reason):
+            withReason(String(localized: "not published: Photos couldn't add it.", comment: "Publish results: Apple Photos"), reason)
+        case .accessDenied:
+            String(localized: "not published: access to Photos was turned off.", comment: "Publish results: Apple Photos")
+        case .accessRestricted:
+            String(localized: "not published: access to Photos is restricted on this Mac.", comment: "Publish results: Apple Photos")
+        case .libraryOffline:
+            String(localized: "not published: the Photos library isn't available.", comment: "Publish results: Apple Photos")
+        case .librarySwitched:
+            String(localized: "not published: the System Photo Library was switched.", comment: "Publish results: Apple Photos")
+        }
     }
 }
