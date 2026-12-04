@@ -159,7 +159,21 @@ struct HelpBookTests {
         #expect(page.contains("<li>second <strong>item</strong></li>"))
         #expect(page.contains("<th scope=\"col\">key</th><th scope=\"col\">grid</th>"))
         #expect(page.contains("<tr><td>B</td><td></td></tr>"))
-        #expect(page.contains("<div class=\"table\">"))
+        #expect(page.contains("<div class=\"table\" role=\"region\" aria-label=\"Alpha\" tabindex=\"0\"><table>"))
+    }
+
+    @Test("A table's scrolling wrapper is a named, keyboard-reachable region, and long tokens in code and cells wrap")
+    func tableWrapperAndWrapping() throws {
+        let source = Self.guide("### Fish & Chips\n\n| key | grid |\n|---|---|\n| A | one |\n")
+        let pages = try Self.pages(source)
+        let page = try #require(pages["fish--chips.html"])
+        // The label is the topic's title, escaped; the wrapper takes the keyboard focus.
+        #expect(page.contains("role=\"region\" aria-label=\"Fish &amp; Chips\" tabindex=\"0\""))
+        #expect(page.components(separatedBy: "class=\"table\"").count == 2, "one wrapper for one table")
+        let css = try #require(pages["help.css"])
+        #expect(css.contains("code, td { overflow-wrap: anywhere; }"))
+        // The focus ring is the system's: nothing in the stylesheet removes it (design §4.4).
+        #expect(!css.contains("outline"))
     }
 
     @Test("R7: a table row with the wrong number of cells is an error naming the line")
@@ -221,6 +235,19 @@ struct HelpBookTests {
         #expect(Self.message("# G\n\n## Chapter\n\nLoose text.\n\n### T\n\nText.\n").contains("belongs in a topic"))
         #expect(Self.message("# G\n\n### T\n\nText.\n").contains("not under a chapter"))
         #expect(Self.message("# G\n\nOnly a lead.\n").contains("no topics"))
+    }
+
+    @Test("R3, R7: a topic whose page would be the contents page, or would have no name, fails naming its line")
+    func reservedSlugs() {
+        for title in ["Index", "index", "INDEX"] {
+            let message = Self.message(Self.guide("### \(title)\n\nText.\n"))
+            #expect(message.contains("USER_GUIDE.md:") && message.contains("index.html"), "\(title): \(message)")
+        }
+        for title in ["???", "&"] {
+            let message = Self.message(Self.guide("### \(title)\n\nText.\n"))
+            #expect(message.contains("USER_GUIDE.md:") && message.contains("no letters or digits"), "\(title): \(message)")
+        }
+        #expect(Self.message(Self.guide("### Indexes\n\nText.\n")) == "")
     }
 
     @Test("A chapter with no topics for a book is left off its contents page")

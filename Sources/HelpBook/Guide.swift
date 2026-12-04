@@ -116,8 +116,16 @@ enum GuideParser {
         guide.lead = try parseBlocks(leadLines)
 
         // One page per topic: a title or an anchor used twice would send a link to the wrong one.
+        // The slug is also the page's file name, so it must not be empty (`.html`) or the contents
+        // page's own name (`index.html`), which the topic would overwrite.
         var seen: [String: Topic] = [:]
         for topic in guide.topics {
+            if topic.slug.isEmpty {
+                throw HelpBookError("the topic “\(topic.title)” has no letters or digits to name its page after", line: topic.line)
+            }
+            if topic.slug == "index" {
+                throw HelpBookError("the topic “\(topic.title)” would be named index.html, the contents page's file; give it another title", line: topic.line)
+            }
             if let first = seen[topic.slug] {
                 throw HelpBookError("the topic “\(topic.title)” has the same anchor as “\(first.title)” (line \(first.line))", line: topic.line)
             }

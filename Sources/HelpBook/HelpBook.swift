@@ -94,7 +94,8 @@ struct Renderer {
 
     // MARK: Blocks
 
-    func blocks(_ blocks: [LocatedBlock]) throws -> String {
+    /// `tableLabel` names a table's scrolling region for assistive technology (the page's title).
+    func blocks(_ blocks: [LocatedBlock], tableLabel: String) throws -> String {
         try blocks.map { located in
             let line = located.line
             switch located.block {
@@ -110,13 +111,15 @@ struct Renderer {
                 let body = try rows.map { row in
                     "<tr>" + (try row.map { "<td>\(try html($0, line: line))</td>" }.joined()) + "</tr>"
                 }.joined(separator: "\n")
-                return "<div class=\"table\"><table>\n<thead><tr>\(head)</tr></thead>\n<tbody>\n\(body)\n</tbody>\n</table></div>"
+                // A scrolling area is a region a keyboard can reach (tabindex) and VoiceOver can name.
+                let wrapper = "<div class=\"table\" role=\"region\" aria-label=\"\(Renderer.escape(tableLabel))\" tabindex=\"0\">"
+                return "\(wrapper)<table>\n<thead><tr>\(head)</tr></thead>\n<tbody>\n\(body)\n</tbody>\n</table></div>"
             }
         }.joined(separator: "\n")
     }
 
     func topicBody(_ topic: Topic) throws -> String {
-        "<h1>\(Renderer.escape(topic.title))</h1>\n" + (try blocks(topic.blocks))
+        "<h1>\(Renderer.escape(topic.title))</h1>\n" + (try blocks(topic.blocks, tableLabel: topic.title))
     }
 
     // MARK: Descriptions
@@ -178,7 +181,7 @@ struct Renderer {
 
     func contents(_ guide: Guide, title: String) throws -> String {
         var main = "<h1>\(Renderer.escape(title))</h1>\n"
-        main += try blocks(guide.lead) + "\n"
+        main += try blocks(guide.lead, tableLabel: title) + "\n"
         main += "<nav aria-label=\"Contents\">\n"
         for chapter in guide.chapters {
             main += "<h2>\(Renderer.escape(chapter.title))</h2>\n<ul>\n"
@@ -234,6 +237,7 @@ extension HelpBook {
         li { margin: 0.25em 0; }
         strong { font-weight: 600; }
         a { color: LinkText; text-decoration: underline; }
+        code, td { overflow-wrap: anywhere; }
         code { font: 0.9em ui-monospace, "SF Mono", Menlo, monospace; background: rgba(127, 127, 127, 0.15); padding: 0.1em 0.3em; border-radius: 0.25em; }
         nav.top, nav.foot { font-size: 0.9em; color: GrayText; }
         nav.foot { margin-top: 2rem; padding-top: 0.75rem; border-top: 1px solid rgba(127, 127, 127, 0.3); }
