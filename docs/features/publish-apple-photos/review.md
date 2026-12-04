@@ -315,3 +315,51 @@ so QA can fold them; M9 to M14 are new. No VoiceOver and no macOS 15 or 26 check
 - **M14.** Light and dark appearance and Increase Contrast on the sheet with the denied
   block and the opened disclosure: the warning icon, the monospaced command and the
   secondary text stay legible (4.5:1 for the 11 pt secondary text is the floor).
+
+## Second pass (2026-12-03)
+
+Confirms review round 1 (status.md, tip f43ed41). Judged from source, the String
+Catalog and the user guide; I have no shell and did not run the app or the tests, so
+the engineer's debug-script results (R1 to R3) are taken from status.md and not
+re-run. M12 and M13 stay as manual checks.
+
+**Verdict: F1 to F4 confirmed fixed; RI-R1 ruled (below). No open design findings.**
+
+| Finding | Result | What I read |
+|---|---|---|
+| F1 header names the destination | **Confirmed** | `PublishHeaderTitle.text(for:)`: Apple Photos gives `titleToApplePhotos`; a server gives `titleToServer` with the name fitted by `MiddleTruncation.fit` in the title's own 13 pt semibold font within `PublishSheetMetrics.titleWidth` (560 − 2×20 − 44 − 12 = 464 pt); no destination (none, removed server, still loading) gives the plain `title(count)`. The title follows `photoLibraryChosen` and `publish.service`, so it changes at once with the pop-up, with no wait for a check. `.lineLimit(1)`, header trait kept. The Publish button still uses `PublishText.title`. Catalog: `Publish %lld Photos to Apple Photos` and `Publish %lld Photos to “%@”`, each with a one and an other variation, curly quotes round the server only, one number in each. The debug listing prints the title (`DebugPublishCommands`). Long-name behavior is in status.md's R2 (77-character name cut in the middle, words and count whole). |
+| F2 Retry Failed caption | **Confirmed** | `retryLeavesOut(run)` returns `retryLeavesOutPhotoLibrary` (**Photos not yet added when you stopped aren't included.**) for `run.isPhotoLibrary`; `PublishResultsSheet` calls that form; the Immich string is unchanged. Catalog entry present. |
+| F3 Check Again feedback | **Confirmed** | `checkPhotoAccessAgain()` reads, and only when the state is the same blocked state sets `photoAccessUnchanged` and announces the line at medium priority. `photoAccess`'s `didSet` clears the flag on any change; `open` and `choosePhotoLibrary` clear it; the activation read (`applicationBecameActive`) never sets it. The line is a 11 pt secondary `Text` beside the two buttons. Wording **Still turned off.** and **Still restricted.** is in the catalog. An unknown status is read as denied by the adapter, so it gets **Still turned off.** |
+| F4 Publish's hint | **Confirmed** | `publishHint` returns `photoLibraryAccessIssue(photoAccess)` first when Apple Photos is chosen and access is denied or restricted; nil otherwise, so the other hints are unchanged. No new string, as ruled. |
+| User guide | **Confirmed** | The Destination bullet carries the title sentence (**Publish ‹n› Photos to “‹name›”**, a long name shortened in the middle, **… to Apple Photos**); **Still turned off.** and **Still restricted.** appear with Check Again; **Publishing again to Apple Photos** now says every recorded photo is asked about, "whether or not you have edited it or changed the file settings since, as for a server; New Copy adds the photo as it is now", says the answer re-reads access, and says an unrecorded photo gets a second copy with no question. Terms match the UI. |
+
+### RI-R1: ruled (answers the engineer's Design question)
+
+The owner's ruling (every photo with an Apple Photos record is asked about, as Immich)
+is built, and the PRD's "same as Immich" now means the same thing. The engineer's
+singular is **confirmed as shipped, verbatim, one catalog key**:
+
+> Skip leaves it out. New Copy adds it to Apple Photos again as a new photo, even if
+> you have changed it since; nothing already in your library is replaced or deleted.
+> The app knows only that it published it before, not whether you have deleted it since.
+
+Why it is right: it keeps the plural's three claims in the same order (what Skip does;
+what New Copy does, including the edited case, and that nothing is replaced; what the
+app does not know), uses "even if you have changed it since" where the plural says
+"including any you have changed since" because "any" has no meaning for one photo,
+and keeps "published … before" as the title does. The title for one is **1 photo was
+published before** (catalog variation present). The plural is as I gave it; both
+strings are in the catalog exactly as written. With other photos in the run, the
+shared sentence **The other ‹n› photos are published either way.** follows either form.
+Nothing to change in code, the catalog or the guide.
+
+### Left as before
+
+I1 (hairlines in the Destination section), I3 (the Settings pane's words) and M1 to
+M14 are unchanged and still need a person at the bundle. The two for this round are
+M12 (header title for Apple Photos, a short and a very long server name, and no
+destination; the button stays **Publish ‹n› Photos**) and M13 (**Still turned off.**
+beside the buttons, gone when access is on or the sheet closes; **Still restricted.**).
+For the main session: design.md §15 still does not carry the F1 to F3 rulings; say the
+word and I will copy them in as numbered sections. The PRD's Revisions should record
+F1 (the Immich sheet's title) and RI-R1's scope.
