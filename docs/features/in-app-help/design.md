@@ -783,3 +783,21 @@ Answers to the engineer's Design questions in `status.md`; the review is
   only if it shows something that looks broken does it become a bug issue.
   (Judgment: I have not seen current Help Viewer's use of the icon, so this
   is not verified.)
+- **14.4 Clauses split into sentences for the markers (code reviewer's
+  question).** Allowed. The five developer clauses (RI-2) and the library-only
+  clauses of the import paragraph (RI-1) were split so each has its own
+  sentence. The PRD's R11 makes the marker line-level, so a clause can only
+  be tagged once it is a sentence on its own lines; RI-1 already approved
+  splitting the mixed paragraph ("each clause lives in a paragraph of its
+  own") and RI-2 approved marking at sentence level. The limit on such a
+  split: it changes punctuation, capitals and where a sentence ends, and no
+  words, which the word-by-word comparison with `e6efb7f` shows. I read all
+  of them in the guide: each reads right in the book (the removed sentence
+  leaves the sentence before it whole, for example "...in previews and
+  exports." and "...The standalone importer can't publish."), and on GitHub
+  as a short sentence of its own ("`photocli can't publish either.`" after
+  "The standalone importer can't publish.", "`photocli render` shows them
+  too.") with a paragraph break where the marker comment is, which GitHub
+  shows and which is the cost RI-1 accepted. No wording change is needed. A
+  later edit that needs a split must keep to the same limit; one that needs
+  different words goes to the product manager.
