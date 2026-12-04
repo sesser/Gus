@@ -2,13 +2,13 @@
 
 Issue: #333 · Complexity: Spike · for feature #299 (slug `publish-apple-photos`)
 
-Status: Checkpoint
+Status: Done
 
-The checkpoint comes before the time box (about 42 of 60 tool calls used). Everything that can be learned
-without a Photos library is in this file. What is left needs a Photos library and a permission click, which
-the issue's limits reserve for the owner, so the spike stops here and asks (see **Checkpoint** and
-**Questions for the owner**). If the owner chooses "write up and stop", this file is already the write-up:
-only the `Status:` line changes to `Done`.
+Closed on 2026-12-03 by the owner's choice of checkpoint option 2, write up and stop. No probe was run, so
+nothing here was observed in a Photos library: everything in this file was learned without one (about 42 of
+the 60 tool calls, before the checkpoint; closing it only edited this file). The owner's answers are under
+**Owner rulings**. What stays unverified is under **Open checks for a person at the implementation's QA**,
+and the one question the owner did not answer is under **Open question for the PRD**.
 
 Every finding carries one of three marks:
 
@@ -352,9 +352,28 @@ try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest(for: ass
 The change block is `@Sendable`, so values leave it through a `Sendable` box; the implementation needs a
 proper one (a lock-protected value), not the `@unchecked` shortcut the scratch file used.
 
+## Owner rulings
+
+Given on 2026-12-03, in answer to the checkpoint and its questions (both kept below as the record).
+
+1. **No probe.** Checkpoint option 2, write up and stop. What Photos displays from the file's tags, the
+   prompt's wording, the prompt after a rebuild and whether identifiers persist stay unverified. They are
+   checks for a person at the implementation's QA (see **Open checks for a person at the implementation's
+   QA**), never promises in the PRD.
+2. **First slice: add-only access, no albums, no Replace.** Skip or New Copy from the records, as with
+   Immich. The full-access questions (finding assets again, albums, how a Replace looks) are moot for this
+   slice.
+3. **Signing: yes.** `build-app.sh` takes an optional signing identity, named by an environment variable;
+   ad hoc stays the default. The owner will create a self-signed code-signing certificate. The script change
+   belongs to the implementation, not to this branch, and the variable's name is not decided here.
+4. **macOS 27 caption and keywords: wait.** No code that CI cannot compile. The calls wait until CI moves
+   to Xcode 27, so the `#if compiler(>=6.4)` gate of finding 0 is not used.
+5. **Not ruled: the capture date at Copyright and contact only and at None** (question 5). It goes to the
+   PRD as an open question, with this spike's recommendation (see **Open question for the PRD**).
+
 ## Recommendation
 
-**First slice: add-only, no albums, no Replace.**
+**First slice: add-only, no albums, no Replace** (the owner's ruling 2).
 
 - In: Publish to Apple Photos as a second destination in the publish sheet; add-only access asked for when
   the person first publishes there; each rendered file added as a new photo with the naming setting's file
@@ -362,21 +381,25 @@ proper one (a lock-protected value), not the `@unchecked` shortcut the scratch f
   job, results and Retry Failed; clear states for denied, restricted and library unavailable, with the way
   to System Settings.
 - Metadata: the file as Export writes it at the chosen level, unchanged. On the asset: no location ever; a
-  creation date only when the file has none, if the PRD keeps #28's rule. Title, caption and keywords are
-  promised only as "in the file"; what Photos displays is promised only after the probe below, or left as a
-  known limit. Caption and keywords through the macOS 27 calls are a follow-up, decided by the probe: they
-  are needed only if Photos ignores the file's tags, they cost a block of code CI never compiles, and they
+  creation date only when the file has none, if the PRD keeps #28's rule (not ruled: see **Open question
+  for the PRD**). Title, caption and keywords are promised only as "in the file". What Photos displays is
+  not promised: no probe was run (ruling 1), so it is a known limit until a person checks it at the
+  implementation's QA. Caption and keywords through the macOS 27 calls are not in this slice (ruling 4):
+  they wait until CI moves to Xcode 27, they are needed only if Photos ignores the file's tags, and they
   may not be allowed under add-only access.
-- Out: albums (full access), Replace, finding out whether a published photo is still in Photos, videos,
-  originals, ratings, the standalone importer, `photocli`.
+- Out: albums (full access), Replace, finding out whether a published photo is still in Photos, the
+  macOS 27 caption and keywords calls, videos, originals, ratings, the standalone importer, `photocli`.
 - With it: `NSPhotoLibraryAddUsageDescription` in `Support/Info.plist`; an optional signing identity in
-  `build-app.sh` so the owner is not asked after every rebuild; the fake destination and the rule that
-  scripted launches never reach PhotoKit.
+  `build-app.sh`, named by an environment variable with ad hoc as the default (ruling 3), so the owner is
+  not asked after every rebuild; the fake destination and the rule that scripted launches never reach
+  PhotoKit.
 
 **Risks**
 
 1. The unverified items. The slice is shaped so none of them can make it unbuildable, only change what the
-   PRD may promise about what Photos displays. A probe closes them (see Checkpoint).
+   PRD may promise about what Photos displays. No probe closed them (ruling 1): the first build of the
+   feature is the probe, and they are checks for a person at its QA (see **Open checks for a person at the
+   implementation's QA**).
 2. The job refactor touches shipped publishing code: Immich publishing must stay byte-for-byte the same in
    behaviour, with its tests as the guard.
 3. Records cannot tell a deleted photo, a switched library or a rebuilt library from a photo that is there.
@@ -391,7 +414,67 @@ library), reworks the publish job's shared state and off-main work, changes the 
 signing, and may need a catalog migration for the remembered choices. Each is on `docs/WORKFLOW.md`'s risk
 list.
 
-## Checkpoint
+## Open checks for a person at the implementation's QA
+
+Nothing below was observed. The PRD must not promise any of it, and the implementation's `qa.md` carries
+it in its "For a person" list. Where to check, safest first, is in finding 7 (a second user account with an
+empty Photos library, a virtual machine, or the owner's own library by choice).
+
+Named in the owner's ruling 1:
+
+1. **What Photos displays from the file's tags**, at each metadata level: title, caption, keywords, date,
+   place and file name (findings 2 and 3). Reports conflict, and none is a PhotoKit add on macOS 27.
+2. **The permission prompt and its wording** for add-only access, with the usage string inside it, and how
+   System Settings ▸ Privacy & Security ▸ Photos lists the app (finding 1).
+3. **The prompt after a rebuild:** that an ad hoc build is asked again when its code changed, that a build
+   signed with the owner's identity is not, and whether a stale grant prompts again or reads as denied
+   (finding 6).
+4. **That a recorded identifier persists** across quitting, an iCloud Photos sync on the same Mac and a
+   library repair, and is never reused (finding 5). With add-only access the app never fetches, so the
+   first slice gives a person no way to observe this through the app, and nothing in the slice depends on
+   it: Skip or New Copy rests on the library's own record. It stays open until a slice with full access or
+   a separate tool looks an identifier up.
+
+Unverified for the same reason, in the first slice's path:
+
+5. Every add is a new asset: Photos does not refuse a file it already has, so New Copy really makes a
+   second photo (finding 4).
+6. With no date in the file and none set on the asset, the photo lands at the time of adding; and which
+   time zone Photos shows for a `creationDate` set without one (finding 3). Both bear on the open question
+   below.
+7. A 16-bit TIFF adds and shows correctly (finding 8).
+8. After Don't Allow, and after the setting is changed in System Settings, the sheet's denied state and
+   its way out behave as written (finding 7).
+9. With iCloud Photos on, the added photo is uploaded with everything in the file (Other facts).
+10. A shell-launched bundle's request is charged to the app that launched the shell (finding 7). The rule
+    that a `--debug-script` launch always gets the fake keeps scripted launches away from it either way.
+
+Moot for this slice, still unverified, and to be looked at only if a later slice wants them: what a fetch
+does under add-only access, an album created in the same change block as the add, the alert and the look of
+a Replace, the cloud identifier calls under add-only access (all full access, ruling 2), and `caption` and
+`addKeyword` on a creation request under add-only access (waits for Xcode 27 in CI, ruling 4).
+
+## Open question for the PRD
+
+**The capture date at Copyright and contact only and at None** (question 5 below; the owner did not answer
+it). At those two levels the file carries no date.
+
+- **Set `creationDate` on the asset from the capture date.** The photo sorts at its capture time in Photos.
+  This is what #28 does for Immich ("with no date in the file … the capture's wall-clock time is sent").
+  At None it is the one value besides pixels that leaves the app, so the PRD has to state it. A `Date`
+  carries no time zone offset; which zone Photos then shows is unverified (check 6).
+- **Leave it unset.** Nothing but pixels leaves the app at None. The photo is expected to land at the time
+  of publishing, in "today", away from the other photos of its shoot; that too is unverified (check 6).
+
+**Recommendation: set it,** for consistency with #28, and say so in the PRD and the user guide. Either way
+`location` is never set on the asset, and at All and All except location `creationDate` is not set, because
+the file's EXIF carries the date with its time zone offset (finding 3).
+
+## Checkpoint (closed)
+
+**Closed on 2026-12-03 by option 2, write up and stop.** The owner was away from the computer, so no probe
+ran; the rulings are under **Owner rulings**. The rest of this section is the checkpoint as it was reported
+(commit `baffb78`), kept as the record.
 
 **Tried:** see **What was tried**. About 42 of the 60 tool calls.
 
@@ -417,7 +500,11 @@ up. The probe stays in the scratchpad and is never committed; its findings go he
 Recommended: 1 if a second user account or a virtual machine is at hand, since ten minutes there removes
 every open item before the PRD is written; otherwise 2, because the recommended slice holds either way.
 
-## Questions for the owner
+**Outcome:** option 2.
+
+## Questions for the owner (answered 2026-12-03)
+
+The questions as asked at the checkpoint, each with the owner's answer.
 
 1. **May a probe run, and against which library?** It would be a scratch app with its own bundle identifier
    (not the app's), ad hoc signed, launched and clicked by the owner. It would ask for **add-only** access
@@ -427,20 +514,27 @@ every open item before the PRD is written; otherwise 2, because the recommended 
    prompt; the owner answers Don't Allow unless question 2 says otherwise. It reads nothing. Choices, safest
    first: a second user account on this Mac, a macOS 27 virtual machine, or the owner's own library (the
    eight photos are deleted by hand afterwards, and reach iCloud first if iCloud Photos is on).
+   **Answer: no probe** (ruling 1). No probe app was built.
 2. **Should the probe also look at full access** (find the eight again by identifier, read back their
    caption and keywords, create one album, Replace one photo)? Only worth it if albums or Replace are still
    wanted after reading findings 1 and 4. On the owner's own library this lets the probe read that library;
    it would fetch only its own eight identifiers.
+   **Answer: moot.** There is no probe, and the first slice has no albums and no Replace (ruling 2).
 3. **Albums:** is add-only with no albums acceptable for the first slice (recommended)?
+   **Answer: yes** (ruling 2).
 4. **Replace:** is leaving it out, as in #28, acceptable (recommended)?
+   **Answer: yes.** Skip or New Copy from the records, as with Immich (ruling 2).
 5. **Date at Copyright only and None:** should the capture date be set on the asset there, as #28 does for
    Immich (recommended), or should those photos land at the time of publishing?
+   **Not answered.** It is the PRD's to settle: see **Open question for the PRD**.
 6. **Signing:** is a self-signed code-signing certificate on the owner's Mac acceptable, with
    `build-app.sh` using it when an environment variable names it and ad hoc otherwise? Without it the
    Photos prompt is expected after every rebuild.
+   **Answer: yes.** The owner will create the certificate (ruling 3).
 7. **macOS 27 caption and keywords:** if Photos turns out not to show the file's caption and keywords, is
    code that CI cannot compile (it builds with Xcode 26.3) acceptable, or does that wait until CI moves to
    Xcode 27?
+   **Answer: it waits** until CI moves to Xcode 27 (ruling 4).
 
 ## Sources
 
