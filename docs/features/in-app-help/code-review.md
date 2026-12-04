@@ -178,3 +178,43 @@ count is a sanity check, not the evidence. The engineer's 10-of-10 failures of t
 needed (the failure is deterministic once the list exceeds the pipe buffer).
 
 **Verdict after the third pass.** C1 to C6 are fixed; no findings are open. Ready for QA (running now).
+
+### Fourth pass
+
+Fourth pass, 2026-12-04, on 864db4c..59f0932 (8b7df0c code and tests, 59f0932 status), for the owner's sign-off
+finding O1 (the contents page showed "Help ▸ ‹app name› Help"). `swift build` clean; `swift test --filter
+"HelpBookTests|InAppHelpTests|BrandingTests|LocalizationTests"`: 60 tests in 4 suites passed, the four new tests
+among them (run separately as well: 6 tests passed). The engineer's full run (1872 tests) and the Xcode 26.3
+build are in `status.md`; I did not repeat them.
+
+| # | Result | Commit | Notes |
+| --- | --- | --- | --- |
+| O1 | Fixed | 8b7df0c | `Renderer.filled(_:)` replaces exactly `‹app name›` with the build's `--name`, then `escape` runs, so the name is escaped once (`&`, `<`, `>`, `"`); `‹` and `›` are not ASCII and pass through `escape` unchanged, so the guard sees the token as written. It is filled in text and code spans (so inside `strong`, `em`, links, list items, table cells and `####` subheadings, which all render through the same inline path) and in the description before `firstSentence` cuts it, so the cut is measured on what is shown. Paragraph lines are joined with a space before parsing, so a token wrapped at its space is still found. Topic and chapter titles, the page `<title>`, the footer's Previous/Next labels and the table `aria-label` are not filled; a token there stays in the page and the guard throws. |
+| C7 | New, Nit | `Sources/HelpBook/HelpBook.swift:39` | The `build` doc's **Throws** list does not name the new error (the token left in a page), and nothing a guide author reads (the guide's author note points to `Guide.swift`'s comments) says the token exists or where it may go. Failure: none at run time; an author who puts `‹app name›` in a `###` title learns the rule only from the build error, which is clear. Optional. |
+
+**AC7 and branding.** `nameComesFromTheBuildValues` is unchanged and passes: the token is only in the lead paragraph,
+which renders on `index.html` alone, so the name is still on the contents page only and a different name changes
+that page only. `guideDoesNotNameTheProduct` passes (`docs/USER_GUIDE.md` is unchanged); `BrandingTests` passes and
+the diff adds no brand value (the name comes from `Branding.xcconfig` through the existing `--name`). The engineer's
+note is right that a later token in a topic's text would fail AC7's test on purpose; that is a spec question if it
+ever happens, not a finding now.
+
+**The guard on a valid guide.** It throws only when a page's HTML still contains `‹app name›`. After the fill that
+can happen only for a token in a place that is not filled (the titles above), or if `--name` itself contained the
+token; neither is a valid guide. The real guide builds for both audiences (`InAppHelpTests` passes for both), and
+the other placeholders (`‹name›`, `‹n›`, `‹bundle id›`, `‹server name›`, …) do not match the token, so they never
+trigger it.
+
+**Tests prove the fix.** Structural argument for "fails without the fix": without the fill, the lead renders
+`<strong>Help ▸ ‹app name› Help</strong>`, so `openingNamesTheHelpItem` (both books) and `appNameIsFilled` (both
+audiences, with a name holding `<`, `&` and `"`) fail on their `contains` checks, and the guard would then throw for
+the real guide, failing every test that builds it (the engineer's 17). `openingNamesTheHelpItem` also checks each
+book names only its own item (the importer's name contains the library's, so it compares whole menu items, which
+is correct) and that the library book keeps the other placeholders; `otherPlaceholdersStay` and
+`tokenInHeadingFails` cover the two remaining claims. `everyLineIsInTheBook` now substitutes the name into the
+guide fragment before comparing, the minimal change that keeps it checking the line rather than skipping it.
+**Determinism:** structural; the tests build books from strings in memory, with no shared mutable state, timing,
+subprocess or file access beyond reading the guide and `Branding.xcconfig`.
+
+**Verdict after the fourth pass.** O1 is fixed and AC7 holds. C7 is an optional Nit; no Blocker or Should fix is
+open. Ready to go back to qa-tester and to the owner for O1.

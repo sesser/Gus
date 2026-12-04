@@ -202,9 +202,14 @@ M1 and M3. Added by this review:
 - **M10 (new).** If M2 shows ⌘? does nothing at all in this app (no menu
   opens), tell the designer: §2.1's choice rests on ⌘? opening the Help menu,
   and the fix would then be to give **‹name› Help** ⌘? itself.
-- **M11 (new).** On the contents page of each book, the lead reads right
-  after F1 (**Help ▸ ‹app name› Help**), and the importer's book says
-  "Gus Importer Help" in its title bar.
+- **M11 (new; expected text updated 2026-12-04 for O1).** On the contents
+  page of each book, the lead names the real menu item. Library book: "In the
+  app, **Help ▸ Gus Help** opens this guide, and **Help ▸ Search** finds its
+  topics." Importer's book: "In the app, **Help ▸ Gus Importer Help** opens
+  this guide, and **Help ▸ Search** finds its topics." No "‹app name›" appears
+  on either contents page, and the importer's book says "Gus Importer Help" in
+  its title bar. Also open the app's Help menu and compare: the item's title is
+  the same words as the bold run in the lead.
 
 ## Follow-up (2026-12-04): fixes for F1 and F2 confirmed
 
@@ -234,10 +239,42 @@ Two notes, neither a finding.
 
 M4 and M11 stand as written above; M11 should now be read as "the lead
 reads **Help ▸ ‹app name› Help** and **Help ▸ Search**" in both books.
+(Superseded by the next follow-up: M11 now expects the real names.)
+
+## Follow-up (2026-12-04): the owner's finding O1, the app's name filled in
+
+At sign-off the owner saw the guide's placeholder literally on each book's
+contents page ("Help ▸ ‹app name› Help") in Help Viewer. The follow-up above
+accepted that as the guide's own convention; the owner's finding overrides it,
+and that acceptance is withdrawn. I was wrong to call it acceptable: a reader
+of a book opened from the app's own Help menu should see the item as the menu
+shows it, and the About topic's "followed by the app's name" convention is
+prose for the guide read on GitHub, not something a shipped book should repeat.
+Checked at `8b7df0c` against the built books under `build/`, `status.md`'s O1
+entry and the menu code. Files only: I did not open Help Viewer, so what a
+reader sees on screen is M11.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Library book's lead | **Pass** | `build/Gus.app/…/Help.help/Contents/Resources/en.lproj/index.html` line 14: "In the app, **Help ▸ Gus Help** opens this guide, and **Help ▸ Search** finds its topics." (`<strong>` runs). |
+| Importer book's lead | **Pass** | `build/Gus Importer.app/…/en.lproj/index.html` line 14: "… **Help ▸ Gus Importer Help** …", same structure. |
+| Wording matches the menu item titles | **Pass** | `HelpCommands` builds the item as `"\(appName) Help"`: `PhotoApplication` passes `AppBranding.displayName` ("Gus"), `ImporterApplication` passes `AppBranding.importerDisplayName` ("Gus Importer"). The books' `--name` comes from `PRODUCT_DISPLAY_NAME` and `IMPORTER_PRODUCT_DISPLAY_NAME` in `Branding.xcconfig` (via `build-app.sh`'s prefix), the same two values. Each book's `<title>`, `AppleTitle` and `<h1>` read "Gus Help" and "Gus Importer Help". Menu item, lead and book title are one string per app. |
+| "Help ▸ Search" | **Pass** | The Help menu keeps the system's search field, whose label is the system's; unchanged by this fix. |
+| No placeholder left on the contents pages | **Pass** | No `‹…›` text in either `index.html`. The other `‹…›` tokens (`‹name›`, `‹n›`, …) are menu-label notation in the topics and stay, as the owner's note says. |
+| Name from the build, not hard-coded | **Pass** | The fill takes the `--name` the build passes, so a renamed product (`RENAMING.md`) updates the books and the menu together; the guide is unchanged. |
+
+One note, not a finding. The menu's title is localizable (`"%@ Help"` in the
+String Catalog) and the book's is not: if a translation ever reorders the
+words, the lead would name the English title. Only English exists and the
+Help Book is English-only in this feature, so nothing to do now; a translation
+of the app would need its own book anyway.
+
+**Open findings: none.** M11 above is updated to the real names for QA.
 
 ## Summary for the issue
 
 Model: claude-sonnet-5-5 · tier: routine
+Follow-up (2026-12-04, O1): the owner's finding is confirmed fixed at 8b7df0c. The library book's lead reads "Help ▸ Gus Help", the importer's "Help ▸ Gus Importer Help", and both match the Help menu item titles (`"\(appName) Help"`) and the books' titles. My earlier acceptance of the literal ‹app name› is withdrawn. M11 now expects those names; no design finding is open.
 Follow-up (2026-12-04): F1 and F2 confirmed fixed at 2248ced, no design finding open; remaining are the owner's on-screen M1 to M4 and M11 (see Manual checks). Earlier summary follows.
 Design review: pass with one low finding. The Help menu (explicit item, then About; dimmed with no book, no key on either), both books and the guide's structure, markers, links and terms match design.md; both Design questions ruled and recorded in design.md §14 (Immich pages stay whole; keep the generated description; no book icon needed).
 Findings: F1 the opening says "first item of the Help menu" (it is the search field; reword to Help ▸ ‹app name› Help); F2 table wrapper not keyboard-reachable and long tokens do not wrap (optional).
