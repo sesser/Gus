@@ -55,10 +55,20 @@ public struct PhotoLibraryPublishJob: Sendable {
     // MARK: Running
 
     /// Runs `run` and returns it with each photo's outcome and the ending.
-    /// The sheet has checked access before (design §3.5): a run never asks.
+    /// The sheet has asked for access before (design §3.5), so a run never
+    /// asks; it reads the status once more, and access turned off since (while
+    /// the Skip or New Copy question was up, say) ends it before anything is
+    /// rendered or sent, with every photo left not published (R5, code review
+    /// C1). Not answered counts as off here: only Publish asks.
     public func run(_ run: PublishRun, progress: @escaping @Sendable (PublishProgress) -> Void = { _ in }) async
         -> PublishRun {
-        await perform(run, retrying: false, progress: progress).run
+        if let stop = destination.accessStatus().stop {
+            var ended = run
+            ended.ending = .stopped(.photoLibrary(stop))
+            ended.endedAt = Date()
+            return ended
+        }
+        return await perform(run, retrying: false, progress: progress).run
     }
 
     /// Retry Failed over `run` (R11): access is checked first, as the job's
@@ -259,7 +269,8 @@ struct PhotoLibraryItemContext: Sendable {
 
     /// How a hand-over came out.
     enum HandOver: Sendable {
-        case added(String)
+        /// Accepted, with the new asset's identifier if Photos gave one (C2).
+        case added(String?)
         case failed(PhotoLibraryFailure)
         /// The run ended before it was handed over (or between tries): not sent.
         case notSent
@@ -336,7 +347,11 @@ struct PhotoLibraryItemContext: Sendable {
         counter.step(.uploading, current: sequence)
         let request = PhotoLibraryAddRequest(file: rendered.file, fileName: rendered.fileName, creationDate: creationDate)
         switch await handOver(request) {
-        case .added(let identifier):
+        case .added(let given):
+            // Accepted with no identifier (C2): the photo is in Photos, so it
+            // is recorded and reported as added all the same, and Retry
+            // Failed never adds it a second time.
+            let identifier = given.flatMap { $0.isEmpty ? nil : $0 } ?? PhotoLibraryPublishing.unidentifiedRemoteID()
             let record = RemotePublicationRecord(
                 provider: .applePhotos, address: PhotoLibraryPublishing.address, remoteId: identifier,
                 versionId: exportItem.versionID, serviceId: nil, answer: .created,

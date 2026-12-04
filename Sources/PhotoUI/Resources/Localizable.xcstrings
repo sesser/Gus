@@ -22651,28 +22651,6 @@
         }
       }
     },
-    "Skip leaves it out. New Copy adds it to Apple Photos again as a new photo; nothing already in your library is replaced or deleted. The app knows only that it published it before, not whether you have deleted it since." : {
-      "comment" : "Publishing to Apple Photos (issue #299)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skip leaves it out. New Copy adds it to Apple Photos again as a new photo; nothing already in your library is replaced or deleted. The app knows only that it published it before, not whether you have deleted it since."
-          }
-        }
-      }
-    },
-    "Skip leaves them out. New Copy adds them to Apple Photos again as new photos; nothing already in your library is replaced or deleted. The app knows only that it published them before, not whether you have deleted them since." : {
-      "comment" : "Publishing to Apple Photos (issue #299)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skip leaves them out. New Copy adds them to Apple Photos again as new photos; nothing already in your library is replaced or deleted. The app knows only that it published them before, not whether you have deleted them since."
-          }
-        }
-      }
-    },
     "Checking access to Photos…" : {
       "comment" : "Publishing to Apple Photos (issue #299)",
       "localizations" : {
@@ -22733,6 +22711,107 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld photos were published before"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Photos not yet added when you stopped aren't included." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos not yet added when you stopped aren't included."
+          }
+        }
+      }
+    },
+    "Still turned off." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still turned off."
+          }
+        }
+      }
+    },
+    "Still restricted." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still restricted."
+          }
+        }
+      }
+    },
+    "Skip leaves it out. New Copy adds it to Apple Photos again as a new photo, even if you have changed it since; nothing already in your library is replaced or deleted. The app knows only that it published it before, not whether you have deleted it since." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip leaves it out. New Copy adds it to Apple Photos again as a new photo, even if you have changed it since; nothing already in your library is replaced or deleted. The app knows only that it published it before, not whether you have deleted it since."
+          }
+        }
+      }
+    },
+    "Skip leaves them out. New Copy adds them to Apple Photos again as new photos, including any you have changed since; nothing already in your library is replaced or deleted. The app knows only that it published them before, not whether you have deleted them since." : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip leaves them out. New Copy adds them to Apple Photos again as new photos, including any you have changed since; nothing already in your library is replaced or deleted. The app knows only that it published them before, not whether you have deleted them since."
+          }
+        }
+      }
+    },
+    "Publish %lld Photos to Apple Photos" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Publish %lld Photo to Apple Photos"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Publish %lld Photos to Apple Photos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Publish %lld Photos to “%@”" : {
+      "comment" : "Publishing to Apple Photos (issue #299)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Publish %lld Photo to “%@”"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Publish %lld Photos to “%@”"
                 }
               }
             }

@@ -991,8 +991,7 @@ final class PublishModel: ServerSheetHost {
         guard access == .authorized else { return false }
         let published: Set<Int64>
         do {
-            published = try await PhotoLibraryPublishing.publishedBefore(versionIDs, settings: editor.settings,
-                                                                         catalog: library.catalog)
+            published = try await PhotoLibraryPublishing.publishedBefore(versionIDs, catalog: library.catalog)
         } catch {
             if session == opened { startIssue = error.localizedDescription }
             return false
@@ -1011,7 +1010,9 @@ final class PublishModel: ServerSheetHost {
     /// starts only if the server is still saved with the address and trusted
     /// certificate the question was asked for (review D-15); until that is
     /// read, the answer counts as a Publish being confirmed, so a change or
-    /// removal arriving then gives it up.
+    /// removal arriving then gives it up. For Apple Photos, access is read
+    /// again first, never asked for: turned off while the question was up,
+    /// nothing starts and the sheet shows the block (R5, code review C1).
     func answer(skip: Bool) {
         guard let question, let library else { return }
         self.question = nil
@@ -1025,6 +1026,11 @@ final class PublishModel: ServerSheetHost {
             switch question.target {
             case .photoLibrary(let destination):
                 guard !Task.isCancelled, session == opened, photoLibraryChosen else { return false }
+                // A status read; not answered (reset meanwhile) waits for the
+                // next Publish, which asks.
+                let access = destination.accessStatus()
+                photoAccess = access
+                guard access == .authorized else { return false }
                 return startPhotoLibrary(items: items, skipped: skipped, destination: destination)
             case .server(let service, let client, let info):
                 guard await stillSaved(service, opened: opened), !Task.isCancelled, session == opened else {

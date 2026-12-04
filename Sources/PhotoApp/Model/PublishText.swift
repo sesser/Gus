@@ -1012,9 +1012,9 @@ extension PublishText {
 
     static func photoLibraryQuestionMessage(published: Int, total: Int) -> String {
         let base = published == 1
-            ? String(localized: "Skip leaves it out. New Copy adds it to Apple Photos again as a new photo; nothing already in your library is replaced or deleted. The app knows only that it published it before, not whether you have deleted it since.",
+            ? String(localized: "Skip leaves it out. New Copy adds it to Apple Photos again as a new photo, even if you have changed it since; nothing already in your library is replaced or deleted. The app knows only that it published it before, not whether you have deleted it since.",
                      comment: "Skip or New Copy alert message for Apple Photos: one photo was published before")
-            : String(localized: "Skip leaves them out. New Copy adds them to Apple Photos again as new photos; nothing already in your library is replaced or deleted. The app knows only that it published them before, not whether you have deleted them since.",
+            : String(localized: "Skip leaves them out. New Copy adds them to Apple Photos again as new photos, including any you have changed since; nothing already in your library is replaced or deleted. The app knows only that it published them before, not whether you have deleted them since.",
                      comment: "Skip or New Copy alert message for Apple Photos")
         let others = total - published
         guard others > 0 else { return base }

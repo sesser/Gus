@@ -62,18 +62,32 @@ struct PhotoLibraryRulesTests {
         }
     }
 
-    @Test("A creation date is set only at Copyright and contact only and at None, as Immich is sent it (R9, AC8)")
+    @Test("A creation date is set only at Copyright and contact only and at None: the exact moment with an offset, #28's rule without (R9, AC8, RI-b)")
     func creationDate() throws {
+        // 10:20:30 at UTC+2, stored as its instant (08:20:30Z) with the offset.
         let instant = try Date.ISO8601FormatStyle().parse("2019-06-15T08:20:30Z")
         for level in [ExportSettings.Metadata.all, .noLocation] {
             #expect(PhotoLibraryPublishing.creationDate(captureDate: instant, offsetSeconds: 7200, level: level) == nil)
+            #expect(PhotoLibraryPublishing.creationDate(captureDate: instant, offsetSeconds: nil, level: level) == nil)
         }
         for level in [ExportSettings.Metadata.copyright, .none] {
-            let date = PhotoLibraryPublishing.creationDate(captureDate: instant, offsetSeconds: 7200, level: level)
-            #expect(date == PublishJob.uploadDate(captureDate: instant, offsetSeconds: 7200, modifiedAt: Date(), timeZone: .gmt))
-            #expect(date.map(PublishUploadBody.isoUTC) == "2019-06-15T10:20:30.000Z")
+            // Offset known: the moment itself, not shifted (owner ruling RI-b).
+            let exact = PhotoLibraryPublishing.creationDate(captureDate: instant, offsetSeconds: 7200, level: level)
+            #expect(exact == instant)
+            #expect(exact.map(PublishUploadBody.isoUTC) == "2019-06-15T08:20:30.000Z")
+            // Immich is still sent the wall-clock time labelled UTC for the same photo (unchanged).
+            let immich = PublishJob.uploadDate(captureDate: instant, offsetSeconds: 7200, modifiedAt: Date(), timeZone: .gmt)
+            #expect(PublishUploadBody.isoUTC(immich) == "2019-06-15T10:20:30.000Z")
+            #expect(exact != immich)
+            // No offset recorded: #28's rule, the wall-clock time (stored as if UTC) labelled UTC.
+            let floating = PhotoLibraryPublishing.creationDate(captureDate: instant, offsetSeconds: nil, level: level)
+            #expect(floating == PublishJob.uploadDate(captureDate: instant, offsetSeconds: nil, modifiedAt: Date(), timeZone: .gmt))
+            #expect(floating.map(PublishUploadBody.isoUTC) == "2019-06-15T08:20:30.000Z")
+            // A negative offset is the moment too.
+            #expect(PhotoLibraryPublishing.creationDate(captureDate: instant, offsetSeconds: -25_200, level: level) == instant)
             // No capture date: none set (design §3.4).
             #expect(PhotoLibraryPublishing.creationDate(captureDate: nil, offsetSeconds: nil, level: level) == nil)
+            #expect(PhotoLibraryPublishing.creationDate(captureDate: nil, offsetSeconds: 7200, level: level) == nil)
         }
     }
 
@@ -143,7 +157,7 @@ struct PhotoLibraryRunTests {
     }
 
     static func fixture(_ root: URL, files: [String] = ["a.jpg", "b.jpg", "c.jpg"],
-                        access: PhotoLibraryAccess = .authorized) async throws -> Fixture {
+                        access: PhotoLibraryAccess = .authorized, offset: String? = nil) async throws -> Fixture {
         let folder = root.appending(path: "Shoot")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (index, name) in files.enumerated() {
@@ -151,7 +165,7 @@ struct PhotoLibraryRunTests {
             if name.uppercased().hasSuffix(".DNG") {
                 try SyntheticDNG.write(to: url, options: .init(width: 300, height: 200, seed: UInt64(index + 1)))
             } else {
-                var exif = SyntheticImages.Exif(dateTimeOriginal: "2024:05:0\(index + 1) 10:00:00")
+                var exif = SyntheticImages.Exif(dateTimeOriginal: "2024:05:0\(index + 1) 10:00:00", offsetTimeOriginal: offset)
                 exif.latitude = 45.5
                 exif.longitude = -122.6
                 try SyntheticImages.writeJPEG(to: url, width: 160, height: 120, seed: UInt64(index + 1), exif: exif)
@@ -201,8 +215,10 @@ struct PhotoLibraryRunTests {
             #expect(ended.counts.published == 3 && ended.counts.videos == 1)
             let adds = f.library.adds
             #expect(adds.count == 3)
-            // Only adds; no status read or request in a run (the sheet asked before it, design §3.5).
-            #expect(f.library.calls.allSatisfy { if case .add = $0 { true } else { false } })
+            // One status read, then only adds; never a request in a run (the sheet asked before it,
+            // design §3.5; the read is code review C1's).
+            #expect(f.library.calls.first == .status && f.library.requests == 0)
+            #expect(f.library.calls.dropFirst().allSatisfy { if case .add = $0 { true } else { false } })
             // Each add is the bytes and name of an export with the same settings and description.
             let exportItems = try await ExportJob(catalog: f.catalog, renderer: ExportRenderer()).items(for: resolved.versionIDs)
             for (index, item) in exportItems.enumerated() {
@@ -232,35 +248,47 @@ struct PhotoLibraryRunTests {
         }
     }
 
-    @Test("Each level's file reaches Photos with its tags; a date is set only where the file has none (AC7, AC8)")
+    @Test("Each level's file reaches Photos with its tags; a date is set only where the file has none, the moment when its offset is known (AC7, AC8, RI-b)")
     func metadataLevels() async throws {
-        try await RepositoryFiles.withTemporaryDirectory { root in
-            let f = try await Self.fixture(root, files: ["a.jpg"])
-            let a = try await f.version("a.jpg")
-            let image = try #require(try await f.catalog.allImages().first)
-            for level in [ExportSettings.Metadata.all, .noLocation, .copyright, .none] {
-                var settings = ExportSettings()
-                settings.metadata = level
-                let before = f.library.adds.count
-                _ = await f.job().run(try await f.makeRun([a], settings: settings))
-                let add = try #require(f.library.adds.dropFirst(before).first)
-                let properties = try Self.properties(add.data)
-                let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
-                let hasDate = exif?[kCGImagePropertyExifDateTimeOriginal] != nil
-                let hasPlace = properties[kCGImagePropertyGPSDictionary] != nil
-                switch level {
-                case .all:
-                    #expect(hasDate && hasPlace, "\(level)")
-                case .noLocation:
-                    #expect(hasDate && !hasPlace, "\(level)")
-                case .copyright, .none:
-                    #expect(!hasDate && !hasPlace, "\(level)")
+        for offset in [nil, "+02:00"] as [String?] {
+            try await RepositoryFiles.withTemporaryDirectory { root in
+                let f = try await Self.fixture(root, files: ["a.jpg"], offset: offset)
+                let a = try await f.version("a.jpg")
+                let image = try #require(try await f.catalog.allImages().first)
+                #expect(image.captureOffsetSeconds == (offset == nil ? nil : 7200))
+                for level in [ExportSettings.Metadata.all, .noLocation, .copyright, .none] {
+                    var settings = ExportSettings()
+                    settings.metadata = level
+                    let before = f.library.adds.count
+                    _ = await f.job().run(try await f.makeRun([a], settings: settings))
+                    let add = try #require(f.library.adds.dropFirst(before).first)
+                    let properties = try Self.properties(add.data)
+                    let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+                    let hasDate = exif?[kCGImagePropertyExifDateTimeOriginal] != nil
+                    let hasPlace = properties[kCGImagePropertyGPSDictionary] != nil
+                    switch level {
+                    case .all:
+                        #expect(hasDate && hasPlace, "\(level)")
+                    case .noLocation:
+                        #expect(hasDate && !hasPlace, "\(level)")
+                    case .copyright, .none:
+                        #expect(!hasDate && !hasPlace, "\(level)")
+                    }
+                    let date = add.request.creationDate.map(PublishUploadBody.isoUTC)
+                    switch (level, offset) {
+                    case (.all, _), (.noLocation, _):
+                        #expect(date == nil, "\(level)")
+                    case (_, nil):
+                        // 10:00 with no offset: #28's rule, the wall-clock time labelled UTC.
+                        #expect(date == "2024-05-01T10:00:00.000Z", "\(level)")
+                        #expect(add.request.creationDate == PublishJob.uploadDate(
+                            captureDate: image.captureDate, offsetSeconds: nil, modifiedAt: image.modifiedAt, timeZone: .gmt))
+                    case (_, _?):
+                        // 10:00 at UTC+2: that moment, 08:00Z.
+                        #expect(date == "2024-05-01T08:00:00.000Z", "\(level)")
+                        #expect(add.request.creationDate == image.captureDate)
+                    }
                 }
-                let expected: Date? = (level == .copyright || level == .none)
-                    ? PublishJob.uploadDate(captureDate: image.captureDate, offsetSeconds: image.captureOffsetSeconds,
-                                            modifiedAt: image.modifiedAt, timeZone: .gmt)
-                    : nil
-                #expect(add.request.creationDate == expected, "\(level)")
             }
         }
     }
@@ -353,8 +381,8 @@ struct PhotoLibraryRunTests {
             #expect(f.library.adds.dropFirst(before).allSatisfy { $0.request.creationDate != nil })
             #expect(retried.counts.published == 4 && retried.counts.failed == 0 && retried.hasBeenRetried)
             #expect(try await f.records(ids).values.map(\.count) == [1, 1, 1, 1])
-            // The retry read access first and asked nothing: it was granted.
-            #expect(f.library.requests == 0 && f.library.statusReads == 1)
+            // The run and the retry each read access once and asked nothing: it was granted.
+            #expect(f.library.requests == 0 && f.library.statusReads == 2)
         }
     }
 
@@ -462,28 +490,100 @@ struct PhotoLibraryRunTests {
 
     // MARK: Skip or New Copy (R7, R20)
 
-    @Test("Published before: asked only about the same picture; an edit is not asked about; Immich's records don't count (AC6, AC19)")
+    @Test("Published before: every photo with an Apple Photos record is asked about, edited or not; Immich's records don't count (AC6, AC19, RI-a)")
     func publishedBefore() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let f = try await Self.fixture(root)
             let a = try await f.version("a.jpg"), b = try await f.version("b.jpg"), c = try await f.version("c.jpg")
-            let settings = ExportSettings()
-            #expect(try await PhotoLibraryPublishing.publishedBefore([a, b, c], settings: settings, catalog: f.catalog).isEmpty)
+            #expect(try await PhotoLibraryPublishing.publishedBefore([a, b, c], catalog: f.catalog).isEmpty)
             // An Immich record for c is Immich's alone.
             _ = try await f.catalog.recordPublication(RemotePublicationRecord(
                 address: "https://home.example", remoteId: "immich-asset", versionId: c, serviceId: nil, answer: .created,
                 pictureDigest: "x", metadataDigest: "x", fileDigest: "x"))
             _ = await f.job().run(try await f.makeRun([a, b]))
-            #expect(try await PhotoLibraryPublishing.publishedBefore([a, b, c], settings: settings, catalog: f.catalog) == [a, b])
+            #expect(try await PhotoLibraryPublishing.publishedBefore([a, b, c], catalog: f.catalog) == [a, b])
             #expect(try await f.catalog.publications(address: "https://home.example", versionIDs: [a, b, c]).keys.sorted() == [c])
-            // Re-edited: a new picture, not asked about.
+            // Re-edited since: still asked about, as Immich asks about any recorded photo (owner ruling RI-a).
+            let before = try #require(try await f.records([b])[b]?.first?.pictureDigest)
             try await f.catalog.setEditStack(PublishJobTests.edit(0.4), forVersion: b, historyLabel: "Exposure")
-            #expect(try await PhotoLibraryPublishing.publishedBefore([a, b], settings: settings, catalog: f.catalog) == [a])
+            let items = try await ExportJob(catalog: f.catalog, renderer: ExportRenderer()).items(for: [b])
+            #expect(PublishJob.pictureDigest(try #require(items.first), settings: ExportSettings()) != before)
+            #expect(try await PhotoLibraryPublishing.publishedBefore([a, b, c], catalog: f.catalog) == [a, b])
             // New Copy adds a second photo and a second record for a.
             _ = await f.job().run(try await f.makeRun([a]))
             #expect(try await f.records([a])[a]?.count == 2)
             let ids = try #require(try await f.records([a])[a]).map(\.remoteId)
             #expect(Set(ids).count == 2)
+            #expect(try await PhotoLibraryPublishing.publishedBefore([a], catalog: f.catalog) == [a])
+        }
+    }
+
+    // MARK: Access read again when a run starts (R5, code review C1)
+
+    @Test("Access off when a run starts (turned off while the question was up) stops it before anything is rendered, sent or asked (R5, C1)")
+    func runReadsAccessFirst() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Self.fixture(root, files: ["a.jpg", "b.jpg"])
+            let a = try await f.version("a.jpg"), b = try await f.version("b.jpg")
+            let expected: [(PhotoLibraryAccess, PhotoLibraryStop)] = [
+                (.denied, .accessDenied), (.restricted, .accessRestricted),
+                // Reset meanwhile: only Publish asks, so a run doesn't.
+                (.notDetermined, .accessDenied),
+            ]
+            for (access, stop) in expected {
+                f.library.access = access
+                let reads = f.library.statusReads
+                var job = f.job()
+                let started = ReportBox(false)
+                job.beforeFirstPhoto = { started.mutate { $0 = true } }
+                let reports = ReportBox<[PublishProgress]>([])
+                let ended = await job.run(try await f.makeRun([a, b])) { report in reports.mutate { $0.append(report) } }
+                let progress = reports.value
+                #expect(ended.ending == .stopped(.photoLibrary(stop)), "\(access)")
+                #expect(ended.endedAt != nil, "\(access)")
+                #expect(ended.items.allSatisfy { $0.upload == .pending }, "\(access): not published")
+                #expect(ended.retryCandidates == [a, b], "\(access)")
+                #expect(!started.value && progress.isEmpty, "\(access): nothing rendered")
+                #expect(f.library.statusReads == reads + 1 && f.library.requests == 0, "\(access)")
+                #expect(f.library.adds.isEmpty, "\(access)")
+            }
+            #expect(try await f.records([a, b]).isEmpty)
+            #expect(f.temporaryIsEmpty)
+            // On again: the same run goes ahead.
+            f.library.access = .authorized
+            let ended = await f.job().run(try await f.makeRun([a, b]))
+            #expect(ended.ending == .completed && ended.counts.published == 2)
+        }
+    }
+
+    // MARK: Accepted with no identifier (code review C2)
+
+    @Test("An add Photos accepted without an identifier counts as added and is recorded; Retry Failed never adds it again (C2)")
+    func acceptedWithoutIdentifier() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Self.fixture(root, files: ["a.jpg", "b.jpg"])
+            let a = try await f.version("a.jpg"), b = try await f.version("b.jpg")
+            f.library.enqueue([.acceptWithoutIdentifier, .fail(.notEnoughSpace)])
+            let first = await f.job().run(try await f.makeRun([a, b]))
+            #expect(first.ending == .completed)
+            #expect(first.items[0].isAccepted && first.items[0].failures.isEmpty)
+            #expect(first.counts.published == 1 && first.counts.failed == 1)
+            let record = try #require(try await f.records([a])[a]?.first)
+            #expect(record.remoteId.hasPrefix("unidentified:"))
+            #expect(f.library.adds[0].identifier == nil)
+            // Asked about on a later publish, like any recorded photo.
+            #expect(try await PhotoLibraryPublishing.publishedBefore([a, b], catalog: f.catalog) == [a])
+            // Retry Failed covers b only: a is in Photos already.
+            #expect(first.retryCandidates == [b])
+            let before = f.library.adds.count
+            let retried = try #require(await f.job().retry(first).ended(stopAsked: false))
+            #expect(f.library.adds.dropFirst(before).map(\.request.fileName) == ["b.jpg"])
+            #expect(retried.counts.published == 2)
+            // Two such adds get two records: their placeholders differ.
+            f.library.enqueue([.acceptWithoutIdentifier, .acceptWithoutIdentifier])
+            _ = await f.job().run(try await f.makeRun([a, b]))
+            let all = try await f.records([a, b]).values.flatMap { $0 }.map(\.remoteId)
+            #expect(Set(all).count == all.count)
         }
     }
 }

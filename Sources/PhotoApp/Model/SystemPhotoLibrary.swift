@@ -26,7 +26,7 @@ struct SystemPhotoLibrary: PhotoLibraryDestination {
         return Self.access(await PHPhotoLibrary.requestAuthorization(for: .addOnly))
     }
 
-    func add(_ request: PhotoLibraryAddRequest) async throws(PhotoLibraryFailure) -> String {
+    func add(_ request: PhotoLibraryAddRequest) async throws(PhotoLibraryFailure) -> String? {
         guard Self.mayCall else { throw .accessRestricted }
         // The change block is @Sendable: the identifier leaves it through a lock.
         let identifier = OSAllocatedUnfairLock<String?>(initialState: nil)
@@ -45,8 +45,9 @@ struct SystemPhotoLibrary: PhotoLibraryDestination {
             let error = error as NSError
             throw PhotoLibraryFailure(domain: error.domain, code: error.code, reason: error.localizedDescription)
         }
-        guard let added = identifier.withLock({ $0 }), !added.isEmpty else { throw .other(nil) }
-        return added
+        // The change committed: the photo is in Photos even if no identifier
+        // came back (nil), and the job records it as added (code review C2).
+        return identifier.withLock { $0 }
     }
 
     /// A limited grant counts as authorized; a status this build does not

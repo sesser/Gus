@@ -142,9 +142,11 @@ public protocol PhotoLibraryDestination: Sendable {
     /// answer. Made only when Publish is pressed or a retry checks (R4).
     func requestAccess() async -> PhotoLibraryAccess
     /// Adds the file as a new photo and returns the new asset's local
-    /// identifier. Photos can't cancel an add once it is handed over (RI-3):
-    /// an implementation never stops early for the caller's cancellation.
-    func add(_ request: PhotoLibraryAddRequest) async throws(PhotoLibraryFailure) -> String
+    /// identifier, or nil when Photos accepted the add but gave no identifier
+    /// (code review C2: the photo is in Photos all the same). Photos can't
+    /// cancel an add once it is handed over (RI-3): an implementation never
+    /// stops early for the caller's cancellation.
+    func add(_ request: PhotoLibraryAddRequest) async throws(PhotoLibraryFailure) -> String?
 }
 
 /// The fixed values and rules of the Apple Photos destination (issue #299).
@@ -176,35 +178,34 @@ public enum PhotoLibraryPublishing {
     }
 
     /// The creation date set on the asset (R9, AC8): none at All and All
-    /// except location (the file's EXIF date, with its time zone, is used);
-    /// at Copyright and contact only and at None the capture date as Immich
-    /// is sent it (#28: the capture's wall-clock time labelled UTC). A photo
-    /// with no capture date gets none (design §3.4).
+    /// except location (the file's EXIF date, with its time zone, is used).
+    /// At Copyright and contact only and at None the file has no date, so the
+    /// asset gets the capture's: with a recorded offset, the exact moment
+    /// (`captureDate` is then the true instant; owner ruling RI-b,
+    /// 2026-12-03); with none, #28's rule, the wall-clock time labelled UTC
+    /// (`captureDate` as stored). A photo with no capture date gets none
+    /// (design §3.4). Immich's date is unchanged (`PublishJob.uploadDate`).
     public static func creationDate(captureDate: Date?, offsetSeconds: Int?, level: ExportSettings.Metadata) -> Date? {
         guard level == .copyright || level == .none, let captureDate else { return nil }
-        return PublishJob.uploadDate(captureDate: captureDate, offsetSeconds: offsetSeconds, modifiedAt: captureDate,
+        if offsetSeconds != nil { return captureDate }
+        return PublishJob.uploadDate(captureDate: captureDate, offsetSeconds: nil, modifiedAt: captureDate,
                                      timeZone: .gmt)
     }
 
+    /// The identifier recorded for an add Photos accepted without giving one
+    /// (code review C2): unique, so the record is kept like any other, and
+    /// never a Photos identifier, which the app never reads anyway.
+    public static func unidentifiedRemoteID() -> String {
+        "unidentified:" + UUID().uuidString
+    }
+
     /// The photos a run asks Skip or New Copy about (R7, AC6, design §4):
-    /// those with a record of an add whose picture is the one this run would
-    /// render (the same master, edit stack, render settings and pipeline,
-    /// `PublishJob.pictureDigest`). Only the app's own records are read:
-    /// "published before", never "in Photos". A photo whose edit changed
-    /// since is not asked about.
-    public static func publishedBefore(_ versionIDs: [Int64], settings: ExportSettings,
-                                       catalog: Catalog) async throws -> Set<Int64> {
-        let records = try await catalog.publications(provider: .applePhotos, address: address, versionIDs: versionIDs)
-        guard !records.isEmpty else { return [] }
-        let items = try await ExportJob(catalog: catalog, renderer: ExportRenderer()).items(for: Array(records.keys))
-        var asked = Set<Int64>()
-        for item in items {
-            let digest = PublishJob.pictureDigest(item, settings: settings)
-            if records[item.versionID]?.contains(where: { $0.pictureDigest == digest }) == true {
-                asked.insert(item.versionID)
-            }
-        }
-        return asked
+    /// every photo with a record of an add to Apple Photos, edited since or
+    /// not, as Immich asks about any photo with a record for its server (owner
+    /// ruling RI-a, 2026-12-03). Only the app's own records are read:
+    /// "published before", never "in Photos". Immich's records don't count.
+    public static func publishedBefore(_ versionIDs: [Int64], catalog: Catalog) async throws -> Set<Int64> {
+        Set(try await catalog.publications(provider: .applePhotos, address: address, versionIDs: versionIDs).keys)
     }
 
     /// Privacy & Security ▸ Photos in System Settings (design §3.3, AP6):

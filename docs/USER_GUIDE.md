@@ -1543,8 +1543,11 @@ flags and labels are never sent, and the app sets no title, caption, keywords
 or location on the photo: only what the file carries reaches Photos, and
 Photos decides which of a file's tags it shows. At **Copyright and contact
 only** and **None** the file has no capture date, so the app sets the photo's
-date in Photos to the capture date as it is added (a photo with no capture
-date gets none); at the other levels Photos reads the date from the file. If
+date in Photos to the capture date as it is added: the exact moment when the
+photo recorded its time zone offset, and otherwise the capture's clock time
+taken as UTC, which Photos may show shifted by your Mac's time zone (a photo
+with no capture date gets none). At the other levels Photos reads the date
+from the file. If
 iCloud Photos is on, published photos are uploaded to iCloud with everything
 in the file, as the sheet says. The file settings and preset you used last for
 Apple Photos, and that Apple Photos was the destination, are remembered for
@@ -1566,11 +1569,14 @@ copies it. Paste it into Terminal, then choose **Check Again**, and the next
 
 **Publishing again to Apple Photos.** When photos were published to Apple
 Photos before, the app asks once: **Skip** (the default) leaves them out, **New
-Copy** adds them again as new photos, and **Cancel** sends nothing. The
-question rests only on the app's own record of what it published, since the
-app can't look in your Photos library: a photo you deleted in Photos is still
-counted as published before, and New Copy puts it back. A photo edited since
-it was published isn't asked about; it is added as a new photo. Publishing to
+Copy** adds them again as new photos, and **Cancel** sends nothing. Every photo
+the app has published to Apple Photos is asked about, whether or not you have
+edited it or changed the file settings since, as for a server; New Copy adds
+the photo as it is now. The question rests only on the app's own record of
+what it published, since the app can't look in your Photos library: a photo
+you deleted in Photos is still counted as published before, and New Copy puts
+it back. Access to Photos is read again when you answer: if it was turned off
+in the meantime, nothing is published and the sheet says so. Publishing to
 Apple Photos and to a server are separate: neither asks about the other's
 photos. A switched or restored System Photo Library is not noticed either.
 
@@ -1581,8 +1587,8 @@ recorded as soon as Photos accepts it, before the next is handed over. Photos
 can't cancel a photo it has started adding, so **Stop** waits for it (Activity
 says **Stopping. Waiting for Photos to finish adding…**) for at most 10
 seconds; a photo Photos accepts in that time is recorded and counted. If
-Photos answers later than that, the photo may be in Photos with no record,
-and publishing it again as New Copy makes a second one. Access turned off or
+Photos answers later than that, the photo may be in Photos with no record: a
+later publish doesn't ask about it and simply adds a second copy. Access turned off or
 restricted during a run, or the Photos library becoming unavailable or
 switched, stops the run; the results say which, and how to turn access on
 again. Not enough space, a file Photos can't use, or a photo Photos couldn't

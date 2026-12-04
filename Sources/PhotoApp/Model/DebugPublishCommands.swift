@@ -525,6 +525,8 @@ enum DebugPublishCommands {
             fake.enqueue(Array(repeating: .fail(photosFailure(argument)), count: max(count, 1)))
         case "hold":
             fake.enqueue([.hold])
+        case "noid":
+            fake.enqueue([.acceptWithoutIdentifier])
         case "waithold":
             await fake.waitForHeldAdd()
         case "release":

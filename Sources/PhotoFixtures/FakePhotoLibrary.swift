@@ -22,7 +22,7 @@ public final class FakePhotoLibrary: PhotoLibraryDestination, Sendable {
         public var request: PhotoLibraryAddRequest
         /// The file's bytes when it was handed over (it is removed after).
         public var data: Data
-        /// The identifier given, nil when refused or not answered.
+        /// The identifier given, nil when refused, not answered or accepted without one.
         public var identifier: String?
 
         public var sha256: String {
@@ -33,6 +33,8 @@ public final class FakePhotoLibrary: PhotoLibraryDestination, Sendable {
     /// How the next add ends.
     public enum Outcome: Hashable, Sendable {
         case accept
+        /// Accepted, but no identifier given (code review C2).
+        case acceptWithoutIdentifier
         case fail(PhotoLibraryFailure)
         /// Held until `releaseHeld(failing:)`, as an add Photos is still working on.
         case hold
@@ -46,7 +48,7 @@ public final class FakePhotoLibrary: PhotoLibraryDestination, Sendable {
         var adds: [Add] = []
         var outcomes: [Outcome] = []
         var nextID = 1
-        var heldAdd: CheckedContinuation<Result<String, PhotoLibraryFailure>, Never>?
+        var heldAdd: CheckedContinuation<Result<String?, PhotoLibraryFailure>, Never>?
         var heldIndex: Int?
         var heldWaiters: [CheckedContinuation<Void, Never>] = []
         var heldRequests: [CheckedContinuation<PhotoLibraryAccess, Never>] = []
@@ -89,7 +91,7 @@ public final class FakePhotoLibrary: PhotoLibraryDestination, Sendable {
 
     /// Ends the held add: accepted, or refused with `failure`.
     public func releaseHeld(failing failure: PhotoLibraryFailure? = nil) {
-        let held = state.withLock { state -> (CheckedContinuation<Result<String, PhotoLibraryFailure>, Never>, Result<String, PhotoLibraryFailure>)? in
+        let held = state.withLock { state -> (CheckedContinuation<Result<String?, PhotoLibraryFailure>, Never>, Result<String?, PhotoLibraryFailure>)? in
             guard let continuation = state.heldAdd, let index = state.heldIndex else { return nil }
             state.heldAdd = nil
             state.heldIndex = nil
@@ -167,10 +169,10 @@ public final class FakePhotoLibrary: PhotoLibraryDestination, Sendable {
     }
 
     /// Never ends early for the caller's cancellation, as PhotoKit doesn't (RI-3).
-    public func add(_ request: PhotoLibraryAddRequest) async throws(PhotoLibraryFailure) -> String {
+    public func add(_ request: PhotoLibraryAddRequest) async throws(PhotoLibraryFailure) -> String? {
         let data = (try? Data(contentsOf: request.file)) ?? Data()
-        let result: Result<String, PhotoLibraryFailure> = await withCheckedContinuation { continuation in
-            let (now, waiters) = state.withLock { state -> (Result<String, PhotoLibraryFailure>?, [CheckedContinuation<Void, Never>]) in
+        let result: Result<String?, PhotoLibraryFailure> = await withCheckedContinuation { continuation in
+            let (now, waiters) = state.withLock { state -> (Result<String?, PhotoLibraryFailure>?, [CheckedContinuation<Void, Never>]) in
                 state.calls.append(.add(fileName: request.fileName))
                 state.adds.append(Add(request: request, data: data, identifier: nil))
                 switch state.access {
@@ -187,6 +189,8 @@ public final class FakePhotoLibrary: PhotoLibraryDestination, Sendable {
                     state.heldIndex = state.adds.count - 1
                     defer { state.heldWaiters = [] }
                     return (nil, state.heldWaiters)
+                case .acceptWithoutIdentifier?:
+                    return (.success(nil), [])
                 case .accept?, nil:
                     let id = Self.identifier(state.nextID)
                     state.nextID += 1
