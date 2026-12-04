@@ -5,7 +5,7 @@ Tested: `feature/publish-apple-photos` at f87d90d (code tip f43ed41; the two lat
 
 ## Verdict
 
-Passes. Every acceptance criterion that the fake destination can show passed by a test or a script; no findings for the engineer. Nothing here reached PhotoKit: every launch used the fake, with `--library-root` on a scratch library. Left for a person: AC16's real signing identity, the permission prompt and everything Photos itself shows (P1 to P8), and the looks the debug script can't judge (M1, M2, M7, M9 to M14).
+Passes. Every acceptance criterion that the fake destination can show passed by a test or a script; no findings for the engineer. Nothing here reached PhotoKit: every launch used the fake, with `--library-root` on a scratch library. Left for a person: AC16's real signing identity, the permission prompt and everything Photos itself shows (P1 to P8), and the looks the debug script can't judge (M1, M2, M7, M9 to M14). Signed off by the owner on 2026-12-04 at f9b6586, with P1 to P14 all passed by the owner and no checks left open (see Follow-up).
 
 ## Acceptance criteria
 
@@ -28,12 +28,12 @@ How: Test, Script or Person. Scripts are S1 to S18 below (a launch of a copy of 
 | AC13 (R14) | Test + Script | `oneFileImportsPhotos`, `constructedOnlyForANormalLaunch`, `launchRule`; the test target does not link `PhotoApp` (`Package.swift`), so `swift test` cannot reach PhotoKit. S1, S13: scripted launches with no fake have no Apple Photos item, a remembered Apple Photos choice falls back to None, and Publish is refused with no PhotoKit call. Every launch here is a scripted one | Pass |
 | AC14 (R15) | Script | Built bundle: `NSPhotoLibraryAddUsageDescription` = "This app adds the photos you publish to your Photos library. It can't see, change or delete anything already in your library." (no product name), no `NSPhotoLibraryUsageDescription`; `Support/Importer-Info.plist` has neither (and `usageString` test) | Pass |
 | AC15 (R16) | Test + Script | Full `swift test`: 1822 tests in 244 suites passed; `git diff` shows no existing test changed (two new test files only). S14: an Immich run to the fake server publishes 5 photos as before, its Skip or New Copy message is unchanged ("already published to “Home”"). Visible changes are the accepted ones: Destination label, no "No saved server" state, header names the destination | Pass |
-| AC16 (R17) | Script + Person | Unset: `codesign -dr -` gives `designated => cdhash H"…"` for both bundles. `SIGNING_IDENTITY="No Such Identity 12345"`, `=valid`, `=0` (the last two are strings that appear in the summary line "0 valid identities found"): exit 1, `error: SIGNING_IDENTITY names a code-signing identity that isn't available: …`, before anything is built. A real identity: P9 (this Mac has no codesigning identity) | Pass (real identity open: P9) |
+| AC16 (R17) | Script + Person | Unset: `codesign -dr -` gives `designated => cdhash H"…"` for both bundles. `SIGNING_IDENTITY="No Such Identity 12345"`, `=valid`, `=0` (the last two are strings that appear in the summary line "0 valid identities found"): exit 1, `error: SIGNING_IDENTITY names a code-signing identity that isn't available: …`, before anything is built. A real identity: P9 (this Mac has no codesigning identity) | Pass (real identity: P9, passed by the owner 2026-12-04) |
 | AC17 (R18) | Script | S2 and S10: "If iCloud Photos is on, published photos are uploaded to iCloud with everything in the file." in every state; the Files caption at each level says what the file carries. Whether it is true: P7 | Pass (truth: P7) |
 | AC18 (R19) | Script | S13: after a run at Copyright and contact only, `publish.lastServer = photo-library` and `publish.photoLibrary.choices` are in the copy's preferences; a second launch shows Destination **Apple Photos**, `JPEG 90% · sRGB · Full Size · Copyright and contact only`, and the question is asked with Skip default | Pass |
 | AC19 (R20) | Script | S14: published to “Home”, then to Apple Photos in the same launch: no question; `sqlite3`: `applePhotos|photos:system-library|5|5` and `immich|http://127.0.0.1:…|5|5`; the Immich run's Skip or New Copy asks about its own records only. `publishedBefore` test: Immich's records don't count | Pass |
 
-Counts, 19 ACs: Test only 3 (AC2, AC3, AC12); Test and Script 12 (AC1, AC4 to AC11, AC13, AC15, AC19); Script only 3 (AC14, AC17, AC18); Script and Person 1 (AC16, real identity open as P9). None failed. Open for a person beyond the ACs: P1 to P14.
+Counts, 19 ACs: Test only 3 (AC2, AC3, AC12); Test and Script 12 (AC1, AC4 to AC11, AC13, AC15, AC19); Script only 3 (AC14, AC17, AC18); Script and Person 1 (AC16, real identity open as P9). None failed. For a person beyond the ACs: P1 to P14, all passed by the owner on 2026-12-04.
 
 ## Findings
 
@@ -118,4 +118,10 @@ Cross-reference: PRD P1 to P8 are P1 to P8 here (P5 as replaced); design M1 to M
 
 ## Follow-up
 
-Not yet run after fixes (none were needed). The owner's sign-off, the commit signed off, its date and any checks left open go here when the main session relays them.
+Reruns after fixes: none were needed, so there are no findings to confirm.
+
+**Owner's sign-off.** On 2026-12-04 the owner said: "All the checks pass. This is sign off".
+
+- Commit signed off: f9b658666600868eefcd578bbdebc2e0f5e0fa62 (f9b6586).
+- Date: 2026-12-04.
+- Checks left open: none. The owner ran every check in "For a person", P1 to P14, and each passed on 2026-12-04. That covers the designer's manual checks M1 to M14 (P1: M3, M4, M6; P2: M5; P4: M8; P10: M1, M10, M11; P11: M2; P12: M7, M9; P13: M12, M13; P14: M14), PRD P1 to P8 and AC16's real signing identity (P9).
