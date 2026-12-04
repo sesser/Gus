@@ -254,7 +254,9 @@ struct InAppHelpTests {
         let book = try Self.book(.importer)
         #expect(book.topics.map(\.title) == ["About the importer", "Importing from a card or folder", "Import options"])
         let contents = try #require(book.pages.first { $0.path == "index.html" }).html
-        #expect(contents.contains("Gus Importer Help") && !contents.contains("<h1>Gus Help</h1>"))
+        let libraryName = try Self.name(for: .library)
+        let importerName = try Self.name(for: .importer)
+        #expect(contents.contains("\(importerName) Help") && !contents.contains("<h1>\(libraryName) Help</h1>"))
         #expect(try Self.book(.library).title != book.title, "the two books must not collide in Help Viewer")
     }
 
@@ -335,15 +337,26 @@ struct InAppHelpTests {
     }
 
     @Test("RI-2: the developer-facing sentences are marked, eight of them, and stay in the guide")
-    func developerSentencesAreMarked() {
+    func developerSentencesAreMarked() throws {
         let lines = Self.guide.components(separatedBy: "\n")
         let regions = Self.regions(of: lines)
         let unmarked = lines.indices.filter {
             (lines[$0].contains("photocli") || lines[$0].contains("`swift run`")) && !regions[$0].contains("not-in-book")
         }
         #expect(unmarked.isEmpty, "unmarked developer text at \(unmarked.map { $0 + 1 })")
-        let marked = lines.indices.filter { lines[$0].contains("photocli") && regions[$0].contains("not-in-book") }
-        #expect(marked.count >= 8, "the eight sentences the design names are still in the guide")
+        // The eight sentences sit in the topics, before the two chapters about development, which
+        // hold many more `photocli` lines of their own and would make a bare count pass.
+        let development = lines.firstIndex(of: "## Development options") ?? lines.endIndex
+        #expect(development < lines.endIndex, "the Development options chapter is where the topics end")
+        let inTopics = lines.indices.filter {
+            $0 < development && (lines[$0].contains("photocli") || lines[$0].contains("`swift run`"))
+        }
+        #expect(inTopics.count >= 8, "the eight sentences the design names are still in the guide: \(inTopics.map { $0 + 1 })")
+        let markedInTopics = inTopics.filter { regions[$0].contains("not-in-book") }
+        #expect(markedInTopics == inTopics, "developer sentences in topics that are not marked: \(Set(inTopics).subtracting(markedInTopics).sorted().map { $0 + 1 })")
+        // And none of them reached either book.
+        let text = Self.allText(try Self.book(.library)) + Self.allText(try Self.book(.importer))
+        #expect(!text.contains("photocli") && !text.contains("swift run"))
     }
 
     // MARK: R2, R5, R9 wiring
