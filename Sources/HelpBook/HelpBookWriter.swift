@@ -77,7 +77,7 @@ public enum HelpIndexer {
         }
         let process = Process()
         process.executableURL = tool
-        process.arguments = ["-I", "corespotlight", "-C", "-a", "-f", index.path, pages.path]
+        process.arguments = ["-I", "corespotlight", "-C", "-f", index.path, pages.path]
         let output = Pipe()
         process.standardOutput = output
         process.standardError = output

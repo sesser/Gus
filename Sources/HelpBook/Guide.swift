@@ -54,6 +54,11 @@ struct Guide: Equatable {
     var topics: [Topic] { chapters.flatMap(\.topics) }
 }
 
+/// Reads the guide's structure: `#` is the title, the text before the first `##` is the
+/// contents page's lead, `##` starts a chapter (a section of the contents page), `###` a topic
+/// (one page; its heading is its title and its anchor, as on GitHub) and `####` a subheading
+/// inside a topic. All text lives in a topic. Titles must be unique, since a topic's anchor is
+/// what `[text](#anchor)` links to. Markers (`GuideMarkers`) are applied before this.
 enum GuideParser {
     static func parse(_ source: String, for audience: BookAudience) throws -> Guide {
         try parse(lines: GuideMarkers.lines(of: source, for: audience))

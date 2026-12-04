@@ -1,4 +1,5 @@
 # User guide
+<!-- Author's note: this guide is also the app's Help Book. See the comments in Sources/HelpBook/Guide.swift (## chapters, ### topics) and Sources/HelpBook/GuideMarkers.swift (book markers). -->
 
 How to use the app day to day, one topic at a time. In the app, the first item of the **Help** menu opens
 this guide, and **Help ▸ Search** finds its topics.

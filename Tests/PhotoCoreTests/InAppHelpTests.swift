@@ -288,6 +288,9 @@ struct InAppHelpTests {
         let valid = /<!-- (?:book: (?:library-only|importer-only|not-in-book)|\/book) -->/
         var opened = 0
         for (index, line) in lines.enumerated() {
+            if line.hasPrefix("<!-- Author's note:") && line.hasSuffix("-->") && !line.dropFirst(4).contains("<!--") {
+                continue // one comment for people who edit the guide: the converter drops it
+            }
             if line.contains("<!--") || line.contains("-->") {
                 #expect(line.wholeMatch(of: valid) != nil, "USER_GUIDE.md:\(index + 1): a comment that is not a marker, or not alone on its line: \(line)")
                 opened += line.contains("/book") ? -1 : 1
