@@ -77,7 +77,17 @@ import Foundation
 ///   were not there before Auto (`baseline`) are counted. More than
 ///   `clipTolerance` (0.5 % of the picture) and Exposure, Highlights and
 ///   Whites are pulled back (`backedOff`, a bisection on one parameter) until
-///   the render passes. A model that is right is returned untouched.
+///   the render passes. A model that is right is returned untouched. If not
+///   even the strongest pull-back passes, Auto Tone changes nothing (nil,
+///   ruling 17).
+/// - **Which decode.** Every render, the model's and the check's, is over the
+///   decode the loupe and export give that stack (`PreviewGenerator.SharedDecode`).
+///   On a raw the system decoder reads, Highlights or Exposure below 0 decode
+///   with the range above white kept, which is brighter in the highlights. When
+///   the model's values would be rendered from that decode, the model measures
+///   again from it (`AutoAdjuster.tone`), so that it predicts the picture its
+///   values give; what was already clipped before Auto still comes from the
+///   decode the photo has with the five values at 0 (`Sample.clipped`).
 public struct AutoTone: Sendable, Equatable {
     public var exposure: Double = 0
     public var highlights: Double = 0
@@ -169,11 +179,18 @@ public struct AutoTone: Sendable, Equatable {
         /// edge of a small bright feature over a dark area is far below the feature's own. The
         /// pixel's own luminance when not given.
         public var local: Double
+        /// Already clipped before Auto (R2): ignored, never protected. By default whether `peak` is
+        /// at or above `clipLine`. A measurement over the decode with the range above white kept
+        /// (`AutoAdjuster.tone`) takes it from the decode the photo has before Auto instead, where
+        /// a pixel that is not clipped can be over `clipLine` in the brighter decode and must then be
+        /// brought under it, not ignored.
+        public var clipped: Bool
 
-        public init(luminance: Double, peak: Double, local: Double? = nil) {
+        public init(luminance: Double, peak: Double, local: Double? = nil, clipped: Bool? = nil) {
             self.luminance = luminance
             self.peak = peak
             self.local = local ?? luminance
+            self.clipped = clipped ?? (peak >= AutoTone.clipLine)
         }
 
         public init(neutral value: Double) {
@@ -223,7 +240,7 @@ public struct AutoTone: Sendable, Equatable {
         let valid = pixels.filter {
             $0.luminance.isFinite && $0.luminance >= 0 && $0.peak.isFinite && $0.peak >= 0 && $0.local.isFinite && $0.local >= 0
         }
-        let unclipped = valid.filter { $0.peak < clipLine }
+        let unclipped = valid.filter { !$0.clipped }
         // The pixels whose highlights are protected: not clipped, not near-black by their brightest channel.
         let pool = unclipped.filter { $0.peak >= blackFloor }.sorted { $0.peak < $1.peak }
         // The pixels that say how bright the scene is: the same, by luminance.
@@ -370,11 +387,11 @@ public struct AutoTone: Sendable, Equatable {
     /// parameter, how far to go from the proposed Exposure, Highlights and Whites towards the
     /// strongest back-off (`backedOff`), is bisected `backOffSteps` times: at most `backOffSteps + 2`
     /// renders in all, and only values a render has shown to pass are returned. If not even the
-    /// strongest back-off passes (an adjustment that brightens whatever Exposure does), the answer is
-    /// the baseline itself, the five values at their defaults, which clips nothing newly by
-    /// definition.
+    /// strongest back-off passes (an adjustment that brightens whatever Exposure does), there is no
+    /// answer: nil, and the callers change nothing, as when there is nothing to measure (ruling 17,
+    /// R14).
     static func verified(_ proposed: AutoTone, allowed: Int,
-                         newlyClipped: (AutoTone) throws -> Int) rethrows -> AutoTone {
+                         newlyClipped: (AutoTone) throws -> Int) rethrows -> AutoTone? {
         if try newlyClipped(proposed) <= allowed { return proposed }
         var passing: AutoTone?
         var low = 0.0, high = 1.0
@@ -390,7 +407,7 @@ public struct AutoTone: Sendable, Equatable {
         }
         if let passing { return passing }
         let strongest = proposed.backedOff(by: 1)
-        return try newlyClipped(strongest) <= allowed ? strongest : .neutral
+        return try newlyClipped(strongest) <= allowed ? strongest : nil
     }
 
     /// The Blacks value for a flat picture whose darkest tones (after Exposure)

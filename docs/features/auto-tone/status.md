@@ -1,4 +1,4 @@
-Issue: #344 · Complexity: Routine
+Issue: #344 · Complexity: Hard
 
 # Auto Tone: status
 
@@ -7,10 +7,12 @@ Owner: swift-macos-engineer. Branch `feature/auto-tone`. Spec: the PRD (issue #3
 
 **State: Done.** Every criterion AC1 to AC9 and AC11 to AC14 is built and has a test; AC6 and the undo
 name are also checked in the bundle with the debug script (round 1); AC13's loupe path was checked in the
-bundle too (below); AC10 is the owner's manual check. Rounds 2, 3 and 4 (rulings 8 to 15, code review C1 to
-C9, design review F1, F2) are built. Round 4 (second code review, ruling 15) is the last: Auto Tone's
-values are verified with a real render. Nothing is blocked. No Design questions; one note for the product
-manager under Requirements issues (item 4, no ruling needed).
+bundle too (below); AC10 is the owner's manual check. Rounds 2 to 5 (rulings 8 to 17, code review C1 to
+C10, design review F1, F2) are built. Round 5 (third code review, C10; rulings 16 and 17; Complexity raised
+to Hard by the owner on 2026-12-04, a fresh engineer on the new tier) is the last: every render Auto Tone
+makes, the model's and the check's, is over the decode the loupe and export give that stack, and when no
+values pass the check Auto Tone changes nothing. Nothing is blocked. No Design questions; one note for the
+product manager under Requirements issues (item 4, no ruling needed).
 
 ## Build and test
 
@@ -20,10 +22,12 @@ manager under Requirements issues (item 4, no ruling needed).
 | Baseline, round 2 | `swift build` | Build complete, clean tree |
 | Baseline, round 4 | `swift build` | Build complete, clean tree |
 | New suites | `swift test --filter "AutoTone\|Auto Tone"` | 46 tests in 3 suites passed (round 4, with `Auto Tone verification`: 13 tests) |
+| Baseline, round 5 | `swift build` | Build complete, clean tree (66c2ffb) |
+| Auto Tone and neighbours, round 5 | `swift test --filter "AutoTone\|Auto Tone\|AutoAdjust\|Auto adjustments\|AdjustmentsTests\|HDRChoice\|LibRawDecoderTests\|LibRawFallback\|RAWDecodeGraph\|GPUDemosaicDecode\|PreviewGenerator\|Localization\|Branding\|HelpBook\|InAppHelp"` | 245 tests in 26 suites passed (`Auto Tone verification` 14, `Auto Tone on a raw's decodes` 5, new) |
 | Guide, strings, branding | `swift test --filter "HelpBook\|InAppHelp\|Localization\|Branding"` | 60 tests in 4 suites passed (round 4, the guide's Auto Tone paragraph reworded) |
-| Full tests | `swift test` | 1917 tests in 249 suites passed (114 s), on the final sources of round 4 |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, round 4 sources); no warning or error from this branch (the one warning, `VirtualCopiesTests.swift:170` `#require`, is old and not ours) |
-| Bundle | `Scripts/build-app.sh` | rebuilt and signed after round 4 (53 topics); debug-script check below |
+| Full tests | `swift test` | 1923 tests in 250 suites passed (117 s), on the final sources of round 5 (round 4: 1917 in 249) |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, round 5 sources); no warning or error from this branch (the two warnings, `VirtualCopiesTests.swift:170` `#require` and `SmartAlbumTests.swift:165` unused result, are in files this branch does not touch) |
+| Bundle | `Scripts/build-app.sh` | rebuilt and signed after round 5 (53 topics); debug-script check in Round 5 |
 
 `/Applications/Xcode_26.3.app` exists on this Mac (a symlink to `Xcode-26.3.0.app`), so the pinned path
 was used.
@@ -113,7 +117,8 @@ resolution.
 How it works (`AutoTone.verified`, called by `AutoAdjuster.tone`; `AutoAdjuster.tone(adjustments:engine:render:)` is the seam):
 
 1. One decode of the photo (`PreviewGenerator.sharedDecode`, new, internal: the decode and geometry of `rendering`,
-   rendered once per stack), long edge 256 px, draft. The measuring render (the five Light values at their defaults,
+   rendered once per stack), long edge 256 px, draft. **Superseded in round 5 (C10):** one decode per distinct decode
+   the stacks get, at most two. The measuring render (the five Light values at their defaults,
    Contrast and the curves too, `neutralized`) is made as before, and the renderer's smoothed luminance of it is read
    back beside it (C6).
 2. The model proposes the values (`AutoTone.measure`).
@@ -131,8 +136,8 @@ How it works (`AutoTone.verified`, called by `AutoAdjuster.tone`; `AutoAdjuster.
    back-off, is bisected 6 times (to 1/64 of the range): the strongest back-off is Exposure -4, Highlights and Whites -100,
    each rounded to its slider's step, and **only these three move** (Shadows and Blacks are the model's; `pulledBack` in
    the tests). Only values a render has shown to pass are returned: at most 1 + 6 + 1 = 8 renders. If not even the strongest
-   back-off passes (an adjustment that brightens whatever Exposure does), the answer is `.neutral`, the five values at their
-   defaults, which is the baseline itself and clips nothing newly by definition (`nothingPasses`).
+   back-off passes (an adjustment that brightens whatever Exposure does), the answer was `.neutral`, the five values at their
+   defaults. **Superseded in round 5 by ruling 17:** nil, and nothing changes (`nothingPasses`, `nothingPassesThroughTheSeam`).
 6. The result is plain slider values (whole numbers for Highlights and Whites, Exposure on its 0.05 step, no `-0`:
    `backOffValues`), one undo step as before. A render that gives no pixels throws `AutoAdjuster.Failure.renderFailed`
    and nothing changes.
@@ -181,6 +186,44 @@ Exposure 2 and Highlights 30 set by hand, `adjust auto tone` leaves Saturation 1
 values, one `undo` brings back Exposure 2, Highlights 30 and Saturation 100, and the undo menu then offers `'Debug highlights'`, not
 Auto Tone, with `redo 'Auto Tone'`. The grid path is unchanged in structure and is a manual check (below).
 
+### Round 5: third code review (C10), rulings 16 and 17 (Complexity Hard)
+
+The owner raised the issue's Complexity to **Hard** on 2026-12-04; this round is a fresh engineer on that tier, started from
+this file and `code-review.md`.
+
+| # | Fix | Test (fails without the fix) |
+| --- | --- | --- |
+| C10 Blocker | **Every render Auto Tone makes is over the decode the loupe and export give that stack.** `PreviewGenerator.SharedDecode` (now a small non-`Sendable` class, made and used inside one synchronous measurement) keeps one decode per distinct decode a stack gets: geometry plus `renderer.decodeSettings(for:)` as the decoder that read the file applies them (`Decoder.decodesAlike`: the system decoder applies every setting; LibRaw's color step only the white balance, the machine learning request falling back to the same classical decode; ImageIO none). A missing decode is made through `PreviewGenerator.decode`, so a raw's comes from `RAWDecodeGraph.output(of:)` with a graph of its own; no decode's prepared graph is used for another's (the CLAUDE.md rule). Auto Tone's stacks differ only in the five Light values, and of those only Highlights < 0 or Exposure < 0 changes the settings (`extendedDynamicRange`), so a raw the system reads gets at most two decodes and anything else one. The doc comment says this now. `rawDecodeSettings` and how every existing stack renders are unchanged (#346 is the pre-existing behaviour). | `darkRawWithBrightPatches` (the reviewer's case, a computed mosaic so the file is the same bytes every run: a dark ramp to 4 % of white with two patches at 0.75 and 0.85 of white, 1.5 % of the frame; `AutoAdjuster.tone(source:)`, then newly clipped pixels counted from `generator.image` for the baseline and the result, one decode per stack: **137 and 91** of 49 152, 245 allowed; **on ce4e4cc's sources it fails with 672 and 623**, run with this branch's test file over a stash of the sources). `sharedDecodesAreTheLoupesDecodes` (four stacks, Contrast 10 with Highlights/Whites -40, Exposure -0.5, Exposure +1 with Shadows: the shared decode's readback is bit-identical to `generator.image`'s for the system raw and a JPEG; 2 decodes for the raw, 1 for the JPEG; `decodesAlike` as expected). `libRawDecodesOnce` (the X-Trans DNG only LibRaw decodes, gated as the AC9 test: bit-identical, 1 decode for Highlights -40, another white balance is another decode) |
+| C10, the model's basis | **The model measures the decode its values will be rendered from.** It measures the neutralized stack over the baseline's decode as before. If its values would be rendered from another decode (`decodesAlike` false: Highlights or Exposure below 0 on a raw the system reads), it renders the neutralized stack once more over that decode and measures again, with "already clipped" (R2) taken from the baseline decode (`Sample.clipped`, new, by default `peak >= clipLine`; `PixelSample.samples(clipped:)`). Why: the model predicts the picture from the pixels it measures; the extended decode is up to 1.11, 1.16 and 1.23 times brighter in the highlights of these files with patches at 0.75, 0.85 and 0.95 of white, so measured on the standard decode the model under-recovers and the check has to pull back with its one-parameter bisection, which lowers Exposure too: 1.35 and 1.20 EV instead of 1.45 on the two files (the scene darker than the key asks, R4). Measured on its own decode the model is right and the check passes it untouched (AC14). Why "clipped" from the baseline decode: ruling 16's "before Auto" is that decode, and a pixel the brighter decode puts over the line was not clipped before and must be held under it, not ignored. If the second measurement's values would be rendered from the standard decode after all (not seen), they are used anyway: the check renders each candidate over its own decode, so R1 holds whatever the model says | `theModelMeasuresItsOwnDecode` (dark raw at 0.75: the model alone, `verifying: false`, clips 137, within 245; the model measured on the decode at 0 only clips 672 once its values are rendered from their own decode; `AutoAdjuster.tone` returns the model's values unchanged). `clippedComesFromTheDecodeBeforeAuto` (pure model: 2 % of pixels at 1.1 that were not clipped before Auto are held under the clip line with Highlights below 0; the same pixels flagged clipped are ignored and give the measurement without them; `samples(clipped:)` takes the flags) |
+| Ruling 16 (Q4) | "Before Auto" stays the baseline: the photo with the five Light values at 0, Light on, everything else as it is (`AutoTone.baseline`). No code change. Its decode is the one those values get (the standard decode on a raw), which is what this round's `before` render uses. For SCOPE at Ship: "before Auto: with the Light values at 0" (the reviewer's request) | `idempotent`, `idempotentAfterPullingBack` (unchanged) |
+| Ruling 17 (Q5) | If even the strongest pull-back fails the check, Auto Tone changes nothing: `AutoTone.verified` returns nil (was `.neutral`, which also changed Shadows and Blacks), `AutoAdjuster.tone` returns nil, and the callers' R14 path applies (no values change, no undo step, the grid skips the photo). The guide says so | `nothingPasses` (nil; the strongest back-off was the last render and `.neutral` was never tried; 8 renders), `nothingPassesThroughTheSeam` (a render seam in which every stack with any Light value set renders blown out: `AutoAdjuster.tone` returns nil after 1 + 8 renders, while the model alone gives values). The callers' handling of nil is R14's (`nothingToMeasureInFiles`) |
+
+**Cost of the second decode** (this Mac, debug test build with PhotoCore optimized, five warm runs of a whole `AutoAdjuster.tone(source:)` on a dark raw with a bright patch, whose values have Highlights below 0; synthetic uncompressed Bayer DNGs, no camera raw here):
+
+| File | ce4e4cc (one decode) | Now (two decodes, and the model's second measurement) |
+| --- | --- | --- |
+| DNG 1536 x 1152 | 33 to 38 ms | 54 to 70 ms |
+| DNG 6000 x 4000 | 102 to 105 ms | 175 to 184 ms |
+| JPEG 1536 x 1152 / 6000 x 4000 | 11 / 15 ms | 10 to 14 / 14 to 15 ms (one decode, as before) |
+
+Broken down on the 6000 x 4000 DNG: the extended decode with its first render takes 53 to 57 ms against 21 to 24 ms for another render of a decode already made, so the decode itself is about 32 ms; the rest of the added time is the model's second measuring render and its smoothed luminance. A camera raw's draft decode at this size is slower than these uncompressed files' (not measured: no camera raw here), and the added cost is one such decode per press, or per photo in the grid's batch (off the main actor, with progress and Stop as before). A raw whose values have Highlights and Exposure at or above 0, and every JPEG, HEIC and LibRaw-only raw, pay nothing more.
+
+**In the bundle** (round 5: `Scripts/build-app.sh`, a copy with bundle identifier `test.autotone.scratch`, a new scratch library
+imported with `addfolder` from a folder holding a `photobench` JPEG and DNG and the two dark raws of `darkRawWithBrightPatches`;
+`--library-root` on every launch, the executable run directly, no `open`, no activated launch; the loupe path with `adjust auto tone`,
+never `click`): `dark075` gets Exposure 1.45, Highlights -60, Shadows 61, Whites -60 (the test's values), `undo 'Auto Tone'`; a second
+`adjust auto tone` leaves the same render hash (`9a424f395c89`) and adds no step; `dark085` gets Exposure 1.45, Highlights and Whites
+-62, Shadows 61, saved (hash `0cc939004e42` after a relaunch). The `photobench` DNG is an average scene whose values are all 0, so
+nothing changes (R11; confirmed by `AutoAdjuster.tone` on the same file in a test). Ruling 17 cannot be reached from the debug script
+(no adjustment brightens whatever Exposure does); the seam test covers it.
+
+Determinism (round 5): the new file tests write one computed mosaic (no Core Graphics drawing, so the same bytes every run) and render it
+on one GPU in a serialized suite, with no clock, shared state or waits; the pure test is a function of fixed data. The thinnest margins:
+137 against 245 allowed, and the ce4e4cc-style model at 672 against 245 (2.7 times). The shared-decode test asserts bit-identical
+readbacks of two separate decodes of the same file with the same settings (the same graph on the same context). Run 20 times
+(`AutoToneRawDecodeTests` and `Auto Tone verification` together): 20 of 20 passed, which rules out a flake rate above about 15 % at
+95 %; below that the structural argument is the evidence.
+
 ## The measurement (summary; the doc comment on `AutoTone` is the full account)
 
 Pixels whose brightest channel is at or above 0.98 are clipped and ignored (R2); pixels whose luminance
@@ -219,8 +262,8 @@ the picture left to measure gives no values and no change (R14). Over the rest:
 | AC9 R12 | Done | `rawsByEitherDecoder` (the existing synthetic DNG fixtures: `AutoAdjuster.tone` through whichever decoder this Mac gives each, and LibRaw's decode of the same file measured directly; where the system does not read the file the two agree within 0.5 EV). On this Mac the system reads these DNGs, so the LibRaw path is the direct measurement |
 | AC11 R13 | Done | `snowGetsNoBlacks` (the model's -77 is what the rule would set; its change at the median included tone is 0.015 EV, under 0.05; Auto's Blacks is 0), `blacksNeedAChange` (a scene whose value would be -4 changes its median tone by under 0.05 EV and gets 0; the flat scene's -51 changes its median by 0.064 EV and is set), `blacksNeverRaised` (seven scenes, never above 0), `blacksOnlyForAFlatPicture` (flat below 0; average, dark, high-key 0) |
 | AC12 R1, R2 | Done | `blueIsProtected` (90 % 0.001, 9 % 0.045, 1 % blue 0.7: headroom 0.485 EV and the patch's luminance headroom over 4 EV asserted; after Auto the blue channel ends under the clip line (0.9775 with round 3's 0.97 line, now at most 0.965 in the model), no pixel at or above 0.98; the luminance-only measurement of the same scene gives +1.0 and blue ends at 1.40 with 1 % clipped); `blueStaysUnderWhite` (blue 0.3, 0.5, 0.7, 0.9); `clippedBlueIsIgnored` (B = 1.0: the whole result equals the rest of the picture's, Exposure +1.0); `rendererKeepsBlue` (a real image through `AdjustmentRenderer` with Auto's values: blue patch at or under 0.98, within 3 % of the model, no new clipping). **Fails on the luminance-only code**: with `measure(pixels:)` temporarily reading only the luminances, `blueIsProtected`, `blueStaysUnderWhite` and `rendererKeepsBlue` fail (blue ends at 1.40, 1.0, 1.8 in the model and 1.401 in the renderer); reverted |
-| AC13 R14 | Done | `nothingToMeasure`, `nothingToMeasureInFiles`; loupe path in the bundle (Round 3). The grid selection of one such photo plus one normal photo: manual check (below) |
-| AC14 R1, R15 | Done | `AutoToneVerificationTests` (13 tests; see Round 4): `smallLights`, `smallLightsWithVibrance`, `saturationAndVibrance`, `maskedBrightening` (the real render, counted by the test, within the tolerance; the unverified values beyond it; only Exposure, Highlights and Whites pulled back), `rightModelIsUntouched` (the same values as the model's), `idempotentAfterPullingBack` (R9), the search (`passingValues`, `pullingBack`, `nothingPasses`, `backOffValues`), `cancellation`, `cancellationBetweenRenders` (CancellationError, deterministic: the task cancels itself before the render it is told about), `rendererResidual` |
+| AC13 R14 | Done | `nothingToMeasure`, `nothingToMeasureInFiles`; loupe path in the bundle (Round 3). The grid selection of one such photo plus one normal photo: manual check (below). Ruling 17 takes the same nil path when no values pass the check (`nothingPasses`, `nothingPassesThroughTheSeam`) |
+| AC14 R1, R15 | Done | `AutoToneVerificationTests` (13 tests; see Round 4): `smallLights`, `smallLightsWithVibrance`, `saturationAndVibrance`, `maskedBrightening` (the real render, counted by the test, within the tolerance; the unverified values beyond it; only Exposure, Highlights and Whites pulled back), `rightModelIsUntouched` (the same values as the model's), `idempotentAfterPullingBack` (R9), the search (`passingValues`, `pullingBack`, `nothingPasses`, `backOffValues`), `cancellation`, `cancellationBetweenRenders` (CancellationError, deterministic: the task cancels itself before the render it is told about), `rendererResidual`. Round 5, on a raw's decodes (C10): `darkRawWithBrightPatches` (counted through `generator.image`, fails on ce4e4cc), `theModelMeasuresItsOwnDecode`, `sharedDecodesAreTheLoupesDecodes`, `libRawDecodesOnce`, `clippedComesFromTheDecodeBeforeAuto`; ruling 17: `nothingPasses`, `nothingPassesThroughTheSeam` |
 | AC10 R1 to R5 | Open: manual | The owner's engine-bay CR2 (below) |
 
 Also: `rendererAgreesWithTheModel` renders a real image (a deep shadow with a mid-bright and a bright
@@ -294,6 +337,9 @@ None. The design was followed as written. The button sits in a 20 pt slot as des
 
 ## Follow-ups
 
+- The pre-existing rule that any raw the system decodes renders its highlights brighter at Highlights or Exposure just below 0
+  than at 0 (`rawDecodeSettings`' extended range; the reviewer's C10 observation) is filed as #346. Not changed here: Auto Tone
+  now renders each stack from the decode it gets, whatever that rule is.
 - "Debug script: `click` is not an undo-grouped command" is filed as #345 (a `click` that changes a photo
   crashes the app because `click` is missing from `changing` in `DebugScript`). Not fixed here.
 - The "brightest channel" enhancement proposed in round 1 is no longer a follow-up: it is in scope (ruling
@@ -301,7 +347,7 @@ None. The design was followed as written. The button sits in a 20 pt slot as des
 
 ## README
 
-Nothing for `README.md`: no requirement, build command or layout change (round 4 adds one internal test file and no command). `docs/SCOPE.md` line 55 says
+Nothing for `README.md`: no requirement, build command or layout change (rounds 4 and 5 add internal test files and no command). `docs/SCOPE.md` line 55 says
 "Auto Exposure" in the list of grid batch commands, and the Adjust tab's Auto behavior is described
 there for the product manager to bring in line at Ship.
 

@@ -217,14 +217,14 @@ extension AutoToneVerificationTests {
     }
 
     @Test("The search: values that clip are pulled back only in Exposure, Highlights and Whites, to values that were rendered and passed")
-    func pullingBack() {
+    func pullingBack() throws {
         let proposed = AutoTone(exposure: 1.25, highlights: -29, shadows: 40, whites: -29, blacks: -10)
         // A scene where the count falls as Exposure falls and recovery rises: clipped pixels = 400 per EV over 0.
         var rendered: [AutoTone] = []
-        let result = AutoTone.verified(proposed, allowed: 100) { tone in
+        let result = try #require(AutoTone.verified(proposed, allowed: 100) { tone in
             rendered.append(tone)
             return Int(max(0, tone.exposure + (tone.highlights + 29) / 100) * 400)
-        }
+        })
         #expect(Int(max(0, result.exposure + (result.highlights + 29) / 100) * 400) <= 100)
         #expect(Self.pulledBack(result, from: proposed))
         #expect(result != proposed)
@@ -236,11 +236,46 @@ extension AutoToneVerificationTests {
         #expect(proposed.backedOff(by: 0) == proposed)
     }
 
-    @Test("The search: when not even the strongest back-off passes, the answer is the five values at their defaults")
+    @Test("Ruling 17: when not even the strongest back-off passes, there is no answer (not the five values at 0)")
     func nothingPasses() {
         let proposed = AutoTone(exposure: 1.25, highlights: -29, shadows: 40, whites: -29, blacks: -10)
-        let result = AutoTone.verified(proposed, allowed: 0) { tone in tone == .neutral ? 0 : 1000 }
-        #expect(result == .neutral)
+        var rendered: [AutoTone] = []
+        let result = AutoTone.verified(proposed, allowed: 0) { tone in
+            rendered.append(tone)
+            return tone == .neutral ? 0 : 1000
+        }
+        #expect(result == nil)
+        // The strongest back-off was the last tried, and the five values at 0 never were.
+        #expect(rendered.last == proposed.backedOff(by: 1))
+        #expect(!rendered.contains(.neutral))
+        #expect(rendered.count == AutoTone.backOffSteps + 2)
+    }
+
+    @Test("Ruling 17: when no values pass the real render, Auto Tone gives nothing, so nothing changes")
+    func nothingPassesThroughTheSeam() throws {
+        // Every stack with any of the five values set renders blown out: no pull-back can pass.
+        let image = Self.patch(0.3, 0.3, 0.3)
+        let white = Self.block(1, 1, 1, Self.frame)
+        var handSet = Adjustments()
+        handSet.exposure.ev = 2
+        handSet.tone.highlights = 30
+        handSet.tone.shadows = -20
+        var renders = 0
+        let tone = try AutoAdjuster.tone(adjustments: handSet, engine: RenderEngine()) { stack in
+            renders += 1
+            let values = Adjustments(stack: stack)
+            let atZero = values.exposure.ev == 0 && values.tone.highlights == 0 && values.tone.shadows == 0
+                && values.tone.whites == 0 && values.tone.blacks == 0
+            return atZero ? AdjustmentRenderer().render(values, to: image, context: Self.context) : white
+        }
+        #expect(tone == nil)
+        // The measuring render, then the model's values, six steps and the strongest back-off.
+        #expect(renders == 1 + AutoTone.backOffSteps + 2)
+        // With the model alone the same scene gives values, so it is the check that said no.
+        let model = try AutoAdjuster.tone(adjustments: handSet, engine: RenderEngine(), verifying: false) {
+            AdjustmentRenderer().render(Adjustments(stack: $0), to: image, context: Self.context)
+        }
+        #expect(model != nil && model != .neutral)
     }
 
     @Test("The search: the back-off never writes -0 or a value outside the sliders")
