@@ -90,7 +90,12 @@ package_app() {
     mkdir "$OUT/staging/$folder"
     ditto "$app" "$OUT/staging/$folder/$1.app"
     cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$OUT/staging/$folder/"
-    ditto -c -k --keepParent "$OUT/staging/$folder" "$OUT/$folder.zip"
+    # No extended attributes: ditto would store each (com.apple.provenance on
+    # every file made here) as a "._" AppleDouble entry that other unzip tools
+    # extract as a stray file beside the real one. The code signature does not
+    # cover them.
+    ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl \
+        "$OUT/staging/$folder" "$OUT/$folder.zip"
     echo "$OUT/$folder.zip"
 }
 
