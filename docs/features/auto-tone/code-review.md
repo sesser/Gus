@@ -420,3 +420,65 @@ Auto wrote it and as the value typed is stored", noting that a slider drag store
 note records the fix, and the slider's snapping is listed under follow-ups as #347. Neither file still says the slider
 writes `n / 20`. The commit changes one comment line in `AutoTone.swift` and `status.md` only; no code, test or behavior
 change. No new findings; no open findings remain.
+
+### Eighth pass (2026-12-04)
+
+Reviewed 9647294 only (c4c7a51..9647294; 5d84cc7 is `qa.md`, and 47a930d, landed during the review, is `status.md`
+only). Ruling 18 (R5 addition, AC15), the owner's sign-off finding O1. `swift build` clean; `swift test --filter
+"AutoTone|Auto Tone|ToneTable|LocalTone"`: 63 tests in 5 suites passed; `swift test --filter
+"HelpBook|Guide|GoldenTests|AdjustmentRenderer"`: 45 tests in 4 suites passed; the CI toolchain build
+(`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path
+.build-xcode26.3`): Build complete, exit 0 (already built from these sources). The mutations below ran in a throwaway
+worktree under the scratchpad, since removed; nothing under `Sources/` or `Tests/` was edited here.
+
+- **Derived from the renderer, not tuned.** `shadowsLift(low:)` wants `keyFraction × log2(shadowLine / low)` stops (the
+  existing 0.5 and 0.045, no new constant) and divides by `LocalToneCurve(shadows: 1, recovery: 0).stops(luminance:
+  low)`. With recovery 0, `stops` is `shadows × 3 × tanh(…)`, exactly linear in the slider, and the renderer builds the
+  same curve from the slider (`AdjustmentRenderer.swift:131`, `shadows / 100`) and reads it after Exposure, as
+  `low × exp2(exposure)` does here. The renderer reads the smoothed luminance where this reads the pixel's own; on a
+  shade area they agree, and `status.md`'s real-file table (1.03 stops rendered against 1.05 wanted, 0.69 against 0.72)
+  shows the gap is small. With negative Highlights the renderer's recovery term also darkens `low` slightly (about 0.009
+  stops at -68, under one slider step's effect there), which the rule ignores; immaterial.
+- **Spillover fully removed.** `key` no longer enters Shadows anywhere: `shadows(for:)` is `shadowsLift` of the tone
+  after Exposure, and `shadowsLift` reads nothing else. The exposure search, the Highlights and Whites search and the
+  saturated-top back-off still call `shadows(for:)`, so they see the new, smaller values; the back-off
+  (`largest(in: 0...tone.shadows)`) only lowers it further.
+- **Whole numbers, 0 at the line, the cutoff.** `.rounded()` of a value capped at 100, so whole; 0 for `low` at or above
+  the line (`wanted ≤ 0`) and for `low ≤ 0`; 0 when the lift wanted is 0.05 stops or less (see Q7).
+- **Tests can fail (mutation, AutoToneTests).** M1, the old rule restored: (a) ×4, (b), (d) and the wide-range test fail,
+  13 issues, as `status.md` says; (c) passes, as expected. M2, no halving and no spillover: the same four fail. M3,
+  halving kept but spillover put back (`max(half, key - exposure)`): only (b) fails, so (b) alone pins "no spillover",
+  and does. M5, the tone read before Exposure (`shadowsLift(low: low)`): (b), (d) and the wide-range test fail. M4, the
+  cutoff removed: everything passes (Q7). The tests derive their expectations from `LocalToneCurve.stops` and never call
+  `shadowsLift`, so they are not the code checking itself. Determinism: structural, and I agree with `status.md`: pure
+  arithmetic over constant lists and fixed-seed scenes, no render, clock, shared state or pool order.
+- **The real-render check and R9.** Shadows is computed at the model's Exposure; `backedOff` moves only Exposure,
+  Highlights and Whites, which is what R15 and AC14 require ("the pull-back changes only Exposure, Highlights and
+  Whites"). When the check pulls Exposure back, the 10th-percentile tone after the final Exposure is further from the
+  line than the one Shadows was computed for, so Shadows is a little under R5's half-way value (engine bay: 38 written,
+  40 at the final +1.35). The error is always towards less lift, so it cannot create clipping or flatness, and it does
+  not affect R9: both presses measure the same baseline, propose the same values and pull back the same way
+  (`idempotentAfterPullingBack` passes; `status.md` shows the same hash on second presses in the bundle). Recomputing
+  Shadows after the pull-back would contradict R15 and would let held-back Exposure raise Shadows, the effect ruling 18
+  removes. Not a finding; Q6 asks the product manager to make R5 say which Exposure it means.
+- **Guide.** The sentence is accurate ("lifts what is too dark only part of the way, so deep shade still looks like
+  shade") and promises no number. No string, render, pipeline, golden or stored-format change.
+
+| # | Severity | Where | Finding | Failure | Rule |
+| --- | --- | --- | --- | --- | --- |
+| C13 | Nit | `docs/USER_GUIDE.md:590` | The edited paragraph leaves one line at 133 characters ("dark photo, and it tries to hold … on a small copy of the photo with all your other"), where the rest of the guide wraps at about 80. | None in the built book (Markdown joins the lines); the source is just harder to diff. Re-wrap the paragraph. | Surrounding style |
+
+**Questions (product manager).**
+
+- **Q6.** R5 says Shadows lifts "the 10th-percentile tone, after the Exposure Auto chose". When the real-render check
+  pulls Exposure back (R15), the code uses the model's Exposure, before the check, and leaves Shadows as it was, because
+  R15 and AC14 let the check change only Exposure, Highlights and Whites. Shadows then comes out a little under half way
+  (engine bay: 38, against 40 at the final Exposure). Should R5 say "the Exposure the model proposes, before the check"?
+  The code needs no change if so.
+- **Q7.** `shadowsLift` gives 0 when the lift wanted is 0.05 stops or less, that is when the 10th percentile is within
+  0.1 stops under the line. R5 states no such floor; there R5 would give Shadows 2 to 4 (0.05 stops under: 2.2; 0.1
+  under: 4.2). It mirrors R13's floor for Blacks (0.05 EV, A5: "the smallest change Auto treats as worth making"), and
+  the old Shadows rule had one too. No test pins it (M4 passes). Should R5 name the floor, or should it go?
+
+Verdict for this commit: ready for QA. No Blocker or Should fix; C13 is a Nit, and Q6 and Q7 are wording for the PRD
+that need no code change if ruled as built.
