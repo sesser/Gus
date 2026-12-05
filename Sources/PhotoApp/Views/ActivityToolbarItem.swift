@@ -151,8 +151,8 @@ struct ActivityToolbarItem: View {
         if let progress = model.batchAutoProgress {
             // Paste or a preset measuring color alignment shows under the command's own title.
             let title = model.batchAutoTitle
-                ?? String(localized: "Measuring exposure \(progress.done) of \(progress.total)",
-                          comment: "Activity: batch Auto Exposure")
+                ?? String(localized: "Measuring tone \(progress.done) of \(progress.total)",
+                          comment: "Activity: batch Auto Tone")
             let detail: String? = model.batchAutoTitle == nil ? nil
                 : String(localized: "\(progress.done) of \(progress.total)")
             jobs.append(ActivityJob(id: "auto", title: title, toolbarTitle: model.batchAutoToolbarTitle, detail: detail,

@@ -324,7 +324,7 @@ struct HDRChoiceOutputTests {
         }
     }
 
-    @Test("AC13: Auto Exposure, Auto White Balance and Color Alignment measure the same with the choice on and off",
+    @Test("AC13: Auto Tone, Auto White Balance and Color Alignment measure the same with the choice on and off",
           arguments: HDRTestImages.GainMapKind.allCases)
     func measurementsUnchanged(kind: HDRTestImages.GainMapKind) async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
@@ -333,7 +333,7 @@ struct HDRChoiceOutputTests {
             let generator = PreviewGenerator()
             let adjuster = AutoAdjuster(generator: generator)
             let off = Self.values(hdr: false), on = Self.values(hdr: true)
-            #expect(try adjuster.exposure(source: url, adjustments: off) == adjuster.exposure(source: url, adjustments: on))
+            #expect(try adjuster.tone(source: url, adjustments: off) == adjuster.tone(source: url, adjustments: on))
             #expect(try adjuster.whiteBalance(source: url, adjustments: off)
                     == adjuster.whiteBalance(source: url, adjustments: on))
             #expect(try ColorAlignmentMeasurement.measure(source: url, adjustments: off, generator: generator)

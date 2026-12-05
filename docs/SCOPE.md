@@ -52,9 +52,48 @@ session in `AdjustmentEditor` shown by `CropOverlayView` over the loupe and
 saved on Done. Rotate outside a session commits at once (`Crop.turned`: a
 raw without a crop takes its camera frame as the rectangle, since any crop
 decodes the whole sensor). Crop is not an `Adjustments.Group`: presets never
-carry it. Grid batch commands (paste, presets, Auto Exposure, Reset All,
+carry it. Grid batch commands (paste, presets, Auto Tone, Reset All,
 Rotate) go through `BatchEdit` (videos, offline masters when read) and
 `changeAdjustments`, one undo step.
+
+**Auto Tone** (#344, shipped 2026-12-04; `docs/features/auto-tone/`; was Auto
+Exposure, which set Exposure alone from the average brightness). One press sets
+Exposure, Highlights, Shadows, Whites and Blacks as ordinary slider values (no
+new operation, no pipeline version change); it never touches Contrast or
+anything outside the Light group, and may overwrite those five values set by
+hand (undo restores them). It is the wand button in the Adjust tab's Light group
+(tooltip and accessibility label "Auto Tone") and Adjust > Auto Tone, the
+toolbar item and the grid's context menu item, which measure each selected
+photo on its own with one undo step "Auto Tone" for the selection. The scene is
+measured on the 256 px copy with the five Light values ignored (so a second
+press gives the same values). Luminance sets the key: near-black pixels do not
+count, and the key moves half way to mid grey, so a dark scene stays dark.
+Highlight protection uses the brightest of R, G, B per pixel (0.98 or more is
+near white) and ignores pixels already clipped. Shadows lifts the 10th-percentile
+tone half way to two stops under mid grey, and is 0 when the lift is 0.05 stops
+or less. Blacks is only ever 0 or below, and 0 where it would move the median
+tone by under 0.05 EV (high-key photos). Before returning, the values are
+checked with a real render of the 256 px copy through the photo's whole stack
+(masks, Saturation, Vibrance, look-up tables and the rest): Exposure,
+Highlights and Whites are pulled back until nothing is newly clipped (0.5
+percentage points tolerance). Known limits:
+- The check is made on the 256 px copy, so tiny specular highlights may still
+  clip at full resolution (ruling 15).
+- "Before Auto" is the photo with the five Light values at 0: a sky the person
+  pulled under white by hand with a negative Exposure counts as already clipped
+  and may be blown again (ruling 16).
+- A nearly black or nearly blown photo, and one where even the strongest
+  pull-back still clips, is left unchanged with no undo step (R14, ruling 17);
+  in the grid it does not join the selection's undo step.
+- A slider drag stores Exposure as `n × 0.05` (2.3000000000000003), a slightly
+  different value from what Auto or typing stores, so the render hashes differ
+  (#347).
+- A raw gets one extra decode per press when Auto sets a negative Highlights or
+  Exposure (the extended decode); the rule that such a raw's highlights render
+  brighter just below 0 than at 0 is older (#346).
+- The debug script's `click` on a photo-changing button crashes (#345; use
+  `adjust auto tone`).
+- Auto White Balance is a separate measurement, unchanged.
 
 Info tab metadata: title, description, alt text, extended description,
 copyright, usage terms and the creator's contact details (IPTC Core and

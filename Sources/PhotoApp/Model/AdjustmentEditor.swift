@@ -85,7 +85,7 @@ final class AdjustmentEditor {
     private(set) var hdrHistogram: HDRHistogram?
     /// The values `hdrHistogram` was counted for.
     @ObservationIgnored private var hdrHistogramValues: Adjustments?
-    /// Auto exposure or white balance is measuring.
+    /// Auto Tone or white balance is measuring.
     private(set) var isMeasuring = false
     /// The loupe should show `frame` rather than its cached renditions.
     private(set) var showsLive = false
@@ -407,6 +407,8 @@ final class AdjustmentEditor {
     /// The last measurement of this photo failed (its original could not be read).
     private(set) var alignmentMeasureFailed = false
     @ObservationIgnored private var alignmentTask: Task<Void, Never>?
+    /// Auto Tone or Auto White Balance, measuring (`measure`): cancelled with the photo.
+    @ObservationIgnored private var autoMeasureTask: Task<Void, Never>?
     /// Measures a hovered preset's automatic alignment on this photo.
     @ObservationIgnored private var hoverAlignmentTask: Task<Void, Never>?
     /// What the sharpening map on screen says (badge, legend, VoiceOver);
@@ -710,6 +712,9 @@ final class AdjustmentEditor {
         alignmentTask?.cancel()
         alignmentTask = nil
         isMeasuringAlignment = false
+        autoMeasureTask?.cancel()
+        autoMeasureTask = nil
+        isMeasuring = false
         alignmentMeasureFailed = false
         offlineAsksMachineLearning = false
         arrivedWithFailedFallback = false
@@ -2195,10 +2200,12 @@ final class AdjustmentEditor {
 
     // MARK: Auto
 
-    func autoExposure() {
-        measure(String(localized: "Auto Exposure", comment: "Undo action name")) { adjuster, url, values in
-            let ev = try adjuster.exposure(source: url, adjustments: values)
-            return { $0.exposure.ev = ev }
+    func autoTone() {
+        measure(String(localized: "Auto Tone", comment: "Undo action name")) { adjuster, url, values in
+            // Nothing to measure (almost all black or clipped, R14) or no values that pass the
+            // check (ruling 17): no change, no undo step.
+            guard let tone = try adjuster.tone(source: url, adjustments: values) else { return nil }
+            return { tone.apply(to: &$0) }
         }
     }
 
@@ -2210,14 +2217,20 @@ final class AdjustmentEditor {
     }
 
     private func measure(_ actionName: String,
-                         _ work: @escaping @Sendable (AutoAdjuster, URL, Adjustments) throws -> @Sendable (inout Adjustments) -> Void) {
+                         _ work: @escaping @Sendable (AutoAdjuster, URL, Adjustments) throws -> (@Sendable (inout Adjustments) -> Void)?) {
         guard state == .ready, !isMeasuring, let library, let url = sourceURL, let versionID = item?.versionID else { return }
         isMeasuring = true
         let adjuster = AutoAdjuster(generator: library.previews.interactiveGenerator)
         let values = adjustments
-        Task {
-            let result = await Task.detached(priority: .userInitiated) { try? work(adjuster, url, values) }.value
+        autoMeasureTask = Task {
+            // The measurement checks for cancellation between its renders (Auto Tone verifies with
+            // several); a detached task does not inherit the cancel, so it is passed on.
+            let measuring = Task.detached(priority: .userInitiated) { try? work(adjuster, url, values) }
+            let result = await withTaskCancellationHandler { await measuring.value } onCancel: { measuring.cancel() }
+            // Cancelled with the photo: the state belongs to whatever is open now.
+            guard !Task.isCancelled else { return }
             isMeasuring = false
+            autoMeasureTask = nil
             guard let result, item?.versionID == versionID else { return }
             change(actionName, phase: .committed, result)
         }

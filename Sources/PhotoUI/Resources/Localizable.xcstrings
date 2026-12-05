@@ -3219,13 +3219,13 @@
         }
       }
     },
-    "Auto Exposure" : {
-      "comment" : "Undo action name",
+    "Auto Tone" : {
+      "comment" : "Undo action name; also the Adjust menu, toolbar, grid context menu item and the Light heading button's tooltip and label",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auto Exposure"
+            "value" : "Auto Tone"
           }
         }
       }
@@ -11482,17 +11482,6 @@
         }
       }
     },
-    "Measuring exposure %lld of %lld" : {
-      "comment" : "Activity: batch Auto Exposure",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Measuring exposure %lld of %lld"
-          }
-        }
-      }
-    },
     "Measuring this photo…" : {
       "comment" : "Caption, measuring",
       "localizations" : {
@@ -11500,6 +11489,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Measuring this photo…"
+          }
+        }
+      }
+    },
+    "Measuring tone %lld of %lld" : {
+      "comment" : "Activity: batch Auto Tone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Measuring tone %lld of %lld"
           }
         }
       }
@@ -15206,13 +15206,13 @@
         }
       }
     },
-    "Set the exposure from the photo's brightness" : {
-      "comment" : "Auto exposure button tooltip",
+    "Sets Exposure, Highlights, Shadows, Whites and Blacks from the photo" : {
+      "comment" : "Auto Tone button accessibility hint",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Set the exposure from the photo's brightness"
+            "value" : "Sets Exposure, Highlights, Shadows, Whites and Blacks from the photo"
           }
         }
       }

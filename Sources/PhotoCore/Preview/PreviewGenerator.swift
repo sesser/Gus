@@ -74,6 +74,90 @@ public struct PreviewGenerator: Sendable {
         return rendering
     }
 
+    /// The decodes of one file that several stacks are rendered over, each
+    /// stack over the decode `rendering` would give it and rendered as
+    /// `rendering` renders it (Auto Tone: the same photo with different Light
+    /// values, measured and checked many times).
+    ///
+    /// Which decode a stack gets is decided by its geometry (the decode size)
+    /// and its decode settings (`EditStackRenderer.decodeSettings(for:)`) as
+    /// the decoder that read the file applies them (`Decoder.decodesAlike`).
+    /// The settings can depend on the Light values: on a raw the system
+    /// decoder reads, Highlights or Exposure below 0 decode with the range
+    /// above white kept (`extendedDynamicRange`), a brighter picture in the
+    /// highlights than the decode at 0 (code review C10). So Auto Tone's
+    /// stacks, which differ only in those values, need at most two decodes of
+    /// such a raw, and one of anything else. Each decode is made once, on
+    /// first use, through `decode` (for a raw, `RAWDecodeGraph.output(of:)`:
+    /// a graph of its own), and rendered as often as asked; no decode's
+    /// prepared graph is used for another's.
+    ///
+    /// Not `Sendable`: made and used within one synchronous measurement.
+    final class SharedDecode {
+        private struct Entry {
+            var geometry: Crop
+            var settings: RAWDecodeSettings
+            var decoded: Decoded
+        }
+
+        let source: URL
+        let generator: PreviewGenerator
+        let longEdge: Int?
+        let draft: Bool
+        private var entries: [Entry] = []
+
+        init(source: URL, generator: PreviewGenerator, longEdge: Int?, draft: Bool) {
+            self.source = source
+            self.generator = generator
+            self.longEdge = longEdge
+            self.draft = draft
+        }
+
+        /// How many decodes have been made.
+        var decodeCount: Int { entries.count }
+
+        /// `stack` rendered over the decode `decodedAs` gets (by default its own), as `rendering`
+        /// renders it. Auto Tone's measurement renders its stack over another's decode (the
+        /// decode its proposed values will be rendered from).
+        func image(_ stack: EditStack, decodedAs decodeStack: EditStack? = nil) throws -> CIImage {
+            let decoded = try decode(for: decodeStack ?? stack)
+            var image = try generator.renderer.apply(stack, to: decoded.image, context: decoded.context)
+            if let longEdge {
+                image = image.scaledToFit(longEdge: longEdge)
+            }
+            return image
+        }
+
+        /// Whether `rendering` gives `first` and `second` the same decode. Decodes `first` if it
+        /// has not been yet (which decoder reads the file decides what its settings change).
+        func decodesAlike(_ first: EditStack, _ second: EditStack) throws -> Bool {
+            _ = try decode(for: first)
+            return entry(for: second) == entry(for: first)
+        }
+
+        /// The index of the decode `stack` gets, if it has been made.
+        private func entry(for stack: EditStack) -> Int? {
+            let renderer = generator.renderer
+            let geometry = renderer.geometry(for: stack), settings = renderer.decodeSettings(for: stack)
+            return entries.firstIndex { $0.geometry == geometry && $0.decoded.decoder.decodesAlike($0.settings, settings) }
+        }
+
+        private func decode(for stack: EditStack) throws -> Decoded {
+            if let index = entry(for: stack) { return entries[index].decoded }
+            let renderer = generator.renderer
+            let settings = renderer.decodeSettings(for: stack)
+            let decoded = try PreviewGenerator.decode(
+                source, longEdge: generator.decodeLongEdge(source, stack: stack, longEdge: longEdge), draft: draft,
+                settings: settings)
+            entries.append(Entry(geometry: renderer.geometry(for: stack), settings: settings, decoded: decoded))
+            return decoded
+        }
+    }
+
+    func sharedDecode(source: URL, longEdge: Int?, draft: Bool) -> SharedDecode {
+        SharedDecode(source: source, generator: self, longEdge: longEdge, draft: draft)
+    }
+
     /// Encoded rendition for the disk cache.
     public func jpegData(source: URL, stack: EditStack, tier: PreviewTier) throws -> Data {
         guard let data = try jpegData(source: source, stack: stack, tiers: [tier])[tier] else { throw Failure.renderFailed }
@@ -300,6 +384,17 @@ public struct PreviewGenerator: Sendable {
         /// (`context.balancedByDecoder`), and nothing else.
         case libRaw
         case imageIO
+
+        /// Whether this decoder gives a file the same image for two stacks' decode settings: the
+        /// system's applies every setting, LibRaw's color step only the white balance (the
+        /// machine learning request falls back to the same classical decode), ImageIO none.
+        func decodesAlike(_ first: RAWDecodeSettings, _ second: RAWDecodeSettings) -> Bool {
+            switch self {
+            case .systemRAW: first == second
+            case .libRaw: first.temperature == second.temperature && first.tint == second.tint
+            case .imageIO: true
+            }
+        }
     }
 
     /// Decodes a master into the working space, oriented, at roughly `longEdge`.

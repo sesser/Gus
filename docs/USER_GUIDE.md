@@ -573,7 +573,7 @@ the heading; Esc cancels. `C` (**Adjust ▸ Crop**) starts cropping, from the
 grid too. **Adjust ▸ Reset Crop** (or the heading's reset button) gives the photo
 in the loupe its own frame back, without turns or straightening, as one undo step. **Adjust ▸ Rotate Left / Right** (⌘[ / ⌘]) and the heading's arrows,
 outside a crop, turn the photo at once as one undo step; in the grid they turn
-every selected photo. **Auto Exposure**, **Reset All Adjustments**, **Paste
+every selected photo. **Auto Tone**, **Reset All Adjustments**, **Paste
 Adjustments** and **Apply Preset** also act on every selected photo in the
 grid, as one undo step; videos are left out. Moving to another photo keeps the crop. **Copy Adjustments…** carries the
 crop when **Crop & Straighten** is checked (it starts unchecked), and pastes it
@@ -581,6 +581,30 @@ as it is, whatever the other photo's size or shape; presets never do. Photos sho
 with a 4:3 sensor show the camera's crop; on Olympus, OM System and Panasonic
 raw files, cropping starts from that frame over the whole sensor, so it can be
 widened. Other raw formats are cropped within the frame their decoder gives.
+
+### Auto Tone
+
+**Auto Tone** sets **Exposure**, **Highlights**, **Shadows**, **Whites** and
+**Blacks** from the photo, as a starting point: it lifts what is too dark only
+part of the way, so deep shade still looks like shade and a dark photo stays a
+dark photo, and it tries to hold the highlights where they are. It checks its
+values on a small copy of the photo with all your other
+adjustments applied, and pulls **Exposure**, **Highlights** and **Whites** back
+until, apart from a small allowance, no part of the picture that was not blown
+out becomes so. The check is made on the small copy, so a tiny bright detail,
+such as a speck of reflection, can still be blown out. Press the
+magic-wand icon at the right of the **Light** heading in the Adjust tab, or
+choose **Adjust ▸ Auto Tone** (also in the grid's context menu, and in the
+toolbar from View ▸ Customize Toolbar…). **Contrast** and every other heading
+are left alone. It replaces those five values, including ones you set by hand,
+and turns the Light heading back on if it was off. **Undo** (⌘Z) brings the
+old values back as one step. In the grid it works on every selected photo,
+each measured on its own, with progress and **Stop** in Activity, as one undo
+step. Pressing it again gives the same values. A photo that is almost all
+black or almost all blown out has nothing to measure, and a photo whose other
+adjustments blow it out however far the values are pulled back has no values
+that pass the check: Auto Tone leaves either as it is and adds no undo step (in
+a selection, the other photos are still changed).
 
 ### Spots
 

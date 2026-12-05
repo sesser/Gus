@@ -736,10 +736,10 @@ final class LibraryModel {
     }
     /// Bumped when a background job passes its delay, to show it.
     private(set) var activityTick = 0
-    /// Batch Auto Exposure measuring the grid's selection.
+    /// Batch Auto Tone measuring the grid's selection.
     private(set) var batchAutoProgress: (done: Int, total: Int)?
     /// The command a batch measurement runs for (Paste Adjustments, Apply
-    /// Preset …, measuring color alignment); nil for Auto Exposure.
+    /// Preset …, measuring color alignment); nil for Auto Tone.
     private(set) var batchAutoTitle: String?
     /// `batchAutoTitle` fitted to the toolbar (a long preset name shortened in the middle).
     private(set) var batchAutoToolbarTitle: String?

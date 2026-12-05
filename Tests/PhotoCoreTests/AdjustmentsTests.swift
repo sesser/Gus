@@ -521,18 +521,7 @@ struct AdjustmentRendererTests {
 
 @Suite("Auto adjustments")
 struct AutoAdjustTests {
-    @Test func exposureAimsForMidGrey() {
-        #expect(abs(AutoAdjuster.exposure(for: Array(repeating: 0.045, count: 100)) - 2) < 0.06)
-        #expect(abs(AutoAdjuster.exposure(for: Array(repeating: 0.18, count: 100))) < 0.06)
-        // A few bright pixels hold the exposure back, by a stop at most.
-        let mixed = Array(repeating: 0.045, count: 990) + Array(repeating: 0.9, count: 10)
-        let ev = AutoAdjuster.exposure(for: mixed)
-        #expect(ev < 1.95)
-        #expect(ev >= 0.9)
-        #expect(AutoAdjuster.exposure(for: []) == 0)
-    }
-
-    @Test func autoExposureMeasuresTheRenderedImage() async throws {
+    @Test func autoToneMeasuresTheRenderedImage() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let url = root.appending(path: "dark.jpg")
             let image = try #require(SyntheticImages.makeImage(width: 300, height: 200, seed: 1))
@@ -546,7 +535,7 @@ struct AutoAdjustTests {
             context.draw(image, in: CGRect(x: 0, y: 0, width: 300, height: 200))
             try SyntheticImages.write(try #require(context.makeImage()), to: url, type: .jpeg)
             let adjuster = AutoAdjuster(generator: PreviewGenerator())
-            #expect(try adjuster.exposure(source: url, adjustments: .none) > 1)
+            #expect(try #require(try adjuster.tone(source: url, adjustments: .none)).exposure > 1)
         }
     }
 

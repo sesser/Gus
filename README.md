@@ -77,8 +77,10 @@ I built this with Claude. AI did the work, I did the orchestration.
 - At 100% and above, the photo's real pixels while you drag a slider, so
   fine detail can be judged without letting go
 - Crop, rotate and straighten
-- White balance, exposure (with Auto), tone, clarity, vibrance and
-  saturation, a tone curve, a color mixer and color grading
+- White balance, exposure, tone, clarity, vibrance and
+  saturation, Auto Tone (one press sets Exposure, Highlights, Shadows,
+  Whites and Blacks while holding the highlights, on one photo or a
+  selection), a tone curve, a color mixer and color grading
 - Black and white with film filters: turn the group on and pick Yellow,
   Orange, Red, Green or Blue (or mix the five sliders) to say how colors turn
   into grays, as a colored filter on the lens did. It applies to the whole

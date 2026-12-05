@@ -1,7 +1,7 @@
 /// Which of the grid's selected photos a batch adjustment (Paste, Apply
-/// Preset, Auto Exposure, Reset All Adjustments, Rotate) changes: one undo
+/// Preset, Auto Tone, Reset All Adjustments, Rotate) changes: one undo
 /// step over the versions the grid shows, videos left out, and photos whose
-/// master must be read (Auto Exposure measures it; Rotate reads a raw's
+/// master must be read (Auto Tone measures it; Rotate reads a raw's
 /// camera frame) left out while their volume is offline. Stacks this build
 /// cannot read are left out later, by the catalog.
 public enum BatchEdit {

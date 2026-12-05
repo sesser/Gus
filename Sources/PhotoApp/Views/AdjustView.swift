@@ -193,11 +193,16 @@ private struct DevelopControls: View {
             }
             .showsTurnedOff(.whiteBalance, editor: editor)
             GroupLabel(.light, editor: editor) {
-                AppKitButton(title: String(localized: "Auto"), style: .push,
-                             help: String(localized: "Set the exposure from the photo's brightness"),
+                AppKitButton(symbol: "wand.and.sparkles", style: .borderless, tint: .secondaryLabelColor,
+                             help: String(localized: "Auto Tone"),
+                             accessibilityLabel: String(localized: "Auto Tone"),
+                             accessibilityHint: String(localized: "Sets Exposure, Highlights, Shadows, Whites and Blacks from the photo"),
                              isEnabled: !editor.isMeasuring) {
-                    editor.autoExposure()
+                    editor.autoTone()
                 }
+                .frame(width: InspectorMetrics.resetSlot)
+                // As the reset buttons: SwiftUI's own enabled state would otherwise turn it back on.
+                .disabled(editor.isMeasuring)
             }
             VStack(alignment: .leading, spacing: 2) {
                 adjustSlider(editor, String(localized: "Exposure"), \.exposure.ev, range: Exposure.range, format: .stops)
