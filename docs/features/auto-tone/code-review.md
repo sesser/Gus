@@ -376,3 +376,38 @@ off-main-actor measurement. It adds no parser, subprocess, file writing, network
 Reviewed d8a37b0 only (6c6344c..d8a37b0). `swift build` clean. C11: **Fixed** in d8a37b0. Both nil-path comments
 (`AdjustmentEditor.autoTone`, the grid's batch in `BatchActions`) now name R14 and ruling 17. The commit changes only
 those two comments and `status.md`; no code, test or behavior change. No new findings; no open findings remain.
+
+### Sixth pass (2026-12-04)
+
+Reviewed 9ca84b4 only (afbf358..9ca84b4), the fix for QA's Q1 and Q2. `swift build` clean; `swift test --filter
+"AutoTone|Auto Tone|Auto adjustments"`: 53 tests in 4 suites passed; the CI toolchain build
+(`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path
+.build-xcode26.3`) completed, exit 0. The mutations below ran in a throwaway worktree under the scratchpad, since
+removed; nothing under `Sources/` or `Tests/` was edited here.
+
+- **Q1, rounding.** Every path that writes Exposure now ends in `n / 20`: the model's `rounded(key)` and
+  `roundedDown(headroom)`, the bisection's `roundedDown(largest(...))`, the ±4 clamp (exact), and the check's
+  pull-back (`backedOff`, through `Self.rounded`, -0 folded to 0). `apply(to:)` stores it unchanged. Over all 161
+  steps from -4 to +4, `n / 20` equals `Double(String(format: "%.2f", n / 20))` (0 of 161 differ), so it is the
+  value a person types; `roundedDown` of an exact step gives the step itself (the 1e-9 nudge still covers the one-ulp
+  error in `ev * 20`). It is also what develop's Auto wrote (`AutoAdjust`: `(ev * 20).rounded() / 20`). R9 is
+  untouched: the measurement resets the Light values before measuring, so the stored double never feeds back.
+- **Tests can fail.** With the old `n × 0.05` rounding restored, `exposureStepsAreDecimals` fails with 301 issues
+  and `plainSliderValues` with 6 (value and render hash), as `status.md` says. With `keyFraction` 1.0, `keepsTheKey`
+  fails with 3 issues (lines 168, 169, 172); with 0.5 it passes. Determinism: structural; the scenes are seeded
+  and the measurement is pure arithmetic, with no shared state, timing or pool order.
+- **No render change.** The commit touches `AutoTone.swift`'s two rounding functions (made internal for the test),
+  the tests and `status.md`; no renderer file, golden or pipeline version (`plainSliderValues` still pins 13).
+
+| # | Severity | Where | Finding | Failure | Rule |
+| --- | --- | --- | --- | --- | --- |
+| C12 | Nit | `Sources/PhotoCore/Edits/AutoTone.swift:482`; `status.md` Round 6, Q1 | The comment says Auto writes Exposure "as the slider writes it", and `status.md` says "as the old Auto and the slider write it". Only typing gives `n / 20`. Dragging the slider snaps with `(value / step).rounded() * step` (`AdjustControls.swift:309`), which is `n × 0.05`, and the field's ↑/↓ add 0.05 to the shown decimal. | Exposure dragged to +2.30 is stored as 2.3000000000000003; Auto's +2.30 is 2.3. The displayed values are the same, the render hashes differ. Over -4 … +4, a drag differs from Auto on 60 of the 161 steps and ↑/↓ on 54. Develop's Auto already differed from a drag in the same way, so this commit adds no gap; its claim is just wrong. AC5 holds for typed values, which is what the tests check. | Correctness (accurate comments); AC5 |
+
+C12 asks for the comment and `status.md` to say "the value typed" (or "the decimal the field shows"). The slider's own
+snapping is outside this branch: it is proposed as a follow-up issue (a bug): "Exposure slider drag and arrow keys
+store n × 0.05, not the decimal shown". Body: `SliderRow.sliderValue` snaps with `(value / step).rounded() * step`
+and the field's ↑/↓ add `keyIncrement`, so a dragged +2.30 is 2.3000000000000003. That gives another render hash
+(another preview cache entry) than the same value typed or written by Auto Tone. Round by the steps per unit
+instead, as `AutoTone.rounded` does.
+
+Q1 and Q2 are fixed in 9ca84b4. Open: C12 (Nit, comment only). No Blockers or Should fixes.
