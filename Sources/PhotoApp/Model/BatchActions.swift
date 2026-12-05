@@ -113,6 +113,9 @@ extension LibraryModel {
                 setBatchAutoProgress((index + 1, sources.count))
             }
             guard !Task.isCancelled else { return }
+            // A photo with nothing to measure (almost all black or clipped) is left as it is; with
+            // none to change there is no undo step at all.
+            guard !measured.isEmpty else { return }
             let tones = measured
             changeAdjustments(ofVersions: Array(tones.keys), actionName: actionName) { id, values in
                 var values = values

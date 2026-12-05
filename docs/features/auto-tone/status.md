@@ -5,11 +5,10 @@ Issue: #344 · Complexity: Routine
 Owner: swift-macos-engineer. Branch `feature/auto-tone`. Spec: the PRD (issue #344's body, approved
 2026-12-04) and [`design.md`](design.md).
 
-**State: Done.** Every criterion AC1 to AC9, AC11 and AC12 is built and has a test; AC6 and the undo name
-are also checked in the bundle with the debug script (round 1); AC10 is the owner's manual check. Round 2
-(the PRD's revision of 2026-12-04, rulings 8 to 11) is built, and ruling 12 (the owner's option (b) on R13,
-2026-12-04: Blacks' change is judged at the median included tone) is built. Nothing is blocked. No Design
-questions, no open Requirements issues.
+**State: Done.** Every criterion AC1 to AC9 and AC11 to AC13 is built and has a test; AC6 and the undo
+name are also checked in the bundle with the debug script (round 1); AC13's loupe path was checked in the
+bundle too (below); AC10 is the owner's manual check. Rounds 2 and 3 (rulings 8 to 14, code review C1 to
+C5, design review F1, F2) are built. Nothing is blocked. No Design questions, no open Requirements issues.
 
 ## Build and test
 
@@ -17,11 +16,11 @@ questions, no open Requirements issues.
 | --- | --- | --- |
 | Baseline before any change | `swift build` | Build complete, no failures |
 | Baseline, round 2 | `swift build` | Build complete, clean tree |
-| New suites | `swift test --filter "AutoTone\|Auto Tone\|Auto adjustments"` | 25 tests in 2 suites passed (after ruling 12) |
+| New suites | `swift test --filter "AutoTone\|Auto Tone"` | 33 tests in 2 suites passed (after the review fixes) |
 | Guide, strings, branding | `swift test --filter "HelpBook\|InAppHelp\|Localization\|Branding"` | 60 tests in 4 suites passed |
-| Full tests | `swift test` | 1896 tests in 248 suites passed (112 s), on the final sources (after ruling 12) |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, final sources after ruling 12); no warning or error |
-| Bundle | `Scripts/build-app.sh` | built and signed in round 1 (53 topics); not rebuilt in round 2, which changes no resource, string or guide text |
+| Full tests | `swift test` | 1904 tests in 248 suites passed (115 s), on the final sources (after the review fixes) |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, final sources after the review fixes); no warning or error |
+| Bundle | `Scripts/build-app.sh` | rebuilt and signed after the review fixes (53 topics; the guide gained one sentence, no string) |
 
 `/Applications/Xcode_26.3.app` exists on this Mac (a symlink to `Xcode-26.3.0.app`), so the pinned path
 was used.
@@ -78,11 +77,38 @@ was used.
   owner ruled for the median.) Blacks is searched after
   Highlights and Whites; those are found with Blacks 0, which can only leave the top slightly lower.
 
+### Round 3: code review (C1 to C5), design review (F1, F2), rulings 13 and 14
+
+| # | Fix | Test (fails without the fix) |
+| --- | --- | --- |
+| C1 Blocker | `clips` checks **every** protected pixel, not the brightest 2 %: the pool is sorted by brightest channel, the output grows with it, so the check renders only the pixels from the first that would reach the line with the most local lift in the pool (the lowest luminance), found by binary search, and counts those that do. Exact, and as cheap as before for ordinary pictures (Shadows 0 and Exposure near 0 leave almost nothing to render; the whole auto-tone suite runs in 0.4 s). A protected pixel is kept under `protectLine` 0.97, a percent below the clip line (a pixel already between the two is kept under 0.98): the model reads each pixel's own luminance where the renderer reads a smoothed one, and with the model putting the blue sign at 0.9796 the renderer put it at 0.9801, which counted it clipped. The Exposure cap uses the same line | `blueBesideALampModel`, `redSignBesideALamp` (the reviewer's scenes and a red sign under lamps of 0.85, 0.6, 0.3), `rendererBlueBesideALamp` (the reviewer's image through `AdjustmentRenderer`: 0 pixels newly clipped; with the old top-2 % check the three fail, the renderer one with 729 of 49 152 pixels, 1.5 %, newly clipped). Note for readers of the reviewer's scratch test: its sign index `33 * 256 + 33` is at the bottom of the image in CIImage rows but the readback counts rows from the top, so it read the black frame; the test here uses `(192 - 1 - 33) * 256 + 33` |
+| C2 | The measuring render has Contrast 0 and a flat curve (`neutralized`). `rendered` takes the photo's own Contrast and curves as `AutoTone.Finish` (built from the stored Contrast and the curve as it renders, `adjustments.effective.toneCurve`) and applies them where the renderer does: Exposure, local gain, then `ToneTable` (Whites, Blacks, Contrast) and the composite curve and each channel's curve; with per-channel curves the largest of the three channels is taken (the brightest channel is not known; an upper bound, exact for the composite alone) | `rendererWithContrastAndCurve` (contrast -50, 50, -100, an RGB curve, a blue curve with contrast -30, each through `AdjustmentRenderer`: the measuring render shows the patch as drawn (0.6), nothing newly clipped, the model within 3 % of the renderer; with the old measurement the clipping check fails for contrast -50 and the model check for every case), `contrastIsInTheModel` (the held top differs by Contrast and ends under the line in each table) |
+| C3 | Highlights and Whites are whole numbers: the amount searched and written is the integer (`values(exposure:amount:)`), never `-(n/100)*100`; `0` not `-0.0` | `wholeSteps` (the reviewer's blue-and-lamp scene and 18 crowded scenes with the patch moved from 0.80 to 0.97: at least 5 different amounts, all whole, and the stack's render hash equals the one built from the rounded values; with `-(amount / 100) * 100` it fails on both) |
+| C4 | AC9 can fail and goes through `AutoAdjuster.tone`: `rawsByEitherDecoder` requires a measurement (not "nothing") for both DNGs and, where the system does not read the file (it does not, here), compares with LibRaw's own decode within 0.5 EV; `rawOnlyLibRawDecodes` uses the small X-Trans DNG (`GPUDemosaicDecodeTests`, gated by `systemReadsSmallXTrans` like the tests there), asserts the system does not read it, that `AutoAdjuster.tone` is not nil and not `.neutral`, matches LibRaw's decode within 0.5 EV (Exposure) and 25 points (Shadows), and differs on another white balance. The `(-4...4)` check in `LibRawDecoderTests.autoWhiteBalanceFollowsTheDecoder` is now `!= nil` | with `tone` returning `AutoTone(exposure: 99)` both AC9 tests fail (99.15 and 99.65 EV apart) |
+| C5 + ruling 13 (R14, AC13) | `AutoTone.measure` returns nil, and `AutoAdjuster.tone` returns nil, when there is too little to measure. The Adjust tab's `measure` helper returns no change closure then (no `change`, so no undo step, the stack untouched), and the grid's batch skips the photo and returns before `changeAdjustments` when no photo was measured, so the one undo step covers only the photos that changed. The doc comment now says this | `nothingToMeasure` (empty, zeros, 1.5, dust, NaN, 99.9 % near-black, 99.9 % clipped, clipped in one channel only: nil; a picture with 1 % to measure: not nil), `nothingToMeasureInFiles` (a black file and a blown file, each with a 0.1 % patch: nil; a normal file: not nil; a hand-set stack is equal before and after; in a three-photo selection only the normal one is measured). Bundle: see AC13 below |
+| F1 | Comments say Auto Tone (`AdjustmentEditor.swift:88`, `AdjustControls.swift:696`) | none (comments) |
+| F2 | The history labels in `LibraryRemovalTests` and `StoredLookTests` say "Auto Tone" | none |
+
+**AC13 in the bundle** (rebuilt bundle, copy with its own bundle identifier, scratch library of three JPEGs, one all black;
+loupe path only: the debug script has no key window for the grid's menu, `menupress`, and no `open` was used): on the
+normal photo `adjust auto tone` records `undo 'Auto Tone'` and one `undo` restores; on the black photo with Exposure -2 and
+Highlights 30 set by hand, `adjust auto tone` leaves the same render hash (`05c9841b5bcd`) and both values, and the undo menu
+still offers `'Debug highlights'`, not Auto Tone (the script's own undo group for the command stays open and empty, which
+shows as an empty name for one `print`; one `undo` pops it and changes nothing). The grid with one such photo plus one normal
+photo is a manual check (below): the code skips the photo by construction, `nothingToMeasureInFiles` covers the selection logic.
+
+**Ruling 14** (R1 and R2 are guaranteed only for photos without Dehaze, Clarity, a look-up table, Color Mixer or Color Grading,
+best-effort otherwise): no code change; every test here and the renderer tests use stacks without those, and the model does not
+claim more. Contrast and the point curves are modelled exactly (C2). Recorded here for the product manager (SCOPE).
+
 ## The measurement (summary; the doc comment on `AutoTone` is the full account)
 
 Pixels whose brightest channel is at or above 0.98 are clipped and ignored (R2); pixels whose luminance
-is under 0.18/32 (five stops below grey) are near-black and ignored for the key (R3); fewer than 0.5 % of the picture left means no measurement. Over the rest:
+is under 0.18/32 (five stops below grey) are near-black and ignored for the key (R3); nothing to measure (fewer than 0.5 %
+of the picture left) gives no values and no change (R14); fewer than 0.5 % of the picture left means no measurement. Over the rest:
 
+- Highlight protection checks every pixel: it keeps each under 0.97 (a percent under the clip line), through the
+  renderer's table including the photo's own Contrast and curves.
 - **Exposure**: the median brought half way to mid grey in stops (so the scene's key is kept, R4; an
   average scene stays put, R11), held where the 99.5th percentile would pass 0.98 unless Highlights and
   Whites at their full strength can keep it (R1: no one-stop allowance), then floored to 0.05 EV, ±4.
@@ -109,6 +135,7 @@ is under 0.18/32 (five stops below grey) are near-black and ignored for the key 
 | AC9 R12 | Done | `rawsByEitherDecoder` (the existing synthetic DNG fixtures: `AutoAdjuster.tone` through whichever decoder this Mac gives each, and LibRaw's decode of the same file measured directly; where the system does not read the file the two agree within 0.5 EV). On this Mac the system reads these DNGs, so the LibRaw path is the direct measurement |
 | AC11 R13 | Done | `snowGetsNoBlacks` (the model's -77 is what the rule would set; its change at the median included tone is 0.015 EV, under 0.05; Auto's Blacks is 0), `blacksNeedAChange` (a scene whose value would be -4 changes its median tone by under 0.05 EV and gets 0; the flat scene's -51 changes its median by 0.064 EV and is set), `blacksNeverRaised` (seven scenes, never above 0), `blacksOnlyForAFlatPicture` (flat below 0; average, dark, high-key 0) |
 | AC12 R1, R2 | Done | `blueIsProtected` (90 % 0.001, 9 % 0.045, 1 % blue 0.7: headroom 0.485 EV and the patch's luminance headroom over 4 EV asserted; after Auto the blue channel ends at 0.9775, no pixel at or above 0.98; the luminance-only measurement of the same scene gives +1.0 and blue ends at 1.40 with 1 % clipped); `blueStaysUnderWhite` (blue 0.3, 0.5, 0.7, 0.9); `clippedBlueIsIgnored` (B = 1.0: the whole result equals the rest of the picture's, Exposure +1.0); `rendererKeepsBlue` (a real image through `AdjustmentRenderer` with Auto's values: blue patch at or under 0.98, within 3 % of the model, no new clipping). **Fails on the luminance-only code**: with `measure(pixels:)` temporarily reading only the luminances, `blueIsProtected`, `blueStaysUnderWhite` and `rendererKeepsBlue` fail (blue ends at 1.40, 1.0, 1.8 in the model and 1.401 in the renderer); reverted |
+| AC13 R14 | Done | `nothingToMeasure`, `nothingToMeasureInFiles`; loupe path in the bundle (Round 3). The grid selection of one such photo plus one normal photo: manual check (below) |
 | AC10 R1 to R5 | Open: manual | The owner's engine-bay CR2 (below) |
 
 Also: `rendererAgreesWithTheModel` renders a real image (a deep shadow with a mid-bright and a bright
@@ -130,7 +157,7 @@ purpose, as the old Auto disregarded it, and the reduction averages away single 
 what it was (one 256 px draft render, sorting 44 000 numbers, a few dozen evaluations of the curves).
 The measure also agrees with the renderer where it matters (`rendererAgreesWithTheModel`).
 
-Two limits, one now closed:
+Two limits, one now closed (round 2):
 
 1. **Luminance, not the brightest channel**: closed in round 2 (ruling 10, AC12): the headroom and the
    clipping test read the brightest of R, G, B.
@@ -184,6 +211,9 @@ there for the product manager to bring in line at Ship.
 
 ## For a person (AC10 and the designer's checks)
 
+- AC13 in the grid: select an almost black (or blown) photo and a normal one, run Auto Tone: only the normal one
+  changes; Edit shows "Undo Auto Tone" once and one undo restores it. With only the black photo selected nothing
+  changes and Edit offers no new Undo.
 - AC10: press Auto Tone on the engine-bay CR2 and check that the figure and the yellow box keep their
   detail, the engine bay still looks like a dark scene, and the photo is better than before. If the
   figure looks flat, the first thing to change is `AutoTone.keyFraction` or the shared Highlights and

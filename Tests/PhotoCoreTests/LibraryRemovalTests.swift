@@ -421,7 +421,7 @@ struct LibraryRemovalTests {
         let fixture = try await CatalogFixture.make()
         let ids = try await fixture.addMasters((1...3).map { CatalogFixture.master($0) })
         try await fixture.catalog.removePhotos(versionIDs: [ids[1]])
-        let change = try await fixture.catalog.changeEditStacks(ofVersions: ids, historyLabel: "Auto Exposure") { values in
+        let change = try await fixture.catalog.changeEditStacks(ofVersions: ids, historyLabel: "Auto Tone") { values in
             var values = values
             values.exposure.ev = 0.5
             return values
@@ -430,7 +430,7 @@ struct LibraryRemovalTests {
         #expect(try await Self.count(fixture.catalog, "version") == 2)
         #expect(try await Self.count(fixture.catalog, "editHistory") == 2)
         // Its undo writes back what it read: the same two photos.
-        try await fixture.catalog.setEditStacks(change.before, historyLabel: "Undo Auto Exposure")
+        try await fixture.catalog.setEditStacks(change.before, historyLabel: "Undo Auto Tone")
         #expect(try await fixture.catalog.version(id: ids[0])?.editStackHash == EditStack.identity.renderHash)
     }
 

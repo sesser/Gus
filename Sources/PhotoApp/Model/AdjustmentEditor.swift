@@ -85,7 +85,7 @@ final class AdjustmentEditor {
     private(set) var hdrHistogram: HDRHistogram?
     /// The values `hdrHistogram` was counted for.
     @ObservationIgnored private var hdrHistogramValues: Adjustments?
-    /// Auto exposure or white balance is measuring.
+    /// Auto Tone or white balance is measuring.
     private(set) var isMeasuring = false
     /// The loupe should show `frame` rather than its cached renditions.
     private(set) var showsLive = false
@@ -2197,7 +2197,8 @@ final class AdjustmentEditor {
 
     func autoTone() {
         measure(String(localized: "Auto Tone", comment: "Undo action name")) { adjuster, url, values in
-            let tone = try adjuster.tone(source: url, adjustments: values)
+            // Nothing to measure (almost all black or clipped): no change, no undo step.
+            guard let tone = try adjuster.tone(source: url, adjustments: values) else { return nil }
             return { tone.apply(to: &$0) }
         }
     }
@@ -2210,7 +2211,7 @@ final class AdjustmentEditor {
     }
 
     private func measure(_ actionName: String,
-                         _ work: @escaping @Sendable (AutoAdjuster, URL, Adjustments) throws -> @Sendable (inout Adjustments) -> Void) {
+                         _ work: @escaping @Sendable (AutoAdjuster, URL, Adjustments) throws -> (@Sendable (inout Adjustments) -> Void)?) {
         guard state == .ready, !isMeasuring, let library, let url = sourceURL, let versionID = item?.versionID else { return }
         isMeasuring = true
         let adjuster = AutoAdjuster(generator: library.previews.interactiveGenerator)

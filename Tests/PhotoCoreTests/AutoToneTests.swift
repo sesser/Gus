@@ -4,6 +4,17 @@ import PhotoFixtures
 import Testing
 @testable import PhotoCore
 
+extension AutoTone {
+    /// The measurement for tests whose scene has something to measure: the values, or `.neutral`.
+    static func measure(luminances: [Double]) -> AutoTone {
+        measure(pixels: luminances.map { Sample(neutral: $0) }) ?? .neutral
+    }
+
+    static func measureOrNeutral(pixels: [Sample], finish: Finish = .none) -> AutoTone {
+        measure(pixels: pixels, finish: finish) ?? .neutral
+    }
+}
+
 /// Auto Tone (issue #344, docs/features/auto-tone): Exposure plus Highlights,
 /// Shadows, Whites and Blacks from the photo, as plain slider values. The
 /// measurement is pure (`AutoTone.measure(luminances:)`), so most criteria
@@ -227,14 +238,24 @@ struct AutoToneTests {
         }
     }
 
-    @Test("A picture with nothing between near-black and clipped, or nothing at all, gets no values")
+    @Test("AC13: with too little to measure there are no values at all (not zeros)")
     func nothingToMeasure() {
-        #expect(AutoTone.measure(luminances: []) == .neutral)
-        #expect(AutoTone.measure(luminances: Array(repeating: 0, count: 100)) == .neutral)
-        #expect(AutoTone.measure(luminances: Array(repeating: 1.5, count: 100)) == .neutral)
+        func measure(_ values: [Double]) -> AutoTone? { AutoTone.measure(pixels: values.map { AutoTone.Sample(neutral: $0) }) }
+        #expect(measure([]) == nil)
+        #expect(measure(Array(repeating: 0, count: 100)) == nil)
+        #expect(measure(Array(repeating: 1.5, count: 100)) == nil)
         // Almost all black, a few dust pixels: below the share the highlight check already disregards.
-        #expect(AutoTone.measure(luminances: Array(repeating: 0.0001, count: 10_000) + [0.5, 0.4, 0.3]) == .neutral)
-        #expect(AutoTone.measure(luminances: [.nan, .infinity, -1]) == .neutral)
+        #expect(measure(Array(repeating: 0.0001, count: 10_000) + [0.5, 0.4, 0.3]) == nil)
+        #expect(measure([.nan, .infinity, -1]) == nil)
+        // 99.9 % near-black, 99.9 % clipped (a channel at or above the line): nothing to measure.
+        #expect(measure(Array(repeating: 0.001, count: 9990) + Array(repeating: 0.4, count: 10)) == nil)
+        #expect(measure(Array(repeating: 1.0, count: 9990) + Array(repeating: 0.4, count: 10)) == nil)
+        // A saturated pixel clipped in one channel only is clipped too.
+        let blown = Array(repeating: AutoTone.Sample(luminance: 0.06, peak: 1.0), count: 9990)
+            + Array(repeating: AutoTone.Sample(neutral: 0.4), count: 10)
+        #expect(AutoTone.measure(pixels: blown) == nil)
+        // And a picture with something to measure is not nil.
+        #expect(measure(Array(repeating: 0.001, count: 9900) + Array(repeating: 0.4, count: 100)) != nil)
     }
 
     @Test("A flat picture has its blacks brought down, a dark one is not crushed")
@@ -350,7 +371,7 @@ struct AutoToneTests {
         #expect(abs(log2(0.98 / patch.peak) - 0.485) < 0.001)
         #expect(log2(0.98 / patch.luminance) > 4)
 
-        let tone = AutoTone.measure(pixels: pixels)
+        let tone = AutoTone.measureOrNeutral(pixels: pixels)
         #expect(AutoTone.rendered(patch, tone) <= AutoTone.clipLine, "\(tone)")
         #expect(Self.share(atOrAbove: AutoTone.clipLine, pixels, after: tone)
                 <= Self.share(atOrAbove: AutoTone.clipLine, pixels, after: .neutral) + Self.tolerance)
@@ -370,7 +391,7 @@ struct AutoToneTests {
     func blueStaysUnderWhite() {
         for blue in [0.3, 0.5, 0.7, 0.9] {
             let pixels = Self.bluePatch(blue)
-            let tone = AutoTone.measure(pixels: pixels)
+            let tone = AutoTone.measureOrNeutral(pixels: pixels)
             #expect(AutoTone.rendered(pixels.last!, tone) <= AutoTone.clipLine, "blue \(blue): \(tone)")
         }
     }
@@ -379,12 +400,86 @@ struct AutoToneTests {
     func clippedBlueIsIgnored() {
         let clipped = Self.bluePatch(1.0)
         let rest = Array(clipped.dropLast(clipped.count / 100))
-        let withPatch = AutoTone.measure(pixels: clipped)
-        let without = AutoTone.measure(pixels: rest)
+        let withPatch = AutoTone.measureOrNeutral(pixels: clipped)
+        let without = AutoTone.measureOrNeutral(pixels: rest)
         #expect(withPatch.exposure >= without.exposure)
         #expect(withPatch == without)
         // The rest of the picture does get its lift (the key is +1 EV).
         #expect(without.exposure > 0.9)
+    }
+
+    // MARK: Code review C1 and C3
+
+    /// 90 % at 0.001, 8 % neutral at 0.02, 1.5 % blue (0, 0, 0.7), 0.5 % neutral at 0.75: the blue is darker
+    /// by channel than the neutral patch and gets almost none of the recovery that holds the patch.
+    static var blueBesideALamp: [AutoTone.Sample] {
+        Array(repeating: AutoTone.Sample(neutral: 0.001), count: 9000)
+            + Array(repeating: AutoTone.Sample(neutral: 0.02), count: 800)
+            + Array(repeating: AutoTone.Sample(luminance: 0.0593 * 0.7, peak: 0.7), count: 150)
+            + Array(repeating: AutoTone.Sample(neutral: 0.75), count: 50)
+    }
+
+    @Test("C1: a saturated patch darker by channel than a neutral highlight is protected too")
+    func blueBesideALampModel() {
+        let pixels = Self.blueBesideALamp
+        let tone = AutoTone.measureOrNeutral(pixels: pixels)
+        #expect(Self.share(atOrAbove: AutoTone.clipLine, pixels, after: tone) <= Self.tolerance, "\(tone)")
+        #expect(AutoTone.rendered(pixels[9800], tone) <= AutoTone.clipLine, "\(tone)")
+        #expect(AutoTone.rendered(pixels.last!, tone) <= AutoTone.clipLine, "\(tone)")
+    }
+
+    @Test("C1: a red sign under a brighter neutral patch, and the colored patch alone, stay under white")
+    func redSignBesideALamp() {
+        for lamp in [0.85, 0.6, 0.3] {
+            let pixels = Array(repeating: AutoTone.Sample(neutral: 0.001), count: 9000)
+                + Array(repeating: AutoTone.Sample(neutral: 0.02), count: 790)
+                + Array(repeating: AutoTone.Sample(luminance: 0.2627 * 0.8, peak: 0.8), count: 150)
+                + Array(repeating: AutoTone.Sample(neutral: lamp), count: 60)
+            let tone = AutoTone.measureOrNeutral(pixels: pixels)
+            #expect(Self.share(atOrAbove: AutoTone.clipLine, pixels, after: tone) <= Self.tolerance, "lamp \(lamp): \(tone)")
+        }
+    }
+
+    @Test("C2: the photo's Contrast changes how the top is held, as the table it ends in does")
+    func contrastIsInTheModel() {
+        let scene = Self.crowded.map { AutoTone.Sample(neutral: $0) }
+        let flat = AutoTone.measureOrNeutral(pixels: scene)
+        let soft = AutoTone.measureOrNeutral(pixels: scene, finish: .init(contrast: -60, curve: ToneCurve()))
+        let hard = AutoTone.measureOrNeutral(pixels: scene, finish: .init(contrast: 60, curve: ToneCurve()))
+        #expect(flat != soft && flat != hard)
+        // Held through each table: the top ends under the line in each.
+        for (tone, finish) in [(soft, AutoTone.Finish(contrast: -60, curve: ToneCurve())),
+                               (hard, AutoTone.Finish(contrast: 60, curve: ToneCurve()))] {
+            let after = scene.map { AutoTone.rendered($0, tone, finish) }
+            #expect(Self.share(atOrAbove: AutoTone.clipLine, after) <= Self.tolerance, "\(tone)")
+        }
+    }
+
+    @Test("C3: Highlights and Whites are whole steps, so the stack is the one the sliders would make")
+    func wholeSteps() {
+        var scenes: [[AutoTone.Sample]] = [Self.blueBesideALamp]
+        // The crowded scene with its patch moved: some amounts are not exact in floating point (28, 29, 55, ...).
+        for patch in stride(from: 0.80, through: 0.97, by: 0.01) {
+            scenes.append((0..<20_000).map { i in AutoTone.Sample(neutral: 0.05 * exp2(Double(i % 200) / 100 - 1)) }
+                + Array(repeating: AutoTone.Sample(neutral: patch), count: 2000))
+        }
+        var amounts: Set<Double> = []
+        for scene in scenes {
+            let tone = AutoTone.measureOrNeutral(pixels: scene)
+            amounts.insert(tone.highlights)
+            #expect(tone.highlights == tone.highlights.rounded() && tone.whites == tone.whites.rounded(), "\(tone)")
+            var auto = Adjustments()
+            tone.apply(to: &auto)
+            var byHand = Adjustments()
+            byHand.exposure.ev = tone.exposure
+            byHand.tone.highlights = tone.highlights.rounded()
+            byHand.tone.shadows = tone.shadows
+            byHand.tone.whites = tone.whites.rounded()
+            byHand.tone.blacks = tone.blacks
+            #expect(auto.editStack.renderHash == byHand.editStack.renderHash, "\(tone)")
+        }
+        // The scenes do cover several different recovery amounts.
+        #expect(amounts.count >= 5, "\(amounts.sorted())")
     }
 
     // MARK: The model against the renderer
@@ -431,7 +526,7 @@ struct AutoToneTests {
         let center = 100 * 256 + 120
         #expect(abs(before[center].peak - 0.7) < 0.01)
         #expect(before[center].luminance < 0.05)
-        let tone = AutoTone.measure(pixels: before)
+        let tone = AutoTone.measureOrNeutral(pixels: before)
         var adjustments = Adjustments()
         tone.apply(to: &adjustments)
         let rendered = AdjustmentRenderer().render(adjustments, to: image, context: RenderContext(scale: 1, isRaw: false))
@@ -440,6 +535,73 @@ struct AutoToneTests {
         #expect(abs(after[center].peak / AutoTone.rendered(before[center], tone) - 1) < 0.03)
         let clipped = after.filter { $0.peak >= AutoTone.clipLine }.count
         #expect(Double(clipped) / Double(after.count) <= Self.tolerance)
+    }
+
+    // MARK: Code review C1 and C2, through the renderer
+
+    static func block(_ red: Double, _ green: Double, _ blue: Double, _ rect: CGRect) -> CIImage {
+        CIImage(color: CIColor(red: red, green: green, blue: blue, colorSpace: RenderEngine.workingColorSpace)!)
+            .cropped(to: rect)
+    }
+
+    /// Auto Tone's values for `image` with `adjustments` as the Adjust tab would measure it, the image
+    /// rendered with them, and the two readbacks (the measuring render's, the result's).
+    static func autoThroughTheRenderer(_ image: CIImage, _ adjustments: Adjustments) throws
+        -> (tone: AutoTone, before: [AutoTone.Sample], after: [AutoTone.Sample]) {
+        let engine = RenderEngine()
+        let context = RenderContext(scale: 1, isRaw: false)
+        let measured = AdjustmentRenderer().render(AutoTone.neutralized(adjustments), to: image, context: context)
+        let before = try #require(PixelSample(measured, engine: engine)).samples()
+        let tone = try #require(AutoTone.measure(pixels: before, finish: AutoTone.Finish(adjustments)))
+        var result = adjustments
+        tone.apply(to: &result)
+        let rendered = AdjustmentRenderer().render(result, to: image, context: context)
+        return (tone, before, try #require(PixelSample(rendered, engine: engine)).samples())
+    }
+
+    @Test("C1: through the renderer, a blue sign beside a bright neutral lamp is not newly clipped")
+    func rendererBlueBesideALamp() throws {
+        let frame = CGRect(x: 0, y: 0, width: 256, height: 192)
+        // 49 152 pixels: a near-black frame, a mid area (~8 %), a blue sign (~1.5 %), a neutral lamp (~0.5 %).
+        let image = Self.block(0.75, 0.75, 0.75, CGRect(x: 200, y: 20, width: 16, height: 16))
+            .composited(over: Self.block(0, 0, 0.7, CGRect(x: 20, y: 20, width: 27, height: 27)))
+            .composited(over: Self.block(0.02, 0.02, 0.02, CGRect(x: 60, y: 60, width: 80, height: 50)))
+            .composited(over: Self.block(0.001, 0.001, 0.001, frame))
+        let (tone, before, after) = try Self.autoThroughTheRenderer(image, Adjustments())
+        let clippedBefore = before.filter { $0.peak >= AutoTone.clipLine }.count
+        let clippedAfter = after.filter { $0.peak >= AutoTone.clipLine }.count
+        #expect(Double(clippedAfter - clippedBefore) / Double(after.count) <= Self.tolerance, "\(tone): \(clippedAfter)")
+        // CIImage rows count up from the bottom, the readback down from the top: the sign is at (33, 33) from below.
+        let sign = (192 - 1 - 33) * 256 + 33
+        #expect(after[sign].peak <= AutoTone.clipLine, "\(tone): \(after[sign])")
+    }
+
+    @Test("C2: through the renderer, Contrast and a tone curve do not let Exposure clip a tone the model kept")
+    func rendererWithContrastAndCurve() throws {
+        let frame = CGRect(x: 0, y: 0, width: 256, height: 192)
+        let image = Self.block(0.6, 0.6, 0.6, CGRect(x: 100, y: 80, width: 30, height: 30))
+            .composited(over: Self.block(0.03, 0.03, 0.03, frame))
+        let patch = 95 * 256 + 115
+        var curve = ToneCurve()
+        curve.rgb = [CurvePoint(x: 0, y: 0), CurvePoint(x: 0.5, y: 0.62), CurvePoint(x: 1, y: 1)]
+        var steep = ToneCurve()
+        steep.blue = [CurvePoint(x: 0, y: 0), CurvePoint(x: 0.5, y: 0.7), CurvePoint(x: 1, y: 1)]
+        for (name, contrast, toneCurve) in [("contrast -50", -50.0, ToneCurve()), ("contrast 50", 50.0, ToneCurve()),
+                                            ("contrast -100", -100.0, ToneCurve()), ("curve", 0.0, curve),
+                                            ("blue curve and contrast", -30.0, steep)] as [(String, Double, ToneCurve)] {
+            var adjustments = Adjustments()
+            adjustments.tone.contrast = contrast
+            adjustments.toneCurve = toneCurve
+            let (tone, before, after) = try Self.autoThroughTheRenderer(image, adjustments)
+            // The measuring render has neither Contrast nor the curve: the patch is as drawn.
+            #expect(abs(before[patch].peak - 0.6) < 0.01, "\(name)")
+            let clippedBefore = before.filter { $0.peak >= AutoTone.clipLine }.count
+            let clippedAfter = after.filter { $0.peak >= AutoTone.clipLine }.count
+            #expect(Double(clippedAfter - clippedBefore) / Double(after.count) <= Self.tolerance, "\(name): \(tone): \(clippedAfter)")
+            // The model, with the photo's own table, ends where the renderer does.
+            let model = AutoTone.rendered(before[patch], tone, AutoTone.Finish(contrast: contrast, curve: toneCurve))
+            #expect(abs(after[patch].peak / model - 1) < 0.03, "\(name): model \(model), renderer \(after[patch].peak)")
+        }
     }
 }
 
@@ -467,7 +629,7 @@ struct AutoToneFileTests {
             adjustments.exposure.ev = -1.5
             adjustments.tone.highlights = 40
             adjustments.tone.blacks = -60
-            let first = try adjuster.tone(source: url, adjustments: adjustments)
+            let first = try #require(try adjuster.tone(source: url, adjustments: adjustments))
             first.apply(to: &adjustments)
             #expect(try adjuster.tone(source: url, adjustments: adjustments) == first)
             // Whatever the Light values were before.
@@ -476,14 +638,11 @@ struct AutoToneFileTests {
             var off = adjustments
             off.setEnabled(.light, false)
             #expect(try adjuster.tone(source: url, adjustments: off) == first)
-            // Contrast, which Auto leaves, is part of what is measured.
-            var flat = adjustments
-            flat.tone.contrast = 0
-            let withoutContrast = try adjuster.tone(source: url, adjustments: flat)
+            // Contrast and the tone curves are not in the measuring render (the model applies them to
+            // the top it holds: see `rendererWithContrastAndCurve`), so the values are the same here.
             var contrasty = adjustments
             contrasty.tone.contrast = 100
-            let withContrast = try adjuster.tone(source: url, adjustments: contrasty)
-            #expect(withoutContrast != withContrast)
+            #expect(try adjuster.tone(source: url, adjustments: contrasty) == first)
         }
     }
 
@@ -523,28 +682,93 @@ struct AutoToneFileTests {
         }
     }
 
-    /// AC9: the measurement reads a raw by either decoder. The system
-    /// decoder's image is what `AutoAdjuster.tone` measures where it reads the
-    /// file; LibRaw's is measured directly from the same file.
-    @Test("AC9: a camera raw is measured through the system decoder and through LibRaw")
+    /// AC9: the measurement reads a raw by either decoder. `AutoAdjuster.tone` measures what
+    /// `PreviewGenerator.image` gives, from the system decoder where it reads the file and from LibRaw
+    /// otherwise; the same file's LibRaw decode is measured directly for comparison.
+    static func libRawMeasurement(of url: URL) throws -> AutoTone? {
+        let decoded = try LibRawDecoder.decode(url, halfSize: true)
+        let pixels = try #require(PixelSample(decoded.image(whiteBalance: nil), engine: ReferenceTests.engine))
+        return AutoTone.measure(pixels: pixels.samples())
+    }
+
+    @Test("AC9: a camera raw is measured, by whichever decoder this Mac gives it")
     func rawsByEitherDecoder() async throws {
         try await RepositoryFiles.withTemporaryDirectory { folder in
             let adjuster = AutoAdjuster(generator: Self.generator)
             for url in [try LibRawDecoderTests.dng(in: folder, "small"),
                         try LibRawDecoderTests.dng(in: folder, "large", width: 1536, height: 1152)] {
-                // Whichever decoder this Mac gives the file.
-                let tone = try adjuster.tone(source: url, adjustments: .none)
-                #expect(abs(tone.exposure) <= 4, "\(url.lastPathComponent)")
-                // LibRaw's decode of the same file, measured the same way.
-                let decoded = try LibRawDecoder.decode(url, halfSize: true)
-                let pixels = try #require(PixelSample(decoded.image(whiteBalance: nil), engine: ReferenceTests.engine))
-                let viaLibRaw = AutoTone.measure(luminances: pixels.luminances())
-                #expect(abs(viaLibRaw.exposure) <= 4, "\(url.lastPathComponent)")
+                // A measurement, not "nothing to measure", from a scene that has tones to measure.
+                let tone = try #require(try adjuster.tone(source: url, adjustments: .none), "\(url.lastPathComponent)")
                 if !SystemRAWDecoder.reads(url) {
-                    // The file is LibRaw's here: the one path gives the other's values.
+                    let viaLibRaw = try #require(try Self.libRawMeasurement(of: url))
                     #expect(abs(tone.exposure - viaLibRaw.exposure) <= 0.5, "\(url.lastPathComponent)")
                 }
             }
         }
     }
+
+    @Test("AC9: a raw only LibRaw decodes is measured through AutoAdjuster.tone, as LibRaw's own decode is",
+          .enabled(if: !GPUDemosaicDecodeTests.systemReadsSmallXTrans,
+                   "The system decoder reads the small X-Trans DNG on this macOS: no raw only LibRaw decodes"))
+    func rawOnlyLibRawDecodes() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { folder in
+            let url = try GPUDemosaicDecodeTests.dng(in: folder, "xtrans", pattern: .xTransSample, width: 252, height: 192)
+            #expect(!SystemRAWDecoder.reads(url))
+            let adjuster = AutoAdjuster(generator: Self.generator)
+            let tone = try #require(try adjuster.tone(source: url, adjustments: .none))
+            let direct = try #require(try Self.libRawMeasurement(of: url))
+            // The scene decides these: the picture is measured, and the one path gives the other's values.
+            #expect(tone != .neutral)
+            #expect(abs(tone.exposure - direct.exposure) <= 0.5, "\(tone) against \(direct)")
+            #expect(abs(tone.shadows - direct.shadows) <= 25, "\(tone) against \(direct)")
+            // Measured on another stack the same file gives another answer: the measurement reads the decode.
+            var brighter = Adjustments()
+            brighter.whiteBalance = .raw(.tungsten)
+            let other = try #require(try adjuster.tone(source: url, adjustments: brighter))
+            #expect(other != tone)
+        }
+    }
+
+    @Test("AC13: a nearly black or nearly blown photo has nothing to measure; a normal one next to it does")
+    func nothingToMeasureInFiles() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { folder in
+            func write(_ name: String, background: CGFloat, patch: CGFloat) throws -> URL {
+                let url = folder.appending(path: name)
+                let context = try #require(CGContext(data: nil, width: 640, height: 480, bitsPerComponent: 8, bytesPerRow: 0,
+                                                     space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.setFillColor(CGColor(gray: background, alpha: 1))
+                context.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
+                // A patch of 0.1 % of the picture.
+                context.setFillColor(CGColor(gray: patch, alpha: 1))
+                context.fill(CGRect(x: 300, y: 200, width: 20, height: 15))
+                try SyntheticImages.write(try #require(context.makeImage()), to: url, type: .png)
+                return url
+            }
+            let black = try write("black.png", background: 0, patch: 0.5)
+            let blown = try write("blown.png", background: 1, patch: 0.5)
+            let normal = try Self.jpeg(in: folder)
+            let adjuster = AutoAdjuster(generator: Self.generator)
+            #expect(try adjuster.tone(source: black, adjustments: .none) == nil)
+            #expect(try adjuster.tone(source: blown, adjustments: .none) == nil)
+            #expect(try adjuster.tone(source: normal, adjustments: .none) != nil)
+
+            // What the Adjust tab and the grid do with the answer: a photo with none keeps its stack
+            // exactly, and in a selection only the measured photos are written (one undo step for them).
+            var handSet = Adjustments()
+            handSet.exposure.ev = -2
+            handSet.tone.highlights = 30
+            let before = handSet.editStack
+            var after = handSet
+            if let tone = try adjuster.tone(source: blown, adjustments: handSet) { tone.apply(to: &after) }
+            #expect(after == handSet)
+            #expect(after.editStack.renderHash == before.renderHash)
+            var measured: [Int64: AutoTone] = [:]
+            for (id, url) in [(1, black), (2, normal), (3, blown)] as [(Int64, URL)] {
+                if let tone = try adjuster.tone(source: url, adjustments: .none) { measured[id] = tone }
+            }
+            #expect(Set(measured.keys) == [2])
+        }
+    }
+
 }

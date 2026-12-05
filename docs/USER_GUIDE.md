@@ -595,7 +595,9 @@ are left alone. It replaces those five values, including ones you set by hand,
 and turns the Light heading back on if it was off. **Undo** (⌘Z) brings the
 old values back as one step. In the grid it works on every selected photo,
 each measured on its own, with progress and **Stop** in Activity, as one undo
-step. Pressing it again gives the same values.
+step. Pressing it again gives the same values. A photo that is almost all
+black or almost all blown out has nothing to measure: Auto Tone leaves it as it
+is and adds no undo step (in a selection, the other photos are still changed).
 
 ### Spots
 

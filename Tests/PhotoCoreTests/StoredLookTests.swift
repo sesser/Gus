@@ -79,7 +79,7 @@ struct StoredLookTests {
         let (fixture, id) = try await Self.oneVersion()
         let catalog = fixture.catalog
         try await catalog.setEditStack(Self.stored(), forVersion: id, historyLabel: "Old")
-        _ = try await catalog.changeEditStacks(ofVersions: [id], historyLabel: "Auto Exposure") { values in
+        _ = try await catalog.changeEditStacks(ofVersions: [id], historyLabel: "Auto Tone") { values in
             var changed = values
             changed.exposure.ev = 1.25
             return changed

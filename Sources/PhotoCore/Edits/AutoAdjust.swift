@@ -170,12 +170,13 @@ public struct AutoAdjuster: Sendable {
     /// (`AutoTone.measure`), measured on a 256 px render with the values it
     /// sets at their defaults and every other adjustment as it is. Both the
     /// Adjust tab's button and the grid's batch command call this, so the two
-    /// give the same values for the same photo.
-    public func tone(source: URL, adjustments: Adjustments) throws -> AutoTone {
+    /// give the same values for the same photo. Nil when there is too little
+    /// to measure (R14): the caller then changes nothing.
+    public func tone(source: URL, adjustments: Adjustments) throws -> AutoTone? {
         let image = try generator.image(source: source, stack: AutoTone.neutralized(adjustments).editStack,
                                         longEdge: Self.measureSize, draft: true)
-        guard let pixels = PixelSample(image, engine: generator.engine) else { return .neutral }
-        return AutoTone.measure(pixels: pixels.samples())
+        guard let pixels = PixelSample(image, engine: generator.engine) else { return nil }
+        return AutoTone.measure(pixels: pixels.samples(), finish: AutoTone.Finish(adjustments))
     }
 
     // MARK: White balance

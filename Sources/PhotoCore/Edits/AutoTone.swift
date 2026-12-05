@@ -21,21 +21,30 @@ import Foundation
 ///   luminance for the key, by brightest channel for the highlights protected.
 ///   With fewer than half a percent of the picture left for the key (the share
 ///   the old Auto's highlight check already disregarded) there is no
-///   measurement and nothing is set.
+///   measurement: `measure` returns nil and the callers change nothing, leave
+///   the photo's values as they are and record no undo step (R14).
 /// - **Exposure.** The median luminance of the included pixels says how bright
 ///   the scene is. It is brought `keyFraction` of the way to mid grey, in
 ///   stops, not all of it (R4): a map x -> x^(1/2) in log space keeps the order
 ///   of every scene, so a dark scene stays darker than an average one after
 ///   Auto, and an average scene (already at mid grey) is left where it is
 ///   (R11). The result is capped so the 99.5th percentile of the brightest
-///   channel does not pass `clipLine` (R1); unlike the old Auto there is no
+///   channel does not pass `protectLine` (R1); unlike the old Auto there is no
 ///   one-stop allowance. Where the key asks for more than that cap, the
 ///   Highlights and Whites sliders hold the top (below).
+/// - **Contrast and the point curves** are left alone but modelled: the
+///   renderer applies Exposure, then one table that holds Whites, Blacks,
+///   Contrast and the curves, so `rendered` takes the photo's own Contrast and
+///   curves (`Finish`) and the measuring render has both at their defaults
+///   (`neutralized`): the top is held through the table the photo will have.
 /// - **Highlights and Whites** share the load: both are set to the same
 ///   fraction `t` of their range (negative: recover). `t` is the smallest
-///   value for which no more than half a percent of the protected pixels (the
-///   brightest two percent are evaluated) end at or above `clipLine`, taken
-///   through the renderer's own curves (`rendered`: `LocalToneCurve.stops`,
+///   value (a whole number) for which no more than half a percent of the
+///   protected pixels end at or above `protectLine` (a percent under the clip
+///   line, for the model's small differences from the renderer), every one of them checked
+///   (a prefix of the pixels sorted by brightest channel: those that reach the
+///   line even with the most local lift a pixel could have), through the
+///   renderer's own curves (`rendered`: `LocalToneCurve.stops`,
 ///   `ToneTable.tone`, with the local gain read from the pixel's luminance and
 ///   the table applied to its brightest channel). Exposure may rise past the
 ///   cap only as far as `t = 1` can hold the top. They are never positive.
@@ -88,12 +97,15 @@ public struct AutoTone: Sendable, Equatable {
     }
 
     /// `adjustments` as the measurement sees the photo: the values Auto Tone
-    /// sets at their defaults, the Light group on (Contrast, which Auto leaves,
-    /// then counts as it will once the group is on), everything else as is.
+    /// sets at their defaults, Contrast and the tone curves at theirs too (they
+    /// act in the same table as Whites and Blacks, after Exposure, so the model
+    /// applies them itself: `Finish`), everything else as is.
     static func neutralized(_ adjustments: Adjustments) -> Adjustments {
         var measured = adjustments
         measured.setEnabled(.light, true)
         measured.exposure = Exposure()
+        measured.tone.contrast = 0
+        measured.toneCurve = ToneCurve()
         measured.tone.highlights = 0
         measured.tone.shadows = 0
         measured.tone.whites = 0
@@ -105,6 +117,10 @@ public struct AutoTone: Sendable, Equatable {
 
     /// Brightest channel (linear, working space) from which a pixel counts as clipped.
     static let clipLine = 0.98
+    /// The line a protected pixel is kept under: a percent below `clipLine`, so that the model's
+    /// small differences from the renderer (its local gain reads a smoothed luminance) do not
+    /// tip a pixel the model puts at the line over it.
+    static let protectLine = 0.97
     static let midGrey = 0.18
     /// Five stops under mid grey.
     static let blackFloor = midGrey / 32
@@ -119,8 +135,6 @@ public struct AutoTone: Sendable, Equatable {
     static let blackPercentile = 0.01
     /// Smallest share of the picture that must lie between near-black and clipped.
     static let minimumShare = 0.005
-    /// The brightest share of the protected pixels `measure` checks against the clip line.
-    static let guardShare = 0.02
     /// Blacks that would change the median included tone by less than this (stops, Exposure's own step) stay 0.
     static let blacksMinimumChange = 0.05
     static let exposureStep = 0.05
@@ -146,37 +160,85 @@ public struct AutoTone: Sendable, Equatable {
         }
     }
 
-    /// `measure(pixels:)` for neutral pixels (luminance only).
-    public static func measure(luminances: [Double]) -> AutoTone {
-        measure(pixels: luminances.map { Sample(neutral: $0) })
+    /// The photo's own Contrast and tone curves, which Auto Tone leaves alone
+    /// and the renderer applies in the same table as Whites and Blacks.
+    public struct Finish: Sendable {
+        let contrast: Double
+        private let composite: MonotoneSpline?
+        private let channels: [MonotoneSpline?]
+
+        public static let none = Finish(contrast: 0, curve: ToneCurve())
+
+        /// `contrast` in slider units (-100 ... 100).
+        public init(contrast: Double, curve: ToneCurve) {
+            self.contrast = contrast / 100
+            composite = ToneCurve.isIdentity(curve.rgb) ? nil : MonotoneSpline(curve.rgb)
+            channels = [curve.red, curve.green, curve.blue].map { points in
+                ToneCurve.isIdentity(points) ? nil : MonotoneSpline(points)
+            }
+        }
+
+        /// What `adjustments` renders with once Auto Tone has written its values: its stored Contrast
+        /// (the Light group is turned on) and the curve as it renders now (off means identity).
+        public init(_ adjustments: Adjustments) {
+            self.init(contrast: adjustments.tone.contrast, curve: adjustments.effective.toneCurve)
+        }
+
+        /// The curves after the parametric controls, as `ToneTable.rgbTable` builds them: the
+        /// composite, then each channel's own. Which channel is brightest is not known here, so the
+        /// largest of the three (an upper bound, exact when only the composite is set).
+        func apply(_ toned: Double) -> Double {
+            let shaped = composite.map { spline in ToneTable.extend(toned) { spline.value(at: $0) } } ?? toned
+            return channels.map { channel in
+                channel.map { spline in ToneTable.extend(shaped) { spline.value(at: $0) } } ?? shaped
+            }.max() ?? shaped
+        }
     }
 
-    public static func measure(pixels: [Sample]) -> AutoTone {
+    /// The values for the photo, or nil when there is too little to measure
+    /// (almost all of it near-black or clipped, R14): then nothing is to be
+    /// changed. `finish` is the photo's own Contrast and curves.
+    public static func measure(pixels: [Sample], finish: Finish = .none) -> AutoTone? {
         let valid = pixels.filter { $0.luminance.isFinite && $0.luminance >= 0 && $0.peak.isFinite && $0.peak >= 0 }
         let unclipped = valid.filter { $0.peak < clipLine }
         // The pixels whose highlights are protected: not clipped, not near-black by their brightest channel.
         let pool = unclipped.filter { $0.peak >= blackFloor }.sorted { $0.peak < $1.peak }
         // The pixels that say how bright the scene is: the same, by luminance.
         let included = pool.map(\.luminance).filter { $0 >= blackFloor }.sorted()
-        guard !included.isEmpty, Double(included.count) >= minimumShare * Double(valid.count) else { return .neutral }
+        guard !included.isEmpty, Double(included.count) >= minimumShare * Double(valid.count) else { return nil }
 
         let median = percentile(included, 0.5)
         let key = keyFraction * log2(midGrey / median)
         let peaks = pool.map(\.peak)
-        let headroom = log2(clipLine / percentile(peaks, highlightPercentile))
+        let headroom = log2(protectLine / percentile(peaks, highlightPercentile))
 
-        // Whether `tone` takes more of the protected pixels to the clip line than the share the
-        // picture may lose (the share the old Auto's percentile check disregarded). Only the
-        // brightest `guardShare` of the pool is evaluated: Shadows lifts by luminance, so a
-        // saturated pixel (high channel, low luminance) can clip where a neutral one at the
-        // same channel does not, which is why the brightest pixel alone is not enough.
-        let guards = pool.suffix(max(Int((Double(pool.count) * guardShare).rounded(.up)), 1))
+        // Whether `tone` takes more of the protected pixels to their line (`protectLine`, or
+        // `clipLine` for a pixel already between the two) than the share the
+        // picture may lose (the share the old Auto's percentile check disregarded). Every pixel
+        // counts: Shadows and Highlights act by luminance, so a saturated pixel (high channel, low
+        // luminance) can clip where a neutral one of a brighter channel does not. The pool is sorted
+        // by brightest channel and the output grows with it, so only the pixels from the first that
+        // would clip with the most local lift in the pool (its lowest luminance) are rendered.
         let allowed = Int(minimumShare * Double(pool.count))
+        let lowestLuminance = pool.map(\.luminance).min() ?? 0
         func clips(_ tone: AutoTone) -> Bool {
+            var first = 0, end = pool.count
+            while first < end {
+                let middle = (first + end) / 2
+                if rendered(Sample(luminance: lowestLuminance, peak: pool[middle].peak), tone, finish) >= protectLine {
+                    end = middle
+                } else {
+                    first = middle + 1
+                }
+            }
+            guard pool.count - first > allowed else { return false }
             var count = 0
-            for pixel in guards where rendered(pixel, tone) >= clipLine {
-                count += 1
-                if count > allowed { return true }
+            for pixel in pool[first...] {
+                let line = pixel.peak < protectLine ? protectLine : clipLine
+                if rendered(pixel, tone, finish) >= line {
+                    count += 1
+                    if count > allowed { return true }
+                }
             }
             return false
         }
@@ -189,9 +251,10 @@ public struct AutoTone: Sendable, Equatable {
             let perSlider = LocalToneCurve(shadows: 1, recovery: 0).stops(luminance: low * exp2(exposure))
             return (min(perSlider > 1e-9 ? needed / perSlider : 1, 1) * 100).rounded()
         }
-        func values(exposure: Double, recovery: Double) -> AutoTone {
-            AutoTone(exposure: exposure, highlights: -recovery * 100, shadows: shadows(for: exposure),
-                     whites: -recovery * 100)
+        /// `amount` (0 ... 100) of recovery in Highlights and Whites, both.
+        func values(exposure: Double, amount: Double) -> AutoTone {
+            let recovery = amount == 0 ? 0 : -amount
+            return AutoTone(exposure: exposure, highlights: recovery, shadows: shadows(for: exposure), whites: recovery)
         }
 
         // Exposure: the key, held where the sliders can still keep the top.
@@ -199,26 +262,25 @@ public struct AutoTone: Sendable, Equatable {
         if key <= headroom {
             exposure = min(rounded(key), roundedDown(headroom))
         } else {
-            exposure = roundedDown(largest(in: headroom...key) { !clips(values(exposure: $0, recovery: 1)) })
+            exposure = roundedDown(largest(in: headroom...key) { !clips(values(exposure: $0, amount: 100)) })
         }
         exposure = min(max(exposure, -exposureLimit), exposureLimit)
 
-        // Highlights and Whites: the smallest shared fraction that keeps the top. When even the
+        // Highlights and Whites: the smallest shared whole amount that keeps the top. When even the
         // whole range cannot, the Shadows lift that reaches the top goes back instead.
-        var tone = values(exposure: exposure, recovery: 0)
+        var tone = values(exposure: exposure, amount: 0)
         if clips(tone) {
-            if clips(values(exposure: exposure, recovery: 1)) {
-                tone = values(exposure: exposure, recovery: 1)
+            if clips(values(exposure: exposure, amount: 100)) {
+                tone = values(exposure: exposure, amount: 100)
                 tone.shadows = largest(in: 0...tone.shadows) { shadows in
                     var candidate = tone
                     candidate.shadows = shadows
                     return !clips(candidate)
                 }.rounded(.down)
             } else {
-                let fraction = smallest(in: 0...1) { !clips(values(exposure: exposure, recovery: $0)) }
-                // Rounded up, so the top never ends above the line for the slider's step.
-                let amount = (fraction * 100 - 1e-9).rounded(.up)
-                tone = values(exposure: exposure, recovery: amount / 100)
+                let amount = smallest(in: 0...100) { !clips(values(exposure: exposure, amount: $0)) }
+                // Rounded up to the slider's step, so the top never ends above the line.
+                tone = values(exposure: exposure, amount: (amount - 1e-9).rounded(.up))
             }
         }
 
@@ -227,7 +289,7 @@ public struct AutoTone: Sendable, Equatable {
         // where they would change the median included tone by under `blacksMinimumChange` (R13).
         let darkest = percentile(unclipped.map(\.luminance).sorted(), blackPercentile) * exp2(exposure)
         let blacks = proposedBlacks(darkest: darkest)
-        if blacks < 0, medianChange(ofBlacks: blacks, in: tone, over: included) >= blacksMinimumChange {
+        if blacks < 0, medianChange(ofBlacks: blacks, in: tone, over: included, finish: finish) >= blacksMinimumChange {
             tone.blacks = blacks
         }
         return tone
@@ -245,14 +307,15 @@ public struct AutoTone: Sendable, Equatable {
     /// median of the neutral tones `luminances` (the model's, `rendered`), with
     /// the rest of `tone` as it is. The median, not the largest change: that is
     /// set by the scene's darkest tail, where the slider reaches furthest.
-    static func medianChange(ofBlacks blacks: Double, in tone: AutoTone, over luminances: [Double]) -> Double {
+    static func medianChange(ofBlacks blacks: Double, in tone: AutoTone, over luminances: [Double],
+                             finish: Finish = .none) -> Double {
         guard !luminances.isEmpty else { return 0 }
         let median = luminances.sorted()[luminances.count / 2]
         var with = tone
         with.blacks = blacks
         var without = tone
         without.blacks = 0
-        let before = rendered(median, without), after = rendered(median, with)
+        let before = rendered(median, without, finish), after = rendered(median, with, finish)
         guard before > 0, after > 0 else { return 0 }
         return abs(log2(after / before))
     }
@@ -264,22 +327,24 @@ public struct AutoTone: Sendable, Equatable {
     /// negative Highlights) taken from the pixel's own luminance in place of
     /// the smoothed estimate, then the tone table in the sRGB encoding, as
     /// `AdjustmentRenderer.globalSteps` orders them.
-    static func rendered(_ luminance: Double, _ tone: AutoTone) -> Double {
-        rendered(Sample(neutral: luminance), tone)
+    static func rendered(_ luminance: Double, _ tone: AutoTone, _ finish: Finish = .none) -> Double {
+        rendered(Sample(neutral: luminance), tone, finish)
     }
 
     /// The brightest channel of `pixel` after `tone`. Exposure scales every
     /// channel; the local gain reads the pixel's luminance (so a saturated
     /// pixel of low luminance is lifted by Shadows as much as a grey one of
-    /// that luminance, which is why the renderer can clip it); the tone table
-    /// acts on each channel, the brightest included.
-    static func rendered(_ pixel: Sample, _ tone: AutoTone) -> Double {
+    /// that luminance, which is why the renderer can clip it); then the one
+    /// table of the renderer (`AdjustmentRenderer.globalSteps`): Blacks, Whites
+    /// and Contrast (`ToneTable.tone`), then the photo's curves (`finish`),
+    /// acting on each channel, the brightest included.
+    static func rendered(_ pixel: Sample, _ tone: AutoTone, _ finish: Finish = .none) -> Double {
         let scale = exp2(tone.exposure)
         let local = LocalToneCurve(shadows: tone.shadows / 100, recovery: max(-tone.highlights, 0) / 100)
         let lifted = pixel.peak * scale * local.gain(luminance: pixel.luminance * scale)
-        let table = ToneTable(highlights: max(tone.highlights, 0) / 100, whites: tone.whites / 100,
-                              blacks: tone.blacks / 100)
-        return decode(table.tone(encode(lifted)))
+        let table = ToneTable(contrast: finish.contrast, highlights: max(tone.highlights, 0) / 100,
+                              whites: tone.whites / 100, blacks: tone.blacks / 100)
+        return decode(finish.apply(table.tone(encode(lifted))))
     }
 
     static func encode(_ linear: Double) -> Double {
@@ -305,7 +370,7 @@ public struct AutoTone: Sendable, Equatable {
     private static func largest(in range: ClosedRange<Double>, where holds: (Double) -> Bool) -> Double {
         if holds(range.upperBound) { return range.upperBound }
         var low = range.lowerBound, high = range.upperBound
-        for _ in 0..<40 {
+        for _ in 0..<24 {
             let middle = (low + high) / 2
             if holds(middle) { low = middle } else { high = middle }
         }
@@ -316,7 +381,7 @@ public struct AutoTone: Sendable, Equatable {
     /// is true at the upper end and holds for every larger value.
     private static func smallest(in range: ClosedRange<Double>, where holds: (Double) -> Bool) -> Double {
         var low = range.lowerBound, high = range.upperBound
-        for _ in 0..<40 {
+        for _ in 0..<24 {
             let middle = (low + high) / 2
             if holds(middle) { high = middle } else { low = middle }
         }

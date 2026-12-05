@@ -693,7 +693,7 @@ struct GroupToggle: View {
 }
 
 /// A group's label, 20 pt high with 10 above: 11 pt semibold secondary, an
-/// optional trailing control (Auto), and the check box in the heading's column.
+/// optional trailing control (the Light heading's Auto Tone), and the check box in the heading's column.
 struct GroupLabel<Trailing: View>: View {
     let group: Adjustments.Group
     let editor: AdjustmentEditor

@@ -535,7 +535,7 @@ struct AutoAdjustTests {
             context.draw(image, in: CGRect(x: 0, y: 0, width: 300, height: 200))
             try SyntheticImages.write(try #require(context.makeImage()), to: url, type: .jpeg)
             let adjuster = AutoAdjuster(generator: PreviewGenerator())
-            #expect(try adjuster.tone(source: url, adjustments: .none).exposure > 1)
+            #expect(try #require(try adjuster.tone(source: url, adjustments: .none)).exposure > 1)
         }
     }
 
