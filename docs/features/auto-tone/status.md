@@ -313,6 +313,34 @@ Determinism (round 7): the five new tests are pure functions of fixed data (cons
 scenes, no render, clock, shared state or waits), so they give the same result every run; that is the structural argument, not a
 run count.
 
+**Round 7 follow-up (owner's re-check, 2026-12-04).** The owner first reported the truck photo still at Shadows +100. Diagnosed
+on copies of the two raws (read-only, in the session's scratchpad; not in the repository), clean stack, each bundle copied with its
+own bundle identifier and run on a new scratch library with `--library-root` and `adjust auto tone`: the bundle that gave +100 was
+the sign-off copy built at 19:03, **before round 7**. It reproduces the owner's original values exactly; the round-7 bundle does not.
+
+| Bundle | Truck | Engine bay |
+| --- | --- | --- |
+| Sign-off copy (pre-round-7) | E -0.20, H/W -3, S +100 | E +1.35, H/W -68, S +76 |
+| Round 7 (`build/Gus.app`) | E -0.15, H/W 0, **S +51** | E +1.35, H/W -67, **S +38** |
+
+The owner re-checked with the round-7 build: **Shadows now looks fine on both photos** (truck +51, engine bay +38). No further
+change to the rule (the other options considered were not taken).
+
+Measurements on the real files (round 7, the 256 px measuring render, luminance after Auto's Exposure):
+
+| | Truck (E -0.15) | Engine bay (E +1.35) |
+| --- | --- | --- |
+| Near-black share (luminance under 0.005625, five stops under grey) | 11.4 % | 32.8 % |
+| Included tones p10 / p25 / p50 | 0.0104 / 0.0437 / 0.194 | 0.0165 / 0.0235 / 0.059 |
+| 10th-percentile tone under the target (0.045) | 2.11 stops | 1.45 stops |
+| Half-way lift; what Shadows 100 lifts that tone (`LocalToneCurve.stops`) | 1.05; 2.07 stops | 0.72; 1.81 stops |
+| Shadows: round 7 / the old full-distance rule | 51 / 100 (needed 102 %, clamped) | 38 / 76 |
+| Lift at that tone in the real render (Shadows as set; at 100) | 1.03 stops; 2.01 | 0.69 stops; 1.80 |
+
+Minor note, left unchanged: Shadows is computed at the model's Exposure and is not recomputed when the real-render check pulls
+Exposure back (the check moves only Exposure, Highlights and Whites, R15). On the engine bay the model proposed +1.45, the check
+wrote +1.35, and Shadows stayed 38; at +1.35 the rule would give 40.
+
 **Guide**: the Auto Tone topic said "it lifts what is too dark"; it now says it lifts what is too dark only part of the way, so
 deep shade still looks like shade. No other wording changes.
 
@@ -424,7 +452,7 @@ Two limits, one now closed (round 2):
    the AC's scenes are examples, and the check is the guarantee. Also for SCOPE at Ship: the check is made on the 256 px copy
    (tiny specular detail may still clip at full resolution), which the PRD already lists.
 
-5. **Note on ruling 18, no ruling needed now.** Built as ruled. Two things for the owner's next look, not decided here: (a) the
+5. **Note on ruling 18, no ruling needed** (the owner found +51 and +38 fine on the round-7 build). Built as ruled. Two things for the owner's next look, not decided here: (a) the
    new rule's ceiling is about +65 on a scene with Exposure near 0 (see Round 7), so a sunlit photo with deep shade still gets
    something like +45 to +60; if that still looks flat, the levers are requirements, not tuning: the percentile Shadows reads
    (`shadowPercentile`, the 10th), the target (two stops under grey) or the fraction (`keyFraction`, shared with the key by the
@@ -459,8 +487,7 @@ there for the product manager to bring in line at Ship.
 - AC13 in the grid: select an almost black (or blown) photo and a normal one, run Auto Tone: only the normal one
   changes; Edit shows "Undo Auto Tone" once and one undo restores it. With only the black photo selected nothing
   changes and Edit offers no new Undo.
-- O1 (round 7): press Auto Tone on the sunlit photo (grass, trees with deep shade, the truck) and the engine-bay CR2 again;
-  Shadows should be about half what it was (+100 and +76) and the picture should no longer look flat. Report the values.
+- O1 (round 7): checked by the owner on the round-7 build, 2026-12-04: Shadows looks fine on both photos (+51, +38).
 - AC10: press Auto Tone on the engine-bay CR2 and check that the figure and the yellow box keep their
   detail, the engine bay still looks like a dark scene, and the photo is better than before. If the
   figure looks flat, the first thing to change is `AutoTone.keyFraction` or the shared Highlights and
