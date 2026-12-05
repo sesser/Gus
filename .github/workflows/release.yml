@@ -27,6 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          # The whole history, for the master check below: a tag checkout is
+          # shallow (one commit), and `git merge-base --is-ancestor` on a
+          # shallow clone can say no for a commit that is on master. The
+          # token is used only for this fetch and is not kept afterwards.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Select Xcode 26.3
@@ -47,6 +52,27 @@ jobs:
           version=$(sed -n -e 's/^[[:space:]]*MARKETING_VERSION[[:space:]]*=[[:space:]]*//p' Support/Version.xcconfig | sed -e 's/[[:space:]]*$//' | tail -n 1)
           if [ "$TAG" != "$version" ]; then
             echo "::error::tag '$TAG' is not MARKETING_VERSION '$version' in Support/Version.xcconfig"
+            exit 1
+          fi
+
+      - name: Check the tagged commit is on master
+        # Owner's rule (issue #349): a release is only built from a commit on
+        # master, however the tag got here. The tagged commit may be master's
+        # tip or any ancestor of it.
+        env:
+          TAG: ${{ github.ref_name }}
+          TAGGED_SHA: ${{ github.sha }}
+        run: |
+          if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error::the checkout is shallow, so whether '$TAG' is on master can't be decided"
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet refs/remotes/origin/master >/dev/null; then
+            echo "::error::origin/master was not fetched, so whether '$TAG' is on master can't be decided"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$TAGGED_SHA" refs/remotes/origin/master; then
+            echo "::error::tag '$TAG' ($TAGGED_SHA) is not on master: merge the release into master and tag master"
             exit 1
           fi
 
