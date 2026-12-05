@@ -516,3 +516,23 @@ in a throwaway worktree under the scratchpad, since removed; nothing under `Sour
 
 Verdict for this commit: ready for QA. C13 is fixed and both rulings are pinned by tests that fail under their
 mutations. C14 is a Nit (a boundary case that holds by one ulp); no Blocker or Should fix.
+
+### Tenth pass (2026-12-04)
+
+Reviewed bdb5472 only (efc6ed6..bdb5472; efc6ed6 is this file). `swift build` clean; `swift test --filter
+"AutoToneTests|AutoToneVerificationTests|AutoToneRawDecodeTests|AutoToneFileTests"`: 60 tests in 4 suites passed.
+
+- **Scope.** Only `Tests/PhotoCoreTests/AutoToneTests.swift` (`shadowsFloor`'s arguments and a three-line comment)
+  and `status.md` changed; nothing under `Sources/`, `Scripts/` or `Package.swift`.
+- **C14: Fixed (bdb5472).** The inside-the-floor case is 0.0999 stop instead of 0.1; the comment says why exactly
+  0.1 is not tested. The lift wanted there is 0.04995 (0.049950000000000015 in binary64), 5e-5 under `exposureStep`,
+  about 7 × 10¹² ulps of 0.05 rather than one, so no libm difference can move it across the floor. 0.11 (wanted
+  0.055) stays the case beyond it. The test no longer pins `>` against `>=` at exactly 0.05, which is what C14
+  asked for: binary floating point cannot.
+- **Mutation.** The floor removed (`guard wanted > 0`) in a throwaway worktree at bdb5472 under the scratchpad,
+  since removed: the `Auto Tone` suite fails with 3 issues (the three cases under the line and inside the floor,
+  0.05, 0.09 and 0.0999), as in the ninth pass's M6.
+- **Determinism.** Structural: constant arrays and arithmetic, no shared state, timing or pool order; the one
+  boundary case that depended on an ulp is gone.
+
+Verdict for this commit: ready for QA. No open findings (C1 to C14 closed); nothing new.
