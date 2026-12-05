@@ -29,4 +29,8 @@ Ready for the next step after one small fix (C1): the zips carry 81 AppleDouble 
 - No Swift, catalog, edit-stack, sidecar, migration or concurrency change, so none of those rules apply.
 
 ## Follow-up
-(After the engineer's fixes.)
+Second pass, 2026-12-05, commit 4a037c5 (one commit after 872434d; reviewed `git show 4a037c5` only). Build and tests: in a scratch worktree at 4a037c5, `Scripts/build-app.sh all` exit 0, then `Scripts/package-release.sh 0.1.0` exit 0. No Swift source changed, so I did not rerun `swift test`.
+
+- **C1: Fixed (4a037c5).** `ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl` on the zip step. `zipinfo -1 | grep -c '/\._\|^\._\|__MACOSX'` is 0 for `Gus-0.1.0.zip` (82 entries) and `Gus-Importer-0.1.0.zip` (32 entries). Extracted with both `ditto -x -k` and plain `unzip`: no `._*` files on disk, and `codesign --verify --deep --strict` passes on both apps in both extractions.
+- **C2: Fixed (4a037c5).** `permissions` is no longer at workflow level (parsed YAML: no top-level key) and is `{contents: write}` on the `release` job only. Checkout has `persist-credentials: false`. The workflow runs no `git` command after checkout, and `gh release create --verify-tag` uses the API with `GH_TOKEN`, so dropping the persisted credential cannot break the last step. The change cannot be exercised until a tag is pushed; that was true of the first pass too.
+- New issues from the commit: none. The master-ancestry question and the LGPL 2.1 question above stay open for the owner and are not findings.
