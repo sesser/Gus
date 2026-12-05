@@ -1,0 +1,583 @@
+import AppKit
+import Observation
+import PhotoCore
+import os
+
+/// A place to import from by copying: a card (or camera mounted as a disk) or
+/// any folder.
+public struct ImportSource: Hashable, Identifiable {
+    public var url: URL
+    public var name: String
+    /// Has a DCIM folder.
+    public var isCard: Bool
+    public var isEjectable: Bool
+
+    public var id: URL { url }
+
+    /// Cards are scanned from their DCIM folder.
+    public var scanRoot: URL {
+        isCard ? url.appending(path: "DCIM", directoryHint: .isDirectory) : url
+    }
+
+    public static func describe(_ url: URL) -> ImportSource {
+        let values = try? url.resourceValues(forKeys: [.volumeIsEjectableKey, .volumeIsRemovableKey, .volumeLocalizedNameKey,
+                                                       .isVolumeKey])
+        let isVolume = values?.isVolume == true
+        let isEjectable = isVolume && (values?.volumeIsEjectable == true || values?.volumeIsRemovable == true)
+        return ImportSource(url: url, name: (isVolume ? values?.volumeLocalizedName : nil) ?? url.lastPathComponent,
+                            isCard: hasDCIM(url), isEjectable: isEjectable)
+    }
+
+    public static func hasDCIM(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.appending(path: "DCIM").path, isDirectory: &isDirectory)
+            && isDirectory.boolValue
+    }
+
+    /// Mounted volumes that look like cards or removable disks.
+    public static func mountedCards() -> [ImportSource] {
+        let keys: [URLResourceKey] = [.volumeIsEjectableKey, .volumeIsRemovableKey, .volumeLocalizedNameKey, .isVolumeKey]
+        let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) ?? []
+        return volumes.map(describe).filter { $0.isCard || $0.isEjectable }.sorted { $0.name < $1.name }
+    }
+}
+
+/// The library a copying import adds to. The standalone importer has none and
+/// only copies.
+@MainActor
+public protocol CardImportLibrary: AnyObject {
+    var catalog: Catalog { get }
+    var sidecars: SidecarSync { get }
+    var projects: [ProjectSummary] { get }
+    func refreshProjects() async
+    func didFinishCopyImport(_ result: CopyImportResult) async
+    /// Posts a message to the library window's Activity item.
+    func report(_ text: String, action: String, warning: Bool)
+    /// Where server keys are kept (issue #271, R1): the Keychain, or memory in
+    /// a scripted launch.
+    var remoteKeyStore: any RemoteKeyStore { get }
+    /// The server a publish runs to (issue #28, design §4: its Edit Server…
+    /// and Remove Server… are dimmed meanwhile), by its connection's uuid.
+    var publishingServerUUID: String? { get }
+    /// A server was added, edited or removed here: publishing reads its
+    /// servers again (publishing review F4).
+    func remoteServersChanged()
+}
+
+/// State of the import window.
+@MainActor
+@Observable
+public final class CardImportModel {
+    /// Nil in the standalone importer: copies are not catalogued, nothing is
+    /// marked as already in the library, and there is no project to choose.
+    @ObservationIgnored public weak var library: (any CardImportLibrary)?
+    @ObservationIgnored let metadataReader: any MetadataReader
+    @ObservationIgnored private let presetStore: any MetadataPresetStore
+    @ObservationIgnored private var volumeObservers: [any NSObjectProtocol] = []
+
+    public var copiesOnly: Bool { library == nil }
+
+    // MARK: Source
+
+    public private(set) var sources: [ImportSource] = []
+    /// A card or folder; nil while a server is the source (`browse`).
+    public var source: ImportSource? {
+        didSet { if oldValue != source { rescan(keepingPicks: false) } }
+    }
+    /// What the grid shows: a card's or folder's shots, or a server's photos
+    /// as one-file shots (`ServerBrowse`).
+    public internal(set) var shots: [SourceShot] = []
+
+    // MARK: Servers (issue #271)
+
+    /// Saved server connections, by name (library app only).
+    public internal(set) var servers: [RemoteServiceRecord] = []
+    /// The server being browsed, when a server is the source.
+    public internal(set) var browse: ServerBrowse?
+    /// The Server sheet, while it is shown.
+    public var serverSheet: ServerSheetModel?
+    /// The server Remove Server… asks about.
+    public var removingServer: RemoteServiceRecord?
+    /// A server import's alert: title and message (design §6.2, §6.3).
+    public var serverAlert: ServerAlert?
+    @ObservationIgnored var serverImportName = ""
+    /// Remove Server… pressed in the sheet: asked when the sheet is gone (S3).
+    @ObservationIgnored var removalAfterSheet: RemoteServiceRecord?
+    /// After Add or Save the grid takes the keyboard when it appears (S4).
+    @ObservationIgnored var focusesGridWhenShown = false
+
+    /// A card, a folder or a server is chosen.
+    public var hasSource: Bool { source != nil || browse != nil }
+    /// The source's name, for the window and the quit question.
+    public var sourceName: String? { browse?.service.name ?? source?.name }
+    /// The newest photo's camera, for the window's subtitle.
+    public private(set) var camera: CameraSummary?
+    public private(set) var isScanning = false
+    /// Why the source could not be read; the grid says so with Rescan.
+    public private(set) var readError: String?
+    public internal(set) var selection: Set<URL> = []
+    var showsDuplicates = false
+    /// The options inspector (View ▸ Show / Hide Options).
+    public var showsOptions = true
+    /// Shots the person left out of this source, kept across its scans
+    /// (`ImportSelection`). Cleared when the source changes.
+    @ObservationIgnored private var leftOut: Set<URL> = []
+    @ObservationIgnored private var scanTask: Task<Void, Never>?
+    @ObservationIgnored var lastClicked: URL?
+
+    /// A server's marked photos stay visible (design §4.5, D8).
+    var visibleShots: [SourceShot] {
+        showsDuplicates || browse != nil ? shots : shots.filter { !$0.isDuplicate }
+    }
+
+    public var duplicateCount: Int { shots.filter(\.isDuplicate).count }
+
+    public var selectedShots: [SourceShot] {
+        shots.filter { selection.contains($0.id) && !$0.isDuplicate }
+    }
+
+    // MARK: Options (remembered)
+
+    public var destination: URL {
+        didSet { defaults.set(destination.path, forKey: Keys.destination) }
+    }
+    var folderTemplate: String {
+        didSet { defaults.set(folderTemplate, forKey: Keys.folderTemplate) }
+    }
+    var fileTemplate: String {
+        didSet { defaults.set(fileTemplate, forKey: Keys.fileTemplate) }
+    }
+    var projectNameTemplate: String {
+        didSet { defaults.set(projectNameTemplate, forKey: Keys.projectName) }
+    }
+    /// nil: a new project.
+    var existingProjectID: Int64?
+    public var jobCode = ""
+    var recentJobCodes: [String] {
+        didSet { defaults.set(recentJobCodes, forKey: Keys.jobCodes) }
+    }
+    var presets: [MetadataPreset] = []
+    var presetID: Int64? {
+        didSet { defaults.set(presetID.map { Int($0) } ?? 0, forKey: Keys.preset) }
+    }
+    public var ejectsWhenDone: Bool {
+        didSet { defaults.set(ejectsWhenDone, forKey: Keys.eject) }
+    }
+    var includesVideos: Bool {
+        didSet {
+            defaults.set(includesVideos, forKey: Keys.videos)
+            if oldValue != includesVideos { rescan(keepingPicks: true) }
+        }
+    }
+    /// Not remembered: deleting from the card is decided each time.
+    public var deletesOriginals = false
+    var counter: Int {
+        didSet { defaults.set(counter, forKey: Keys.counter) }
+    }
+
+    var template: ImportTemplate { ImportTemplate(folder: folderTemplate, fileName: fileTemplate) }
+
+    // MARK: Running
+
+    public internal(set) var progress: CopyImportProgress? {
+        didSet { if (oldValue == nil) != (progress == nil) { progressStarted = progress == nil ? nil : Date() } }
+    }
+    /// When the running copy started (File ▸ Stop names the newest job).
+    public private(set) var progressStarted: Date?
+    private(set) var lastResult: CopyImportResult?
+    /// Verified files waiting for the person to confirm their deletion.
+    public var pendingDeletion: [URL]?
+    /// "Imported 412 files": the subtitle after an import, until the
+    /// selection or the source changes.
+    public internal(set) var doneText: String?
+    /// Cancellation, failures, eject failure: a window-modal alert.
+    public var alertText: String?
+    @ObservationIgnored var importTask: Task<Void, Never>?
+
+    public var isImporting: Bool { importTask != nil }
+
+    private let defaults: UserDefaults
+    private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "card-import")
+
+    private enum Keys {
+        static let destination = "import.destination"
+        static let folderTemplate = "import.folderTemplate"
+        static let fileTemplate = "import.fileTemplate"
+        static let projectName = "import.projectNameTemplate"
+        static let jobCodes = "import.recentJobCodes"
+        static let preset = "import.metadataPreset"
+        static let eject = "import.ejectWhenDone"
+        static let counter = "import.counter"
+        static let videos = "import.includeVideos"
+    }
+
+    /// `presets`: the catalog in the library app, preferences in the
+    /// standalone importer. `defaults` holds the remembered options.
+    public init(metadataReader: any MetadataReader, presets: any MetadataPresetStore, defaults: UserDefaults = .standard) {
+        self.metadataReader = metadataReader
+        presetStore = presets
+        self.defaults = defaults
+        let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Pictures")
+        destination = defaults.string(forKey: Keys.destination).map { URL(fileURLWithPath: $0) } ?? pictures
+        folderTemplate = defaults.string(forKey: Keys.folderTemplate) ?? ImportTemplate().folder
+        fileTemplate = defaults.string(forKey: Keys.fileTemplate) ?? ImportTemplate().fileName
+        projectNameTemplate = defaults.string(forKey: Keys.projectName) ?? "{capture:yyyy-MM-dd} {job}"
+        recentJobCodes = defaults.stringArray(forKey: Keys.jobCodes) ?? []
+        let preset = defaults.integer(forKey: Keys.preset)
+        presetID = preset == 0 ? nil : Int64(preset)
+        ejectsWhenDone = defaults.bool(forKey: Keys.eject)
+        counter = max(1, defaults.integer(forKey: Keys.counter))
+        includesVideos = defaults.object(forKey: Keys.videos) as? Bool ?? true
+    }
+
+    // MARK: Sources
+
+    /// Lists mounted cards; picks `preferred` (a card that just mounted) or keeps
+    /// the current source.
+    public func refreshSources(preferring preferred: URL? = nil) {
+        var found = ImportSource.mountedCards()
+        if let current = source, !current.isEjectable, !found.contains(current) { found.append(current) }
+        sources = found
+        if let preferred {
+            source = found.first { $0.url.standardizedFileURL == preferred.standardizedFileURL } ?? ImportSource.describe(preferred)
+            if let source, !sources.contains(source) { sources.append(source) }
+        } else if browse == nil, source == nil || !(found.contains { $0 == source }) {
+            source = found.first { $0.isCard } ?? found.first
+        }
+        Task {
+            await loadPresets()
+            await loadServers()
+        }
+    }
+
+    /// Follows cards as they come and go, switching to a card when it mounts.
+    /// The standalone importer uses this; the library app opens the window
+    /// itself when a card mounts.
+    public func followCards() {
+        guard volumeObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            volumeObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                let mounted = name == NSWorkspace.didMountNotification
+                    ? notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL : nil
+                Task { @MainActor in
+                    guard let self, !self.isImporting else { return }
+                    if let mounted, ImportSource.hasDCIM(mounted) {
+                        self.refreshSources(preferring: mounted)
+                    } else {
+                        self.refreshSources()
+                    }
+                }
+            })
+        }
+    }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = String(localized: "Choose Folder", comment: "Open panel prompt")
+        panel.message = copiesOnly
+            ? String(localized: "Choose a folder to import from. Its photos are copied to the destination folder.")
+            : String(localized: "Choose a folder to import from. Its photos are copied into the library's folders.")
+        Self.run(panel, in: window) { [weak self] url in
+            guard let self else { return }
+            let chosen = ImportSource.describe(url)
+            if !self.sources.contains(chosen) { self.sources.append(chosen) }
+            self.choose(chosen)
+        }
+    }
+
+    /// The import window, for window-modal panels (set by the window).
+    @ObservationIgnored public weak var window: NSWindow?
+
+    /// Attached to the import window as a sheet; app-modal only without one.
+    private static func run(_ panel: NSOpenPanel, in window: NSWindow?, then pick: @escaping @MainActor (URL) -> Void) {
+        guard let window else {
+            if panel.runModal() == .OK, let url = panel.url { pick(url) }
+            return
+        }
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated { pick(url) }
+        }
+    }
+
+    func chooseDestination() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = destination
+        panel.prompt = String(localized: "Choose Folder", comment: "Open panel prompt")
+        panel.message = String(localized: "Choose where imported photos are copied to.")
+        Self.run(panel, in: window) { [weak self] url in self?.destination = url }
+    }
+
+    /// The person picked a source: what the last import said is done with.
+    func choose(_ source: ImportSource) {
+        doneText = nil
+        closeServer()
+        self.source = source
+    }
+
+    /// Scans the source again. `keepingPicks`: the same source, so shots the
+    /// person left out stay out (`ImportSelection`); false for a new source,
+    /// which starts with every shot not already in the library.
+    public func rescan(keepingPicks: Bool) {
+        // While a scan is still running no shots are shown, so the shots
+        // remembered as left out carry over unchanged.
+        leftOut = keepingPicks ? ImportSelection.leftOut(remembered: leftOut, shown: shots, selection: selection) : []
+        let keptOut = leftOut
+        scanTask?.cancel()
+        shots = []
+        camera = nil
+        readError = nil
+        selection = []
+        guard let source else { return }
+        let reader = metadataReader
+        let catalog = library?.catalog
+        let videos = includesVideos
+        isScanning = true
+        scanTask = Task {
+            do {
+                let found = try await SourceScanner.scan(source.scanRoot, reader: reader, includingVideos: videos)
+                let marked = if let catalog { try await SourceScanner.markDuplicates(in: found, catalog: catalog) } else { found }
+                guard !Task.isCancelled else { return }
+                shots = marked
+                camera = CameraSummary(newestOf: marked)
+                selection = ImportSelection.selection(for: marked, leftOut: keptOut)
+            } catch is CancellationError {
+            } catch {
+                readError = error.localizedDescription
+                report(String(localized: "Could not read \(source.name): \(error.localizedDescription)"), source: source,
+                       warning: true)
+            }
+            isScanning = false
+        }
+    }
+
+    // MARK: Selection
+
+    /// Click toggles a shot; shift-click sets the range since the last click to
+    /// the clicked shot's new state.
+    func click(_ shot: SourceShot, extend: Bool) {
+        let visible = visibleShots
+        let selecting = !selection.contains(shot.id)
+        if extend, let anchor = lastClicked, let from = visible.firstIndex(where: { $0.id == anchor }),
+           let to = visible.firstIndex(where: { $0.id == shot.id }) {
+            for index in min(from, to)...max(from, to) where !visible[index].isDuplicate {
+                if selecting { selection.insert(visible[index].id) } else { selection.remove(visible[index].id) }
+            }
+        } else if selecting {
+            selection.insert(shot.id)
+        } else {
+            selection.remove(shot.id)
+        }
+        lastClicked = shot.id
+        doneText = nil
+    }
+
+    /// A copy is running (or starting): the selection can't change
+    /// (design.md I16: the Edit menu, the Selection pull-down and the grid's
+    /// context menu share these rules).
+    var isCopying: Bool { progress != nil || isImporting }
+    public var canSelectAll: Bool { !isCopying && shots.contains { !$0.isDuplicate } }
+    public var canDeselectAll: Bool { !isCopying && !selection.isEmpty }
+
+    func selectAll() {
+        selection = ImportSelection.all(of: shots)
+        doneText = nil
+    }
+
+    func selectNone() {
+        selection = []
+        doneText = nil
+    }
+
+    // MARK: Presets
+
+    func loadPresets() async {
+        presets = (try? await presetStore.metadataPresets()) ?? []
+        if let presetID, !presets.contains(where: { $0.id == presetID }) { self.presetID = nil }
+    }
+
+    func savePreset(_ preset: MetadataPreset) {
+        let store = presetStore
+        Task {
+            let saved = try? await store.saveMetadataPreset(preset)
+            await loadPresets()
+            if let id = saved?.id { presetID = id }
+        }
+    }
+
+    func deletePreset(_ id: Int64) {
+        let store = presetStore
+        Task {
+            try? await store.deleteMetadataPreset(id: id)
+            await loadPresets()
+        }
+    }
+
+    // MARK: Importing
+
+    /// The first selected shot, as the templates see it.
+    var exampleContext: TemplateContext? {
+        guard let shot = selectedShots.first ?? visibleShots.first else { return nil }
+        let metadata = shot.primary.metadata
+        return TemplateContext(captureDate: metadata.captureDate, captureOffsetSeconds: metadata.captureOffsetSeconds,
+                               fileDate: shot.primary.modifiedAt, importDate: Date(), make: metadata.cameraMake,
+                               model: metadata.cameraModel, serial: metadata.cameraSerial, lens: metadata.lensModel,
+                               originalName: shot.primary.name, sequence: 1, counter: counter, jobCode: jobCode)
+    }
+
+    /// What the templates make of the first selected shot.
+    var example: String? {
+        exampleContext.map(template.example)
+    }
+
+    public func startImport() {
+        if browse != nil { return startServerImport() }
+        guard let source, importTask == nil else { return }
+        let shots = selectedShots
+        guard !shots.isEmpty else { return }
+        let job = jobCode.trimmingCharacters(in: .whitespaces)
+        if !job.isEmpty {
+            recentJobCodes = Array(([job] + recentJobCodes.filter { $0 != job }).prefix(10))
+        }
+        let options = CopyImportOptions(
+            destination: destination, template: template,
+            project: existingProjectID.map(ProjectChoice.existing) ?? .new(nameTemplate: projectNameTemplate),
+            jobCode: job, firstCounter: counter,
+            metadata: presets.first { $0.id == presetID }?.values)
+        let importer = CopyImporter(catalog: library?.catalog, sidecars: library?.sidecars)
+        doneText = nil
+        alertText = nil
+        lastResult = nil
+        progress = CopyImportProgress()
+        importTask = Task {
+            do {
+                let result = try await importer.run(shots: shots, sourceRoot: source.url, options: options) { update in
+                    Task { @MainActor in
+                        guard self.importTask != nil else { return }
+                        self.progress = update
+                    }
+                }
+                counter = result.nextCounter
+                lastResult = result
+                importTask = nil
+                progress = nil
+                if deletesOriginals, !result.verifiedSources.isEmpty {
+                    pendingDeletion = result.verifiedSources
+                } else {
+                    await finish(result, source: source)
+                }
+            } catch {
+                importTask = nil
+                progress = nil
+                switch error {
+                case is CancellationError where copiesOnly:
+                    alert(String(localized: "Import cancelled. Photos copied so far are in the destination folder."), source: source)
+                case is CancellationError:
+                    alert(String(localized: "Import cancelled. Photos copied so far are in the library."), source: source)
+                default:
+                    alert(String(localized: "Import failed: \(error.localizedDescription)"), source: source, warning: true)
+                }
+                await library?.refreshProjects()
+                rescan(keepingPicks: true)
+            }
+        }
+    }
+
+    public func cancelImport() {
+        importTask?.cancel()
+    }
+
+    /// The standalone importer asks before a quit or a window close stops
+    /// a copy; true when it may go ahead (Stop and Quit, or nothing running).
+    public func confirmQuit(_ trigger: QuitConfirmation.Trigger) async -> Bool {
+        guard !QuitGuard.allowsQuit,
+              let confirmation = QuitConfirmation.needed(app: copiesOnly ? .importer : .library, trigger: trigger,
+                                                         isCopying: isImporting)
+        else { return true }
+        let text = QuitGuard.text(for: confirmation, source: sourceName ?? "", copied: progress?.filesDone ?? 0,
+                                  total: progress?.filesTotal ?? 0)
+        guard await QuitGuard.ask(text, in: window) else { return false }
+        // Nothing more is said: the app quits before the copy reports.
+        cancelImport()
+        return true
+    }
+
+    /// After the person answered the deletion question.
+    public func confirmDeletion(_ delete: Bool) {
+        guard let urls = pendingDeletion, let source, let result = lastResult else { return }
+        pendingDeletion = nil
+        if delete {
+            let failed = CopyImporter.deleteSources(urls)
+            if !failed.isEmpty {
+                alert(String(localized: "\(failed.count) files could not be deleted from \(source.name)."), source: source, warning: true)
+            }
+        }
+        Task { await finish(result, source: source) }
+    }
+
+    /// Posts to the library's Activity item, titled Import from “‹source›”
+    /// (section 1 of docs/UI_REDESIGN.md).
+    private func report(_ text: String, source: ImportSource, warning: Bool = false) {
+        library?.report(text, action: Self.activityTitle(source), warning: warning)
+    }
+
+    public static func activityTitle(_ source: ImportSource) -> String {
+        activityTitle(name: source.name)
+    }
+
+    public static func activityTitle(name: String) -> String {
+        String(localized: "Import from “\(name)”", comment: "Activity row title: a copying import")
+    }
+
+    /// While copying: "File 12 of 412 · 1.2 of 18 GB", for the import
+    /// window's toolbar and the library's Activity item (the copy goes on
+    /// when the window closes).
+    public var progressDetail: String? {
+        guard let progress else { return nil }
+        // A server request being tried again (design §6.1).
+        if progress.waitingForServer, let name = sourceName { return ServerText.waiting(name) }
+        let done = ByteCountFormatter.string(fromByteCount: progress.bytesDone, countStyle: .file)
+        let total = ByteCountFormatter.string(fromByteCount: progress.bytesTotal, countStyle: .file)
+        return String(localized: "File \(progress.filesDone) of \(progress.filesTotal) · \(done) of \(total)",
+                      comment: "Import window and Activity: files copied, then bytes")
+    }
+
+    /// A window-modal alert in the import window, and the Activity row.
+    private func alert(_ text: String, source: ImportSource, warning: Bool = false) {
+        alertText = text
+        report(text, source: source, warning: warning)
+    }
+
+    private func finish(_ result: CopyImportResult, source: ImportSource) async {
+        let failures = result.failures.count
+        let copied = result.copied + result.alreadyAtDestination
+        if alertText == nil {
+            if failures > 0 {
+                alert(String(localized: "Imported \(copied) files. \(failures) could not be copied."), source: source, warning: true)
+            } else {
+                report(String(localized: "Imported \(copied) files."), source: source)
+                doneText = String(localized: "Imported \(copied) files", comment: "Import window subtitle after an import")
+            }
+        }
+        await library?.didFinishCopyImport(result)
+        if ejectsWhenDone, source.isEjectable {
+            let url = source.url
+            let ejected = await Task.detached { (try? NSWorkspace.shared.unmountAndEjectDevice(at: url)) != nil }.value
+            if ejected {
+                self.source = nil
+                refreshSources()
+            } else {
+                alert(String(localized: "\(source.name) could not be ejected. It may still be in use."), source: source, warning: true)
+            }
+        } else {
+            rescan(keepingPicks: true)
+        }
+    }
+}
