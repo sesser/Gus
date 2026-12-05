@@ -24,9 +24,9 @@ the checkout (see Mutations): the test named fails when the behavior is broken.
 | --- | --- | --- | --- |
 | AC1 (R1, R2): no new near-white; a clipped sky does not darken the rest | Test, Script | `neverNewlyClips`, `clippedSkyIsIgnored`, `blueBesideALampModel`, `redSignBesideALamp`; mutation M4 (protect line removed) fails 10 tests. S2: on the engine scene the figure goes 223 to 241 and the box 215 to 252 (of 255, in the snapshot), nothing at 255 | Pass |
 | AC2 (R1, R3): near-black does not set the key; Exposure at most 0.971 + 0.025 on the PRD's scene | Test, Script | `nearBlackDoesNotDriveExposure` (reproduces the old math: +6.73, held to +5.73, clamped +4), `nearBlackShareDoesNotMatter`. S2: the engine scene (90 % near-black) gets Exposure +2.3 with Highlights and Whites -73, not +4 | Pass |
-| AC3 (R4): median orders dark < average < bright; dark rises | Test, Script | `keepsTheKey`, `oneStopUnderGetsHalf` (R4's half-way: Exposure +0.5 on a scene one stop under). `keepsTheKey` passes with the half-way rule removed (mutation M2), so only `oneStopUnderGetsHalf` pins R4: Q2. S2: engine background 9 to 44 of 255, still the darkest picture of the set | Pass (Q2) |
+| AC3 (R4): median orders dark < average < bright; dark rises | Test, Script | `keepsTheKey`, `oneStopUnderGetsHalf` (R4's half-way: Exposure +0.5 on a scene one stop under). `keepsTheKey` passes with the half-way rule removed (mutation M2), so only `oneStopUnderGetsHalf` pins R4: Q2. S2: engine background 9 to 44 of 255, still the darkest picture of the set | Pass (Q2 fixed, see Follow-up) |
 | AC4 (R5, R6): Shadows and Exposure above 0 on dark; Highlights below 0 when crowded; Blacks never raised; Contrast and the rest untouched | Test, Script | `setsTheToneSliders`, `leavesTheRest`, `blacksNeverRaised`. S2: engine Exposure +2.3, Highlights -73, Shadows +42, Whites -73, no Blacks; S5: hand-set Contrast 15 and Saturation 100 are still there after Auto | Pass |
-| AC5 (R7): plain slider values, same render hash as the same values by hand; no new operation, no pipeline bump | Test, Script | `plainSliderValues` (pins `currentPipelineVersion == 13`). S2: the stack holds only the `exposure` and `tone` operations. S9: the same values typed by hand give another hash (88c7b32e3c78 against 5d7608c8e8e7), because of Q1; the test hands Auto's own Double to the hand-built stack, so it cannot fail on this | Pass by test; the bundle departs from the letter by one ulp (Q1) |
+| AC5 (R7): plain slider values, same render hash as the same values by hand; no new operation, no pipeline bump | Test, Script | `plainSliderValues` (pins `currentPipelineVersion == 13`). S2: the stack holds only the `exposure` and `tone` operations. S9: the same values typed by hand give another hash (88c7b32e3c78 against 5d7608c8e8e7), because of Q1; the test hands Auto's own Double to the hand-built stack, so it cannot fail on this | Pass (Q1 fixed, see Follow-up: the bundle now gives 88c7b32e3c78 both ways) |
 | AC6 (R8): one undo step named "Auto Tone", undone exactly, redone | Test, Script | `oneUndoStep`. S5: `undo 'Auto Tone'`; one undo gives back hash 0b064bda7473 (Exposure 2, Contrast 15, Highlights 30), redo gives hash 38a661f27e8b again; with the Light group off first, one undo gives back the off state. Names: S1 `buttons` lists `'Auto Tone'`; the grid's context menu lists `Auto Tone` before `Reset All Adjustments` | Pass |
 | AC7 (R9): pressing twice gives the same values | Test, Script | `idempotent`, `idempotentAfterPullingBack`. S3: second press gives the same hash on eight photos (the loupe path) and adds no undo step; S4: Saturation 100 and Vibrance 100 pulled back to -99 and pressed twice, same hash; hand-set Exposure 2, Highlights 30, Shadows -20 give the same result as a clean photo (hash 5d7608c8e8e7) | Pass |
 | AC8 (R10, R11): grid and tab give identical values; an average scene stays near today's | Test, Script | `gridAndTabAgree`, `averageSceneStaysClose`, `oneStopUnderGetsHalf`. S6: `contextmenu cell 0 Auto Tone` over a ten-photo selection gives the loupe's hashes on engine, snow, bench (DNG), bench1, saturated and average. R11 on a wide-range scene: see Q3 | Pass (Q3 for the owner) |
@@ -271,8 +271,29 @@ item, and the topic is in this app's book.
 
 ## Follow-up
 
-Open: Q1 and Q2 to the engineer (Q1 should be fixed, Q2 is a test only), then code-reviewer's second pass on the fix and
-my rerun of S9 and `swift test --filter "AutoTone|Auto Tone"`. P1 to P7 are open for the owner.
+**Rerun 2026-12-04, `feature/auto-tone` at c4c7a51** (code and tests are those of 2547a05: `git diff --stat 2547a05 HEAD` is
+`code-review.md` only; 9ca84b4 and 2547a05 changed `AutoTone.swift` and `AutoToneTests.swift` after d8a37b0). Same Mac and
+macOS as above. Model: claude-sonnet-5-5.
+
+- **Q1: Fixed.** `swift test --filter "AutoTone|Auto Tone"`: 53 tests in 4 suites pass (one new, `exposureStepsAreDecimals`);
+  `swift test`: 1 924 tests in 250 suites pass (119 s). Mutation: in a scratch clone (deleted after) with the old
+  `(ev / exposureStep).rounded() * exposureStep` in `rounded` and `roundedDown`, `plainSliderValues` and
+  `exposureStepsAreDecimals` fail (hash and `tone.exposure == typed(...)` expectations), so the tests now see what they
+  missed. Bundle (`Scripts/build-app.sh`, copy with `me.sesser.gus.debugtest`, scratch library, `--library-root`, `adjust auto
+  tone`, no `click`, no `open`): S2's script gives `"ev":2.3`, Highlights -73, Shadows 42, Whites -73, hash 88c7b32e3c78,
+  `undo 'Auto Tone'`. S9's hand entry (`adjust exposure 2.3; adjust highlights -73; adjust shadows 42; adjust whites -73`)
+  gives 88c7b32e3c78, the same (before the fix: 5d7608c8e8e7 and 88c7b32e3c78). The saturated photo: Auto gives Exposure
+  0.85, Highlights -97, Shadows 48, Whites -97, hash 6071a9c31884, and the same four values by hand give 6071a9c31884
+  (before: Auto a702b15d2d87). Bluelit (0.45) and snow (-1.05) keep their hashes (dd33e302609d, b659db2ed3d0), since those steps
+  were already exact. A second press on the engine photo gives 88c7b32e3c78 again with no new undo step. AC5's evidence
+  now holds in the bundle.
+- **Q2: Fixed.** The extended `keepsTheKey` (a dark scene with no bright patch, median 0.03) now fails with
+  `keyFraction` set to 1.0 (scratch clone: "AC3: a dark scene stays darker than an average one, a bright one brighter"
+  fails with 3 issues, next to the tests that failed before); with 0.5 it passes.
+- Slider-drag rounding (#347): a value dragged on the slider may still differ from Auto's decimal; it is filed and not this
+  feature's defect. P1 to P7 are unchanged and still open for the owner.
+- Safety: no copy of mine is running (the one `Gus` process, 88152, is the installed `/Applications/Gus.app` from 14:17,
+  before this run, untouched); the owner's `~/Library/Application Support/Gus` has no file newer than the start of this run.
 
 For Ship (product-manager), from the PRD and the reviews, not new findings: `docs/SCOPE.md` line 55 still says "Auto
 Exposure"; its known limits are the 256 px copy (tiny specular detail may clip at full resolution) and "before Auto"
