@@ -246,39 +246,38 @@ the shadows are somewhat opened, and the picture is better than before. Press Ed
 photo. If the figure looks flat, the first knob is `AutoTone.keyFraction` or the shared Highlights and Whites
 (status.md, Judgments).
 
-**P2 (grid; design M3's grid half and M6).** Select eight or more photos, among them one nearly black (an unlit
+**P2 (grid; design M3's grid half and M6). Checked by the owner, 2026-12-04.** Select eight or more photos, among them one nearly black (an unlit
 frame) and, if you have it, one with Saturation or Vibrance at 100; run Adjust ▸ Auto Tone (also from the toolbar item
 and the context menu). Look for: Activity shows "Measuring tone n of m"; Stop while it measures writes nothing; run it
 again and let it finish: the nearly black photo is unchanged, the others have new values; Edit offers "Undo Auto Tone"
 once, one Undo restores every photo, Redo brings them back. With only the black photo selected, Edit offers no new
 Undo.
 
-**P3 (a strongly saturated photo, and Q3).** *The Shadows half (the wide-range photo, "+40 to +70 too much?") was checked
-by the owner on 2026-12-04 with the round-7 build (truck +51, engine bay +38, "looks fine"; status.md); only the
-saturated-colour half below is still open.* On a photo with strongly saturated colors (a blue sign, a red flower, a
+**P3 (a strongly saturated photo, and Q3).** *Checked by the owner, 2026-12-04, both halves: the Shadows half (truck +51, engine bay +38, "looks fine"; status.md) and the
+saturated-colour half.* On a photo with strongly saturated colors (a blue sign, a red flower, a
 blue light) press Auto Tone: look for highlight detail in the saturated areas (the check works on a 256 px copy and
 the line is 0.965 of the linear working space, so detail near white is held but a tiny specular spot may clip). Also
 press it on an ordinary wide-range photo (sky and shadows): decide whether Shadows around +40 to +70 looks like a
 sensible starting point or too much. If too much, that is a Requirements issue (R11 and R5), not a defect.
 
-**P4 (design M1, M2, M7: the Light heading's wand).** At the inspector's narrowest width (280 pt) with the Light group on,
+**P4 (design M1, M2, M7: the Light heading's wand). Checked by the owner, 2026-12-04.** At the inspector's narrowest width (280 pt) with the Light group on,
 off and with nothing modified: the wand sits where "Auto" was, left of the check box, level with the heading's text, the
 check box has not moved, and the right-hand 20 pt column is empty; compare with the reset arrows above and below.
 Hover: the tooltip reads "Auto Tone". With the group off, the wand still works and turns the group on. On a slow raw the
 wand dims during the measurement and comes back, as the White Balance Mode pop-up does. Beside the Masks heading's wand
 with its pull-down arrow the two are told apart at a glance; with Increase Contrast on, the wand is legible.
 
-**P5 (design M3, M5: menus and undo names).** Edit shows "Undo Auto Tone" after pressing and "Redo Auto Tone" after
+**P5 (design M3, M5: menus and undo names). Checked by the owner, 2026-12-04.** Edit shows "Undo Auto Tone" after pressing and "Redo Auto Tone" after
 undoing, from the loupe and from the grid; the loupe's History panel names the entry "Auto Tone". The Adjust menu has
 "Auto Tone" between the HDR item and Black & White, with no shortcut, dimmed where it was dimmed before (no photo, while
 cropping); the grid's context menu has it before Reset All Adjustments (the script confirmed the order; look at the
 menu).
 
-**P6 (design M4: the toolbar).** View ▸ Customize Toolbar…: "Auto Tone" with the sparkle wand is in the palette; a toolbar
+**P6 (design M4: the toolbar). Checked by the owner, 2026-12-04.** View ▸ Customize Toolbar…: "Auto Tone" with the sparkle wand is in the palette; a toolbar
 that already had the item still has it; hovering it shows "Auto Tone"; it is dimmed in the loupe while cropping and in the
 grid with no photo selected.
 
-**P7 (design M8: Help).** Help ▸ the guide, Editing ▸ Auto Tone: the wording matches the button's tooltip and the menu
+**P7 (design M8: Help). Checked by the owner, 2026-12-04.** Help ▸ the guide, Editing ▸ Auto Tone: the wording matches the button's tooltip and the menu
 item, and the topic is in this app's book.
 
 ## Follow-up
@@ -375,8 +374,12 @@ press says `'Auto Tone'` on every photo that changed, and `''` after the second)
   look at the blue.
 
 - **Q3: Resolved.** Ruling 18 and the owner's re-check on their real photos. On QA's ramp Shadows is now +34, not +68.
-- **P1 and the Shadows part of P3: checked by the owner** (status.md "Round 7 follow-up": truck +51, engine bay +38, "looks fine"). Open:
-  P2, P4, P5, P6, P7 and the saturated-colour half of P3.
+- **P1 and the Shadows part of P3: checked by the owner** (status.md "Round 7 follow-up": truck +51, engine bay +38, "looks fine"). Open at that
+  rerun: P2, P4, P5, P6, P7 and the saturated-colour half of P3; the owner has since checked them all (see Sign-off).
 - Not run: any `open`, activated launch or key-window check; Stop; a camera raw.
 - Safety: no copy of mine is running (no `Gus` process at all at the end); the owner's `~/Library/Application Support/Gus` and
   `~/Library/Caches/me.sesser.gus` have no file newer than the start of this run.
+
+**Sign-off (relayed by the main session).** The owner signed off on 2026-12-04 at commit 1e38960 (`Sources/` as d7d6c3f, tests
+as bdb5472; `git diff d7d6c3f 1e38960 -- Sources` is empty). The owner reports every person check done: P1 (AC10), P2, P3
+(both halves), P4, P5, P6 and P7. Checks left open: none. QA did not see these checks itself.
