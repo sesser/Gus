@@ -2202,7 +2202,8 @@ final class AdjustmentEditor {
 
     func autoTone() {
         measure(String(localized: "Auto Tone", comment: "Undo action name")) { adjuster, url, values in
-            // Nothing to measure (almost all black or clipped): no change, no undo step.
+            // Nothing to measure (almost all black or clipped, R14) or no values that pass the
+            // check (ruling 17): no change, no undo step.
             guard let tone = try adjuster.tone(source: url, adjustments: values) else { return nil }
             return { tone.apply(to: &$0) }
         }

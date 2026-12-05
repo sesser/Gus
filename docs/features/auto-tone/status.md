@@ -198,6 +198,10 @@ this file and `code-review.md`.
 | Ruling 16 (Q4) | "Before Auto" stays the baseline: the photo with the five Light values at 0, Light on, everything else as it is (`AutoTone.baseline`). No code change. Its decode is the one those values get (the standard decode on a raw), which is what this round's `before` render uses. For SCOPE at Ship: "before Auto: with the Light values at 0" (the reviewer's request) | `idempotent`, `idempotentAfterPullingBack` (unchanged) |
 | Ruling 17 (Q5) | If even the strongest pull-back fails the check, Auto Tone changes nothing: `AutoTone.verified` returns nil (was `.neutral`, which also changed Shadows and Blacks), `AutoAdjuster.tone` returns nil, and the callers' R14 path applies (no values change, no undo step, the grid skips the photo). The guide says so | `nothingPasses` (nil; the strongest back-off was the last render and `.neutral` was never tried; 8 renders), `nothingPassesThroughTheSeam` (a render seam in which every stack with any Light value set renders blown out: `AutoAdjuster.tone` returns nil after 1 + 8 renders, while the model alone gives values). The callers' handling of nil is R14's (`nothingToMeasureInFiles`) |
 
+**Fourth code review (C11, Nit), fixed:** the nil-path comments in `AdjustmentEditor.autoTone` and the grid's batch
+(`BatchActions`) now name both reasons for nil: nothing to measure (R14) and no values that pass the check (ruling 17).
+Comments only; `swift build` clean.
+
 **Cost of the second decode** (this Mac, debug test build with PhotoCore optimized, five warm runs of a whole `AutoAdjuster.tone(source:)` on a dark raw with a bright patch, whose values have Highlights below 0; synthetic uncompressed Bayer DNGs, no camera raw here):
 
 | File | ce4e4cc (one decode) | Now (two decodes, and the model's second measurement) |
