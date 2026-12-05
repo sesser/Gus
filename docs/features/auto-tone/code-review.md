@@ -158,3 +158,112 @@ The two renderer tests named in C6 pass by 45 and 21 pixels: deterministic here,
 Risk area: none newly touched by f2f3d38. It changes no catalog, edit-stack format, renderer, goldens,
 pipeline version, parser, subprocess, file writing or network. The undo path changed only by not recording
 an empty step.
+
+### Third pass (2026-12-04)
+
+Reviewed: ce4e4cc (b2db7ad..ce4e4cc, the engineer's round 4 after ruling 15: R15, AC14; ruling 14 superseded).
+Build and tests: `swift build` clean; `swift test --filter
+"AutoTone|Auto Tone|AutoAdjust|Auto adjustments|AdjustmentsTests|HDRChoice|LibRawDecoderTests|LibRawFallback|RAWDecodeGraph|GPUDemosaicDecode|PreviewGenerator|Localization|Branding|HelpBook|InAppHelp|GoldenTests"`:
+243 tests in 26 suites passed, none skipped. Repros ran in a throwaway worktree under the scratchpad (since
+removed), through the real renderer and, for files, through `PreviewGenerator`. They are kept at
+`/private/tmp/claude-501/s/821542688326/scratchpad/ReviewPass3Repros.swift`, `ReviewPass3Raw.swift` and
+`ReviewPass3Raw2.swift`. Nothing under `Sources/` or `Tests/` was edited here.
+
+**Verdict, third pass.** C6 to C9 are fixed. The check works as designed on every image I gave it through the
+render seam, and the AC14 tests are real: with `verified` forced to return the model's values, 12 of their
+cases fail. But on a camera raw the check renders a different picture from the one the app shows and exports.
+A raw's decode depends on the Light values (Highlights or Exposure below 0 turn on the decoder's extended
+range), and the shared decode is always the baseline's. On a dark raw with a bright patch, the feature's own
+case, the check passes values that clip 2.7 times R1's tolerance in the real render (C10, Blocker). Not ready
+for QA.
+
+| # | Status | Commit | Note |
+| --- | --- | --- | --- |
+| C6 | Fixed | ce4e4cc | `Sample.local` is the renderer's `smoothedLuminance` of the measuring render, decoded (`^(1/encodingPower)` = ^4), and `rendered` reads it for the gain. The binary search's bound uses the pool's lowest `local`, which is still exact (`stops` falls as luminance rises, Shadows ≥ 0, recovery ≥ 0). If the sizes differ, the pixel's own luminance stands in silently, but both readbacks come from the same extent, so they cannot differ. **Repro** (the full `AutoAdjuster.tone`, counted independently): the lights grids now give 0, 0, 0, 0 and 84 newly clipped pixels, the model alone with no back-off needed. In the second pass they gave 600 to 2400. The blue lamp gives 12 and the red sign 9. `protectLine` 0.965 is now sized from a measured residual (1.26 % over, `rendererResidual` asserts the margin). That is what C6 asked. |
+| C7 | Fixed (by R15) | ce4e4cc | My Saturation and Vibrance scenes: Saturation +100 blue goes from 1600 to 12, red from 1600 to 6, Vibrance +100 red from 1600 to 0. The rest of my set passes on the model alone. I added scenes that no test covers: Dehaze 80 goes from 600 to 0, Clarity 100 from 600 to 0, Sharpening 150 on 3 px lights from 2912 to 0, a lifting RGB curve gives 0, and Vignette +100 gives 152. Each back-off moved only Exposure, Highlights and Whites. All of this is through the render seam (no decode); see C10 for files. |
+| C8 | Fixed | ce4e4cc | The guide says "tries to hold", names the small copy and the small allowance, and says a tiny bright detail can still blow out. That matches R15 and its known limit. It stays inside the library-only region, and `HelpBook` and `InAppHelp` pass. "With all your other adjustments applied" becomes true once C10 is fixed. |
+| C9 | Fixed | ce4e4cc | The stale 0.98 and 0.97 lines, the 0.9775 and limit 2 are corrected or marked as round 3's. |
+| Q3 | Ruled | PRD | Ruling 15 (R15, AC14). |
+
+Checked and fine, third pass:
+
+- **Baseline and newly-clipped count (R1, R2, R15).** `baseline` = `neutralized` with the photo's Contrast and
+  curve restored. That is the photo with the five values Auto writes at 0 and Light on, as `apply` leaves it, and
+  everything else as stored. The curve's own group state is kept, and `Finish` reads `effective.toneCurve`, so
+  the two agree. Newly clipped = clipped after and not before, per pixel. That is stricter than R1's
+  share-against-share comparison, because a pixel that is brought back cannot offset one that clips.
+  `allowedNewlyClipped` floors 0.5 % of the pixels (245 of 49 152). The shortcut (`before` = the measuring render
+  when `baseline == neutralized`) holds because that is the same stack. The result is independent of the Light
+  values the photo has now, which R9 needs. See Q4 for what "before Auto" means.
+- **The search.** `verified` returns the proposal only after a render passed. `passing` is set only by a
+  candidate that passed, and `strongest` only when it passed. `.neutral` is returned without a render, but its
+  stack is `baseline` itself (`apply` of zeros onto a stack whose five values are already zero), so it newly
+  clips nothing by definition. The count is monotone in the fraction for everything Auto moves (lower Exposure,
+  more recovery, lower Whites). If GPU noise breaks that, the cost is optimality, not correctness. There are at
+  most 8 renders, the values are whole numbers and Exposure is on its step with no −0 (`backOffValues`).
+- **R9 after a back-off.** Repro: Saturation +100 on blue, with Contrast 0, −30 and +40 and a blue-channel
+  curve. Pressing a second time gives the same values. So does a third press with Exposure +2.5, Shadows −40 and
+  the Light group off. `idempotentAfterPullingBack` covers the first two.
+- **`sharedDecode` against `rendering`.** `rendering` is unchanged (the diff only adds code). `SharedDecode.image`
+  is `renderer.apply` followed by `scaledToFit`, over the same `Self.decode` with the same
+  `decodeLongEdge`/`draft`, which is `rendering`'s order. Repro: readbacks are bit-identical (max difference 0)
+  to `generator.image` for a JPEG, two LibRaw-read DNGs, the X-Trans DNG and a system-read DNG. That holds for
+  every stack whose decode settings equal the baseline's, including a radial mask and a white balance. It does
+  not hold when they differ (C10). **RAWDecodeGraph rule:** the decode still comes from
+  `RAWDecodeGraph.output(of:)` (via `decodeRAW`). Rendering one decode several times reuses that decode's own
+  prepared graph, which is the same picture and table. The smear the rule guards against is one decode's graph
+  reused for **another** decode, and that cannot happen here. `RAWDecodeGraphTests` pass.
+- **Cancellation, Adjust tab.** `measure` refuses re-entry (`!isMeasuring`). The photo-change reset cancels
+  `autoMeasureTask` and clears `isMeasuring`. The cancelled task returns before touching either, so it cannot
+  clear a newer measurement's state. `withTaskCancellationHandler` passes the cancel to the detached work, which
+  throws `CancellationError` at its next check, and `try?` turns that into nil. A result that arrives after the
+  photo changed is dropped twice: by `Task.isCancelled` and by `item?.versionID == versionID`. A stale result
+  cannot reach another photo.
+- **Cancellation, grid.** Stop cancels the batch task, and the handler cancels the photo being measured. The
+  loop-top guard and the post-loop `guard !Task.isCancelled` both return before `changeAdjustments`, so nothing
+  is written, even when the cancel lands during the last photo's last render, after which `tone` returns without
+  a further check. There is still one `changeAdjustments` call, so one undo step on the write chain. The `defer`
+  clears progress only for the run that owns it.
+- **Swift 6.** `SharedDecode` (non-Sendable `Decoded`) lives inside one synchronous call in the detached task.
+  The `render` closure is non-escaping. The detached closures capture `Sendable` values only (`EditStack`,
+  `URL`, `AutoAdjuster`, `Adjustments`), and the cancel handler captures a `Task`. No `@unchecked Sendable` or
+  `nonisolated(unsafe)` was added. No image work runs on the main actor.
+- **Tests are not tautologies.** Mutation: `verified` forced to return the proposal. `smallLights` (5 cases),
+  `smallLightsWithVibrance`, `saturationAndVibrance` (5 failing cases) and `maskedBrightening` fail: 12 cases, 24 issues in
+  all. `rightModelIsUntouched` passes, as it should. Each scene is counted by the test from its own two renders,
+  not by `verified`. The cancellation tests cancel from inside the task (`withUnsafeCurrentTask`), so they don't
+  depend on timing. `cancellationBetweenRenders` relies on the model failing its first check on that scene
+  (1600 pixels), and it does.
+- **Determinism.** I accept the structural argument: the scene tests are pure functions of fixed images with
+  single renders on one GPU, no clock, no shared state and no waits. My C10 repro is the same: a fixed mosaic,
+  single renders, and an excess of 2.7× the tolerance.
+
+New findings, third pass:
+
+| # | Severity | Where | Finding | Failure | Rule |
+| --- | --- | --- | --- | --- | --- |
+| C10 | Blocker | `Sources/PhotoCore/Preview/PreviewGenerator.swift:77–99` (`SharedDecode`, `sharedDecode`), `Sources/PhotoCore/Edits/AutoAdjust.swift:179` (decoded with the baseline's stack), against `AdjustmentRenderer.swift:1028–1030` | A raw's decode settings depend on the Light values: `rawDecodeSettings` sets `extendedDynamicRange = 1` when `tone.highlights < 0 || exposure.ev < 0`. The shared decode is made with the baseline's settings (Highlights 0, Exposure 0, so no extended range) and every candidate is rendered over it. But Auto's values almost always have negative Highlights (H/W share the recovery), so the loupe and export decode that photo with extended range. That decode renders bright tones up to 1.36× brighter here than the standard decode. The check therefore verifies a picture the app never shows. `SharedDecode`'s doc ("each as `rendering` would render it … must differ only in what neither depends on") is untrue for exactly the stacks it is used for. None of the AC14 tests can see this, because the render seam (`render: (EditStack) -> CIImage`) bypasses decoding. | Repro (`ReviewPass3Raw2`): a system-read DNG (1536 × 1152, the grey-ramp mosaic × 0.04, so a dark scene, with two patches at a raw level of 0.75 covering 1.5 %). `AutoAdjuster.tone(source:)` gives Exposure +1.35, Highlights and Whites −55, Shadows 64. The check, on the shared decode, counts 126 newly clipped (passes). **The real path** (`generator.image` per stack, so each is decoded as `rendering` decodes it) counts **667 of 49 152 (1.36 %)** against the 245 allowed. With a full-size non-draft decode, sampled to 256, it is 643. At a level of 0.85: 88 against **623**. At 0.45 and 0.6 the real path is also higher (178, 171) but under the tolerance. Even a bright raw where Auto sets only Exposure −0.05 goes from 0 (check) to 23 (real). JPEGs and LibRaw-only raws are unaffected: LibRaw applies only the white balance from the settings, and ImageIO none. **Fix direction:** decode once per distinct `renderer.decodeSettings(for:)`. For example, `SharedDecode` keeps its decode keyed by the settings it was made with and decodes again, then caches, when a stack's settings differ. That is at most two decodes: the baseline's and the extended range all of Auto's negative-Highlights candidates share. Correct the doc comment. Add a test through a **file**: a system-read DNG like the one above, `AutoAdjuster.tone(source:)`, and the newly clipped count taken from `generator.image` per stack (the real path), not from the shared decode. It fails on ce4e4cc. | PRD R1, R15 (Must), AC14; the owner's case is a camera raw (AC10) |
+
+Questions, third pass:
+
+- **Q4 (product manager).** R1 says "no larger than **before Auto**". The branch reads that as the photo with the
+  five values Auto writes at 0, Light on and everything else as it is (`baseline`), not as the photo the person
+  had on screen. R9 needs that: the answer must not depend on the Light values the photo has now. R2 and AC1's
+  clipped sky agree. One consequence: on a photo whose highlights the person brought back by hand (a sky pulled
+  under white with Exposure −1), those pixels count as already clipped (R2), and Auto may blow them out again.
+  Confirm, and have SCOPE say "before Auto: with the Light values at 0" at Ship.
+- **Q5 (product manager).** When even the strongest back-off fails the check (Exposure −4, Highlights and Whites
+  −100), `verified` returns all five values at 0, so Shadows and Blacks change too. AC14 says "not other values
+  changed", and R15 names only Exposure, Highlights and Whites. I could not build a picture that reaches this
+  case (it needs an adjustment that brightens whatever Exposure does), so this is a question, not a finding.
+  Is `.neutral` the wanted answer there, or "change nothing" as in R14?
+
+Observation for a possible follow-up issue (not this branch's): because of the same `rawDecodeSettings` rule,
+any raw renders its bright tones up to 17 to 36 % brighter at Exposure −0.05 than at 0 (`ReviewPass3Raw`, the
+synthetic DNGs). A small negative Exposure brightens the highlights. That is a step in the renderer that
+predates this feature, and C10's fix does not need it changed.
+
+Risk area: yes. ce4e4cc touches off-main-actor work and its cancellation (`AdjustmentEditor`, `BatchActions`),
+next to the undo path (the one write and one undo step are unchanged), and the decode path (`sharedDecode`,
+read-only). It adds no parser, subprocess, file writing, network, migration, edit-stack format or rendering
+change. `/security-review` is not needed.
