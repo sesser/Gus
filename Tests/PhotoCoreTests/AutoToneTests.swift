@@ -390,10 +390,13 @@ struct AutoToneTests {
     }
 
     @Test("AC15 (e), ruling 20: a 10th-percentile tone 0.1 stop or less under the shadow line gets Shadows 0, 0.11 gets some",
-          arguments: [(0.0, false), (0.05, false), (0.09, false), (0.1, false), (0.11, true), (0.15, true)])
+          arguments: [(0.0, false), (0.05, false), (0.09, false), (0.0999, false), (0.11, true), (0.15, true)])
     func shadowsFloor(stops distance: Double, lifted: Bool) {
         // The scene of AC15 (a): Exposure 0, the 10th percentile the shade, `distance` stops under the line. Half of
         // 0.1 stop is 0.05, Exposure's step: the smallest lift Auto Tone makes (R13's floor for Blacks, A5).
+        // Exactly 0.1 is not tested: the lift wanted comes back through exp2 and log2 a few ulps either side of
+        // 0.05 (here 0.049999999999999975), which no binary floating-point test can pin on every libm, so the
+        // case inside the floor is 0.0999 and the one beyond it 0.11 (code review C14).
         let shade = AutoTone.shadowLine / exp2(distance)
         let scene = Array(repeating: shade, count: 2000) + Array(repeating: 0.18, count: 7000)
             + Array(repeating: 0.3, count: 1000)

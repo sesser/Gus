@@ -352,6 +352,11 @@ deep shade still looks like shade. No other wording changes.
 | Ruling 20 (Q7), AC15 (e) | No code change: the floor stays. `shadowsLift` gives 0 when the lift wanted is 0.05 stops or less (Exposure's step, the smallest change Auto Tone makes, as R13's floor for Blacks), that is a 10th-percentile tone 0.1 stop or less under the line, on it included | `shadowsFloor` (AC15 (a)'s scene, Exposure 0, the 10th percentile 0, 0.05, 0.09, 0.1, 0.11 and 0.15 stop under the line: Shadows 0 up to 0.1, above 0 at 0.11 and 0.15; for the tones under the line the half-way rule without the floor is checked to give more than 0). **With the floor removed** (`wanted > 0`): 3 issues (0.05, 0.09, 0.1 get Shadows) |
 | Ruling 19 (Q6), AC15 (f) | No code change: Shadows is computed at the Exposure the model proposes, before the real-render check, and is not recomputed when the check lowers Exposure (the check moves only Exposure, Highlights and Whites, R15). On the owner's engine bay this is 38 where the final Exposure would give 40 (Round 7 follow-up) | `shadowsAtTheModelsExposure` (`Auto Tone verification`: Saturation +50 over a red patch with a darker area at 0.008 as the 10th percentile; the model proposes E +1.25, H/W -45, S 36; the check writes E +1.15, H/W -46, **S 36**; the test checks that 36 is the rule at +1.25 and that the rule at +1.15 is another value, 38). **With Shadows recomputed after the check** (a mutation in `AutoAdjuster.tone`): fails, Shadows 38 |
 
+**Ninth code review (C14, Nit), fixed:** `shadowsFloor`'s case at exactly 0.1 stop sat one ulp under the floor (the lift wanted
+came out 0.049999999999999975), so it could not tell `>` from `>=` and could flip on another libm. The case inside the floor is now
+0.0999 stop (0.11 stays the one beyond it), with a comment that exactly 0.05 cannot be pinned in binary floating point. Tests only;
+Auto Tone suites after the fix: 60 tests in 4 suites passed.
+
 Results (round 8): Auto Tone suites (`swift test --filter "AutoToneTests|AutoToneVerificationTests|AutoToneRawDecodeTests|AutoToneFileTests"`)
 60 tests in 4 suites passed; full `swift test` 1931 tests in 250 suites passed (114 s); CI toolchain
 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) Build
