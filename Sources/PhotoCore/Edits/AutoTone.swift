@@ -479,7 +479,7 @@ public struct AutoTone: Sendable, Equatable {
         sorted[min(sorted.count - 1, Int(Double(sorted.count) * share))]
     }
 
-    /// `ev` on Exposure's step, written as the slider writes it: a whole number of steps divided by
+    /// `ev` on Exposure's step, written as the value typed: a whole number of steps divided by
     /// `stepsPerEV`, which is the double nearest the decimal (2.3), where multiplying by `exposureStep`
     /// is not (2.3000000000000003: another render hash than the value typed by hand; QA Q1, R7).
     static func rounded(_ ev: Double) -> Double { (ev * stepsPerEV).rounded() / stepsPerEV }

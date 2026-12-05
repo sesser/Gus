@@ -233,8 +233,12 @@ readbacks of two separate decodes of the same file with the same settings (the s
 
 | # | Fix | Test (fails without the fix) |
 | --- | --- | --- |
-| Q1 Should | Auto wrote Exposure as `n × 0.05` (`AutoTone.rounded`, `roundedDown`), so 2.3 was stored as 2.3000000000000003 (60 of the 161 steps differ from the decimal) and the render hash differed from the same value typed by hand (R7, AC5). Now a whole number of steps divided by `stepsPerEV` (20), as the old Auto and the slider write it: `n / 20` is the double nearest the decimal, the same double a literal or a typed "2.3" gives. The check's pull-back (`backedOff`) goes through the same rounding. No render changes (one ulp, below anything the renderer resolves); no pipeline version change | `plainSliderValues` (now 11 scenes on different Exposure steps; the hand-built stack takes Exposure as the two-place decimal typed, `typed`, never Auto's own double; asserts the scenes reach at least two steps where `n × 0.05` is not the decimal: **6 issues on the old rounding**, render hashes and values differ), `exposureStepsAreDecimals` (every step from -4 to +4, from just under, on and just over it, `rounded`, `roundedDown` and a pull-back give the decimal: **301 issues on the old rounding**) |
+| Q1 Should | Auto wrote Exposure as `n × 0.05` (`AutoTone.rounded`, `roundedDown`), so 2.3 was stored as 2.3000000000000003 (60 of the 161 steps differ from the decimal) and the render hash differed from the same value typed by hand (R7, AC5). Now a whole number of steps divided by `stepsPerEV` (20), as the old Auto wrote it and as the value typed is stored (a slider drag stores `n × 0.05`, filed as #347; code review C12): `n / 20` is the double nearest the decimal, the same double a literal or a typed "2.3" gives. The check's pull-back (`backedOff`) goes through the same rounding. No render changes (one ulp, below anything the renderer resolves); no pipeline version change | `plainSliderValues` (now 11 scenes on different Exposure steps; the hand-built stack takes Exposure as the two-place decimal typed, `typed`, never Auto's own double; asserts the scenes reach at least two steps where `n × 0.05` is not the decimal: **6 issues on the old rounding**, render hashes and values differ), `exposureStepsAreDecimals` (every step from -4 to +4, from just under, on and just over it, `rounded`, `roundedDown` and a pull-back give the decimal: **301 issues on the old rounding**) |
 | Q2 Nit (test) | `keepsTheKey` (AC3) now also measures a dark scene with nothing bright in it (median 0.03, no patch to cap Exposure), so only the key rule keeps it dark: it must end brighter than before, at least half a stop under mid grey and under the average scene after Auto, and its Exposure must be half the stops to mid grey within a step | With `keyFraction` 1.0 (QA's mutation M2) `keepsTheKey` **fails with 3 issues** (0.5 stop under grey and the average scene, and the half-way Exposure); with 0.5 it passes (it ends 0.93 stops under grey: Exposure brings it to 1.3, Shadows lift it a little) |
+
+**Sixth code review (C12, Nit), fixed:** the comment on `AutoTone.rounded` and the Q1 row said Exposure is written "as the slider
+writes it"; a slider drag stores `n × 0.05`, and Auto's `n / 20` is the value typed. Both now say so (comments and this file only;
+the slider is #347). `swift build` clean.
 
 ## The measurement (summary; the doc comment on `AutoTone` is the full account)
 
@@ -352,6 +356,8 @@ None. The design was followed as written. The button sits in a 20 pt slot as des
 - The pre-existing rule that any raw the system decodes renders its highlights brighter at Highlights or Exposure just below 0
   than at 0 (`rawDecodeSettings`' extended range; the reviewer's C10 observation) is filed as #346. Not changed here: Auto Tone
   now renders each stack from the decode it gets, whatever that rule is.
+- The Exposure slider's drag stores `n × 0.05` (2.3000000000000003), not the decimal a typed value gives, so a dragged and a typed
+  Exposure can have different render hashes; filed as #347 (code review C12). Auto Tone writes the typed value's double.
 - "Debug script: `click` is not an undo-grouped command" is filed as #345 (a `click` that changes a photo
   crashes the app because `click` is missing from `changing` in `DebugScript`). Not fixed here.
 - The "brightest channel" enhancement proposed in round 1 is no longer a follow-up: it is in scope (ruling
