@@ -587,7 +587,8 @@ widened. Other raw formats are cropped within the frame their decoder gives.
 **Auto Tone** sets **Exposure**, **Highlights**, **Shadows**, **Whites** and
 **Blacks** from the photo, as a starting point: it lifts what is too dark only
 part of the way, so deep shade still looks like shade and a dark photo stays a
-dark photo, and it tries to hold the highlights where they are. It checks its values on a small copy of the photo with all your other
+dark photo, and it tries to hold the highlights where they are. It checks its
+values on a small copy of the photo with all your other
 adjustments applied, and pulls **Exposure**, **Highlights** and **Whites** back
 until, apart from a small allowance, no part of the picture that was not blown
 out becomes so. The check is made on the small copy, so a tiny bright detail,

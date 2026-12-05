@@ -157,6 +157,31 @@ extension AutoToneVerificationTests {
         }
     }
 
+    @Test("AC15 (f), ruling 19: when the check lowers Exposure, Shadows is the model's, computed at the model's Exposure")
+    func shadowsAtTheModelsExposure() throws {
+        // Saturation +50 over a red patch (AC14 b): the check pulls Exposure back. A darker area (0.008, a third of
+        // what is measured) under the dim one is the 10th percentile and stays under the shadow line after Exposure,
+        // so Shadows is set.
+        var adjustments = Adjustments()
+        adjustments.presence.saturation = 50
+        let image = Self.block(0.008, 0.008, 0.008, CGRect(x: 60, y: 0, width: 150, height: 55))
+            .composited(over: Self.patch(0.35, 0.02, 0.0))
+        let model = try Self.auto(image, adjustments, verifying: false)
+        let checked = try Self.auto(image, adjustments)
+        #expect(checked.tone.exposure < model.tone.exposure, "\(checked.tone) from \(model.tone)")
+        #expect(model.tone.shadows > 0, "\(model.tone)")
+        #expect(checked.tone.shadows == model.tone.shadows, "\(checked.tone) from \(model.tone)")
+        // The model's own Shadows is the rule at the model's Exposure; recomputed at the checked Exposure it would be
+        // another value, so the equality above is not a coincidence of rounding.
+        let measuring = AdjustmentRenderer().render(AutoTone.neutralized(adjustments), to: image, context: Self.context)
+        let included = try #require(PixelSample(measuring, engine: RenderEngine())).luminances()
+            .filter { $0 >= AutoTone.blackFloor && $0 < AutoTone.clipLine }.sorted()
+        let low = included[Int(Double(included.count) * AutoTone.shadowPercentile)]
+        #expect(AutoTone.shadowsLift(low: low * exp2(model.tone.exposure)) == model.tone.shadows)
+        let recomputed = AutoTone.shadowsLift(low: low * exp2(checked.tone.exposure))
+        #expect(recomputed != model.tone.shadows, "\(recomputed)")
+    }
+
     @Test("AC14: a mask that brightens the picture after the global tone is in the check")
     func maskedBrightening() throws {
         var adjustments = Adjustments()

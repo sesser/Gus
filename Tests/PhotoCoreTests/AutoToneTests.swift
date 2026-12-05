@@ -389,6 +389,26 @@ struct AutoToneTests {
         #expect(abs(whole - 2 * tone.shadows) <= 2, "\(whole) against \(tone.shadows)")
     }
 
+    @Test("AC15 (e), ruling 20: a 10th-percentile tone 0.1 stop or less under the shadow line gets Shadows 0, 0.11 gets some",
+          arguments: [(0.0, false), (0.05, false), (0.09, false), (0.1, false), (0.11, true), (0.15, true)])
+    func shadowsFloor(stops distance: Double, lifted: Bool) {
+        // The scene of AC15 (a): Exposure 0, the 10th percentile the shade, `distance` stops under the line. Half of
+        // 0.1 stop is 0.05, Exposure's step: the smallest lift Auto Tone makes (R13's floor for Blacks, A5).
+        let shade = AutoTone.shadowLine / exp2(distance)
+        let scene = Array(repeating: shade, count: 2000) + Array(repeating: 0.18, count: 7000)
+            + Array(repeating: 0.3, count: 1000)
+        let tone = AutoTone.measure(luminances: scene)
+        #expect(tone.exposure == 0)
+        #expect(abs(log2(AutoTone.shadowLine / Self.shadowTone(scene, exposure: 0)) - distance) < 1e-9)
+        if lifted {
+            #expect(tone.shadows > 0, "\(tone)")
+        } else {
+            #expect(tone.shadows == 0, "\(tone)")
+            // Without the floor the half-way rule alone would set it (under the line).
+            if distance > 0 { #expect(Self.shadowsLifting(shade, by: distance / 2) > 0) }
+        }
+    }
+
     @Test("AC15 (b): Shadows does not make up for Exposure the highlights held back")
     func noSpillover() throws {
         // The same dark scene (median 0.0225, so the key asks for +1.5) twice: once with a saturated blue patch

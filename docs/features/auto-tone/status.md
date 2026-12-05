@@ -9,7 +9,7 @@ Owner: swift-macos-engineer. Branch `feature/auto-tone`. Spec: the PRD (issue #3
 name are also checked in the bundle with the debug script (round 1); AC13's loupe path was checked in the
 bundle too (below); AC10 is the owner's manual check. Rounds 2 to 5 (rulings 8 to 17, code review C1 to
 C10, design review F1, F2) and round 6 (QA Q1, Q2) are built. Round 7 (the owner's sign-off finding O1, ruling 18,
-AC15) is below. Nothing is blocked. No Design questions; Requirements issues item 5 is a note for the product manager.
+AC15) and round 8 (C13, rulings 19 and 20, AC15 (e) and (f)) are below. Nothing is blocked. No Design questions; Requirements issues item 5 is a note for the product manager.
 
 ## Build and test
 
@@ -344,6 +344,21 @@ wrote +1.35, and Shadows stayed 38; at +1.35 the rule would give 40.
 **Guide**: the Auto Tone topic said "it lifts what is too dark"; it now says it lifts what is too dark only part of the way, so
 deep shade still looks like shade. No other wording changes.
 
+### Round 8: eighth code review (C13), rulings 19 and 20 (AC15 (e), (f))
+
+| # | Fix | Test (fails under the matching mutation) |
+| --- | --- | --- |
+| C13 Nit | `docs/USER_GUIDE.md`: the Auto Tone paragraph's 133-character line re-wrapped to the guide's wrap (Markdown joins the lines; the book is unchanged) | none (docs) |
+| Ruling 20 (Q7), AC15 (e) | No code change: the floor stays. `shadowsLift` gives 0 when the lift wanted is 0.05 stops or less (Exposure's step, the smallest change Auto Tone makes, as R13's floor for Blacks), that is a 10th-percentile tone 0.1 stop or less under the line, on it included | `shadowsFloor` (AC15 (a)'s scene, Exposure 0, the 10th percentile 0, 0.05, 0.09, 0.1, 0.11 and 0.15 stop under the line: Shadows 0 up to 0.1, above 0 at 0.11 and 0.15; for the tones under the line the half-way rule without the floor is checked to give more than 0). **With the floor removed** (`wanted > 0`): 3 issues (0.05, 0.09, 0.1 get Shadows) |
+| Ruling 19 (Q6), AC15 (f) | No code change: Shadows is computed at the Exposure the model proposes, before the real-render check, and is not recomputed when the check lowers Exposure (the check moves only Exposure, Highlights and Whites, R15). On the owner's engine bay this is 38 where the final Exposure would give 40 (Round 7 follow-up) | `shadowsAtTheModelsExposure` (`Auto Tone verification`: Saturation +50 over a red patch with a darker area at 0.008 as the 10th percentile; the model proposes E +1.25, H/W -45, S 36; the check writes E +1.15, H/W -46, **S 36**; the test checks that 36 is the rule at +1.25 and that the rule at +1.15 is another value, 38). **With Shadows recomputed after the check** (a mutation in `AutoAdjuster.tone`): fails, Shadows 38 |
+
+Results (round 8): Auto Tone suites (`swift test --filter "AutoToneTests|AutoToneVerificationTests|AutoToneRawDecodeTests|AutoToneFileTests"`)
+60 tests in 4 suites passed; full `swift test` 1931 tests in 250 suites passed (114 s); CI toolchain
+(`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) Build
+complete, exit 0, no warning or error. Both new tests are pure or single renders of fixed images on one GPU in serialized suites (no
+clock, shared state or waits); structural argument, not a run count. No bundle rebuild: no app code changed (the guide's re-wrap
+changes no rendered text).
+
 ## The measurement (summary; the doc comment on `AutoTone` is the full account)
 
 Pixels whose brightest channel is at or above 0.98 are clipped and ignored (R2); pixels whose luminance
@@ -385,7 +400,7 @@ the picture left to measure gives no values and no change (R14). Over the rest:
 | AC12 R1, R2 | Done | `blueIsProtected` (90 % 0.001, 9 % 0.045, 1 % blue 0.7: headroom 0.485 EV and the patch's luminance headroom over 4 EV asserted; after Auto the blue channel ends under the clip line (0.9775 with round 3's 0.97 line, now at most 0.965 in the model), no pixel at or above 0.98; the luminance-only measurement of the same scene gives +1.0 and blue ends at 1.40 with 1 % clipped); `blueStaysUnderWhite` (blue 0.3, 0.5, 0.7, 0.9); `clippedBlueIsIgnored` (B = 1.0: the whole result equals the rest of the picture's, Exposure +1.0); `rendererKeepsBlue` (a real image through `AdjustmentRenderer` with Auto's values: blue patch at or under 0.98, within 3 % of the model, no new clipping). **Fails on the luminance-only code**: with `measure(pixels:)` temporarily reading only the luminances, `blueIsProtected`, `blueStaysUnderWhite` and `rendererKeepsBlue` fail (blue ends at 1.40, 1.0, 1.8 in the model and 1.401 in the renderer); reverted |
 | AC13 R14 | Done | `nothingToMeasure`, `nothingToMeasureInFiles`; loupe path in the bundle (Round 3). The grid selection of one such photo plus one normal photo: manual check (below). Ruling 17 takes the same nil path when no values pass the check (`nothingPasses`, `nothingPassesThroughTheSeam`) |
 | AC14 R1, R15 | Done | `AutoToneVerificationTests` (13 tests; see Round 4): `smallLights`, `smallLightsWithVibrance`, `saturationAndVibrance`, `maskedBrightening` (the real render, counted by the test, within the tolerance; the unverified values beyond it; only Exposure, Highlights and Whites pulled back), `rightModelIsUntouched` (the same values as the model's), `idempotentAfterPullingBack` (R9), the search (`passingValues`, `pullingBack`, `nothingPasses`, `backOffValues`), `cancellation`, `cancellationBetweenRenders` (CancellationError, deterministic: the task cancels itself before the render it is told about), `rendererResidual`. Round 5, on a raw's decodes (C10): `darkRawWithBrightPatches` (counted through `generator.image`, fails on ce4e4cc), `theModelMeasuresItsOwnDecode`, `sharedDecodesAreTheLoupesDecodes`, `libRawDecodesOnce`, `clippedComesFromTheDecodeBeforeAuto`; ruling 17: `nothingPasses`, `nothingPassesThroughTheSeam` |
-| AC15 R5, R11 | Done | Round 7: `shadowsGoHalfWay` (a), `noSpillover` (b), `wellExposedGetsNoShadows` (c), `darkSceneShadowsAreModest` (d), `wideRangeShadowsAreModest` |
+| AC15 R5, R11 | Done | Round 7: `shadowsGoHalfWay` (a), `noSpillover` (b), `wellExposedGetsNoShadows` (c), `darkSceneShadowsAreModest` (d), `wideRangeShadowsAreModest`; round 8: `shadowsFloor` (e, ruling 20), `shadowsAtTheModelsExposure` (f, ruling 19) |
 | AC10 R1 to R5 | Open: manual | The owner's engine-bay CR2 (below); after round 7 also the sunlit photo of O1 |
 
 Also: `rendererAgreesWithTheModel` renders a real image (a deep shadow with a mid-bright and a bright
