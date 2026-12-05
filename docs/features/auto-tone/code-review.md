@@ -370,3 +370,9 @@ Risk area: yes. f089b00 changes the decode path Auto Tone reads (`SharedDecode`,
 no change to how any stack renders, no pipeline version or golden touched) and runs inside the existing
 off-main-actor measurement. It adds no parser, subprocess, file writing, network, migration or edit-stack format.
 `/security-review` is not needed.
+
+### Fifth pass (2026-12-04)
+
+Reviewed d8a37b0 only (6c6344c..d8a37b0). `swift build` clean. C11: **Fixed** in d8a37b0. Both nil-path comments
+(`AdjustmentEditor.autoTone`, the grid's batch in `BatchActions`) now name R14 and ruling 17. The commit changes only
+those two comments and `status.md`; no code, test or behavior change. No new findings; no open findings remain.
