@@ -586,8 +586,12 @@ widened. Other raw formats are cropped within the frame their decoder gives.
 
 **Auto Tone** sets **Exposure**, **Highlights**, **Shadows**, **Whites** and
 **Blacks** from the photo, as a starting point: it lifts what is too dark and
-holds the highlights where they are, so a bright part that was not blown out
-does not become so, and a dark photo stays a dark photo. Press the
+tries to hold the highlights where they are, and a dark photo stays a dark
+photo. It checks its values on a small copy of the photo with all your other
+adjustments applied, and pulls **Exposure**, **Highlights** and **Whites** back
+until, apart from a small allowance, no part of the picture that was not blown
+out becomes so. The check is made on the small copy, so a tiny bright detail,
+such as a speck of reflection, can still be blown out. Press the
 magic-wand icon at the right of the **Light** heading in the Adjust tab, or
 choose **Adjust ▸ Auto Tone** (also in the grid's context menu, and in the
 toolbar from View ▸ Customize Toolbar…). **Contrast** and every other heading

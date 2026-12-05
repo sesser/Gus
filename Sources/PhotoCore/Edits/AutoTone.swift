@@ -4,7 +4,7 @@ import Foundation
 /// Blacks sliders of the Light group, as plain slider values (issue #344).
 /// Contrast and every other module are left alone.
 ///
-/// `measure(pixels:)` is the whole decision and is pure: it reads a reduced
+/// `measure(pixels:)` is the model's decision and is pure: it reads a reduced
 /// render made with the Light values it sets (and only those) at their
 /// defaults, so pressing Auto again measures the same picture and gives the
 /// same values (R9). Nothing here is a new operation: the result is written
@@ -40,13 +40,14 @@ import Foundation
 /// - **Highlights and Whites** share the load: both are set to the same
 ///   fraction `t` of their range (negative: recover). `t` is the smallest
 ///   value (a whole number) for which no more than half a percent of the
-///   protected pixels end at or above `protectLine` (a percent under the clip
+///   protected pixels end at or above `protectLine` (1.5 % under the clip
 ///   line, for the model's small differences from the renderer), every one of them checked
 ///   (a prefix of the pixels sorted by brightest channel: those that reach the
 ///   line even with the most local lift a pixel could have), through the
 ///   renderer's own curves (`rendered`: `LocalToneCurve.stops`,
-///   `ToneTable.tone`, with the local gain read from the pixel's luminance and
-///   the table applied to its brightest channel). Exposure may rise past the
+///   `ToneTable.tone`, with the local gain read from the pixel's smoothed
+///   luminance, `Sample.local`, as the renderer reads it, and the table
+///   applied to its brightest channel). Exposure may rise past the
 ///   cap only as far as `t = 1` can hold the top. They are never positive.
 ///   Highlights recover by luminance, so they do little for a saturated pixel
 ///   of low luminance; Whites act on the channel itself.
@@ -66,6 +67,17 @@ import Foundation
 ///   median included tone by less than `blacksMinimumChange` (0.05 stops,
 ///   Exposure's own step), as `rendered` measures it, they stay 0 (R13,
 ///   ruling 12): a high-key picture hardly moves, whatever its darkest tail does.
+/// - **Checked with a real render** (R15, ruling 15; `verified`, called by
+///   `AutoAdjuster.tone`). All of the above is a model of Exposure, the local
+///   gain, the tone table, Contrast and the curves. What the renderer applies
+///   after them (Saturation, Vibrance, the mixer, grading, masks, a look-up
+///   table, Dehaze, Clarity) is not in it. So the values are applied to a
+///   render of the same 256 px copy through the actual renderer with the
+///   photo's whole stack, and the pixels that end at or above `clipLine` and
+///   were not there before Auto (`baseline`) are counted. More than
+///   `clipTolerance` (0.5 % of the picture) and Exposure, Highlights and
+///   Whites are pulled back (`backedOff`, a bisection on one parameter) until
+///   the render passes. A model that is right is returned untouched.
 public struct AutoTone: Sendable, Equatable {
     public var exposure: Double = 0
     public var highlights: Double = 0
@@ -117,10 +129,13 @@ public struct AutoTone: Sendable, Equatable {
 
     /// Brightest channel (linear, working space) from which a pixel counts as clipped.
     static let clipLine = 0.98
-    /// The line a protected pixel is kept under: a percent below `clipLine`, so that the model's
-    /// small differences from the renderer (its local gain reads a smoothed luminance) do not
-    /// tip a pixel the model puts at the line over it.
-    static let protectLine = 0.97
+    /// The line the model keeps a protected pixel under: 1.5 % below `clipLine`. The renderer ends a
+    /// pixel up to 1.26 % above the model (measured with the renderer's smoothed luminance in the
+    /// model, `rendererResidual`: the lamp and eight scenes of small lights, up to 1.26 % over and
+    /// 3 % under it), so a pixel the model puts at this line stays under `clipLine` there. This is only
+    /// the model's margin: what the renderer does is checked by `verified`, which is also why the margin
+    /// is no wider (a wider one would darken pictures to cover what the check already covers).
+    static let protectLine = 0.965
     static let midGrey = 0.18
     /// Five stops under mid grey.
     static let blackFloor = midGrey / 32
@@ -149,10 +164,16 @@ public struct AutoTone: Sendable, Equatable {
     public struct Sample: Sendable, Equatable {
         public var luminance: Double
         public var peak: Double
+        /// The luminance the renderer's local gain (Shadows, negative Highlights) reads at this
+        /// pixel: its smoothed luminance (`AdjustmentRenderer.smoothedLuminance`), which near the
+        /// edge of a small bright feature over a dark area is far below the feature's own. The
+        /// pixel's own luminance when not given.
+        public var local: Double
 
-        public init(luminance: Double, peak: Double) {
+        public init(luminance: Double, peak: Double, local: Double? = nil) {
             self.luminance = luminance
             self.peak = peak
+            self.local = local ?? luminance
         }
 
         public init(neutral value: Double) {
@@ -199,7 +220,9 @@ public struct AutoTone: Sendable, Equatable {
     /// (almost all of it near-black or clipped, R14): then nothing is to be
     /// changed. `finish` is the photo's own Contrast and curves.
     public static func measure(pixels: [Sample], finish: Finish = .none) -> AutoTone? {
-        let valid = pixels.filter { $0.luminance.isFinite && $0.luminance >= 0 && $0.peak.isFinite && $0.peak >= 0 }
+        let valid = pixels.filter {
+            $0.luminance.isFinite && $0.luminance >= 0 && $0.peak.isFinite && $0.peak >= 0 && $0.local.isFinite && $0.local >= 0
+        }
         let unclipped = valid.filter { $0.peak < clipLine }
         // The pixels whose highlights are protected: not clipped, not near-black by their brightest channel.
         let pool = unclipped.filter { $0.peak >= blackFloor }.sorted { $0.peak < $1.peak }
@@ -218,14 +241,14 @@ public struct AutoTone: Sendable, Equatable {
         // counts: Shadows and Highlights act by luminance, so a saturated pixel (high channel, low
         // luminance) can clip where a neutral one of a brighter channel does not. The pool is sorted
         // by brightest channel and the output grows with it, so only the pixels from the first that
-        // would clip with the most local lift in the pool (its lowest luminance) are rendered.
+        // would clip with the most local lift in the pool (its lowest smoothed luminance) are rendered.
         let allowed = Int(minimumShare * Double(pool.count))
-        let lowestLuminance = pool.map(\.luminance).min() ?? 0
+        let lowestLocal = pool.map(\.local).min() ?? 0
         func clips(_ tone: AutoTone) -> Bool {
             var first = 0, end = pool.count
             while first < end {
                 let middle = (first + end) / 2
-                if rendered(Sample(luminance: lowestLuminance, peak: pool[middle].peak), tone, finish) >= protectLine {
+                if rendered(Sample(luminance: lowestLocal, peak: pool[middle].peak), tone, finish) >= protectLine {
                     end = middle
                 } else {
                     first = middle + 1
@@ -295,6 +318,81 @@ public struct AutoTone: Sendable, Equatable {
         return tone
     }
 
+    // MARK: Verification with a real render (R15, ruling 15)
+
+    /// The share of the picture that may be newly clipped (A2, R1), as a count of pixels.
+    static let clipTolerance = 0.005
+    /// Steps of the bisection that pulls the values back: the back-off is found to 1/64 of its range.
+    static let backOffSteps = 6
+
+    /// The stack Auto Tone's clipping is judged against, "before Auto": the photo with the five
+    /// values Auto sets at their defaults (Exposure 0, Highlights, Shadows, Whites and Blacks 0, the
+    /// Light group on, as `apply` leaves it) and everything else as the photo has it, Contrast and
+    /// the tone curves included. A function of the photo's other adjustments only, never of the Light
+    /// values it has now, which Auto overwrites, so pressing Auto again judges against the same
+    /// picture (R9). A pixel counts as newly clipped when its brightest channel is at or above
+    /// `clipLine` with `tone` applied to this stack and was below it in this one.
+    static func baseline(_ adjustments: Adjustments) -> Adjustments {
+        var baseline = neutralized(adjustments)
+        baseline.tone.contrast = adjustments.tone.contrast
+        baseline.toneCurve = adjustments.toneCurve
+        return baseline
+    }
+
+    /// Pixels allowed to be newly clipped in a picture of `pixelCount` pixels.
+    static func allowedNewlyClipped(in pixelCount: Int) -> Int {
+        Int(clipTolerance * Double(pixelCount))
+    }
+
+    /// These values pulled back by `fraction` (0 ... 1) of the way to the strongest back-off:
+    /// Exposure down to `-exposureLimit`, Highlights and Whites to -100 (full recovery), each
+    /// rounded to its slider's step. Shadows and Blacks stay as they are.
+    func backedOff(by fraction: Double) -> AutoTone {
+        func whole(_ value: Double) -> Double {
+            let rounded = (value + fraction * (-100 - value)).rounded()
+            return rounded == 0 ? 0 : rounded
+        }
+        var pulled = self
+        let lowered = Self.rounded(exposure + fraction * (-Self.exposureLimit - exposure))
+        pulled.exposure = lowered == 0 ? 0 : lowered
+        pulled.highlights = whole(highlights)
+        pulled.whites = whole(whites)
+        return pulled
+    }
+
+    /// `proposed`, or when a real render shows it clipping more pixels than `allowed`, the values
+    /// pulled back until it does not. `newlyClipped` renders the photo with its full stack and the
+    /// given values and counts the pixels newly clipped (`baseline`).
+    ///
+    /// The model is a first guess: it knows Exposure, the local gain, the table and the photo's
+    /// Contrast and curves, and nothing after them (Saturation, Vibrance, the mixer, masks, look-up
+    /// tables, Dehaze, Clarity). When its values pass, they are returned untouched. When not, one
+    /// parameter, how far to go from the proposed Exposure, Highlights and Whites towards the
+    /// strongest back-off (`backedOff`), is bisected `backOffSteps` times: at most `backOffSteps + 2`
+    /// renders in all, and only values a render has shown to pass are returned. If not even the
+    /// strongest back-off passes (an adjustment that brightens whatever Exposure does), the answer is
+    /// the baseline itself, the five values at their defaults, which clips nothing newly by
+    /// definition.
+    static func verified(_ proposed: AutoTone, allowed: Int,
+                         newlyClipped: (AutoTone) throws -> Int) rethrows -> AutoTone {
+        if try newlyClipped(proposed) <= allowed { return proposed }
+        var passing: AutoTone?
+        var low = 0.0, high = 1.0
+        for _ in 0..<backOffSteps {
+            let middle = (low + high) / 2
+            let candidate = proposed.backedOff(by: middle)
+            if try newlyClipped(candidate) <= allowed {
+                passing = candidate
+                high = middle
+            } else {
+                low = middle
+            }
+        }
+        if let passing { return passing }
+        let strongest = proposed.backedOff(by: 1)
+        return try newlyClipped(strongest) <= allowed ? strongest : .neutral
+    }
+
     /// The Blacks value for a flat picture whose darkest tones (after Exposure)
     /// are at `darkest`: 0 at `shadowLine`, -100 at mid grey, in proportion to
     /// the stops between; 0 outside that range.
@@ -324,15 +422,16 @@ public struct AutoTone: Sendable, Equatable {
 
     /// The luminance a pixel of `luminance` ends at after `tone`, for a
     /// neutral pixel: Exposure in linear light, the local gain (Shadows and
-    /// negative Highlights) taken from the pixel's own luminance in place of
-    /// the smoothed estimate, then the tone table in the sRGB encoding, as
+    /// negative Highlights) read at the pixel's own luminance (a neutral pixel
+    /// has no smoothed estimate), then the tone table in the sRGB encoding, as
     /// `AdjustmentRenderer.globalSteps` orders them.
     static func rendered(_ luminance: Double, _ tone: AutoTone, _ finish: Finish = .none) -> Double {
         rendered(Sample(neutral: luminance), tone, finish)
     }
 
     /// The brightest channel of `pixel` after `tone`. Exposure scales every
-    /// channel; the local gain reads the pixel's luminance (so a saturated
+    /// channel; the local gain reads the pixel's smoothed luminance, `local`
+    /// (so a saturated
     /// pixel of low luminance is lifted by Shadows as much as a grey one of
     /// that luminance, which is why the renderer can clip it); then the one
     /// table of the renderer (`AdjustmentRenderer.globalSteps`): Blacks, Whites
@@ -341,7 +440,7 @@ public struct AutoTone: Sendable, Equatable {
     static func rendered(_ pixel: Sample, _ tone: AutoTone, _ finish: Finish = .none) -> Double {
         let scale = exp2(tone.exposure)
         let local = LocalToneCurve(shadows: tone.shadows / 100, recovery: max(-tone.highlights, 0) / 100)
-        let lifted = pixel.peak * scale * local.gain(luminance: pixel.luminance * scale)
+        let lifted = pixel.peak * scale * local.gain(luminance: pixel.local * scale)
         let table = ToneTable(contrast: finish.contrast, highlights: max(tone.highlights, 0) / 100,
                               whites: tone.whites / 100, blacks: tone.blacks / 100)
         return decode(finish.apply(table.tone(encode(lifted))))

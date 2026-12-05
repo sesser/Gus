@@ -103,11 +103,16 @@ extension LibraryModel {
             var measured: [Int64: AutoTone] = [:]
             for (index, (id, url)) in sources.enumerated() {
                 guard !Task.isCancelled else { return }
-                if let stack = stored.stacks[id],
-                   let tone = await Task.detached(priority: .userInitiated, operation: {
-                       try? adjuster.tone(source: url, adjustments: Adjustments(stack: stack))
-                   }).value {
-                    measured[id] = tone
+                if let stack = stored.stacks[id] {
+                    // Stop cancels this task; the detached measurement, which checks between its renders,
+                    // is told too (a detached task does not inherit the cancel).
+                    let measuring = Task.detached(priority: .userInitiated) {
+                        try? adjuster.tone(source: url, adjustments: Adjustments(stack: stack))
+                    }
+                    if let tone = await withTaskCancellationHandler(operation: { await measuring.value },
+                                                                    onCancel: { measuring.cancel() }) {
+                        measured[id] = tone
+                    }
                 }
                 guard batchAutoRun.owns(run) else { return }
                 setBatchAutoProgress((index + 1, sources.count))

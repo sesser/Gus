@@ -5,10 +5,12 @@ Issue: #344 · Complexity: Routine
 Owner: swift-macos-engineer. Branch `feature/auto-tone`. Spec: the PRD (issue #344's body, approved
 2026-12-04) and [`design.md`](design.md).
 
-**State: Done.** Every criterion AC1 to AC9 and AC11 to AC13 is built and has a test; AC6 and the undo
+**State: Done.** Every criterion AC1 to AC9 and AC11 to AC14 is built and has a test; AC6 and the undo
 name are also checked in the bundle with the debug script (round 1); AC13's loupe path was checked in the
-bundle too (below); AC10 is the owner's manual check. Rounds 2 and 3 (rulings 8 to 14, code review C1 to
-C5, design review F1, F2) are built. Nothing is blocked. No Design questions, no open Requirements issues.
+bundle too (below); AC10 is the owner's manual check. Rounds 2, 3 and 4 (rulings 8 to 15, code review C1 to
+C9, design review F1, F2) are built. Round 4 (second code review, ruling 15) is the last: Auto Tone's
+values are verified with a real render. Nothing is blocked. No Design questions; one note for the product
+manager under Requirements issues (item 4, no ruling needed).
 
 ## Build and test
 
@@ -16,11 +18,12 @@ C5, design review F1, F2) are built. Nothing is blocked. No Design questions, no
 | --- | --- | --- |
 | Baseline before any change | `swift build` | Build complete, no failures |
 | Baseline, round 2 | `swift build` | Build complete, clean tree |
-| New suites | `swift test --filter "AutoTone\|Auto Tone"` | 33 tests in 2 suites passed (after the review fixes) |
-| Guide, strings, branding | `swift test --filter "HelpBook\|InAppHelp\|Localization\|Branding"` | 60 tests in 4 suites passed |
-| Full tests | `swift test` | 1904 tests in 248 suites passed (115 s), on the final sources (after the review fixes) |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, final sources after the review fixes); no warning or error |
-| Bundle | `Scripts/build-app.sh` | rebuilt and signed after the review fixes (53 topics; the guide gained one sentence, no string) |
+| Baseline, round 4 | `swift build` | Build complete, clean tree |
+| New suites | `swift test --filter "AutoTone\|Auto Tone"` | 46 tests in 3 suites passed (round 4, with `Auto Tone verification`: 13 tests) |
+| Guide, strings, branding | `swift test --filter "HelpBook\|InAppHelp\|Localization\|Branding"` | 60 tests in 4 suites passed (round 4, the guide's Auto Tone paragraph reworded) |
+| Full tests | `swift test` | 1917 tests in 249 suites passed (114 s), on the final sources of round 4 |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, round 4 sources); no warning or error from this branch (the one warning, `VirtualCopiesTests.swift:170` `#require`, is old and not ours) |
+| Bundle | `Scripts/build-app.sh` | rebuilt and signed after round 4 (53 topics); debug-script check below |
 
 `/Applications/Xcode_26.3.app` exists on this Mac (a symlink to `Xcode-26.3.0.app`), so the pinned path
 was used.
@@ -97,28 +100,109 @@ still offers `'Debug highlights'`, not Auto Tone (the script's own undo group fo
 shows as an empty name for one `print`; one `undo` pops it and changes nothing). The grid with one such photo plus one normal
 photo is a manual check (below): the code skips the photo by construction, `nothingToMeasureInFiles` covers the selection logic.
 
-**Ruling 14** (R1 and R2 are guaranteed only for photos without Dehaze, Clarity, a look-up table, Color Mixer or Color Grading,
-best-effort otherwise): no code change; every test here and the renderer tests use stacks without those, and the model does not
-claim more. Contrast and the point curves are modelled exactly (C2). Recorded here for the product manager (SCOPE).
+**Ruling 14** (R1 and R2 guaranteed only for photos without Dehaze, Clarity, a look-up table, Color Mixer or Color Grading,
+best-effort otherwise): was no code change, and is **superseded by ruling 15** (round 4, below), which makes R1 and R2 hold for
+every adjustment at the measuring resolution. Contrast and the point curves are still modelled exactly (C2).
+
+### Round 4: second code review (C6 to C9, Q3), ruling 15 (R15, AC14)
+
+**Ruling 15** (supersedes ruling 14, which is gone with it: no list of adjustments to be best-effort with): Auto Tone
+verifies its values with a real render. R1 and R2 now hold for every adjustment in the stack, at the measuring
+resolution.
+
+How it works (`AutoTone.verified`, called by `AutoAdjuster.tone`; `AutoAdjuster.tone(adjustments:engine:render:)` is the seam):
+
+1. One decode of the photo (`PreviewGenerator.sharedDecode`, new, internal: the decode and geometry of `rendering`,
+   rendered once per stack), long edge 256 px, draft. The measuring render (the five Light values at their defaults,
+   Contrast and the curves too, `neutralized`) is made as before, and the renderer's smoothed luminance of it is read
+   back beside it (C6).
+2. The model proposes the values (`AutoTone.measure`).
+3. **"Before Auto", exactly** (`AutoTone.baseline`): the photo's stack with Exposure, Highlights, Shadows, Whites and
+   Blacks at 0 and the Light group on, and **everything else as the photo has it**: Contrast and the tone curves,
+   Saturation, masks, the rest. It never depends on the Light values the photo has now (Auto overwrites them), so
+   pressing Auto again judges against the same picture (R9). When the photo has no Contrast and no curve this is the
+   measuring render itself and is not rendered again.
+4. A pixel is **newly clipped** when its brightest channel is at or above 0.98 with the proposed values applied to the
+   baseline stack and was below 0.98 in the baseline render, counted per pixel (not the share of clipped pixels, so a
+   pixel Highlights brings back cannot offset one that clips). **Tolerance**: 0.5 % of the picture's pixels (A2), rounded
+   down (`allowedNewlyClipped`: 245 of 49 152 here).
+5. If the real render passes, the model's values are returned **unchanged** (AC14: where the model is right the check
+   changes nothing; `rightModelIsUntouched`). If not, one parameter, how far from the proposed values to the strongest
+   back-off, is bisected 6 times (to 1/64 of the range): the strongest back-off is Exposure -4, Highlights and Whites -100,
+   each rounded to its slider's step, and **only these three move** (Shadows and Blacks are the model's; `pulledBack` in
+   the tests). Only values a render has shown to pass are returned: at most 1 + 6 + 1 = 8 renders. If not even the strongest
+   back-off passes (an adjustment that brightens whatever Exposure does), the answer is `.neutral`, the five values at their
+   defaults, which is the baseline itself and clips nothing newly by definition (`nothingPasses`).
+6. The result is plain slider values (whole numbers for Highlights and Whites, Exposure on its 0.05 step, no `-0`:
+   `backOffValues`), one undo step as before. A render that gives no pixels throws `AutoAdjuster.Failure.renderFailed`
+   and nothing changes.
+7. **Cancellable**: `tone` checks `Task.checkCancellation()` before each render and throws `CancellationError`. The
+   detached measurement does not inherit a cancel, so both callers pass it on (`withTaskCancellationHandler`): the grid's
+   batch (Stop cancels the batch task, which cancels the photo being measured and writes nothing) and the Adjust tab
+   (`AdjustmentEditor.autoMeasureTask`, new, cancelled when the photo changes, which also clears `isMeasuring`; a cancelled
+   measurement writes nothing and leaves the state to whatever is open now). Off the main actor as before.
+
+| # | Fix | Test (fails without the fix) |
+| --- | --- | --- |
+| C6 Blocker | The model reads the renderer's smoothed luminance for the local gain (`Sample.local`, from `AdjustmentRenderer.smoothedLuminance` of the measuring render, read back as the guide to the power 4); the binary search's bound uses the lowest smoothed luminance in the pool (still exact: `stops` falls as luminance rises). Where the render has nothing smoothed (the pure-model tests) `local` is the pixel's own luminance. Reviewer's lights grid, through the real renderer, model alone: 600 / 2400 / 2400 / 1632 pixels newly clipped before, 0 / 0 / 0 / 0 now (blue 12 px: 84, under the 245 allowed) | `smallLights` (five scenes: the model before C6, `smoothing: false`, clips 3 % to 5 % of the picture through `AdjustmentRenderer`, over the tolerance; with the check it is within it; the smoothed model is within it alone), `rendererBlueBesideALamp` and `rendererWithContrastAndCurve` now run the model with the smoothed luminance and assert its predicted count of clipped pixels (the lamp scene: 12 and 12, asserted within 25 pixels so a different GPU's rounding does not flake it; the contrast cases within 25 pixels, Contrast 50 within 110 because its steep table magnifies a one percent difference at the ring; all under the 245 allowed) |
+| C6, the 0.97 line | **`protectLine` is now 0.965**, justified by measurement: with the smoothed luminance in the model, the renderer ends a pixel at most **1.26 % above** the model (and up to 3 % below it) over the lamp and seven scenes of small lights; 0.98 / 0.965 is 1.55 %, so no pixel the model puts under the line is at or over the clip line in these scenes (0 pixels, `rendererResidual`, which asserts it). 0.97 (1.03 %) was under the 1.26 %. A wider margin would darken pictures to cover what the check now covers; whatever is beyond it is pulled back by the real render. AC2's Exposure bound (log2(0.965 / 0.5) = 0.948, so at most 0.90 against the PRD's 0.996), AC12 and AC1 hold (suite green) | `rendererResidual` |
+| C7 | Covered by the check, as the reviewer allowed and ruling 15 asks (Saturation is not modelled). | `saturationAndVibrance` (Saturation +50 on a red patch (0.35, 0.02, 0.0), +100 on blue and red, Vibrance +100 on red and orange: the model alone newly clips 1600 pixels each, 3.3 %, 6.5 times the tolerance; with the check 0 to 156 pixels (the 156 is Saturation +100 on blue at Exposure 0: nothing Exposure can do); only Exposure, Highlights and Whites differ from the model's; green patches the model gets right: the values equal the model's), `smallLightsWithVibrance` (the lights grid with Vibrance +100), `maskedBrightening` (a radial mask with Exposure +1 over a grey patch: a mask is in the check), `idempotentAfterPullingBack` (pressing twice gives the same values, whatever the Light values before and with the group off). The reviewer's own red (0.45, 0.05, 0.02) at Saturation +50 is, with C6 and the new line, 16 pixels under the model alone (see Requirements issues, item 4) |
+| C8 | The guide's Auto Tone topic says Auto Tone "tries to hold the highlights", that it checks its values on a small copy of the photo with all the other adjustments applied, pulls Exposure, Highlights and Whites back until, apart from a small allowance, nothing that was not blown out becomes so, and that on the small copy a tiny bright detail can still be blown out. No claim about full-resolution detail | `HelpBook`, `InAppHelp` suites (the guide builds) |
+| C9 | Stale numbers and lines in this file: the measurement summary (0.98 and 0.97 lines, the doubled "fewer than 0.5 %" sentence), the AC12 row's 0.9775, Open question 7's limit 2 (now closed by C6) | none (docs) |
+
+**The check against the model's own tests.** The model-only tests (`AutoToneTests`) are unchanged in what they assert except the two
+renderer ones above; they run on `AutoTone.measure` and `rendered` without the check, so they keep testing the model. AC14 is
+`AutoToneVerificationTests` (13 tests): each scene is counted by the test itself from two renders (the baseline and the result),
+not by the production code. The tests show the failure without the check by asserting, on the same scene, that the unverified
+values clip more than the tolerance and then that the verified ones do not: the lights grid with the model as it was before C6
+(`verifying: false, smoothing: false`; after C6 the smoothed model alone passes it, which is C6's point), the three C7 scenes with
+the model alone.
+
+**Cost of the check** (this Mac, Apple silicon, the test engine, a debug test run with PhotoCore optimized; synthetic
+files, no camera raw here: a raw's first render, its decode, is not measured, and each render of a shared decode is as
+cheap as any other for these files, so a raw's cost is the one decode plus these):
+
+| Case | Before (model only, the old measurement's renders) | Now |
+| --- | --- | --- |
+| Typical: 6000 x 4000 JPEG, plain stack, the model passes | 1 render + readback, 8 ms (20 ms cold) | 2 renders (the smoothed luminance, and the check; the baseline is the measuring render), 8 ms (the same, noise) |
+| Heavy stack (Contrast 20, Dehaze, Clarity, Vibrance, Saturation, a radial mask), model passes | 1 render, 24 ms | 3 renders (the baseline differs: Contrast), 19 to 27 ms |
+| DNG 1536 x 1152, heavy stack | 47 ms | 32 ms warm (121 ms on the first run) |
+| Worst: the model fails and the search runs (Saturation +100 over a blue patch) | n/a | 8 renders and the model, 17 ms on a solid-colour image |
+| The model's own work (65 536 samples, 5 % near the top, a deliberately loose bound) | 22 ms | 22 to 29 ms (the lowest smoothed luminance in the pool sets the bound for the binary search) |
+
+So a press costs one or two renders more of the 256 px copy in the usual case and at most eight more in the worst, each 2 to
+15 ms here on these files; on a real full-stack photo each is the cost of the one measuring render it already paid. The
+grid's batch pays it per photo, off the main actor, with the progress and Stop as before.
+
+**In the bundle** (rebuilt bundle, a copy with its own bundle identifier, a scratch library imported from `photobench`'s JPEGs, `--library-root`
+on the launch, no `open`, no activated launch; the loupe path with `adjust auto tone`, not `click`): on a photo with Saturation 100,
+Exposure 2 and Highlights 30 set by hand, `adjust auto tone` leaves Saturation 100 and sets Exposure -0.2 and no Highlights
+(`undo 'Auto Tone'`); a second `adjust auto tone` leaves the same render hash (`337d9e5f5e4f`); on another photo with the same hand-set
+values, one `undo` brings back Exposure 2, Highlights 30 and Saturation 100, and the undo menu then offers `'Debug highlights'`, not
+Auto Tone, with `redo 'Auto Tone'`. The grid path is unchanged in structure and is a manual check (below).
 
 ## The measurement (summary; the doc comment on `AutoTone` is the full account)
 
 Pixels whose brightest channel is at or above 0.98 are clipped and ignored (R2); pixels whose luminance
-is under 0.18/32 (five stops below grey) are near-black and ignored for the key (R3); nothing to measure (fewer than 0.5 %
-of the picture left) gives no values and no change (R14); fewer than 0.5 % of the picture left means no measurement. Over the rest:
+is under 0.18/32 (five stops below grey) are near-black and ignored for the key (R3); fewer than 0.5 % of
+the picture left to measure gives no values and no change (R14). Over the rest:
 
-- Highlight protection checks every pixel: it keeps each under 0.97 (a percent under the clip line), through the
-  renderer's table including the photo's own Contrast and curves.
+- Highlight protection checks every pixel: it keeps each under `protectLine` 0.965 (1.5 % under the clip line,
+  see C6 below), through the renderer's table including the photo's own Contrast and curves, with the local gain
+  read from the renderer's smoothed luminance (`Sample.local`).
 - **Exposure**: the median brought half way to mid grey in stops (so the scene's key is kept, R4; an
-  average scene stays put, R11), held where the 99.5th percentile would pass 0.98 unless Highlights and
+  average scene stays put, R11), held where the 99.5th percentile would pass 0.965 unless Highlights and
   Whites at their full strength can keep it (R1: no one-stop allowance), then floored to 0.05 EV, ±4.
-- **Highlights and Whites**: the smallest equal fraction, both negative, for which the top percentile,
-  taken through the renderer's curves, ends at or under 0.98. Never positive.
+- **Highlights and Whites**: the smallest equal whole amount, both negative, for which at most half a
+  percent of the protected pixels, taken through the renderer's curves, end at or over their line
+  (0.965; 0.98 for one already between the two). Never positive.
 - **Shadows**: lift the 10th percentile to two stops under grey, plus whatever part of the key Exposure
   was not allowed; solved with `LocalToneCurve.stops`, which is linear in the slider.
 - **Blacks**: never lift; only a flat picture (1st percentile above two stops under grey and not above
   grey) gets them, 0 at the line to -100 at mid grey, and only when that changes the median included tone
   by 0.05 EV or more (R13).
+- **The check with a real render** (R15, ruling 15; round 4, below) follows all of this and pulls Exposure,
+  Highlights and Whites back where the real render clips more than R1 allows.
 
 ## Acceptance criteria
 
@@ -134,8 +218,9 @@ of the picture left) gives no values and no change (R14); fewer than 0.5 % of th
 | AC8 R10, R11 | Done | `gridAndTabAgree` (the live values and the stack the grid reads, `Adjustments(stack:)`, give identical values, three photos; both call `AutoAdjuster.tone`); `averageSceneStaysClose` (the average scene only: Exposure within 0.3 EV of the old math, the other four within ±20); `oneStopUnderGetsHalf` (R4: a scene one stop under gets Exposure +0.5 ±0.1, not the old +1, and is not compared with the old math) |
 | AC9 R12 | Done | `rawsByEitherDecoder` (the existing synthetic DNG fixtures: `AutoAdjuster.tone` through whichever decoder this Mac gives each, and LibRaw's decode of the same file measured directly; where the system does not read the file the two agree within 0.5 EV). On this Mac the system reads these DNGs, so the LibRaw path is the direct measurement |
 | AC11 R13 | Done | `snowGetsNoBlacks` (the model's -77 is what the rule would set; its change at the median included tone is 0.015 EV, under 0.05; Auto's Blacks is 0), `blacksNeedAChange` (a scene whose value would be -4 changes its median tone by under 0.05 EV and gets 0; the flat scene's -51 changes its median by 0.064 EV and is set), `blacksNeverRaised` (seven scenes, never above 0), `blacksOnlyForAFlatPicture` (flat below 0; average, dark, high-key 0) |
-| AC12 R1, R2 | Done | `blueIsProtected` (90 % 0.001, 9 % 0.045, 1 % blue 0.7: headroom 0.485 EV and the patch's luminance headroom over 4 EV asserted; after Auto the blue channel ends at 0.9775, no pixel at or above 0.98; the luminance-only measurement of the same scene gives +1.0 and blue ends at 1.40 with 1 % clipped); `blueStaysUnderWhite` (blue 0.3, 0.5, 0.7, 0.9); `clippedBlueIsIgnored` (B = 1.0: the whole result equals the rest of the picture's, Exposure +1.0); `rendererKeepsBlue` (a real image through `AdjustmentRenderer` with Auto's values: blue patch at or under 0.98, within 3 % of the model, no new clipping). **Fails on the luminance-only code**: with `measure(pixels:)` temporarily reading only the luminances, `blueIsProtected`, `blueStaysUnderWhite` and `rendererKeepsBlue` fail (blue ends at 1.40, 1.0, 1.8 in the model and 1.401 in the renderer); reverted |
+| AC12 R1, R2 | Done | `blueIsProtected` (90 % 0.001, 9 % 0.045, 1 % blue 0.7: headroom 0.485 EV and the patch's luminance headroom over 4 EV asserted; after Auto the blue channel ends under the clip line (0.9775 with round 3's 0.97 line, now at most 0.965 in the model), no pixel at or above 0.98; the luminance-only measurement of the same scene gives +1.0 and blue ends at 1.40 with 1 % clipped); `blueStaysUnderWhite` (blue 0.3, 0.5, 0.7, 0.9); `clippedBlueIsIgnored` (B = 1.0: the whole result equals the rest of the picture's, Exposure +1.0); `rendererKeepsBlue` (a real image through `AdjustmentRenderer` with Auto's values: blue patch at or under 0.98, within 3 % of the model, no new clipping). **Fails on the luminance-only code**: with `measure(pixels:)` temporarily reading only the luminances, `blueIsProtected`, `blueStaysUnderWhite` and `rendererKeepsBlue` fail (blue ends at 1.40, 1.0, 1.8 in the model and 1.401 in the renderer); reverted |
 | AC13 R14 | Done | `nothingToMeasure`, `nothingToMeasureInFiles`; loupe path in the bundle (Round 3). The grid selection of one such photo plus one normal photo: manual check (below) |
+| AC14 R1, R15 | Done | `AutoToneVerificationTests` (13 tests; see Round 4): `smallLights`, `smallLightsWithVibrance`, `saturationAndVibrance`, `maskedBrightening` (the real render, counted by the test, within the tolerance; the unverified values beyond it; only Exposure, Highlights and Whites pulled back), `rightModelIsUntouched` (the same values as the model's), `idempotentAfterPullingBack` (R9), the search (`passingValues`, `pullingBack`, `nothingPasses`, `backOffValues`), `cancellation`, `cancellationBetweenRenders` (CancellationError, deterministic: the task cancels itself before the render it is told about), `rendererResidual` |
 | AC10 R1 to R5 | Open: manual | The owner's engine-bay CR2 (below) |
 
 Also: `rendererAgreesWithTheModel` renders a real image (a deep shadow with a mid-bright and a bright
@@ -143,6 +228,12 @@ block) through `AdjustmentRenderer` with the values Auto gives: the share of nea
 grow, and the middle of the bright block ends within 3 % of the model. Existing tests that called the
 old function were moved to `tone` (`AdjustmentsTests`, `HDRChoiceTests`, `LibRawDecoderTests`,
 `RAWDecodeGraphTests`); the old `exposureAimsForMidGrey` test is gone with the math it tested.
+
+Determinism (round 4): the verification tests are single Core Image renders on one machine in a serialized suite, with no clock,
+shared state or waits; the search tests are pure functions with a counted closure; the cancellation tests cancel the task from
+inside it before the render they test, so scheduling cannot change the outcome. Not run repeatedly: the structural argument. The
+margins that depend on the GPU: the model-alone scenes exceed the tolerance by 6.5 times (C7) or 2.4 to 10 times (lights, as the
+reviewer measured), and the checked results are 0 to 156 against 245 allowed (Saturation +100 on blue, 156, is the thinnest).
 
 Determinism: the scene tests are pure functions of fixed-seed data (a linear congruential generator,
 no clock, no shared state, no waits). The file tests write each JPEG once and measure that file, never
@@ -161,11 +252,10 @@ Two limits, one now closed (round 2):
 
 1. **Luminance, not the brightest channel**: closed in round 2 (ruling 10, AC12): the headroom and the
    clipping test read the brightest of R, G, B.
-2. **Local Highlights is smoothed.** Negative Highlights is the renderer's local tone curve, which
-   reads a smoothed luminance, so the pixels at the edge of a small bright patch next to deep shadow
-   get a little less recovery than the model says (about 0.15 EV in the rendered test, edge pixels
-   only; the patch's middle is within 1 %). Whites, which is per pixel, is shared with it for that
-   reason. The share test stays inside the 0.5 pp tolerance.
+2. **Local Highlights is smoothed**: closed in round 4 (C6). The model reads the renderer's own smoothed
+   luminance for the local gain, so the edge pixels of a small bright feature over a dark area, which the
+   pixel's own luminance mispredicted by up to 25 %, are modelled to within +1.26 % / -3 % (see C6), and the
+   real-render check (ruling 15) covers what remains.
 
 ## Judgments made (the PRD leaves them to the engineer; owner or designer may overrule)
 
@@ -190,6 +280,12 @@ Two limits, one now closed (round 2):
    chose that (option (b)); built as `medianChange`.
 2. **R4 and R11** (round 1, resolved by ruling 8, kept for the record): confirmed as built.
 3. **AC4's "Blacks below 0"** (round 1, resolved by ruling 11): corrected in the PRD.
+4. **Note on AC14 (b), no ruling needed.** AC14 names "a red patch with Saturation +50" as a scene the model alone gets wrong. With C6 and
+   `protectLine` 0.965 the reviewer's red (0.45, 0.05, 0.02) is within the tolerance without the check (16 pixels; with the
+   old 0.97 line and no smoothing it was 304 to 1600, depending on the build of the model). The test uses a red the model alone does
+   get wrong, (0.35, 0.02, 0.0), and AC14's wording holds for it. Which scenes the model alone fails depends on the model's margin, so
+   the AC's scenes are examples, and the check is the guarantee. Also for SCOPE at Ship: the check is made on the 256 px copy
+   (tiny specular detail may still clip at full resolution), which the PRD already lists.
 
 ## Design questions
 
@@ -205,7 +301,7 @@ None. The design was followed as written. The button sits in a 20 pt slot as des
 
 ## README
 
-Nothing for `README.md`: no requirement, build command or layout change. `docs/SCOPE.md` line 55 says
+Nothing for `README.md`: no requirement, build command or layout change (round 4 adds one internal test file and no command). `docs/SCOPE.md` line 55 says
 "Auto Exposure" in the list of grid batch commands, and the Adjust tab's Auto behavior is described
 there for the product manager to bring in line at Ship.
 
@@ -218,6 +314,9 @@ there for the product manager to bring in line at Ship.
   detail, the engine bay still looks like a dark scene, and the photo is better than before. If the
   figure looks flat, the first thing to change is `AutoTone.keyFraction` or the shared Highlights and
   Whites (Judgments above).
+- Round 4, the grid: select several photos (one with Saturation or Vibrance at 100 helps) and run Auto Tone; Stop in Activity
+  while it measures writes nothing; one Undo restores all. Look at whether the highlights of a photo with strong Saturation
+  keep their detail (the check is on a 256 px copy: a tiny specular highlight may still clip).
 - Design M1 to M4: the wand next to the Light heading's check box at 280 pt inspector width; the tooltip
   "Auto Tone"; the dimming during a slow raw's measurement; Edit shows "Undo Auto Tone"; Customize
   Toolbar shows "Auto Tone" with the sparkle wand and a toolbar that had the item keeps it.

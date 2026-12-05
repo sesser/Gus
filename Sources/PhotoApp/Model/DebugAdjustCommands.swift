@@ -17,7 +17,7 @@ import PhotoCore
 ///     adjust curve rgb|red|green|blue <x,y> <x,y> …
 ///     adjust grade shadows|midtones|highlights <hue> <amount> [<luminance>]
 ///     adjust mix red|orange|yellow|green|aqua|blue|purple|magenta <hue> <saturation> <luminance>
-///     adjust auto exposure|wb   (waits for the measurement)
+///     adjust auto tone|wb       (waits for the measurement; any word but wb is Auto Tone)
 ///     adjust bw …               (Black & White; see DebugBlackAndWhiteCommands)
 ///     adjust reset all|develop|tone|details|colorMixer|colorGrading|effects
 ///     adjust crop begin|done|cancel|reset|show   (begin waits for the crop frame)

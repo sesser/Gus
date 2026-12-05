@@ -544,19 +544,31 @@ struct AutoToneTests {
             .cropped(to: rect)
     }
 
-    /// Auto Tone's values for `image` with `adjustments` as the Adjust tab would measure it, the image
-    /// rendered with them, and the two readbacks (the measuring render's, the result's).
+    /// The model's values (`verifying: false`: the check with a real render has its own tests,
+    /// `AutoToneVerificationTests`) for `image` with `adjustments`, as the Adjust tab would measure it with
+    /// the renderer's smoothed luminance, the image rendered with them, and the two readbacks (the
+    /// measuring render's, the result's).
     static func autoThroughTheRenderer(_ image: CIImage, _ adjustments: Adjustments) throws
         -> (tone: AutoTone, before: [AutoTone.Sample], after: [AutoTone.Sample]) {
         let engine = RenderEngine()
         let context = RenderContext(scale: 1, isRaw: false)
+        let tone = try #require(try AutoAdjuster.tone(adjustments: adjustments, engine: engine, verifying: false) {
+            AdjustmentRenderer().render(Adjustments(stack: $0), to: image, context: context)
+        })
         let measured = AdjustmentRenderer().render(AutoTone.neutralized(adjustments), to: image, context: context)
-        let before = try #require(PixelSample(measured, engine: engine)).samples()
-        let tone = try #require(AutoTone.measure(pixels: before, finish: AutoTone.Finish(adjustments)))
+        let pixels = try #require(PixelSample(measured, engine: engine))
+        let smoothed = AdjustmentRenderer.smoothedLuminance(measured, extent: measured.extent).flatMap { PixelSample($0, engine: engine) }
+        let before = pixels.samples(smoothed: smoothed)
         var result = adjustments
         tone.apply(to: &result)
         let rendered = AdjustmentRenderer().render(result, to: image, context: context)
         return (tone, before, try #require(PixelSample(rendered, engine: engine)).samples())
+    }
+
+    /// How many pixels the model says `tone` takes to `clipLine` or over (a pixel is counted as the
+    /// renderer's readback is, by its brightest channel), with the photo's own Contrast and curves.
+    static func modelClipped(_ before: [AutoTone.Sample], _ tone: AutoTone, _ finish: AutoTone.Finish = .none) -> Int {
+        before.filter { AutoTone.rendered($0, tone, finish) >= AutoTone.clipLine }.count
     }
 
     @Test("C1: through the renderer, a blue sign beside a bright neutral lamp is not newly clipped")
@@ -571,6 +583,9 @@ struct AutoToneTests {
         let clippedBefore = before.filter { $0.peak >= AutoTone.clipLine }.count
         let clippedAfter = after.filter { $0.peak >= AutoTone.clipLine }.count
         #expect(Double(clippedAfter - clippedBefore) / Double(after.count) <= Self.tolerance, "\(tone): \(clippedAfter)")
+        // The model, with the renderer's smoothed luminance, predicts the count (code review C6).
+        let model = Self.modelClipped(before, tone)
+        #expect(abs(clippedAfter - model) <= 25, "model \(model), renderer \(clippedAfter)")
         // CIImage rows count up from the bottom, the readback down from the top: the sign is at (33, 33) from below.
         let sign = (192 - 1 - 33) * 256 + 33
         #expect(after[sign].peak <= AutoTone.clipLine, "\(tone): \(after[sign])")
@@ -598,9 +613,14 @@ struct AutoToneTests {
             let clippedBefore = before.filter { $0.peak >= AutoTone.clipLine }.count
             let clippedAfter = after.filter { $0.peak >= AutoTone.clipLine }.count
             #expect(Double(clippedAfter - clippedBefore) / Double(after.count) <= Self.tolerance, "\(name): \(tone): \(clippedAfter)")
+            // The model, with the renderer's smoothed luminance, is close on the edge ring that clips (code
+            // review C6): within a tenth of the tolerance of its count, apart from Contrast 50, whose
+            // steep table makes a one percent difference at the ring 104 pixels (under the tolerance, 245).
+            let model = Self.modelClipped(before, tone, AutoTone.Finish(contrast: contrast, curve: toneCurve))
+            #expect(abs(clippedAfter - model) <= (contrast == 50 ? 110 : 25), "\(name): model \(model), renderer \(clippedAfter)")
             // The model, with the photo's own table, ends where the renderer does.
-            let model = AutoTone.rendered(before[patch], tone, AutoTone.Finish(contrast: contrast, curve: toneCurve))
-            #expect(abs(after[patch].peak / model - 1) < 0.03, "\(name): model \(model), renderer \(after[patch].peak)")
+            let patchModel = AutoTone.rendered(before[patch], tone, AutoTone.Finish(contrast: contrast, curve: toneCurve))
+            #expect(abs(after[patch].peak / patchModel - 1) < 0.03, "\(name): model \(patchModel), renderer \(after[patch].peak)")
         }
     }
 }

@@ -407,6 +407,8 @@ final class AdjustmentEditor {
     /// The last measurement of this photo failed (its original could not be read).
     private(set) var alignmentMeasureFailed = false
     @ObservationIgnored private var alignmentTask: Task<Void, Never>?
+    /// Auto Tone or Auto White Balance, measuring (`measure`): cancelled with the photo.
+    @ObservationIgnored private var autoMeasureTask: Task<Void, Never>?
     /// Measures a hovered preset's automatic alignment on this photo.
     @ObservationIgnored private var hoverAlignmentTask: Task<Void, Never>?
     /// What the sharpening map on screen says (badge, legend, VoiceOver);
@@ -710,6 +712,9 @@ final class AdjustmentEditor {
         alignmentTask?.cancel()
         alignmentTask = nil
         isMeasuringAlignment = false
+        autoMeasureTask?.cancel()
+        autoMeasureTask = nil
+        isMeasuring = false
         alignmentMeasureFailed = false
         offlineAsksMachineLearning = false
         arrivedWithFailedFallback = false
@@ -2216,9 +2221,15 @@ final class AdjustmentEditor {
         isMeasuring = true
         let adjuster = AutoAdjuster(generator: library.previews.interactiveGenerator)
         let values = adjustments
-        Task {
-            let result = await Task.detached(priority: .userInitiated) { try? work(adjuster, url, values) }.value
+        autoMeasureTask = Task {
+            // The measurement checks for cancellation between its renders (Auto Tone verifies with
+            // several); a detached task does not inherit the cancel, so it is passed on.
+            let measuring = Task.detached(priority: .userInitiated) { try? work(adjuster, url, values) }
+            let result = await withTaskCancellationHandler { await measuring.value } onCancel: { measuring.cancel() }
+            // Cancelled with the photo: the state belongs to whatever is open now.
+            guard !Task.isCancelled else { return }
             isMeasuring = false
+            autoMeasureTask = nil
             guard let result, item?.versionID == versionID else { return }
             change(actionName, phase: .committed, result)
         }

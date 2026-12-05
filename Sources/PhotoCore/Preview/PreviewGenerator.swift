@@ -74,6 +74,31 @@ public struct PreviewGenerator: Sendable {
         return rendering
     }
 
+    /// One decode of `source` that several stacks are rendered over, each as
+    /// `rendering` would render it (Auto Tone's verification: the same photo with
+    /// different Light values). The decode and the geometry (crop, decoder
+    /// choices) are those of `stack`, so the stacks given to `image(_:)` must
+    /// differ from it only in what neither depends on.
+    struct SharedDecode {
+        let decoded: Decoded
+        let renderer: any EditStackRenderer
+        let longEdge: Int?
+
+        func image(_ stack: EditStack) throws -> CIImage {
+            var image = try renderer.apply(stack, to: decoded.image, context: decoded.context)
+            if let longEdge {
+                image = image.scaledToFit(longEdge: longEdge)
+            }
+            return image
+        }
+    }
+
+    func sharedDecode(source: URL, stack: EditStack, longEdge: Int?, draft: Bool) throws -> SharedDecode {
+        let decoded = try Self.decode(source, longEdge: decodeLongEdge(source, stack: stack, longEdge: longEdge),
+                                      draft: draft, settings: renderer.decodeSettings(for: stack))
+        return SharedDecode(decoded: decoded, renderer: renderer, longEdge: longEdge)
+    }
+
     /// Encoded rendition for the disk cache.
     public func jpegData(source: URL, stack: EditStack, tier: PreviewTier) throws -> Data {
         guard let data = try jpegData(source: source, stack: stack, tiers: [tier])[tier] else { throw Failure.renderFailed }
