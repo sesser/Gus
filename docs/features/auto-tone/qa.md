@@ -4,6 +4,8 @@ Owner: qa-tester. Date: 2026-12-04. Step 4 of `docs/WORKFLOW.md`.
 Tested: `feature/auto-tone` at d8a37b0 (the code and tests are final there; HEAD 439abc6 adds only a paragraph to
 `code-review.md`, checked with `git diff --stat d8a37b0 HEAD`), on a Mac16,8 (Apple silicon), macOS 27.2.1 (26B131),
 macOS 27.2 SDK. Issue #344, Complexity Hard. Model: claude-sonnet-5-5.
+Latest rerun (see Follow-up, "Rerun 2026-12-04, round 8"): `a312475`, whose `Sources/` are those of d7d6c3f (rulings 18
+to 20); the tables below are from the first run and several Shadows values and hashes in them are superseded there.
 
 ## Verdict
 
@@ -12,6 +14,11 @@ loupe or grid shows them), and none fails. Two small findings go to the engineer
 `n × 0.05`, so 2.3 EV is stored as 2.3000000000000003 and hand-entering the same values gives another render
 hash, which AC5's test cannot see; Q2: AC3's test passes with the old full-key correction). AC10 (the owner's
 engine-bay CR2) and the designer's on-screen checks stay open for a person (P1 to P8).
+
+**Update, round 8 (2026-12-04):** still passes. Ruling 18 (Shadows half way, no spillover) and rulings 19 and 20 are
+covered by AC15 (a) to (f), all by test (each fails under its own mutation) and the Shadows values by script on the
+bundle. Q1 and Q2 were fixed earlier; Q3 is closed by ruling 18 and the owner's re-check. P1 and the Shadows part of P3 were
+checked by the owner (status.md, Round 7 follow-up); P2, P4 to P7 and the saturated-colour part of P3 stay open.
 
 ## Acceptance criteria
 
@@ -29,13 +36,14 @@ the checkout (see Mutations): the test named fails when the behavior is broken.
 | AC5 (R7): plain slider values, same render hash as the same values by hand; no new operation, no pipeline bump | Test, Script | `plainSliderValues` (pins `currentPipelineVersion == 13`). S2: the stack holds only the `exposure` and `tone` operations. S9: the same values typed by hand give another hash (88c7b32e3c78 against 5d7608c8e8e7), because of Q1; the test hands Auto's own Double to the hand-built stack, so it cannot fail on this | Pass (Q1 fixed, see Follow-up: the bundle now gives 88c7b32e3c78 both ways) |
 | AC6 (R8): one undo step named "Auto Tone", undone exactly, redone | Test, Script | `oneUndoStep`. S5: `undo 'Auto Tone'`; one undo gives back hash 0b064bda7473 (Exposure 2, Contrast 15, Highlights 30), redo gives hash 38a661f27e8b again; with the Light group off first, one undo gives back the off state. Names: S1 `buttons` lists `'Auto Tone'`; the grid's context menu lists `Auto Tone` before `Reset All Adjustments` | Pass |
 | AC7 (R9): pressing twice gives the same values | Test, Script | `idempotent`, `idempotentAfterPullingBack`. S3: second press gives the same hash on eight photos (the loupe path) and adds no undo step; S4: Saturation 100 and Vibrance 100 pulled back to -99 and pressed twice, same hash; hand-set Exposure 2, Highlights 30, Shadows -20 give the same result as a clean photo (hash 5d7608c8e8e7) | Pass |
-| AC8 (R10, R11): grid and tab give identical values; an average scene stays near today's | Test, Script | `gridAndTabAgree`, `averageSceneStaysClose`, `oneStopUnderGetsHalf`. S6: `contextmenu cell 0 Auto Tone` over a ten-photo selection gives the loupe's hashes on engine, snow, bench (DNG), bench1, saturated and average. R11 on a wide-range scene: see Q3 | Pass (Q3 for the owner) |
+| AC8 (R10, R11): grid and tab give identical values; an average scene stays near today's | Test, Script | `gridAndTabAgree`, `averageSceneStaysClose`, `oneStopUnderGetsHalf`. S6: `contextmenu cell 0 Auto Tone` over a ten-photo selection gives the loupe's hashes on engine, snow, bench (DNG), bench1, saturated and average. R11 on a wide-range scene: see Q3 | Pass (Q3 resolved, ruling 18) |
 | AC9 (R12): a raw by either decoder | Test, Script | `rawsByEitherDecoder`, `rawOnlyLibRawDecodes` (both ran, none skipped, on this Mac). S3: the `photobench` DNG measures (Exposure -0.55), saved, pressed twice, same hash | Pass |
-| AC10 (R1 to R5): the engine-bay CR2 | Person | P1 | Open |
+| AC10 (R1 to R5): the engine-bay CR2 | Person | P1 | Pass (checked by the owner, status.md "Round 7 follow-up"; not seen by QA) |
 | AC11 (R13): Blacks 0 on a snow scene, set on a flat one, never above 0 | Test, Script | `snowGetsNoBlacks`, `blacksNeedAChange`, `blacksNeverRaised`, `blacksOnlyForAFlatPicture`; mutation M3 (threshold 0) fails the first two. S3: the snow photo gets Exposure -1.05 and no Blacks; a flat grey card gets Blacks -93 | Pass |
 | AC12 (R1, R2): saturated blue and the brightest channel | Test, Script | `blueIsProtected`, `blueStaysUnderWhite`, `clippedBlueIsIgnored`, `rendererKeepsBlue`; mutation M4 fails them. S3: the saturated photo (blue 0,0,215 and red 225,20,10 patches) gets Exposure +0.85 with Highlights and Whites -97; see the note under S3 on what a snapshot shows | Pass |
 | AC13 (R14): nothing to measure changes nothing and adds no undo step | Test, Script | `nothingToMeasure`, `nothingToMeasureInFiles`. S7 (loupe): an all-black and an all-white photo with hand-set Exposure -2, Highlights 30 keep the same hash and values; after the press one undo gives back `'Debug highlights'`, not Auto Tone. S6 (grid): a selection of all ten photos changes the eight normal ones and leaves black and blown without operations; one undo restores all; one selected black photo, or one blown, gives no undo step | Pass |
 | AC14 (R1, R15): the real render holds where the model alone does not; nothing passes means nothing changes | Test, Script | `smallLights`, `smallLightsWithVibrance`, `saturationAndVibrance`, `maskedBrightening`, `rightModelIsUntouched`, `nothingPasses`, `nothingPassesThroughTheSeam`, `cancellation`, `cancellationBetweenRenders`, `darkRawWithBrightPatches`, `theModelMeasuresItsOwnDecode`, `sharedDecodesAreTheLoupesDecodes`, `libRawDecodesOnce`; mutation M1 (check off) fails seven of them with 29 issues. S4: Saturation 100 and Vibrance 100 on the saturated photo give Highlights and Whites -99 (the model alone: -97) and a render with 0.12 % newly clipped in Display P3 (see S4) | Pass |
+| AC15 (R5, R11, rulings 18 to 20): Shadows | Test, Script | (a) `shadowsGoHalfWay` (0.5, 1, 1.5, 2 stops under the line: lift = D/2 within one step; the unhalved value is twice it). (b) `noSpillover` (held-back and whole-key scenes with the same shade tone get the same Shadows). (c) `wellExposedGetsNoShadows`. (d) `darkSceneShadowsAreModest` (+49 under the old rule, less now, never past the line) and `wideRangeShadowsAreModest`. (e) `shadowsFloor` (0, 0.05, 0.09, 0.0999 stops under the line: 0; 0.11, 0.15: above 0). (f) `shadowsAtTheModelsExposure` (`Auto Tone verification`: the check lowers Exposure, Shadows stays the model's). Mutations M5 (no halving: (a), (b), (d), (e), wide-range fail, 16 issues), M6 (floor `wanted > 0`: (e) fails for 0.05, 0.09, 0.0999), M7 (Shadows scaled with the lowered Exposure: (f) and the back-off search test fail). Script S3/S6 rerun: engine Shadows 21 (was 42), spread 34 (was 68), saturated 17 (was 48); average, snow, bluelit, bench1, bench unchanged | Pass |
 
 Requirements without their own AC, checked in the bundle:
 
@@ -69,11 +77,12 @@ scene is brighter than the average one under any key rule. R4 is pinned by `oneS
 tested, but AC3's own test cannot fail without it. Suggested: a dark scene with no bright patch (median 0.03), whose
 median after Auto must stay below an average scene's and below what full correction would give.
 
-**Q3 (Note for the owner, not a defect): R11's "other sliders stay small" is tested only on a one-stop-spread scene.**
+**Q3 (Note for the owner, not a defect). Resolved: the owner found the Shadows too strong at sign-off (O1), ruling 18 halved it, and the owner re-checked it on their real photos (truck +51, engine bay +38) and says it looks fine (status.md, Round 7 follow-up). Original text: R11's "other sliders stay small" is tested only on a one-stop-spread scene.**
 `averageSceneStaysClose` uses a scene with a spread of one stop. A ramp from sRGB 20 to 216 (about 6.6 stops, median
 at mid grey) gets Exposure -0.05 and Shadows +68, because Shadows lifts the 10th percentile to two stops under grey (the
 design, R5); a flat grey card gets Blacks -93 (R13's flat picture). Both follow the rules as written. Whether +68
 Shadows on an ordinary, wide-range photo is "small" is a judgment on a real photo: P3 asks the owner to look.
+(Rerun: the ramp now gets Shadows +34, the engine scene +21.)
 
 Not findings, recorded so nobody chases them:
 
@@ -230,7 +239,8 @@ Then File ▸ Add Folder Without Copying… on `~/auto-tone-qa/photos`, and on a
 (and a few of your own photos if you want: the library lives under `~/auto-tone-qa/lib`, referenced masters are never
 changed). Wait for the thumbnails; photobench photos are synthetic, your own look more like real use.
 
-**P1 (AC10).** Open the engine-bay CR2 in the loupe, press the wand (or Adjust ▸ Auto Tone). Look for: the figure and
+**P1 (AC10). Checked by the owner** (status.md, "Round 7 follow-up": the engine-bay CR2 and the truck photo, Shadows fine
+at +38 and +51). Kept for the record; the steps were: open the engine-bay CR2 in the loupe, press the wand (or Adjust ▸ Auto Tone). Look for: the figure and
 the yellow box keep their detail (no flat white patches), the engine bay is brighter but still reads as a dark scene,
 the shadows are somewhat opened, and the picture is better than before. Press Edit ▸ Undo: it returns to the unedited
 photo. If the figure looks flat, the first knob is `AutoTone.keyFraction` or the shared Highlights and Whites
@@ -243,7 +253,9 @@ again and let it finish: the nearly black photo is unchanged, the others have ne
 once, one Undo restores every photo, Redo brings them back. With only the black photo selected, Edit offers no new
 Undo.
 
-**P3 (a strongly saturated photo, and Q3).** On a photo with strongly saturated colors (a blue sign, a red flower, a
+**P3 (a strongly saturated photo, and Q3).** *The Shadows half (the wide-range photo, "+40 to +70 too much?") was checked
+by the owner on 2026-12-04 with the round-7 build (truck +51, engine bay +38, "looks fine"; status.md); only the
+saturated-colour half below is still open.* On a photo with strongly saturated colors (a blue sign, a red flower, a
 blue light) press Auto Tone: look for highlight detail in the saturated areas (the check works on a 256 px copy and
 the line is 0.965 of the linear working space, so detail near white is held but a tiny specular spot may clip). Also
 press it on an ordinary wide-range photo (sky and shadows): decide whether Shadows around +40 to +70 looks like a
@@ -300,3 +312,71 @@ Exposure"; its known limits are the 256 px copy (tiny specular detail may clip a
 being the photo with the five Light values at 0, so a sky the person pulled under white by hand with a negative
 Exposure counts as already clipped; #345 (`click` crashes on a photo-changing button) and #346 (any negative Light value
 turns on the extended decode) stay as filed.
+
+**Rerun 2026-12-04, round 8, `feature/auto-tone` at a312475.** Same Mac and macOS (27.2.1, SDK 27.2). Model: claude-sonnet-5-5.
+`git diff d7d6c3f HEAD -- Sources Tests` is one test change (bdb5472: `shadowsFloor` tests 0.0999 stops instead of exactly 0.1, code
+review C14, since the lift wanted at exactly 0.1 comes back a few ulps either side of 0.05); `Sources/` is that of d7d6c3f, which
+holds rulings 18 to 20. What changed since the last rerun: Shadows (ruling 18: half way to its target, no spillover; floor and
+the model's Exposure, rulings 19 and 20) and AC15 (a) to (f).
+
+- **Tests.** `swift test`: 1 931 tests in 250 suites pass (116 s), twice (once while the engineer's C14 test change landed, once
+  after, both green). The four auto-tone suites alone: 60 tests in 4 suites. I read the six AC15 tests against the PRD's
+  wording: (a) checks the lift in stops through the renderer's own `LocalToneCurve` and that the unhalved value is twice it;
+  (b) pins Shadows equal on a scene Exposure was held back on and one it was not, with the same shade tone, and shows the old
+  rule differs; (c) three well-exposed scenes; (d) the +49 of the old rule is computed in the test; (e) covers 0, 0.05, 0.09,
+  0.0999 (0) and 0.11, 0.15 (above 0); (f) proves the check lowered Exposure and that the rule at the lowered Exposure would give
+  another value, so the equality is not a coincidence.
+- **Mutations** (a scratch `git clone` of HEAD outside the checkout, deleted after; the checkout was never touched).
+
+| # | Change | Result |
+| --- | --- | --- |
+| M5 | `shadowsLift`: `wanted = log2(shadowLine / low)` (no halving) | (a) all four scenes, (b), (d), (e) 0.05, 0.09 and 0.0999, and `wideRangeShadowsAreModest` fail: 16 issues |
+| M6 | `guard wanted > 0` instead of `> exposureStep` (no floor) | (e) fails for 0.05, 0.09 and 0.0999 (3 issues); nothing else does |
+| M7 | `backedOff(by:)` scales Shadows with the lowered Exposure | (f) `shadowsAtTheModelsExposure` and the back-off search test fail |
+
+- **Bundle** (`Scripts/build-app.sh`, then a copy with `me.sesser.gus.debugtest`, re-signed ad hoc, a scratch library with the ten
+  scenes of S0, every launch with `--library-root`, the executable run directly, `adjust auto tone` and `contextmenu`, never `click`,
+  no `open`, no activated launch). The scripts are S1, S3, S4, S5, S6, S7 and S9 above, unchanged; S3 and S6 take a new library for
+  each scene or run (`fresh.sh`: `rm -rf $LIB; addfolder; waitimport`).
+
+New values on QA's scenes (S3, S6; first press, second press gives the same hash and no undo step, `print undo` after the first
+press says `'Auto Tone'` on every photo that changed, and `''` after the second):
+
+| Photo | Now | Hash | Earlier (S3 and Follow-up above) | Why it changed |
+| --- | --- | --- | --- | --- |
+| engine | E 2.3, H/W -73, **S 21** | 95952c9fa1b0 | S 42, 88c7b32e3c78 | Shadows half way, and the key's spillover is gone |
+| spread (6.6 stops) | E -0.05, **S 34** | bfcf4064376b | S 68, 1babab935a76 | halved; this is Q3's scene: +34 is the lift the owner had asked to be modest |
+| saturated | **E 1.1**, H/W **-98**, **S 17** | 944c141cfdbb | E 0.85, H/W -97, S 48, 6071a9c31884 | Shadows 17 lifts the blue patch's luminance less, so the real-render check lets Exposure go further; Highlights and Whites follow |
+| average (flat), snow, bluelit, bench1, bench (DNG) | unchanged: E -0.05 and Blacks -93; E -1.05; E 0.45, H/W -21; E -0.25; E -0.55 | b10ba97c71d7, b659db2ed3d0, dd33e302609d, 10a46ebd82aa, 770f4612feeb | the same | their 10th percentile is at or above the line (floor and rule give Shadows 0) |
+| black, blown | no operations | 6c76a50e5dc3 | the same | nothing to measure |
+| saturated with Saturation 100 and Vibrance 100 (S4) | E 1.0, H/W -100, S 16 | 643563bdac98 | E 0.85, H/W -99, S 34, 8f2036e460d4 | as for saturated |
+
+- **One undo step, exact undo** (S5): hand-set Exposure 2, Contrast 15, Highlights 30 (hash 0b064bda7473) becomes E 2.3, Contrast 15,
+  H -74, S 21, W -74 (0d7ec29cbd08; was 38a661f27e8b); one `undo` gives 0b064bda7473 with `undo 'Debug highlights' redo 'Auto Tone'`,
+  `redo` gives 0d7ec29cbd08. Without Contrast, hand-set Exposure 2, Highlights 30, Shadows -20 gives the clean photo's 95952c9fa1b0.
+  With the Light group off first, Auto gives 95952c9fa1b0 and one `undo` gives back `exposure(off) 1, tone(off) highlights 20`.
+- **Idempotent hash**: every row above, and S4 (Saturation and Vibrance at 100): same hash after the second press.
+- **Same values by hand (AC5, Q1)**: `adjust exposure 2.3; highlights -73; shadows 21; whites -73` on engine gives 95952c9fa1b0, Auto's;
+  `adjust exposure 1.1; highlights -98; shadows 17; whites -98` on saturated gives 944c141cfdbb, Auto's.
+- **Nothing to measure** (S7): black and blown with hand-set Exposure -2, Highlights 30: after the press one `undo` gives back
+  `'Debug highlights'` (the script's own group), values and hash 05c9841b5bcd unchanged. Grid, one black or one blown photo selected:
+  `undo ''`, no step.
+- **Grid = loupe** (S6, ten selected): `contextmenu cell 0 Auto Tone` gives `undo 'Auto Tone'` and every photo the loupe's hash above,
+  black and blown unchanged; one `undo` gives `no operations` on all ten and offers `redo 'Auto Tone'`.
+- **Button and menu** (S1): `button 'Auto Tone' ... width 16` beside `Reset Light`; `menu Adjust/Auto Tone disabled` (no key window).
+- **Snapshots looked at**: engine before and after: the background goes from near-black to dark grey, the picture still reads as a
+  dark scene, the figure and box are brighter and keep their shape; spread: the ramp is a smooth grey ramp. The glass panes are blank, as `CLAUDE.md` says.
+- **Independent clip count** (`photocli render --color-space displayP3` before and after, pixels with a channel at or above 0.98,
+  the S4 counter): engine with Auto's values newly clips 3 280 pixels (0.34 %; 3 318 with the old Shadows); Saturation 100 and
+  Vibrance 100 on the saturated photo: 1 184 newly clipped (0.12 %), the same number as before ruling 18. The plain saturated photo
+  newly clips 23 364 pixels (2.43 %) at that encoded line, the blue patch, and so did the old values (E 0.85, S 48); this is the
+  "not a finding" above (the check's line is 0.965 of the linear working space, which the encoding turns into 253 to 255), so it is
+  not a regression; with E 0.85 and the new S 17 the count is 0, which shows Shadows is what pushed the blue up. P3 asks a person to
+  look at the blue.
+
+- **Q3: Resolved.** Ruling 18 and the owner's re-check on their real photos. On QA's ramp Shadows is now +34, not +68.
+- **P1 and the Shadows part of P3: checked by the owner** (status.md "Round 7 follow-up": truck +51, engine bay +38, "looks fine"). Open:
+  P2, P4, P5, P6, P7 and the saturated-colour half of P3.
+- Not run: any `open`, activated launch or key-window check; Stop; a camera raw.
+- Safety: no copy of mine is running (no `Gus` process at all at the end); the owner's `~/Library/Application Support/Gus` and
+  `~/Library/Caches/me.sesser.gus` have no file newer than the start of this run.
