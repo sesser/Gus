@@ -1,0 +1,130 @@
+#!/bin/sh
+# Packages the two built apps as release zips and writes the release notes.
+# Every brand-dependent value comes from Branding.xcconfig and the version from
+# Support/Version.xcconfig, so this script never names the product.
+#
+#   Scripts/package-release.sh          zips whatever Scripts/build-app.sh all built
+#   Scripts/package-release.sh 0.1.0    the same, failing unless the tag is the
+#                                       marketing version exactly (X.Y.Z, no "v")
+#
+# It does not build: run `Scripts/build-app.sh all` first (the release workflow
+# does). It fails if a bundle is missing, is not the version in
+# Version.xcconfig, or is not Apple silicon only, which the notes state.
+#
+# Output, all under build/release/ (ignored by git):
+#   <name>-<version>.zip           the library app, LICENSE and THIRD_PARTY_NOTICES.md beside it
+#   <importer name>-<version>.zip  the standalone importer, the same way
+#   RELEASE_NOTES.md               the notes for the GitHub release
+# Spaces in a product name become hyphens in the zip names.
+
+set -eu
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+TAG=${1:-}
+
+# setting KEY FILE: prints the last "KEY = value" assignment in an xcconfig file.
+setting() {
+    sed -n -e "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$2" | sed -e 's/[[:space:]]*$//' | tail -n 1
+}
+
+fail() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+BRANDING="$ROOT/Branding.xcconfig"
+VERSION=$(setting MARKETING_VERSION "$ROOT/Support/Version.xcconfig")
+LIBRARY_NAME=$(setting PRODUCT_NAME "$BRANDING")
+LIBRARY_DISPLAY=$(setting PRODUCT_DISPLAY_NAME "$BRANDING")
+IMPORTER_NAME=$(setting IMPORTER_PRODUCT_NAME "$BRANDING")
+IMPORTER_DISPLAY=$(setting IMPORTER_PRODUCT_DISPLAY_NAME "$BRANDING")
+
+for name in VERSION LIBRARY_NAME LIBRARY_DISPLAY IMPORTER_NAME IMPORTER_DISPLAY; do
+    eval "value=\${$name}"
+    [ -n "$value" ] || fail "$name is not set in Branding.xcconfig or Support/Version.xcconfig"
+done
+
+# A release version is three numbers; the tag is that and nothing else.
+case $VERSION in
+    *[!0-9.]*|''|.*|*.|*..*) fail "MARKETING_VERSION '$VERSION' is not X.Y.Z" ;;
+esac
+[ "$(printf '%s' "$VERSION" | tr -cd . | wc -c | tr -d ' ')" = 2 ] ||
+    fail "MARKETING_VERSION '$VERSION' is not X.Y.Z"
+if [ -n "$TAG" ] && [ "$TAG" != "$VERSION" ]; then
+    fail "tag '$TAG' is not MARKETING_VERSION '$VERSION' in Support/Version.xcconfig"
+fi
+
+for file in LICENSE THIRD_PARTY_NOTICES.md; do
+    [ -f "$ROOT/$file" ] || fail "$file is missing from the repository root"
+done
+
+OUT="$ROOT/build/release"
+rm -rf "$OUT"
+mkdir -p "$OUT/staging"
+
+MINIMUM_OS=
+ARCHS=
+
+# package_app NAME ZIP_BASE: checks build/NAME.app and zips it with the license files.
+package_app() {
+    app="$ROOT/build/$1.app"
+    [ -d "$app" ] || fail "$app is missing: run Scripts/build-app.sh all first"
+    plist="$app/Contents/Info.plist"
+
+    bundle_version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
+    [ "$bundle_version" = "$VERSION" ] ||
+        fail "$1.app is version $bundle_version, not $VERSION: rebuild with Scripts/build-app.sh all"
+
+    executable=$(plutil -extract CFBundleExecutable raw -o - "$plist")
+    archs=$(lipo -archs "$app/Contents/MacOS/$executable")
+    [ "$archs" = arm64 ] || fail "$1.app's executable is '$archs', the notes say Apple silicon only (arm64)"
+    ARCHS=$archs
+
+    minimum=$(plutil -extract LSMinimumSystemVersion raw -o - "$plist")
+    if [ -n "$MINIMUM_OS" ] && [ "$MINIMUM_OS" != "$minimum" ]; then
+        fail "the two apps name different minimum systems ($MINIMUM_OS and $minimum)"
+    fi
+    MINIMUM_OS=$minimum
+
+    folder="$2-$VERSION"
+    mkdir "$OUT/staging/$folder"
+    ditto "$app" "$OUT/staging/$folder/$1.app"
+    cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$OUT/staging/$folder/"
+    ditto -c -k --keepParent "$OUT/staging/$folder" "$OUT/$folder.zip"
+    echo "$OUT/$folder.zip"
+}
+
+LIBRARY_ZIP_BASE=$(printf '%s' "$LIBRARY_NAME" | tr ' ' '-')
+IMPORTER_ZIP_BASE=$(printf '%s' "$IMPORTER_NAME" | tr ' ' '-')
+package_app "$LIBRARY_NAME" "$LIBRARY_ZIP_BASE"
+package_app "$IMPORTER_NAME" "$IMPORTER_ZIP_BASE"
+rm -rf "$OUT/staging"
+
+# Read as the person downloading: the bundle's user-facing names, not file names.
+cat > "$OUT/RELEASE_NOTES.md" <<NOTES
+$LIBRARY_DISPLAY $VERSION
+
+**Requirements.** Apple silicon only (Intel Macs are not supported). macOS ${MINIMUM_OS%.0} or later.
+
+**Downloads.**
+
+- \`$LIBRARY_ZIP_BASE-$VERSION.zip\`: $LIBRARY_DISPLAY, the photo library app.
+- \`$IMPORTER_ZIP_BASE-$VERSION.zip\`: $IMPORTER_DISPLAY, a separate, optional app that copies photos from a card or folder without a library. You don't need it to use $LIBRARY_DISPLAY.
+
+Each zip holds the app with the license and third-party notices beside it. Unzip it and move the app to Applications.
+
+**This build is unsigned.** It isn't signed with a Developer ID or notarized, so macOS blocks it the first time. To open it:
+
+1. Try to open the app, then dismiss the warning.
+2. Open System Settings, then Privacy & Security, scroll to the message about the app and choose Open Anyway.
+
+Or remove the quarantine flag in Terminal before the first launch:
+
+\`\`\`
+xattr -dr com.apple.quarantine "/Applications/$LIBRARY_NAME.app"
+xattr -dr com.apple.quarantine "/Applications/$IMPORTER_NAME.app"
+\`\`\`
+
+**ExifTool is optional.** If [ExifTool](https://exiftool.org) is installed, the app uses it to read metadata; without it, the app uses the system's built-in reader.
+NOTES
+echo "$OUT/RELEASE_NOTES.md"
