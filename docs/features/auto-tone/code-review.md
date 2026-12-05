@@ -267,3 +267,106 @@ Risk area: yes. ce4e4cc touches off-main-actor work and its cancellation (`Adjus
 next to the undo path (the one write and one undo step are unchanged), and the decode path (`sharedDecode`,
 read-only). It adds no parser, subprocess, file writing, network, migration, edit-stack format or rendering
 change. `/security-review` is not needed.
+
+### Fourth pass (2026-12-04)
+
+Reviewed: f089b00 (66c2ffb..f089b00, the engineer's round 5: C10, rulings 16 and 17; Complexity now Hard). Model
+for this pass: claude-opus-5-5. Build and tests: `swift build` clean; `swift test --filter
+"AutoTone|Auto Tone|AutoAdjust|Auto adjustments|AdjustmentsTests|HDRChoice|LibRawDecoderTests|LibRawFallback|RAWDecodeGraph|GPUDemosaicDecode|PreviewGenerator|Localization|Branding|HelpBook|InAppHelp|GoldenTests"`:
+249 tests in 27 suites passed, none skipped (`libRawDecodesOnce` runs on this Mac). `Auto Tone on a raw's decodes`
+run 30 times: 30 of 30 passed. Repros and mutations ran in a throwaway worktree under the scratchpad (since
+removed); the repro is kept at `/private/tmp/claude-501/s/821542688326/scratchpad/ReviewPass4Raw.swift`. Nothing
+under `Sources/` or `Tests/` was edited here.
+
+**Verdict, fourth pass.** C10 is fixed. Every render Auto Tone makes now goes over the decode `generator.image`
+gives that stack. Counted through the real path, Auto's values stay within R1's tolerance on every dark raw I
+tried (5 patch levels × 9 stacks, orientation 6, crops with turns and straightening) and on the 7 bright system
+raws. `decodesAlike` is right for each decoder. The model's second measurement keeps R9 and the pixel
+correspondence. Ruling 17's nil reaches both callers' existing no-change path. One Nit, no Blocker or Should
+fix: ready for QA.
+
+| # | Status | Commit | Note |
+| --- | --- | --- | --- |
+| C10 | Fixed | f089b00 | **Repro through `generator.image`** (`ReviewPass4Raw`, my third-pass mosaic: grey ramp × 0.04 with two patches). Every count is newly clipped pixels from `generator.image` per stack at 256 px draft, and again with a non-draft decode. Results are under 245 of 49 152 at every patch level: 0.45 (122), 0.6 (151), 0.75 (134; third pass 667), 0.85 (87; third pass 623) and 0.95 (104). The bases are none, Contrast +30, a hand-set Exposure −1/Highlights −50/Shadows 20, a crop, a crop with a quarter turn and 7°, Tungsten white balance, Saturation +80, an orientation-6 DNG, and that DNG cropped. The highest is 205 (0.75, orientation 6 with a crop). Draft and non-draft counts are equal in every case. The bright system raws: `pattern` gets Exposure −0.05 (the extended decode) and counts 23 and 21, under 245. Last pass the check counted 0 there and the real path 23; now the check renders that decode too. The other six give 0. **Mutations** (each reverted): every stack over the first decode, which is ce4e4cc's behavior, makes `darkRawWithBrightPatches` fail at 672 and 623, plus `theModelMeasuresItsOwnDecode` and `sharedDecodesAreTheLoupesDecodes` (bit-identical readbacks, decode count). No second measurement makes `theModelMeasuresItsOwnDecode` fail (count over 245, and `tone != model`). A second measurement without the baseline's clipped flags (`clipped: nil`) makes `theModelMeasuresItsOwnDecode` fail 3 times. LibRaw's `decodesAlike` as `first == second` makes `libRawDecodesOnce` fail (2 decodes). As `true` it fails the Tungsten check. The new tests can fail, and each catches the defect it names. |
+| Q4 | Ruled | PRD | Ruling 16: "before Auto" is the five Light values at 0, everything else as it is. The code already did this. The SCOPE known limit is in R1 for Ship. |
+| Q5 | Ruled, built | f089b00 | Ruling 17: `verified` returns nil, and `.neutral` is never tried (`nothingPasses` asserts the last render is the strongest back-off and the count is 8). `nothingPassesThroughTheSeam` takes it through `AutoAdjuster.tone`. Callers: see below. |
+
+Checked and fine, fourth pass:
+
+- **`Decoder.decodesAlike` against `PreviewGenerator.decode` and `LibRawDecoder`.** *System:* `first == second`
+  on the whole `RAWDecodeSettings`. `decodeRAW` applies every field (`RAWDecodeSettings.apply(to:)`: white
+  balance, boost, extended range, decoder version or machine learning, both noise reductions; `fullFrame` picks
+  the filter). Equal settings with equal geometry therefore give the same decode call. The fallbacks
+  (`withoutDecodeChoices`, the classical decode after a failed machine learning one) are functions of the
+  settings, so `==` can only over-split (one extra decode), never share wrongly. *LibRaw:* `decodeWithLibRaw`
+  passes only `url` and `longEdge` to `LibRawDecoder.decode`, and the one use of the settings is
+  `CameraColorStep.apply(to:settings:)`, which reads `temperature` and `tint` only. The machine learning request
+  falls back to `settings.classical`, which differs only in `machineLearning`. So temperature and tint equality
+  is exact. *ImageIO:* `decodeWithImageIO` takes no settings, so `true` is right. The key is geometry plus
+  settings, and the only other input to the decode is `decodeLongEdge`, which is a function of the geometry
+  (`renderer.geometry(for:)`) and the constant `longEdge`. The key is complete. Each entry is judged by the
+  decoder that made it. That would mislead only if the system decoder read a file for some settings and not
+  for others that differ in a field LibRaw ignores. That is not possible when `SystemRAWDecoder.reads` is one
+  test of the file, and when it is wrong in that direction, a new decode is made anyway (`==` false).
+- **RAWDecodeGraph rule.** Each decode is made by `PreviewGenerator.decode`, so a system raw's comes from
+  `RAWDecodeGraph.output(of:)` over a fresh `CIRAWFilter`, with a graph of its own. The two decodes are
+  rendered interleaved on one context, and `sharedDecodesAreTheLoupesDecodes` shows each readback bit-identical
+  to `generator.image` across four stacks, so neither decode borrowed the other's prepared graph.
+  `RAWDecodeGraphTests` pass.
+- **The second measurement (R4, R9, R2 correspondence).** *Sound:* the model predicts the picture from the pixels
+  it measures, and the person sees the extended decode, so the key and headroom are measured there. That gives
+  1.45 EV, not 1.35 (R4: the key the model was asked for, not a darker one forced by the bisection). *R9:* both
+  measurements and the check depend only on `neutralized`, `baseline` and the decode settings those imply. None
+  of these depends on the Light values the photo has. Repro: the hand-set Light base gives exactly the "none"
+  values at every level, and a second press (`tone` over the applied values) gives the same values in all 45
+  dark cases. *Correspondence:* both renders are `neutralized` at the same geometry and `longEdge`, from the same
+  file. The extents are equal in every repro case, including orientation 6 and crop with turn and angle. Pixels
+  over 0.3 agree to within a handful at the threshold (0 to 22 of 49 152, the brighter decode crossing 0.3), so
+  the flags line up pixel for pixel. `tone` also throws if the two readbacks differ in size, and `samples(clipped:)`
+  ignores a mask of the wrong length. *Pool:* a pixel unflagged with a peak over 1 joins the pool and is held
+  under `clipLine` (`clips`, `line`). `headroom` going negative takes the `key > headroom` branch. R14's "nearly
+  all clipped" now counts flags, which is the same set when no mask is given. The mask comes from `neutralized`,
+  not `baseline` (no Contrast or curve), which is the model's measuring basis as before. The check's
+  `clippedBefore` remains `baseline`'s, as ruling 16 asks.
+- **The case the engineer did not see.** The second measurement's values would render from the standard decode
+  (Highlights ≥ 0 and Exposure ≥ 0). I saw it only under mutation C, never in the real code (45 dark and 14
+  bright cases). R1 holds anyway, because the check renders each candidate over its own decode.
+- **Ruling 17 in both callers.** Adjust tab: `autoTone`'s work returns nil, so `result` is nil, `measure` returns
+  before `change`, `isMeasuring` is cleared, and there is no undo step. Grid: `try? adjuster.tone` nil leaves the
+  photo out of `measured`. If none were measured there is no `changeAdjustments` and no step. Otherwise it is one
+  step without it. Neither caller changed. They have one nil path and do not branch on why, so R14's checks (the
+  loupe in the bundle, round 3) cover it. See C11 for their comments. The guide's paragraph matches ruling 17 and
+  stays in the library-only region.
+- **Swift 6.** `SharedDecode` is a non-`Sendable` `final class` holding `Decoded` (CIImage). It is made inside
+  `tone(source:)`, used by that one synchronous call and dropped, all inside the callers' detached task. Nothing
+  stores or sends it, and region isolation would reject an escape. `RenderedSource` stores a closure made escaping
+  by `withoutActuallyEscaping` and is passed as `some ToneSource` by value, used only inside the block. The
+  runtime check would trap if it escaped, and the seam tests pass. No `@unchecked Sendable` or
+  `nonisolated(unsafe)` was added. No work moved to the main actor.
+- **Cancellation.** `checkCancellation` runs at the start, before the second measurement's render (which makes the
+  extended decode), and before every verification render (which makes any decode it needs lazily, after the
+  check). The `before` render of a photo with Contrast or a curve still follows the measuring render with no
+  check between them. That is unchanged since ce4e4cc, one 256 px render over a decode already made, so it is not
+  a finding. The callers' cancellation is unchanged (third pass).
+- **Cost.** Measured by the engineer: on a system raw whose values recover, the press costs one more draft decode
+  and one more measuring render (6000 × 4000 synthetic DNG: 102 to 105 ms becomes 175 to 184 ms). Everything else
+  costs the same. That is acceptable off the main actor, with Stop.
+- **Determinism.** The new file tests write a computed mosaic (the same bytes every run) and render once per
+  stack on one GPU, in a serialized suite, with no clock, shared state or waits. The bit-identical assertions
+  compare two decodes with the same settings on one context, of a Bayer DNG, not a linear one
+  (`LinearRawDecode`'s run-to-run caveat does not apply). I accept that structural argument. The evidence is my
+  30 of 30 runs of the suite, which rule out a flake rate above about 10 % at 95 %, and the engineer's 20 of 20.
+  The thinnest margin is 137 against 245.
+- **Out of scope here:** #346 (any negative Light value turns on the extended decode). It explains why `pattern`
+  gets Exposure −0.05 and still newly clips 23 pixels. Auto now renders over whatever that rule decides.
+
+New findings, fourth pass:
+
+| # | Severity | Where | Finding | Failure | Rule |
+| --- | --- | --- | --- | --- | --- |
+| C11 | Nit | `Sources/PhotoApp/Model/AdjustmentEditor.swift:2205`, `Sources/PhotoApp/Model/BatchActions.swift:121` | The callers' comments on the nil path still say only "nothing to measure (almost all black or clipped)". Since ruling 17 nil also means "no values pass the check". | A reader of either caller misses ruling 17's case. Behavior is correct. | Accuracy of comments (`AutoAdjuster.tone`'s doc is already right) |
+
+Risk area: yes. f089b00 changes the decode path Auto Tone reads (`SharedDecode`, `Decoder.decodesAlike`; read-only,
+no change to how any stack renders, no pipeline version or golden touched) and runs inside the existing
+off-main-actor measurement. It adds no parser, subprocess, file writing, network, migration or edit-stack format.
+`/security-review` is not needed.
