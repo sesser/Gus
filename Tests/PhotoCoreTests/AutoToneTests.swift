@@ -157,6 +157,19 @@ struct AutoToneTests {
         // And the bright one darker than it was, though still above mid grey after Auto.
         #expect(bright < Self.median(Self.bright))
         #expect(bright > 0.18)
+        // A dark scene with nothing bright in it (QA Q2): no highlight holds Exposure back, so only the key rule
+        // keeps it dark. Its median, 2.6 stops under mid grey, is brought half way by Exposure (1.3 stops under),
+        // and Shadows lift it a little more (about 0.9 under). Bringing it all the way (today's full correction)
+        // would put it at mid grey or above. So it must end brighter than before and at least half a stop under
+        // both mid grey and the average scene after Auto.
+        let plain = Self.scene(median: 0.03, sigma: 1.2, seed: 4)
+        let plainAfter = afterMedian(plain)
+        #expect(plainAfter > Self.median(plain))
+        #expect(log2(average / plainAfter) >= 0.5, "\(plainAfter) against \(average)")
+        #expect(log2(0.18 / plainAfter) >= 0.5, "\(plainAfter)")
+        // Exposure itself is half the stops to mid grey, on its step.
+        let key = log2(0.18 / Self.median(plain))
+        #expect(abs(AutoTone.measure(luminances: plain).exposure - key / 2) <= 0.05, "\(key)")
     }
 
     // MARK: AC4
@@ -204,26 +217,57 @@ struct AutoToneTests {
 
     // MARK: AC5
 
-    @Test("AC5: the result is plain slider values: the same stack and render hash as the same values by hand")
+    /// What a person types into the Exposure field for the value Auto shows: the decimal with two places,
+    /// read as a literal would be. Independent of how Auto rounds.
+    static func typed(_ ev: Double) -> Double {
+        Double(String(format: "%.2f", ev))!
+    }
+
+    @Test("AC5: the result is plain slider values: the same stack and render hash as the same values typed by hand")
     func plainSliderValues() {
-        let tone = AutoTone.measure(luminances: Self.dark)
-        var applied = Adjustments()
-        tone.apply(to: &applied)
-        var byHand = Adjustments()
-        byHand.exposure.ev = tone.exposure
-        byHand.tone.highlights = tone.highlights
-        byHand.tone.shadows = tone.shadows
-        byHand.tone.whites = tone.whites
-        byHand.tone.blacks = tone.blacks
-        #expect(applied.editStack.renderHash == byHand.editStack.renderHash)
-        #expect(applied.editStack.operations.map(\.kind.rawValue).sorted().allSatisfy { ["exposure", "tone"].contains($0) })
-        // Within the sliders' ranges, on whole steps.
-        #expect(Exposure.range.contains(tone.exposure))
-        for value in [tone.highlights, tone.shadows, tone.whites, tone.blacks] {
-            #expect((-100...100).contains(value) && value == value.rounded())
+        // Scenes whose Exposure lands on different steps, among them steps whose n x 0.05 is not the decimal
+        // (0.15, 2.3 ...: QA Q1).
+        var exposures: Set<Double> = []
+        for median in [0.03, 0.05, 0.07, 0.1, 0.13, 0.18, 0.3, 0.6, 0.0045, 0.008, 0.012] {
+            let scene = Self.scene(median: median, sigma: 0.8, count: 4000, seed: 11)
+            let tone = AutoTone.measure(luminances: scene)
+            exposures.insert(tone.exposure)
+            var applied = Adjustments()
+            tone.apply(to: &applied)
+            var byHand = Adjustments()
+            byHand.exposure.ev = Self.typed(tone.exposure)
+            byHand.tone.highlights = tone.highlights
+            byHand.tone.shadows = tone.shadows
+            byHand.tone.whites = tone.whites
+            byHand.tone.blacks = tone.blacks
+            #expect(tone.exposure == Self.typed(tone.exposure), "\(median): \(tone.exposure)")
+            #expect(applied.editStack.renderHash == byHand.editStack.renderHash, "\(median): \(tone.exposure)")
+            #expect(applied.editStack.operations.map(\.kind.rawValue).sorted().allSatisfy { ["exposure", "tone"].contains($0) })
+            // Within the sliders' ranges, on whole steps.
+            #expect(Exposure.range.contains(tone.exposure))
+            for value in [tone.highlights, tone.shadows, tone.whites, tone.blacks] {
+                #expect((-100...100).contains(value) && value == value.rounded())
+            }
         }
+        // The scenes reach steps whose n x 0.05 differs from the decimal, so the comparison above can fail.
+        #expect(exposures.filter { (($0 * 20).rounded()) * 0.05 != Self.typed($0) }.count >= 2, "\(exposures.sorted())")
         // No new operation, no pipeline version change: these change only on purpose.
         #expect(PreviewCacheKey.currentPipelineVersion == 13)
+    }
+
+    @Test("AC5: every Exposure step Auto can write, rounded or pulled back, is the decimal the slider shows")
+    func exposureStepsAreDecimals() {
+        for step in -80...80 {
+            let decimal = Self.typed(Double(step) / 20)
+            // From just around the step, both ways of rounding give the decimal itself.
+            for offset in [-0.004, 0, 0.004] {
+                #expect(AutoTone.rounded(Double(step) * 0.05 + offset) == decimal, "\(step)")
+            }
+            #expect(AutoTone.roundedDown(Double(step) * 0.05 + 0.004) == decimal, "\(step)")
+            // The check's pull-back writes Exposure through the same rounding.
+            let pulled = AutoTone(exposure: decimal, highlights: -20, shadows: 10, whites: -20).backedOff(by: 1.0 / 64)
+            #expect(pulled.exposure == Self.typed(pulled.exposure), "\(step): \(pulled.exposure)")
+        }
     }
 
     // MARK: Values

@@ -162,7 +162,9 @@ public struct AutoTone: Sendable, Equatable {
     static let minimumShare = 0.005
     /// Blacks that would change the median included tone by less than this (stops, Exposure's own step) stay 0.
     static let blacksMinimumChange = 0.05
+    /// Exposure's slider step, 0.05 EV: `stepsPerEV` steps to a stop.
     static let exposureStep = 0.05
+    static let stepsPerEV = 20.0
     static let exposureLimit = 4.0
 
     // MARK: Measurement
@@ -477,9 +479,12 @@ public struct AutoTone: Sendable, Equatable {
         sorted[min(sorted.count - 1, Int(Double(sorted.count) * share))]
     }
 
-    private static func rounded(_ ev: Double) -> Double { (ev / exposureStep).rounded() * exposureStep }
+    /// `ev` on Exposure's step, written as the slider writes it: a whole number of steps divided by
+    /// `stepsPerEV`, which is the double nearest the decimal (2.3), where multiplying by `exposureStep`
+    /// is not (2.3000000000000003: another render hash than the value typed by hand; QA Q1, R7).
+    static func rounded(_ ev: Double) -> Double { (ev * stepsPerEV).rounded() / stepsPerEV }
 
-    private static func roundedDown(_ ev: Double) -> Double { (ev / exposureStep + 1e-9).rounded(.down) * exposureStep }
+    static func roundedDown(_ ev: Double) -> Double { (ev * stepsPerEV + 1e-9).rounded(.down) / stepsPerEV }
 
     /// The largest value of `range` for which `holds` is true, given that it is
     /// true at the lower end and holds for every smaller value.

@@ -8,7 +8,7 @@ Owner: swift-macos-engineer. Branch `feature/auto-tone`. Spec: the PRD (issue #3
 **State: Done.** Every criterion AC1 to AC9 and AC11 to AC14 is built and has a test; AC6 and the undo
 name are also checked in the bundle with the debug script (round 1); AC13's loupe path was checked in the
 bundle too (below); AC10 is the owner's manual check. Rounds 2 to 5 (rulings 8 to 17, code review C1 to
-C10, design review F1, F2) are built. Round 5 (third code review, C10; rulings 16 and 17; Complexity raised
+C10, design review F1, F2) and round 6 (QA Q1, Q2) are built. Round 5 (third code review, C10; rulings 16 and 17; Complexity raised
 to Hard by the owner on 2026-12-04, a fresh engineer on the new tier) is the last: every render Auto Tone
 makes, the model's and the check's, is over the decode the loupe and export give that stack, and when no
 values pass the check Auto Tone changes nothing. Nothing is blocked. No Design questions; one note for the
@@ -25,7 +25,8 @@ product manager under Requirements issues (item 4, no ruling needed).
 | Baseline, round 5 | `swift build` | Build complete, clean tree (66c2ffb) |
 | Auto Tone and neighbours, round 5 | `swift test --filter "AutoTone\|Auto Tone\|AutoAdjust\|Auto adjustments\|AdjustmentsTests\|HDRChoice\|LibRawDecoderTests\|LibRawFallback\|RAWDecodeGraph\|GPUDemosaicDecode\|PreviewGenerator\|Localization\|Branding\|HelpBook\|InAppHelp"` | 245 tests in 26 suites passed (`Auto Tone verification` 14, `Auto Tone on a raw's decodes` 5, new) |
 | Guide, strings, branding | `swift test --filter "HelpBook\|InAppHelp\|Localization\|Branding"` | 60 tests in 4 suites passed (round 4, the guide's Auto Tone paragraph reworded) |
-| Full tests | `swift test` | 1923 tests in 250 suites passed (117 s), on the final sources of round 5 (round 4: 1917 in 249) |
+| Full tests | `swift test` | 1924 tests in 250 suites passed (116 s), on the final sources of round 6 (round 5: 1923 in 250; round 4: 1917 in 249) |
+| Auto Tone suites, round 6 | `swift test --filter "AutoTone\|Auto Tone"` | 53 tests in 4 suites passed |
 | CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, round 5 sources); no warning or error from this branch (the two warnings, `VirtualCopiesTests.swift:170` `#require` and `SmartAlbumTests.swift:165` unused result, are in files this branch does not touch) |
 | Bundle | `Scripts/build-app.sh` | rebuilt and signed after round 5 (53 topics); debug-script check in Round 5 |
 
@@ -228,6 +229,13 @@ readbacks of two separate decodes of the same file with the same settings (the s
 (`AutoToneRawDecodeTests` and `Auto Tone verification` together): 20 of 20 passed, which rules out a flake rate above about 15 % at
 95 %; below that the structural argument is the evidence.
 
+### Round 6: QA findings (Q1, Q2)
+
+| # | Fix | Test (fails without the fix) |
+| --- | --- | --- |
+| Q1 Should | Auto wrote Exposure as `n × 0.05` (`AutoTone.rounded`, `roundedDown`), so 2.3 was stored as 2.3000000000000003 (60 of the 161 steps differ from the decimal) and the render hash differed from the same value typed by hand (R7, AC5). Now a whole number of steps divided by `stepsPerEV` (20), as the old Auto and the slider write it: `n / 20` is the double nearest the decimal, the same double a literal or a typed "2.3" gives. The check's pull-back (`backedOff`) goes through the same rounding. No render changes (one ulp, below anything the renderer resolves); no pipeline version change | `plainSliderValues` (now 11 scenes on different Exposure steps; the hand-built stack takes Exposure as the two-place decimal typed, `typed`, never Auto's own double; asserts the scenes reach at least two steps where `n × 0.05` is not the decimal: **6 issues on the old rounding**, render hashes and values differ), `exposureStepsAreDecimals` (every step from -4 to +4, from just under, on and just over it, `rounded`, `roundedDown` and a pull-back give the decimal: **301 issues on the old rounding**) |
+| Q2 Nit (test) | `keepsTheKey` (AC3) now also measures a dark scene with nothing bright in it (median 0.03, no patch to cap Exposure), so only the key rule keeps it dark: it must end brighter than before, at least half a stop under mid grey and under the average scene after Auto, and its Exposure must be half the stops to mid grey within a step | With `keyFraction` 1.0 (QA's mutation M2) `keepsTheKey` **fails with 3 issues** (0.5 stop under grey and the average scene, and the half-way Exposure); with 0.5 it passes (it ends 0.93 stops under grey: Exposure brings it to 1.3, Shadows lift it a little) |
+
 ## The measurement (summary; the doc comment on `AutoTone` is the full account)
 
 Pixels whose brightest channel is at or above 0.98 are clipped and ignored (R2); pixels whose luminance
@@ -257,9 +265,9 @@ the picture left to measure gives no values and no change (R14). Over the rest:
 | --- | --- | --- |
 | AC1 R1, R2 | Done | `AutoToneTests.neverNewlyClips` (dark, average, bright, crowded scenes: near-white share after, through the renderer's curves, is not above before + 0.5 pp; neutral pixels, so brightest channel = luminance; the coloured case is AC12); `clippedSkyIsIgnored` (10, 30 and 60 % clipped sky: the result equals the one with the sky cropped out, every value) |
 | AC2 R1, R3 | Done | `nearBlackDoesNotDriveExposure` (the PRD's scene: headroom 0.971, Exposure at most 0.996 and the patch at or under 0.98; old math reproduced in the test: mean -9.20 EV, +6.73, held to +5.73, clamped +4; new at least 3 EV lower); `nearBlackShareDoesNotMatter` |
-| AC3 R4 | Done | `keepsTheKey` (median after: dark < average < bright; dark above its value before) |
+| AC3 R4 | Done | `keepsTheKey` (median after: dark < average < bright; dark above its value before; round 6, QA Q2: a dark scene with no bright patch ends at least half a stop under mid grey and the average scene, Exposure half the key; fails with `keyFraction` 1.0) |
 | AC4 R5, R6 | Done | `setsTheToneSliders` (dark: Shadows > 0 and Exposure > 0; crowded: Highlights < 0, Whites <= 0; Highlights, Whites, Blacks never positive); `leavesTheRest` (Contrast and the other modules equal). Wording corrected by ruling 11 (Shadows above 0, Blacks never raised): `setsTheToneSliders` asserts Shadows and Exposure above 0 for dark, Highlights below 0 for crowded, and Blacks at most 0 for every scene |
-| AC5 R7 | Done | `plainSliderValues` (same render hash as the values entered by hand; only the `exposure` and `tone` operations; whole steps in range; `PreviewCacheKey.currentPipelineVersion == 13` pinned). No golden or pipeline change |
+| AC5 R7 | Done | `plainSliderValues` (same render hash as the values typed by hand, Exposure as its two-place decimal, over 11 scenes on different steps; only the `exposure` and `tone` operations; whole steps in range; `PreviewCacheKey.currentPipelineVersion == 13` pinned), `exposureStepsAreDecimals` (round 6, QA Q1). No golden or pipeline change |
 | AC6 R8 | Done | `AutoToneFileTests.oneUndoStep` (catalog: one change, undone to the exact earlier stack, redone to the same values). In the bundle, with the debug script, clicking the button (`click`) on a photo with Exposure 2, Contrast 15, Highlights 30 gives Exposure -0.15, Contrast 15, Highlights gone; `print undo` says `'Auto Tone'`; one `undo` restores 2 / 15 / 30; redo is offered as `'Auto Tone'` |
 | AC7 R9 | Done | `AutoToneFileTests.idempotent` (the values applied then measured again are equal; hand-set Light values, the group turned off and the stored-stack round trip all measure the same; Contrast changes the result, as it must). Bundle: pressing Auto twice gives the same stack |
 | AC8 R10, R11 | Done | `gridAndTabAgree` (the live values and the stack the grid reads, `Adjustments(stack:)`, give identical values, three photos; both call `AutoAdjuster.tone`); `averageSceneStaysClose` (the average scene only: Exposure within 0.3 EV of the old math, the other four within ±20); `oneStopUnderGetsHalf` (R4: a scene one stop under gets Exposure +0.5 ±0.1, not the old +1, and is not compared with the old math) |
