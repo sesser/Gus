@@ -482,3 +482,37 @@ worktree under the scratchpad, since removed; nothing under `Sources/` or `Tests
 
 Verdict for this commit: ready for QA. No Blocker or Should fix; C13 is a Nit, and Q6 and Q7 are wording for the PRD
 that need no code change if ruled as built.
+
+### Ninth pass (2026-12-04)
+
+Reviewed d7d6c3f only (56bdb00..d7d6c3f; 56bdb00 is this file). C13 and the tests for rulings 19 and 20 (AC15 (e),
+(f); Q6 and Q7 above). `swift build` clean; `swift test --filter "AutoTone|Auto Tone|HelpBook|Guide"`: 89 tests in 6
+suites passed (Auto Tone, Auto Tone on files, on a raw's decodes, verification, Help Book converter). Mutations ran
+in a throwaway worktree under the scratchpad, since removed; nothing under `Sources/` or `Tests/` was edited here.
+
+- **Scope.** Only `Tests/PhotoCoreTests/AutoToneTests.swift`, `AutoToneVerificationTests.swift`, `docs/USER_GUIDE.md`
+  and `status.md` changed; nothing under `Sources/`, `Scripts/` or `Package.swift`.
+- **C13: Fixed.** The paragraph is re-wrapped; `git diff --word-diff=porcelain` shows no word changed, only a line
+  break, so the built book is the same text (Markdown joins the lines). The Help Book suites pass.
+- **AC15 (e), `shadowsFloor`.** Matches (e): Exposure 0 is asserted, the 10th percentile is checked to sit
+  `distance` stops under the line, D = 0 (on the line), 0.05, 0.09 and 0.1 give Shadows 0 and 0.11 and 0.15 give some;
+  for D > 0 under the floor it also shows the half-way rule alone would lift (so a 0 is the floor, not the rounding).
+  Mutation M6, the floor removed (`guard wanted > 0`): fails with 3 issues, at 0.05, 0.09 and 0.1, as `status.md`
+  says.
+- **AC15 (f), `shadowsAtTheModelsExposure`.** Matches (f): the check lowers Exposure (asserted), the model's
+  Shadows is above 0, the checked Shadows equals it, the model's value is `shadowsLift` at the model's Exposure and
+  the value at the checked Exposure differs (so the equality is not a rounding coincidence). Mutation M7, Shadows
+  recomputed after `verified` in `AutoAdjuster.tone` (from the measuring render's included 10th percentile at the
+  returned Exposure, whenever it differs from the proposed one): fails at `checked.tone.shadows == model.tone.shadows`
+  (and also `saturationAndVibrance` at Saturation 100 over blue, where the larger Shadows pushes clipping past the
+  tolerance, the reason R15 keeps Shadows out of the pull-back).
+- **Determinism.** Structural, and I agree with `status.md`: (e) is arithmetic over constant arrays; (f) is single
+  renders of a fixed synthetic image on one GPU in a serialized suite, no clock, shared state or pool order, and its
+  inequality has a margin of 2 slider steps (36 against 38). One caveat on (e), C14.
+
+| # | Severity | Where | Finding | Failure | Rule |
+| --- | --- | --- | --- | --- | --- |
+| C14 | Nit | `Tests/PhotoCoreTests/AutoToneTests.swift:393` | The D = 0.1 case sits on the floor to one ulp: `0.5 × log2(shadowLine / (shadowLine / exp2(0.1)))` is 0.049999999999999975 here, 2.8e-17 under `exposureStep`. It passes because `exp2`/`log2` round down on this Mac's libm, and it cannot tell `>` from `>=` (a mutation to `wanted >= exposureStep` also passes). | Deterministic on one libm, but a system whose `exp2` or `log2` differs by an ulp (CI's macOS 26, a later macOS) gives 0.05000000000000001, Shadows 2, and the case fails though the code is right. Use a case clearly inside the floor (say 0.0999, wanted 0.04995) instead of 0.1, or keep 0.1 and say in the comment that whether exactly 0.05 counts can't be pinned in binary floating point. | Test determinism (`docs/WORKFLOW.md`) |
+
+Verdict for this commit: ready for QA. C13 is fixed and both rulings are pinned by tests that fail under their
+mutations. C14 is a Nit (a boundary case that holds by one ulp); no Blocker or Should fix.
