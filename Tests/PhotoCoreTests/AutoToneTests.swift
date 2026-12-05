@@ -159,7 +159,7 @@ struct AutoToneTests {
         #expect(bright > 0.18)
         // A dark scene with nothing bright in it (QA Q2): no highlight holds Exposure back, so only the key rule
         // keeps it dark. Its median, 2.6 stops under mid grey, is brought half way by Exposure (1.3 stops under),
-        // and Shadows lift it a little more (about 0.9 under). Bringing it all the way (today's full correction)
+        // and Shadows lift it a little more (ruling 18: half the stops from its 10th percentile to the shadow line). Bringing it all the way (today's full correction)
         // would put it at mid grey or above. So it must end brighter than before and at least half a stop under
         // both mid grey and the average scene after Auto.
         let plain = Self.scene(median: 0.03, sigma: 1.2, seed: 4)
@@ -333,6 +333,148 @@ struct AutoToneTests {
         let tone = AutoTone.measure(luminances: scene)
         #expect(abs(tone.exposure - 0.5) <= 0.1)
         #expect(Self.oldExposure(scene).toMidGrey > 0.9)
+    }
+
+    // MARK: AC15 (ruling 18)
+
+    /// The 10th-percentile included tone of `scene` after `exposure`: the tone Shadows lifts.
+    static func shadowTone(_ scene: [Double], exposure: Double) -> Double {
+        let sorted = included(scene).sorted()
+        return sorted[Int(Double(sorted.count) * AutoTone.shadowPercentile)] * exp2(exposure)
+    }
+
+    /// The lift in stops that Shadows `shadows` (slider units) makes to a tone at `luminance`, from the
+    /// renderer's own curve.
+    static func lift(_ shadows: Double, at luminance: Double) -> Double {
+        LocalToneCurve(shadows: shadows / 100, recovery: 0).stops(luminance: luminance)
+    }
+
+    /// The Shadows value that lifts `low` by `stops`, through the renderer's curve: no more than 100.
+    static func shadowsLifting(_ low: Double, by stops: Double) -> Double {
+        (min(stops / lift(100, at: low), 1) * 100).rounded()
+    }
+
+    /// The Shadows rule before ruling 18, kept only to compare against: lift the 10th percentile all
+    /// the way to the shadow line, or by what the highlights held Exposure back from the key if that
+    /// is more (the spillover).
+    static func oldShadows(low: Double, key: Double, exposure: Double) -> Double {
+        let needed = max(key - exposure, 0, log2(AutoTone.shadowLine / low))
+        return needed > AutoTone.exposureStep ? shadowsLifting(low, by: needed) : 0
+    }
+
+    /// The key Auto Tone takes Exposure to on `scene` (R4).
+    static func key(_ scene: [Double]) -> Double {
+        AutoTone.keyFraction * log2(AutoTone.midGrey / median(included(scene).sorted()))
+    }
+
+    @Test("AC15 (a): Shadows lifts the 10th-percentile tone half the stops to the shadow line",
+          arguments: [0.5, 1.0, 1.5, 2.0])
+    func shadowsGoHalfWay(stops distance: Double) {
+        // 20 % of the picture at the shade tone, distance stops under the line, 70 % at mid grey and 10 %
+        // a little above: the median is mid grey, so Exposure is 0 and the 10th percentile is the shade.
+        let shade = AutoTone.shadowLine / exp2(distance)
+        let scene = Array(repeating: shade, count: 2000) + Array(repeating: 0.18, count: 7000)
+            + Array(repeating: 0.3, count: 1000)
+        let tone = AutoTone.measure(luminances: scene)
+        #expect(tone.exposure == 0 && tone.highlights == 0)
+        let low = Self.shadowTone(scene, exposure: tone.exposure)
+        #expect(abs(log2(AutoTone.shadowLine / low) - distance) < 1e-9)
+        // One slider step's effect at that tone: what Shadows can be off by after rounding.
+        let step = Self.lift(1, at: low)
+        #expect(abs(Self.lift(tone.shadows, at: low) - distance / 2) <= step, "\(tone)")
+        // The rule without the halving lifts it the whole distance (none of these need more than 100), and
+        // that is about twice the value.
+        let whole = Self.shadowsLifting(low, by: distance)
+        #expect(whole < 100 && abs(Self.lift(whole, at: low) - distance) <= step, "\(whole)")
+        #expect(abs(whole - 2 * tone.shadows) <= 2, "\(whole) against \(tone.shadows)")
+    }
+
+    @Test("AC15 (b): Shadows does not make up for Exposure the highlights held back")
+    func noSpillover() throws {
+        // The same dark scene (median 0.0225, so the key asks for +1.5) twice: once with a saturated blue patch
+        // (blue 0.7, luminance 0.04) that the highlights can only keep by holding Exposure back (Highlights act
+        // by luminance and barely touch it; AC12), and once with nothing bright, so Exposure takes the whole key.
+        // The shade, a fifth of the picture (so the 10th percentile), is placed in the second so that its tone
+        // after Exposure is the same as in the first.
+        func scene(shade: Double, patch: Bool) -> [AutoTone.Sample] {
+            let neutral = { (value: Double, count: Int) in Array(repeating: AutoTone.Sample(neutral: value), count: count) }
+            return neutral(shade, 2000) + neutral(0.0225, patch ? 6800 : 7000) + neutral(0.056, 1000)
+                + (patch ? Array(repeating: AutoTone.Sample(luminance: 0.0593 * 0.7, peak: 0.7), count: 200) : [])
+        }
+        let heldPixels = scene(shade: 0.0177, patch: true)
+        let held = try #require(AutoTone.measure(pixels: heldPixels))
+        let target = 0.0177 * exp2(held.exposure)
+        // Without the patch Exposure is the key, wherever the shade is.
+        let firstWhole = try #require(AutoTone.measure(pixels: scene(shade: 0.01, patch: false)))
+        let wholePixels = scene(shade: target / exp2(firstWhole.exposure), patch: false)
+        let whole = try #require(AutoTone.measure(pixels: wholePixels))
+        #expect(whole.exposure == firstWhole.exposure)
+        let wholeScene = wholePixels.map(\.luminance), heldScene = heldPixels.map(\.luminance)
+        // Exposure took the key in one and was held back, by more than the shade's distance to the line, in the other.
+        #expect(abs(whole.exposure - Self.key(wholeScene)) <= 0.025, "\(whole)")
+        #expect(Self.key(heldScene) - held.exposure > log2(AutoTone.shadowLine / target), "\(held), \(target)")
+        #expect(held.highlights < 0)
+        #expect(abs(Self.shadowTone(wholeScene, exposure: whole.exposure) - target) < 1e-9)
+        #expect(abs(Self.shadowTone(heldScene, exposure: held.exposure) - target) < 1e-9)
+        #expect(whole.shadows == held.shadows, "\(whole) against \(held)")
+        #expect(whole.shadows > 0)
+        // The old rule gave the held-back scene more: it made up the missing Exposure with Shadows.
+        let oldWhole = Self.oldShadows(low: target, key: Self.key(wholeScene), exposure: whole.exposure)
+        let oldHeld = Self.oldShadows(low: target, key: Self.key(heldScene), exposure: held.exposure)
+        #expect(oldHeld > oldWhole, "\(oldHeld) against \(oldWhole)")
+    }
+
+    @Test("AC15 (c): a well-exposed scene whose 10th percentile is at or above the shadow line gets Shadows 0")
+    func wellExposedGetsNoShadows() {
+        for scene in [Self.average, Self.scene(median: 0.18, sigma: 1.5, seed: 15).map { min($0, 0.95) },
+                      Self.scene(median: 0.2, sigma: 0.8, seed: 16)] {
+            let tone = AutoTone.measure(luminances: scene)
+            #expect(Self.shadowTone(scene, exposure: tone.exposure) >= AutoTone.shadowLine, "\(tone)")
+            #expect(tone.shadows == 0, "\(tone)")
+        }
+    }
+
+    @Test("AC15 (d): the engine-bay-style scene gets less Shadows than the old rule's +49, never past the line")
+    func darkSceneShadowsAreModest() {
+        let tone = AutoTone.measure(luminances: Self.dark)
+        let low = Self.shadowTone(Self.dark, exposure: tone.exposure)
+        let old = Self.oldShadows(low: low, key: Self.key(Self.dark), exposure: tone.exposure)
+        #expect(old == 49)
+        #expect(tone.shadows > 0 && tone.shadows < old, "\(tone)")
+        // On every scene, Shadows never goes past the value that lifts the 10th percentile to the line.
+        for scene in [Self.dark, Self.average, Self.bright, Self.crowded, Self.wideRange,
+                      Self.scene(median: 0.03, sigma: 1.2, seed: 4)] {
+            let tone = AutoTone.measure(luminances: scene)
+            let low = Self.shadowTone(scene, exposure: tone.exposure)
+            let toTheLine = low < AutoTone.shadowLine ? Self.shadowsLifting(low, by: log2(AutoTone.shadowLine / low)) : 0
+            #expect(tone.shadows <= toTheLine, "\(tone)")
+        }
+    }
+
+    /// A well-exposed sunlit scene with a wide range: grass and trees around mid grey, a fifth of it bright
+    /// (sky, sunlit paint) just under white, and about a tenth (12 %) in deep shade, a little over two stops
+    /// under the shadow line (deeper shade is near-black, under `blackFloor`, and does not count, R3).
+    static var wideRange: [Double] {
+        scene(median: 0.2, sigma: 0.8, count: 13_600, seed: 17).map { min($0, 0.9) }
+            + scene(median: 0.85, sigma: 0.05, count: 4000, seed: 18).map { min($0, 0.95) }
+            + scene(median: 0.01, sigma: 0.25, count: 2400, seed: 19)
+    }
+
+    @Test("AC15: a well-exposed wide-range scene with deep shade gets half the old lift, not a flat picture")
+    func wideRangeShadowsAreModest() {
+        let scene = Self.wideRange
+        let tone = AutoTone.measure(luminances: scene)
+        let low = Self.shadowTone(scene, exposure: tone.exposure)
+        let distance = log2(AutoTone.shadowLine / low)
+        // The shade is the 10th percentile, well under the line; Exposure is about 0 (the median is near grey).
+        #expect(distance > 1, "\(low)")
+        #expect(abs(tone.exposure) <= 0.25, "\(tone)")
+        // The old rule lifted it all the way; the new one half the stops, so the shade still reads as shade.
+        let old = Self.oldShadows(low: low, key: Self.key(scene), exposure: tone.exposure)
+        let step = Self.lift(1, at: low)
+        #expect(abs(Self.lift(tone.shadows, at: low) - distance / 2) <= step, "\(tone)")
+        #expect(tone.shadows < old, "\(tone) against \(old)")
+        #expect(Self.lift(tone.shadows, at: low) <= Self.lift(old, at: low) / 2 + step, "\(tone) against \(old)")
     }
 
     // MARK: AC11

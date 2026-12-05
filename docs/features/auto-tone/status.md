@@ -5,14 +5,11 @@ Issue: #344 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `feature/auto-tone`. Spec: the PRD (issue #344's body, approved
 2026-12-04) and [`design.md`](design.md).
 
-**State: Done.** Every criterion AC1 to AC9 and AC11 to AC14 is built and has a test; AC6 and the undo
+**State: Done.** Every criterion AC1 to AC9 and AC11 to AC15 is built and has a test; AC6 and the undo
 name are also checked in the bundle with the debug script (round 1); AC13's loupe path was checked in the
 bundle too (below); AC10 is the owner's manual check. Rounds 2 to 5 (rulings 8 to 17, code review C1 to
-C10, design review F1, F2) and round 6 (QA Q1, Q2) are built. Round 5 (third code review, C10; rulings 16 and 17; Complexity raised
-to Hard by the owner on 2026-12-04, a fresh engineer on the new tier) is the last: every render Auto Tone
-makes, the model's and the check's, is over the decode the loupe and export give that stack, and when no
-values pass the check Auto Tone changes nothing. Nothing is blocked. No Design questions; one note for the
-product manager under Requirements issues (item 4, no ruling needed).
+C10, design review F1, F2) and round 6 (QA Q1, Q2) are built. Round 7 (the owner's sign-off finding O1, ruling 18,
+AC15) is below. Nothing is blocked. No Design questions; Requirements issues item 5 is a note for the product manager.
 
 ## Build and test
 
@@ -29,6 +26,11 @@ product manager under Requirements issues (item 4, no ruling needed).
 | Auto Tone suites, round 6 | `swift test --filter "AutoTone\|Auto Tone"` | 53 tests in 4 suites passed |
 | CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (Swift 6.2.4, round 5 sources); no warning or error from this branch (the two warnings, `VirtualCopiesTests.swift:170` `#require` and `SmartAlbumTests.swift:165` unused result, are in files this branch does not touch) |
 | Bundle | `Scripts/build-app.sh` | rebuilt and signed after round 5 (53 topics); debug-script check in Round 5 |
+| Auto Tone suites, round 7 | `swift test --filter "AutoToneTests\|AutoToneVerificationTests\|AutoToneRawDecodeTests\|AutoToneFileTests"` | 53 tests in 4 suites passed after the change, before the new tests; `AutoToneTests` with the AC15 tests: 39 tests in 2 suites passed |
+| Full tests, round 7 | `swift test` | 1929 tests in 250 suites passed (116 s) |
+| CI toolchain, round 7 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (27.8 s, incremental), exit 0, no warning or error |
+| `swift build --build-tests`, round 7 | default toolchain | Build complete; only the two warnings named above, in files this branch does not touch |
+| Bundle, round 7 | `Scripts/build-app.sh` | rebuilt (release, 125 s) and signed, 53 topics; debug-script check in Round 7 |
 
 `/Applications/Xcode_26.3.app` exists on this Mac (a symlink to `Xcode-26.3.0.app`), so the pinned path
 was used.
@@ -240,6 +242,80 @@ readbacks of two separate decodes of the same file with the same settings (the s
 writes it"; a slider drag stores `n × 0.05`, and Auto's `n / 20` is the value typed. Both now say so (comments and this file only;
 the slider is #347). `swift build` clean.
 
+### Round 7: owner's sign-off finding (O1), ruling 18 (R5, AC15)
+
+**O1 (owner, at sign-off, 2026-12-04).** Auto Tone's Shadows is too aggressive: the result looks flat, like faux HDR. On the
+owner's engine-bay CR2 Auto gave Exposure +1.35, Highlights -68, Shadows +76, Whites -68, Blacks 0; on a normally exposed
+sunlit photo (green grass, trees with deep shade, a truck) it gave Exposure -0.20, Highlights -3, Shadows +100, Whites -3. QA had
+flagged it as Q3 (`qa.md`). **Ruling 18**: Shadows moves the dark tones half the distance to its target, as `keyFraction` does
+for the key, and no longer makes up for Exposure the highlights held back.
+
+Root cause: the old rule lifted the 10th-percentile tone (after Exposure) **all the way** to the shadow line (two stops under mid
+grey), and on top of that asked Shadows for whatever part of the key Exposure was not allowed (`needed = max(key - exposure, 0,
+log2(shadowLine / low))`). A sunlit picture with a tenth of it in deep shade has its 10th percentile two or more stops under the
+line, which takes the whole slider (+100: the full curve lifts a tone at 0.01 by about 2.1 stops); and on a dark picture whose
+highlights held Exposure back, the missing stops went into Shadows too.
+
+| # | Fix | Test (fails without the fix) |
+| --- | --- | --- |
+| O1, ruling 18 | `AutoTone.shadowsLift(low:)` (new, the whole rule): the stops wanted are `keyFraction` (the existing 0.5, no new constant) times `log2(shadowLine / low)`, `low` the 10th-percentile included luminance after Auto's Exposure; the value is those stops over what the whole slider lifts a tone at `low` (`LocalToneCurve.stops`, the renderer's curve, linear in the slider), rounded to a whole step, at most 100, and 0 when the lift wanted is under 0.05 stops (Exposure's step, as before) or the tone is at or above the line. `key` no longer enters it: no spillover. Everything else is unchanged: R1's protection and the real-render check (Shadows still comes back when the whole range of Highlights and Whites cannot hold a saturated top), R13 Blacks, the nil paths (R14, ruling 17), Exposure on `n / 20`, whole-number sliders, idempotence (the rule reads the same measuring render as before). No render, pipeline or stored-format change | `shadowsGoHalfWay` AC15 (a), four scenes 0.5, 1, 1.5, 2 stops under the line, Exposure 0: the lift Shadows makes to the 10th-percentile tone is D/2 within one slider step's effect, and the unhalved value (computed in the test, through `LocalToneCurve.stops`) lifts it D and is twice the value within 2. `noSpillover` AC15 (b), the same dark scene (median 0.0225, key +1.5) with a saturated blue patch that holds Exposure to +0.85, and without it (Exposure +1.5), the shade placed so both 10th-percentile tones after Exposure are 0.0319: Shadows 18 and 18; the old rule gives 47 and 36. `wellExposedGetsNoShadows` AC15 (c), three average scenes with the 10th percentile at or above 0.045: Shadows 0 (passes on the old rule too: it gave 0 there). `darkSceneShadowsAreModest` AC15 (d), the engine-bay-style `dark` scene: the old rule's value, computed in the test, is 49; now 25; and on six scenes Shadows never passes the value that lifts the 10th percentile to the line. `wideRangeShadowsAreModest`, below. **On the old rule** (`shadows(for:)` restored, this branch's tests): (a), (b), (d) and the wide-range test fail (13 issues); (c) passes, as expected |
+
+**The well-exposed wide-range scene** (`AutoToneTests.wideRange`, synthetic: 68 % grass and trees around mid grey, 20 % sky and
+sunlit paint near 0.85, 12 % deep shade around 0.01, a little over two stops under the shadow line; deeper shade would be
+near-black and not count, R3): Exposure -0.15, Highlights 0, Whites 0, Blacks 0 both before and after; **Shadows +100 before
+(the old rule, the full slider, and short of the line even so), +51 now**: the shade's 10th percentile (0.0106 after Exposure, 2.08
+stops under the line) is lifted about 1.04 stops instead of 2.08 and stays about a stop under the line.
+
+**Every scene of the suite, before and after** (pure model; only Shadows changed):
+
+| Scene | Before | Now |
+| --- | --- | --- |
+| `dark` (engine-bay style, median 2.6 stops under grey) | E +1.25, H/W -24, S 49 | E +1.25, H/W -24, **S 25** |
+| `crowded` | E +0.85, H/W -38, S 18 | E +0.85, H/W -38, **S 9** |
+| dark with nothing bright (`keepsTheKey`) | E +1.25, S 50 | E +1.25, **S 25** (median after 1.13 stops under grey, was 0.93) |
+| `average`, `bright` | S 0 | S 0 |
+| `wideRange` | E -0.15, S 100 | E -0.15, **S 51** |
+
+**What the owner's two photos would roughly get now: synthetic stand-ins, not the photos.** No CR2 or the truck photo is here. I
+searched synthetic luminance scenes for the ones whose old values come nearest the owner's and measured them with the new rule.
+Stand-ins are neutral pixel lists through the model alone (no real render, no smoothed luminance, no colour), so they show the
+direction and rough size, nothing more.
+
+| Stand-in for | Stand-in's old values | Now |
+| --- | --- | --- |
+| Engine bay (median 0.015, 2 stops of spread, a 4 % figure at 0.95, a 3 % box at 0.25); owner's photo gave E +1.35, H/W -68, S +76 | E +1.35, H/W -55, S 68 | E +1.35, H/W -55, **S 34** |
+| Sunlit truck (median 0.25, 10 % sky at 0.9, 15 % shade around 0.01); owner's photo gave E -0.20, H/W -3, S +100 | E -0.20, H/W 0, S 92 | E -0.20, H/W 0, **S 46** |
+
+So roughly: the engine bay about +30 to +38 (half its +76, less if some of that +76 was spillover from the held-back Exposure),
+the sunlit photo about +45 to +60. The owner's +100 may have been the slider's limit with more wanted; even so, the new rule has a
+ceiling of about +65 when Exposure is near 0: the darkest tone that counts is `blackFloor` (five stops under grey, three under the
+line), half of three stops is 1.5, and the full slider lifts a tone there about 2.35 stops. Whether +45 to +60 still looks flat on
+that photo is the owner's call at the next sign-off (Requirements issues, item 5).
+
+**In the bundle** (round 7: `Scripts/build-app.sh` after the change, a copy with bundle identifier `test.autotone.scratch`, a new
+empty scratch library with `addfolder` of a folder holding the `photobench` JPEG and DNG, round 5's `dark075` and `dark085` raws and
+QA's `engine`, `average` and `snow` scenes; `--library-root` on the launch, the executable run directly, no `open`, no activated
+launch; the loupe path with `adjust auto tone`, never `click`). Each photo: `adjust auto tone`, `print adjustments`, `print undo`,
+then the same again:
+
+| Photo | Before ruling 18 (round 5, `qa.md`) | Now | Second press |
+| --- | --- | --- | --- |
+| `engine` (QA's synthetic engine bay) | E 2.3, H/W -73, S 42 | E 2.3, H/W -73, **S 21** | same hash `95952c9fa1b0`, no new step |
+| `dark075` | E 1.45, H/W -60, S 61 | E 1.45, H/W -60, **S 30** | same hash `3c6922625396`, no new step |
+| `dark085` | E 1.45, H/W -62, S 61 | E 1.45, H/W -62, **S 30** | same hash `b3256a248a27`, no new step |
+| `average` (flat card) | E -0.05, Blacks -93 | the same, hash `b10ba97c71d7` as in `qa.md` | same |
+| `snow` | E -1.05 | the same, hash `b659db2ed3d0` as in `qa.md` | same |
+| `photobench` JPEG | E -0.15 | the same | same |
+
+Every first press records `undo 'Auto Tone'`; the second shows the script's own empty group (`undo ''`), as in round 3.
+
+Determinism (round 7): the five new tests are pure functions of fixed data (constant pixel lists and the suite's fixed-seed
+scenes, no render, clock, shared state or waits), so they give the same result every run; that is the structural argument, not a
+run count.
+
+**Guide**: the Auto Tone topic said "it lifts what is too dark"; it now says it lifts what is too dark only part of the way, so
+deep shade still looks like shade. No other wording changes.
+
 ## The measurement (summary; the doc comment on `AutoTone` is the full account)
 
 Pixels whose brightest channel is at or above 0.98 are clipped and ignored (R2); pixels whose luminance
@@ -255,8 +331,9 @@ the picture left to measure gives no values and no change (R14). Over the rest:
 - **Highlights and Whites**: the smallest equal whole amount, both negative, for which at most half a
   percent of the protected pixels, taken through the renderer's curves, end at or over their line
   (0.965; 0.98 for one already between the two). Never positive.
-- **Shadows**: lift the 10th percentile to two stops under grey, plus whatever part of the key Exposure
-  was not allowed; solved with `LocalToneCurve.stops`, which is linear in the slider.
+- **Shadows** (ruling 18, round 7): lift the 10th percentile, after Exposure, half the stops to two stops
+  under grey (`keyFraction`), nothing for Exposure the highlights held back; solved with `LocalToneCurve.stops`,
+  which is linear in the slider (`shadowsLift`).
 - **Blacks**: never lift; only a flat picture (1st percentile above two stops under grey and not above
   grey) gets them, 0 at the line to -100 at mid grey, and only when that changes the median included tone
   by 0.05 EV or more (R13).
@@ -280,7 +357,8 @@ the picture left to measure gives no values and no change (R14). Over the rest:
 | AC12 R1, R2 | Done | `blueIsProtected` (90 % 0.001, 9 % 0.045, 1 % blue 0.7: headroom 0.485 EV and the patch's luminance headroom over 4 EV asserted; after Auto the blue channel ends under the clip line (0.9775 with round 3's 0.97 line, now at most 0.965 in the model), no pixel at or above 0.98; the luminance-only measurement of the same scene gives +1.0 and blue ends at 1.40 with 1 % clipped); `blueStaysUnderWhite` (blue 0.3, 0.5, 0.7, 0.9); `clippedBlueIsIgnored` (B = 1.0: the whole result equals the rest of the picture's, Exposure +1.0); `rendererKeepsBlue` (a real image through `AdjustmentRenderer` with Auto's values: blue patch at or under 0.98, within 3 % of the model, no new clipping). **Fails on the luminance-only code**: with `measure(pixels:)` temporarily reading only the luminances, `blueIsProtected`, `blueStaysUnderWhite` and `rendererKeepsBlue` fail (blue ends at 1.40, 1.0, 1.8 in the model and 1.401 in the renderer); reverted |
 | AC13 R14 | Done | `nothingToMeasure`, `nothingToMeasureInFiles`; loupe path in the bundle (Round 3). The grid selection of one such photo plus one normal photo: manual check (below). Ruling 17 takes the same nil path when no values pass the check (`nothingPasses`, `nothingPassesThroughTheSeam`) |
 | AC14 R1, R15 | Done | `AutoToneVerificationTests` (13 tests; see Round 4): `smallLights`, `smallLightsWithVibrance`, `saturationAndVibrance`, `maskedBrightening` (the real render, counted by the test, within the tolerance; the unverified values beyond it; only Exposure, Highlights and Whites pulled back), `rightModelIsUntouched` (the same values as the model's), `idempotentAfterPullingBack` (R9), the search (`passingValues`, `pullingBack`, `nothingPasses`, `backOffValues`), `cancellation`, `cancellationBetweenRenders` (CancellationError, deterministic: the task cancels itself before the render it is told about), `rendererResidual`. Round 5, on a raw's decodes (C10): `darkRawWithBrightPatches` (counted through `generator.image`, fails on ce4e4cc), `theModelMeasuresItsOwnDecode`, `sharedDecodesAreTheLoupesDecodes`, `libRawDecodesOnce`, `clippedComesFromTheDecodeBeforeAuto`; ruling 17: `nothingPasses`, `nothingPassesThroughTheSeam` |
-| AC10 R1 to R5 | Open: manual | The owner's engine-bay CR2 (below) |
+| AC15 R5, R11 | Done | Round 7: `shadowsGoHalfWay` (a), `noSpillover` (b), `wellExposedGetsNoShadows` (c), `darkSceneShadowsAreModest` (d), `wideRangeShadowsAreModest` |
+| AC10 R1 to R5 | Open: manual | The owner's engine-bay CR2 (below); after round 7 also the sunlit photo of O1 |
 
 Also: `rendererAgreesWithTheModel` renders a real image (a deep shadow with a mid-bright and a bright
 block) through `AdjustmentRenderer` with the values Auto gives: the share of near-white pixels does not
@@ -328,8 +406,8 @@ Two limits, one now closed (round 2):
 - **Blacks on a bright photo**: ruling 9 asks for 0 where the value would change little; by ruling 12 "little"
   is a change under 0.05 EV at the median included tone, which the test's snow scene meets (0.015) and gets 0.
 - The engine-bay result on the real photo is unknown (no CR2 here): on the test's dark scene (median 2.6
-  stops under grey, a 1 % bright patch at 0.55) it gives (round 2 values: see the tests) about Exposure +1.25, Highlights -23, Whites -23,
-  Shadows +49, Blacks 0, where the old math gave +1.45.
+  stops under grey, a 1 % bright patch at 0.55) it gives Exposure +1.25, Highlights -24, Whites -24,
+  Shadows +25 (+49 before ruling 18), Blacks 0, where the old math gave +1.45. Round 7 has the owner's own values and stand-ins.
 
 ## Requirements issues (for the product manager)
 
@@ -345,6 +423,13 @@ Two limits, one now closed (round 2):
    get wrong, (0.35, 0.02, 0.0), and AC14's wording holds for it. Which scenes the model alone fails depends on the model's margin, so
    the AC's scenes are examples, and the check is the guarantee. Also for SCOPE at Ship: the check is made on the 256 px copy
    (tiny specular detail may still clip at full resolution), which the PRD already lists.
+
+5. **Note on ruling 18, no ruling needed now.** Built as ruled. Two things for the owner's next look, not decided here: (a) the
+   new rule's ceiling is about +65 on a scene with Exposure near 0 (see Round 7), so a sunlit photo with deep shade still gets
+   something like +45 to +60; if that still looks flat, the levers are requirements, not tuning: the percentile Shadows reads
+   (`shadowPercentile`, the 10th), the target (two stops under grey) or the fraction (`keyFraction`, shared with the key by the
+   ruling). (b) Shadows depends steeply on how much of the shade sits just above near-black (five stops under grey): shade at 0.006
+   counts and gets lifted, at 0.0055 it does not (R3). This was already so before ruling 18, at twice the size.
 
 ## Design questions
 
@@ -374,6 +459,8 @@ there for the product manager to bring in line at Ship.
 - AC13 in the grid: select an almost black (or blown) photo and a normal one, run Auto Tone: only the normal one
   changes; Edit shows "Undo Auto Tone" once and one undo restores it. With only the black photo selected nothing
   changes and Edit offers no new Undo.
+- O1 (round 7): press Auto Tone on the sunlit photo (grass, trees with deep shade, the truck) and the engine-bay CR2 again;
+  Shadows should be about half what it was (+100 and +76) and the picture should no longer look flat. Report the values.
 - AC10: press Auto Tone on the engine-bay CR2 and check that the figure and the yellow box keep their
   detail, the engine bay still looks like a dark scene, and the photo is better than before. If the
   figure looks flat, the first thing to change is `AutoTone.keyFraction` or the shared Highlights and

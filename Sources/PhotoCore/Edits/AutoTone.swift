@@ -51,12 +51,15 @@ import Foundation
 ///   cap only as far as `t = 1` can hold the top. They are never positive.
 ///   Highlights recover by luminance, so they do little for a saturated pixel
 ///   of low luminance; Whites act on the channel itself.
-/// - **Shadows** lift the 10th percentile to `shadowLine` (two stops under mid
-///   grey) and make up any part of the key's Exposure that the highlights did
-///   not allow. Solved with `LocalToneCurve.stops`, which is linear in the
-///   slider. Shadows lift by luminance too, so a saturated pixel can be lifted
-///   into clipping: if the whole range of Highlights and Whites cannot hold
-///   the top, Shadows come back until it holds.
+/// - **Shadows** lift the 10th percentile, after Exposure, `keyFraction` of the
+///   stops between it and `shadowLine` (two stops under mid grey), as the key
+///   is moved (R5, ruling 18): half the distance, so a deep shade stays a
+///   shade and the picture does not go flat. They do not make up for Exposure
+///   the highlights held back (no spillover): the key is kept, not pushed in
+///   through the shadows. Solved with `LocalToneCurve.stops`, which is linear
+///   in the slider (`shadowsLift`). Shadows lift by luminance too, so a
+///   saturated pixel can be lifted into clipping: if the whole range of
+///   Highlights and Whites cannot hold the top, Shadows come back until it holds.
 /// - **Blacks** are only lowered, and only for a flat picture: when the 1st
 ///   percentile of the unclipped pixels, near-black ones included, lies above
 ///   `shadowLine`, Blacks go from 0 at the line to -100 at mid grey, in
@@ -153,7 +156,8 @@ public struct AutoTone: Sendable, Equatable {
     /// maximum, is about a stop (`LocalToneCurve.stops`).
     static let shadowLine = midGrey / 4
     /// How much of the distance from the scene's median to mid grey Exposure
-    /// covers, in stops.
+    /// covers, in stops; and, by ruling 18, how much of the distance from the
+    /// 10th percentile to `shadowLine` Shadows covers (`shadowsLift`).
     static let keyFraction = 0.5
     static let highlightPercentile = 0.995
     static let shadowPercentile = 0.10
@@ -285,13 +289,10 @@ public struct AutoTone: Sendable, Equatable {
             return false
         }
 
-        // Shadows: lift the lower tones to the shadow line, and cover what Exposure could not.
+        // Shadows: lift the lower tones half the way to the shadow line, as the key is moved (ruling 18).
         let low = percentile(included, shadowPercentile)
         func shadows(for exposure: Double) -> Double {
-            let needed = max(key - exposure, 0, log2(shadowLine / (low * exp2(exposure))))
-            guard needed > exposureStep else { return 0 }
-            let perSlider = LocalToneCurve(shadows: 1, recovery: 0).stops(luminance: low * exp2(exposure))
-            return (min(perSlider > 1e-9 ? needed / perSlider : 1, 1) * 100).rounded()
+            shadowsLift(low: low * exp2(exposure))
         }
         /// `amount` (0 ... 100) of recovery in Highlights and Whites, both.
         func values(exposure: Double, amount: Double) -> AutoTone {
@@ -335,6 +336,23 @@ public struct AutoTone: Sendable, Equatable {
             tone.blacks = blacks
         }
         return tone
+    }
+
+    /// The Shadows value that lifts a tone at `low` (the 10th percentile of the included luminances,
+    /// after Auto's Exposure) `keyFraction` of the stops between it and `shadowLine`, as Exposure moves
+    /// the key (R5, ruling 18). It depends on nothing else: not on how much Exposure the highlights
+    /// held back (no spillover), so a scene that is short of its key is not opened up to make up for
+    /// it. The lift in stops is the renderer's own (`LocalToneCurve.stops`, read at `low`, as the local
+    /// gain reads it), which is linear in the slider, so the value is the stops wanted over the stops
+    /// the whole slider gives there, rounded to a whole step and never more than 100. 0 for a tone at
+    /// or above the line, and for a lift under `exposureStep` (Exposure's own step, the smallest change
+    /// Auto Tone treats as worth making).
+    static func shadowsLift(low: Double) -> Double {
+        guard low > 0 else { return 0 }
+        let wanted = keyFraction * log2(shadowLine / low)
+        guard wanted > exposureStep else { return 0 }
+        let perSlider = LocalToneCurve(shadows: 1, recovery: 0).stops(luminance: low)
+        return (min(perSlider > 1e-9 ? wanted / perSlider : 1, 1) * 100).rounded()
     }
 
     // MARK: Verification with a real render (R15, ruling 15)
