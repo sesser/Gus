@@ -411,3 +411,12 @@ and the field's ↑/↓ add `keyIncrement`, so a dragged +2.30 is 2.300000000000
 instead, as `AutoTone.rounded` does.
 
 Q1 and Q2 are fixed in 9ca84b4. Open: C12 (Nit, comment only). No Blockers or Should fixes.
+
+### Seventh pass (2026-12-04)
+
+Reviewed 2547a05 only (2a5d075..2547a05). `swift build` clean. C12: **Fixed** in 2547a05. The comment on
+`AutoTone.rounded` now says Exposure is written "as the value typed", and `status.md`'s Round 6 Q1 row says "as the old
+Auto wrote it and as the value typed is stored", noting that a slider drag stores `n × 0.05` (filed as #347). A Round 6
+note records the fix, and the slider's snapping is listed under follow-ups as #347. Neither file still says the slider
+writes `n / 20`. The commit changes one comment line in `AutoTone.swift` and `status.md` only; no code, test or behavior
+change. No new findings; no open findings remain.
