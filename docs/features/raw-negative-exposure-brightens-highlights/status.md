@@ -239,8 +239,9 @@ assert today's rule and change with E1 or E2.
 - **USER_GUIDE.md**: the Lens Vignetting order sentence now says that on a
   raw macOS decodes, Exposure below 0 comes before it (in the decode). The
   Color Fringes paragraph's parenthetical is the designer's sentence from
-  DQ-5 (Exposure below 0 joins White Balance; show the Fringe Map after
-  lowering Exposure a lot).
+  DQ-5 Revision 1 (Exposure below 0 joins White Balance; show the Fringe Map
+  after a large change to Exposure below 0, lowering it or raising it back
+  up from below 0).
 
 What a person sees: on a raw the system decoder reads, lowering Exposure
 darkens the picture from the first step and brings highlight detail back
@@ -319,7 +320,7 @@ A separate commit: "Goldens: Exposure below 0 is the RAW decoder's (#346)".
 | First pass, CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` passes (2026-12-06; `/Applications/Xcode_26.3.app` is present) | |
 | Latest (2026-12-06, review fixes and DQ-5) | `swift build --build-tests` passes, no new warnings | 1941 tests in 250 suites pass, with 1 known issue (Highlights −1, #354) |
 | CI toolchain (latest) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` passes (2026-12-06) | |
-| Help Books (latest) | The `help-book` tool builds both books from the edited guide (library: 53 topics, importer: 3), into a scratch folder; the Color Fringes page has the new sentence | |
+| Help Books (DQ-5 Revision 1 guide text, 2026-12-06) | The `help-book` tool builds both books from the edited guide (library: 53 topics, importer: 3), into a scratch folder; the Color Fringes page has the revised sentence | `swift test --filter "HelpBookTests\|InAppHelpTests\|RemoteBoundaryTests\|DetectionMaskSourceTests\|LocalizationTests\|BrandingTests"` (the suites that read the guide, plus strings and branding): 68 tests in 6 suites pass |
 
 `Scripts/build-app.sh` was not run (no bundling change); no debug-script check
 was made (nothing on screen changed but the picture).
@@ -338,7 +339,9 @@ was made (nothing on screen changed but the picture).
   Exposure 0, lower Exposure to −2, and note whether the fringe comes back
   (and on which kind of edge; the designer asks for this to revisit after
   M1). Show the Fringe Map. Read the slot's swatch: it stays as picked and
-  does not darken with the slider.
+  does not darken with the slider. Second leg (DQ-5 Revision 1): pick a
+  fringe at Exposure −1, raise Exposure to 0, and note whether the fringe
+  comes back; show the Fringe Map again.
 
 ## Review findings
 
