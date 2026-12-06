@@ -9,7 +9,9 @@
 #
 # It does not build: run `Scripts/build-app.sh all` first (the release workflow
 # does). It fails if a bundle is missing, is not the version in
-# Version.xcconfig, or is not Apple silicon only, which the notes state.
+# Version.xcconfig, is not Apple silicon only (which the notes state), or holds
+# a file or folder its owner cannot write (the notes tell people to run xattr
+# on the app without sudo, which fails on such a file).
 #
 # Output, all under build/release/ (ignored by git):
 #   <name>-<version>.zip           the library app, LICENSE and THIRD_PARTY_NOTICES.md beside it
@@ -74,6 +76,14 @@ package_app() {
     bundle_version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
     [ "$bundle_version" = "$VERSION" ] ||
         fail "$1.app is version $bundle_version, not $VERSION: rebuild with Scripts/build-app.sh all"
+
+    # SwiftPM checkouts are read-only and cp -R keeps that mode, so a resource
+    # copied from one can make the downloaded app impossible to xattr.
+    unwritable=$(find "$app" ! -perm -u+w | head -n 5)
+    [ -z "$unwritable" ] || fail "$1.app holds files or folders its owner cannot write" \
+        "(xattr -dr in the release notes would fail without sudo); Scripts/build-app.sh makes the bundle" \
+        "owner-writable, so rebuild with it. First ones:
+$unwritable"
 
     executable=$(plutil -extract CFBundleExecutable raw -o - "$plist")
     archs=$(lipo -archs "$app/Contents/MacOS/$executable")
