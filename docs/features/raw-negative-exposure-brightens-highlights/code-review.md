@@ -128,4 +128,84 @@ the ruling may be "accepted exception", in which case only docs change.
 
 ## Follow-up
 
-(After the engineer's fixes and the designer's ruling on DQ-A.)
+Second pass, 2026-12-06: ebe1e3c (designer's ruling DQ-5) and 2f3a673 (the
+engineer's fixes). See **Second pass** below for what was run.
+
+| # | Resolution | Commit |
+|---|---|---|
+| C1 | **Withdrawn as a finding: ruled exception.** DQ-5 (option a, `chromatic-aberration/design.md` §19, §14 point 2) accepts Exposure below 0 on a system raw ahead of the fringe step, as White Balance is. No code change was asked for or made; the user guide's Color Fringes paragraph is the designer's sentence word for word, and status.md records the QA manual check (pick at 0, lower to −2, Fringe Map). | ebe1e3c, 2f3a673 |
+| C2 | **Withdrawn as a finding: correct as built (DQ-5).** Pinned by `AdjustmentsModelTests.swatchIgnoresTheDecodersExposure` (system raw: swatch at −1 equals swatch at 0; LibRaw-like context: still halves). The doc comments of `renderContextKind`, `refreshFringeSwatches`, `LensRenderer.swatch` and `FringePicker.swatch` no longer claim the swatch follows every value. No decoder exposure stored with a pick, as ruled. | 2f3a673 |
+| C3 | **Fixed.** `LiveRegionRenderer.shouldDecode(whileMoving:)` lists Exposure below 0 with White Balance and Noise Reduction, and "Highlights crossing 0" as the one-time change. | 2f3a673 |
+| DQ-A | **Ruled** as DQ-5. Its "same root" note is fixed per DQ-5 point 4: `ColorAlignmentMeasurement.decodeSettings` and `AutoAdjuster.whiteBalanceDecodeSettings` drop `exposure`. | ebe1e3c, 2f3a673 |
+
+## Second pass
+
+Reviewed `54e3721..2f3a673`, new commits only (ebe1e3c, 2f3a673; 5f1a85f is
+this file). Build and tests: `swift build` clean; full `swift test` 1941 tests
+in 250 suites passed with 1 known issue (Highlights −1, #354), macOS 27.2.1
+(26B131); `rawDecodeMatchesGolden` ran its 7 cases and passed (not skipped).
+`DEVELOPER_DIR=/Applications/Xcode_26.3.app/… swift build --build-tests
+--scratch-path .build-xcode26.3`: complete (already built at this head).
+
+### Verdict
+
+Ready for QA. Every first-pass finding is fixed or ruled (table above), the
+DQ-5 changes are exactly what the ruling asked for, and no new finding.
+
+### What I checked
+
+- **The two measurement changes.** `ColorAlignmentMeasurement.measure` and
+  `AutoAdjuster.whiteBalance` (system-raw branch) now take their settings from
+  the new static helpers, which are the old lines plus `exposure = nil`; the
+  helpers are the only path to the decode in each. The measured image's
+  context comes from that decode (`decoderExposure` 0), and `lensCorrected`
+  applies only Distortion and Lens Vignetting, so nothing else shifts.
+  Extended range still follows Highlights only, as the test checks. The
+  LibRaw and non-raw branches were already exposure-free
+  (`whiteBalanceOnly`, plain `decode`). Every caller (`AdjustmentEditor`
+  1557, 2180, 2223, `AdjustmentActions` 72, `LibraryCommands` 233) passes the
+  stack and gets the change. The other decodes that read stack settings are
+  renders or the ruled exception (`FringePicker.samplePixels`,
+  `SharpeningMapRefiner`, the live session and region); `MaskDetector.input`
+  decodes with default settings. Nothing missed.
+- **No rendering change in 2f3a673.** The touched rendering files
+  (`LensRenderer`, `FringePicker`, `LiveRegionRenderer`, `AdjustmentEditor`)
+  change only comments; the measurement results are stored values computed
+  on demand, not a render of a stack. So no pipeline bump and no golden, as
+  status.md says.
+- **Tests fail without the fix (mutation runs on a scratch copy of the
+  tree; nothing under `Sources/` in the worktree was touched).**
+  - `exposure = nil` removed from `AutoAdjuster.whiteBalanceDecodeSettings`:
+    `measurementsDecodeWithoutTheDecodersExposure` failed (4 issues) and
+    `autoWhiteBalanceIgnoresTheDecodersExposure` failed (the solved white
+    balance at −2 differs from 0 on the synthetic DNG). The engineer's claim
+    holds.
+  - `exposure = nil` removed from `ColorAlignmentMeasurement.decodeSettings`:
+    `measurementsDecodeWithoutTheDecodersExposure` failed (4 issues, the
+    system-reads cases). Color Alignment is tested at the settings level
+    only, which is what DQ-5 point 4 asked for.
+  - `swatchIgnoresTheDecodersExposure` pins first-pass behavior rather than a
+    fix in this commit; it builds the context as
+    `AdjustmentEditor.renderContextKind` does, by hand, since PhotoApp has no
+    test target. Its second half (gain context halves Y within 1 %) shows the
+    comparison is not vacuous.
+- **Determinism.** The three DQ-5 tests: 30 of 30 runs passed. That rules
+  out a flake rate of about 1 in 10 or worse at roughly 95 %, nothing finer;
+  the engineer's structural argument (identical settings and Core Image graph
+  on both sides of each equality, a fixed synthetic file, no shared state or
+  timing) holds on reading and is the stronger evidence for the two exact
+  equalities.
+- **Docs.** USER_GUIDE.md's sentence matches DQ-5 point 3; status.md has the
+  Review findings table, the QA manual check and the DQ-5 note so QA does not
+  file the exception as a bug.
+
+### Question (for apple-ui-designer, minor; not blocking)
+
+- The guide's new last sentence, "Raising Exposure above 0 does not
+  matter.", holds for a fringe picked at Exposure 0 or above. A fringe picked
+  while Exposure was below 0 on a system raw was read from a darkened decode,
+  so raising Exposure afterwards (back to 0 or past it) changes the decode as
+  much as lowering it does and can make the pick go stale the same way. Should
+  the sentence say "after changing Exposure below 0" (or "a pick made at
+  Exposure 0 or above is not affected by raising it")? Wording is the
+  designer's; I did not measure a fringe returning in that direction.
