@@ -276,6 +276,20 @@ public struct AutoAdjuster: Sendable {
         case renderFailed
     }
 
+    /// The settings a raw the system decoder reads is decoded with to measure
+    /// its white balance: the stack's, without its white balance (the search
+    /// sets it) and without the decoder's exposure. A grey-world average is a
+    /// color of the scene, so darkening the picture must not change it, and
+    /// lowering Exposure must not push more pixels under "very dark"
+    /// (chromatic-aberration design §19 DQ-5, issue #346).
+    static func whiteBalanceDecodeSettings(_ adjustments: Adjustments) -> RAWDecodeSettings {
+        var settings = adjustments.decodeSettings
+        settings.temperature = nil
+        settings.tint = nil
+        settings.exposure = nil
+        return settings
+    }
+
     /// A white balance that renders the image's average color neutral (grey world,
     /// ignoring clipped and very dark pixels). RAW files get a Kelvin and tint,
     /// whichever decoder reads them; other files relative shifts. The preset
@@ -284,10 +298,7 @@ public struct AutoAdjuster: Sendable {
         let engine = generator.engine
         if SupportedFormats.isRaw(pathExtension: source.pathExtension), let raw = CIRAWFilter(imageURL: source),
            SystemRAWDecoder.givesImageUntouched(raw) {
-            var settings = adjustments.decodeSettings
-            settings.temperature = nil
-            settings.tint = nil
-            settings.apply(to: raw)
+            Self.whiteBalanceDecodeSettings(adjustments).apply(to: raw)
             let native = raw.nativeSize
             if native.width > 0 {
                 raw.scaleFactor = Float(min(1, Double(Self.measureSize) / max(native.width, native.height)))

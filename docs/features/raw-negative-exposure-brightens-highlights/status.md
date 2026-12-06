@@ -6,14 +6,20 @@ Owner: swift-macos-engineer. Branch `bug/raw-negative-exposure-brightens-highlig
 (off `develop` at 54e3721). Bug fix: no PRD or design; this file's **Bug**
 section is the spec.
 
-**State: Done** (2026-12-06). The owner ruled DQ1 (E1 and H1, below). On a
-raw the system decoder reads, Exposure below 0 is now applied by the decoder,
-before its tone curve, and no longer turns on extended range. Highlights
-below 0 still does, as ruled; its jump is #354. Every check in the Bug
-section has a test; `swift build`, the full `swift test` and the Xcode 26.3
-build pass (see **Build and test**). Next: code-reviewer (on opus: Hard, and
-the diff touches rendering of existing stacks and goldens), then qa-tester.
-No UI changed, so no design review unless the main session wants one.
+**State: Done** (2026-12-06, second pass). The code review's findings C1,
+C2 and C3 are answered: C1 and C2 are the ruled exception DQ-5
+(chromatic-aberration design §19), pinned by a test and documented; Color
+Alignment's measurement and Auto White Balance no longer see the decoder's
+exposure, as DQ-5 asks; C3's comment is fixed (see **Review findings**).
+`swift build`, the full `swift test` and the Xcode 26.3 build pass (see
+**Build and test**). Next: code-reviewer's second pass (on opus), then
+qa-tester. No UI changed, so no design review unless the main session wants
+one.
+
+First pass (same day): the owner ruled DQ1 (E1 and H1, below). On a raw the
+system decoder reads, Exposure below 0 is applied by the decoder, before its
+tone curve, and no longer turns on extended range. Highlights below 0 still
+does, as ruled; its jump is #354.
 
 Earlier (Blocked, same day): the defect was reproduced and its root cause
 found, and the decision went back as DQ1. Every fix that keeps highlight
@@ -204,8 +210,14 @@ assert today's rule and change with E1 or E2.
   `Float` rounding of the value). So it is never applied twice, and a stack
   rendered over a decode made without it still gets all of it.
 - **Swatches** (`AdjustmentEditor.renderContextKind`): a system raw's context
-  carries the stack's decoder exposure. The colors come from a decode with
-  it (`FringePicker.samplePixels`), so the swatch does not apply it again.
+  carries the stack's decoder exposure, so the swatch never applies it a
+  second time. The swatch shows the color the slot matches, as a pixel of the
+  decode; it does not follow Exposure below 0 on such a raw (DQ-5, below).
+- **Measurements** (second pass, DQ-5 point 4): Color Alignment's automatic
+  measurement (`ColorAlignmentMeasurement.decodeSettings`) and Auto White
+  Balance on a system raw (`AutoAdjuster.whiteBalanceDecodeSettings`) decode
+  without the decoder's exposure. Each was a one-line change; the settings
+  moved into a small static function so a test can read them.
 - **Auto Tone** (`AutoAdjust.swift`): the model measures again over the
   proposed values' decode with Exposure at 0. That decode differs from the
   baseline's only when Highlights is below 0, so the decoder's exposure never
@@ -225,7 +237,10 @@ assert today's rule and change with E1 or E2.
   and then threw). A decode under way is not interrupted, as before.
 - **Pipeline version 14** (`PreviewCacheKey`), with its history line.
 - **USER_GUIDE.md**: the Lens Vignetting order sentence now says that on a
-  raw macOS decodes, Exposure below 0 comes before it (in the decode).
+  raw macOS decodes, Exposure below 0 comes before it (in the decode). The
+  Color Fringes paragraph's parenthetical is the designer's sentence from
+  DQ-5 (Exposure below 0 joins White Balance; show the Fringe Map after
+  lowering Exposure a lot).
 
 What a person sees: on a raw the system decoder reads, lowering Exposure
 darkens the picture from the first step and brings highlight detail back
@@ -250,6 +265,17 @@ HEICs are unchanged.
 | Live session: each negative value decodes again, positive ones share one decode; a frame cancelled before it starts makes no decode; −0.6 EV is nowhere brighter than 0 (8-bit, one step of slack) | `LiveSessionTests.negativeExposureDecodes` | Pass |
 | Auto Tone measures without the decoder's exposure, checks with it | `AutoToneRawDecodeTests.brightRawMeasuresWithoutDecoderExposure` (fails with the Exposure-at-0 line removed: mutation run) | Pass |
 | Auto Tone's shared decodes are the loupe's | `AutoToneRawDecodeTests.sharedDecodesAreTheLoupesDecodes` (3 decodes of the raw now: baseline, extended range, decoder exposure) | Pass |
+| DQ-5: a slot's swatch on a system raw at Exposure −1 equals the swatch at 0; where Exposure is a gain (LibRaw raw) it still halves | `AdjustmentsModelTests.swatchIgnoresTheDecodersExposure` | Pass |
+| DQ-5: Color Alignment's and Auto White Balance's decode settings at Exposure −2 equal those at 0 (Highlights 0 and −50; extended range still from Highlights) | `AdjustmentsModelTests.measurementsDecodeWithoutTheDecodersExposure` | Pass; fails with either `exposure = nil` removed (mutation run, 2026-12-06) |
+| DQ-5: Auto White Balance on the synthetic raw solves the same temperature and tint at Exposure −2 as at 0 | `AutoAdjustTests.autoWhiteBalanceIgnoresTheDecodersExposure` | Pass; fails with the line removed (mutation run) |
+
+The three DQ-5 tests are deterministic by construction, not by run count:
+the settings test is pure value comparison; in the swatch and Auto White
+Balance tests the two sides being compared are made with identical decode
+settings and an identical Core Image graph (the gain below the tolerance is
+skipped, not applied as 0), on a fixed synthetic file, with no shared state
+or timing. Each was run once passing; the two measurement tests also failed
+once with the fix removed.
 
 Tests changed for the new rule: `RAWDecodeTests.extendedRangeKeepsAboveWhite`
 (Highlights asks for extended range), `AutoToneTests` (pipeline version 14),
@@ -289,8 +315,11 @@ A separate commit: "Goldens: Exposure below 0 is the RAW decoder's (#346)".
 | When | `swift build` | `swift test` |
 | --- | --- | --- |
 | Baseline (2026-12-06, 54e3721 plus the reproducing test) | Pass, no new warnings | 1932 tests in 250 suites pass, with 2 known issues (the two #346 cases) |
-| Latest (2026-12-06, the fix and goldens) | Pass; `swift build --build-tests` has only the two older warnings (`SmartAlbumTests`, `VirtualCopiesTests`) | 1938 tests in 250 suites pass, with 1 known issue (Highlights −1, #354) |
-| CI toolchain (latest) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` passes (2026-12-06; `/Applications/Xcode_26.3.app` is present) | |
+| First pass (2026-12-06, the fix and goldens) | Pass; `swift build --build-tests` has only the two older warnings (`SmartAlbumTests`, `VirtualCopiesTests`) | 1938 tests in 250 suites pass, with 1 known issue (Highlights −1, #354) |
+| First pass, CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` passes (2026-12-06; `/Applications/Xcode_26.3.app` is present) | |
+| Latest (2026-12-06, review fixes and DQ-5) | `swift build --build-tests` passes, no new warnings | 1941 tests in 250 suites pass, with 1 known issue (Highlights −1, #354) |
+| CI toolchain (latest) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` passes (2026-12-06) | |
+| Help Books (latest) | The `help-book` tool builds both books from the edited guide (library: 53 topics, importer: 3), into a scratch folder; the Color Fringes page has the new sentence | |
 
 `Scripts/build-app.sh` was not run (no bundling change); no debug-script check
 was made (nothing on screen changed but the picture).
@@ -305,6 +334,26 @@ was made (nothing on screen changed but the picture).
   still follows the hand acceptably, also at 100 %.
 - Highlights −1 still jumps brighter on those raws (#354, as ruled).
 - A raw LibRaw decodes and a JPEG: Exposure below 0 behaves as before.
+- DQ-5 (the ruled exception, not a bug): on a system raw, pick a fringe at
+  Exposure 0, lower Exposure to −2, and note whether the fringe comes back
+  (and on which kind of edge; the designer asks for this to revisit after
+  M1). Show the Fringe Map. Read the slot's swatch: it stays as picked and
+  does not darken with the slider.
+
+## Review findings
+
+From `code-review.md` (first pass, 54e3721..c84ba7f) and the designer's
+ruling DQ-5 (`docs/features/chromatic-aberration/design.md` §19, with §14
+points 2 and 3 edited).
+
+| # | Finding | Answer |
+| --- | --- | --- |
+| C1 | Exposure below 0 on a system raw now comes before the Color Fringes step, the fringe map and picking, so lowering it a lot can bring a picked fringe back | **Ruled exception (DQ-5, option a)**, as White Balance is (DQ-1). No change to the render or the picker. The user guide's Color Fringes paragraph says so and tells the person to show the Fringe Map and pick again. QA: do not file this as a bug; the manual check above is the designer's revisit data. |
+| C2 | The swatch does not follow Exposure below 0 on a system raw | **Correct as built (DQ-5).** The swatch shows the color the slot matches, as a pixel of the decode; a swatch that followed the slider would show a color the slot no longer matches. Pinned by `swatchIgnoresTheDecodersExposure` (commented "DQ-5"). Doc comments of `AdjustmentEditor.refreshFringeSwatches`, `renderContextKind`, `LensRenderer.swatch` and `FringePicker.swatch` now say this instead of "the swatches follow the values". The decoder exposure is not stored with a pick. |
+| C3 | Stale comment on `LiveRegionRenderer.shouldDecode(whileMoving:)` | Fixed: Exposure below 0 on a system raw is listed with White Balance and Noise Reduction as changing the decode every frame. |
+| Same root | Color Alignment's measurement and Auto White Balance measure a decode darkened by Exposure below 0 | **Fixed, per DQ-5 point 4:** both decode with `exposure = nil`. Tested at the settings level and, for Auto White Balance, on the synthetic raw. |
+
+No rendering changed in this pass: no pipeline bump and no golden update.
 
 ## Open
 

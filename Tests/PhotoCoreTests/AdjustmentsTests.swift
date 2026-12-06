@@ -175,6 +175,57 @@ struct AdjustmentsModelTests {
         #expect(abs(value(RenderContext(isRaw: false)) - 0.2) < 0.001)
     }
 
+    /// DQ-5 (chromatic-aberration design §19): on a raw the system decoder
+    /// reads, the swatch of a stored color at Exposure −1 is the swatch at 0.
+    /// The slot matches the color as picked from the decode, and the decode
+    /// has the Exposure below 0, so the swatch never applies it a second time
+    /// and does not follow the slider. Where Exposure stays a gain (a raw
+    /// LibRaw decodes), the swatch still follows it.
+    @Test func swatchIgnoresTheDecodersExposure() throws {
+        let generator = PreviewGenerator(engine: ReferenceTests.engine)
+        let purple = CommonFringeColor.purple.color
+        var values = Adjustments()
+        values.presence.saturation = 20
+        values.colorFringes = ColorFringes(slot1: .init(color: purple))
+        func swatch(_ values: Adjustments, systemRaw: Bool) throws -> SIMD3<Double> {
+            // As the editor builds it (`AdjustmentEditor.renderContextKind`).
+            let context = RenderContext(isRaw: systemRaw, balancedByDecoder: true,
+                                        decoderExposure: systemRaw ? Double(values.decodeSettings.exposure ?? 0) : 0)
+            return try #require(FringePicker.swatch(purple, values: values, context: context, generator: generator))
+        }
+        let atZero = try swatch(values, systemRaw: true)
+        var lowered = values
+        lowered.exposure.ev = -1
+        #expect(try swatch(lowered, systemRaw: true) == atZero)
+        let gained = try swatch(lowered, systemRaw: false)
+        #expect(abs(gained.y - atZero.y / 2) < atZero.y * 0.01, "Exposure −1 as a gain: \(gained) against \(atZero)")
+    }
+
+    /// DQ-5: Color Alignment's measurement and Auto White Balance measure the
+    /// scene, so they decode without the decoder's exposure: Exposure −2
+    /// gives the settings Exposure 0 gives, and Highlights still asks for
+    /// extended range.
+    @Test func measurementsDecodeWithoutTheDecodersExposure() {
+        let raw = URL(filePath: "/nonexistent/a.dng")
+        for highlights in [0.0, -50] {
+            var atZero = Adjustments()
+            atZero.tone.highlights = highlights
+            var lowered = atZero
+            lowered.exposure.ev = -2
+            #expect(lowered.decodeSettings.exposure == -2)
+            for systemReads in [true, false] {
+                let alignment = ColorAlignmentMeasurement.decodeSettings(lowered, source: raw, systemReads: systemReads)
+                #expect(alignment == ColorAlignmentMeasurement.decodeSettings(atZero, source: raw, systemReads: systemReads))
+                #expect(alignment.exposure == nil)
+                #expect(alignment.extendedDynamicRange == (systemReads && highlights < 0 ? 1 : nil))
+            }
+            let balance = AutoAdjuster.whiteBalanceDecodeSettings(lowered)
+            #expect(balance == AutoAdjuster.whiteBalanceDecodeSettings(atZero))
+            #expect(balance.exposure == nil)
+            #expect(balance.extendedDynamicRange == (highlights < 0 ? 1 : nil))
+        }
+    }
+
     @Test func extendedRangeOnlyWithoutClampingTables() {
         var adjustments = Adjustments()
         adjustments.exposure.ev = 1
@@ -608,6 +659,22 @@ struct AutoAdjustTests {
             #expect(balance.tint != nil)
             let defaults = try #require(RawDefaults(source: dng))
             #expect(!defaults.decoderVersions.isEmpty)
+        }
+    }
+
+    /// DQ-5 (chromatic-aberration design §19): Auto White Balance on a raw
+    /// the system decoder reads solves the same temperature and tint at
+    /// Exposure −2 as at 0, since it decodes without the decoder's exposure.
+    @Test func autoWhiteBalanceIgnoresTheDecodersExposure() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let dng = root.appending(path: "a.dng")
+            try SyntheticDNG.write(to: dng, options: .init(width: 400, height: 300, seed: 11))
+            #expect(SystemRAWDecoder.reads(dng))
+            let adjuster = AutoAdjuster(generator: PreviewGenerator())
+            var lowered = Adjustments()
+            lowered.exposure.ev = -2
+            #expect(try adjuster.whiteBalance(source: dng, adjustments: lowered)
+                    == adjuster.whiteBalance(source: dng, adjustments: Adjustments()))
         }
     }
 

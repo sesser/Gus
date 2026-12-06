@@ -1043,9 +1043,11 @@ is even when its color is in a range; only its outline can be grayed if it is a
 high-contrast edge. The colors are matched on the photo as it comes from the
 file, before the other adjustments, so changing Saturation, a look-up table or
 any later adjustment does not change what is grayed. (For a raw file, White
-Balance is applied as the file is decoded, before that point.
-After a large White Balance change, show the Fringe Map:
-if the fringe no longer shows white, pick or choose its color again.)
+Balance is applied as the file is decoded, before that point, and so is
+Exposure below 0 for the raws macOS decodes itself. After a large White
+Balance change or after lowering Exposure a lot, show the Fringe Map: if the
+fringe no longer shows white, pick or choose its color again. Raising Exposure
+above 0 does not matter.)
 
 **Fringe Map** (the toggle under the slots, **Adjust ▸ Show Fringe Map**, or the
 loupe's context menu) shows where fringe color is removed, in place of the

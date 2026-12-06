@@ -56,7 +56,8 @@ final class AdjustmentEditor {
     private(set) var whiteBalanceControls = WhiteBalanceControls.relative
     /// The decode as the renderer sees it, for renders made without one
     /// (swatches): a raw the system decoder reads has its Exposure below 0
-    /// from the decode, as the colors picked from it do.
+    /// from the decode, so a swatch never applies it a second time (design
+    /// §19 DQ-5).
     var renderContextKind: RenderContext {
         RenderContext(isRaw: isRaw, balancedByDecoder: isRaw || usesFallbackDecoder,
                       decoderExposure: isRaw ? Double(adjustments.decodeSettings.exposure ?? 0) : 0)
@@ -2102,8 +2103,13 @@ final class AdjustmentEditor {
         change(LensText.toleranceTitle, phase: phase) { $0.colorFringes[slot: slot]?.tolerance = value }
     }
 
-    /// The swatches follow the values: the stored colors through the
-    /// adjustments after the fringe step (design §14 OQ2, point 3).
+    /// The swatches show the color each slot matches, as a pixel of the
+    /// decode: the stored color through the adjustments after the fringe step
+    /// (design §14 OQ2, point 3). They follow those adjustments, but not the
+    /// decode's own settings (a raw's White Balance, and Exposure below 0 on a
+    /// raw the system decoder reads): the slot matches the color as picked
+    /// from the decode, so after a later change to those the fringe on screen
+    /// differs from its swatch, the cue to pick again (design §19 DQ-5).
     private func refreshFringeSwatches() {
         swatchTask?.cancel()
         guard state == .ready, let library else { return }
