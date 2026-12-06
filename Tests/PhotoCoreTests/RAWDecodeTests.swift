@@ -130,6 +130,75 @@ struct RAWDecodeTests {
         #expect(standard <= 1 + 0x1p-11, "standard decode: largest value \(standard)")
     }
 
+    /// A grey ramp of raw values from 0 to white across the frame, every
+    /// row alike, read by the system decoder. 1536 × 1152 because a 512 × 64
+    /// ramp decoded the same with and without extended range (measured on
+    /// macOS 27.2), while this size shows the brighter shoulder of a camera
+    /// raw: up to 1.24 times the standard decode at white, at amount 1.
+    static let rampMaster: URL = {
+        let width = 1536, height = 1152
+        var mosaic = Data(count: width * height * 2)
+        mosaic.withUnsafeMutableBytes { raw in
+            let samples = raw.bindMemory(to: UInt16.self)
+            for y in 0..<height {
+                for x in 0..<width {
+                    samples[y * width + x] = UInt16((Double(x) / Double(width - 1) * 65535).rounded()).littleEndian
+                }
+            }
+        }
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: "ramp-bayer-\(ProcessInfo.processInfo.processIdentifier).dng", directoryHint: .notDirectory)
+        try? SyntheticDNG.write(to: url, options: .init(width: width, height: height, seed: 1), mosaic: mosaic)
+        return url
+    }()
+
+    /// The largest ratio of `darker`'s pixels to `reference`'s, over pixels
+    /// of `reference` above 5 % (all three channels, linear).
+    static func largestRatio(of darker: LinearImage, to reference: LinearImage) -> Float {
+        var largest: Float = 0
+        for i in reference.pixels.indices where i % 4 != 3 && reference.pixels[i] > 0.05 {
+            largest = max(largest, darker.pixels[i] / reference.pixels[i])
+        }
+        return largest
+    }
+
+    static func renderLinear(_ edit: (inout Adjustments) -> Void, source: URL) throws -> LinearImage {
+        var adjustments = Adjustments()
+        edit(&adjustments)
+        return ReferenceTests.renderLinear(try PreviewGenerator(engine: Goldens.engine)
+            .image(source: source, stack: adjustments.editStack, longEdge: nil))
+    }
+
+    /// Issue #346: a lower Exposure, or a negative Highlights, never makes any
+    /// part of a raw brighter than the photo at 0. The tolerance is two
+    /// half-float roundings (the working format), relative.
+    ///
+    /// Known issue until #346 is fixed: either value below 0 decodes with
+    /// extended range, whose shoulder is brighter than the standard decode's,
+    /// so Exposure −0.05 renders white 1.21 times as bright here (2.86 times
+    /// on camera raws), and Highlights −1 1.24 times. At −0.5 EV and
+    /// Highlights −50 this ramp is no brighter (its shoulder is only 1.24
+    /// times brighter), but camera raws are: up to 1.11 and 1.53 times
+    /// (status.md, Bug). `failsUntilFixed` marks the cases that fail today.
+    @Test("A small negative Exposure or Highlights does not brighten a raw (#346)",
+          arguments: [("exposure", -0.05, true), ("exposure", -0.5, false), ("highlights", -1.0, true),
+                      ("highlights", -50.0, false)])
+    func negativeLightDoesNotBrighten(control: String, value: Double, failsUntilFixed: Bool) throws {
+        let reference = try Self.renderLinear({ _ in }, source: Self.rampMaster)
+        let lowered = try Self.renderLinear({
+            if control == "exposure" { $0.exposure.ev = value } else { $0.tone.highlights = value }
+        }, source: Self.rampMaster)
+        let largest = Self.largestRatio(of: lowered, to: reference)
+        let check = {
+            #expect(largest <= 1 + 0x1p-10, "\(control) \(value): largest ratio to the photo at 0 is \(largest)")
+        }
+        if failsUntilFixed {
+            withKnownIssue("#346: negative Exposure or Highlights switches the decoder's extended range on", check)
+        } else {
+            check()
+        }
+    }
+
     @Test("Decoder noise reduction lowers noise")
     func noiseReductionLowersNoise() throws {
         let filter = try #require(CIRAWFilter(imageURL: Self.noisyMaster))
