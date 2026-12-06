@@ -1327,9 +1327,14 @@ macOS decodes, which is the exception.)
 
    > (For a raw file, White Balance is applied as the file is decoded, before
    > that point, and so is Exposure below 0 for the raws macOS decodes itself.
-   > After a large White Balance change or after lowering Exposure a lot,
-   > show the Fringe Map: if the fringe no longer shows white, pick or choose
-   > its color again. Raising Exposure above 0 does not matter.)
+   > After a large change to White Balance, or to Exposure below 0 (lowering
+   > it, or raising it back up from below 0), show the Fringe Map: if the
+   > fringe no longer shows white, pick or choose its color again. Exposure
+   > at 0 or above does not matter.)
+
+   (Reworded the same day, see Revision 1 of DQ-5 below: the first wording's
+   last sentence, "Raising Exposure above 0 does not matter", was true only
+   for a fringe picked at 0 or above.)
 
    The Lens Vignetting sentence the engineer already changed (about line 979)
    stays. Check the terms against the UI: "Fringe Map" and "Exposure" are
@@ -1359,6 +1364,22 @@ macOS decodes, which is the exception.)
 
 The review's C3 (a stale comment in `LiveRegionRenderer`) is the engineer's;
 it is not a design matter.
+
+**Revision 1 (2026-12-06, from the second code review): the user guide's
+last sentence.** The exception is symmetric: the stored color is the color in
+the decode at pick time, and the decode depends on Exposure for every value
+below 0 (and equals the Exposure 0 decode at 0 or above). So a fringe picked
+at Exposure −1 goes stale when Exposure is raised to 0 or past it, and when
+it moves to −2, exactly as one picked at 0 goes stale when it is lowered.
+"Raising Exposure above 0 does not matter" was true only for a pick made at 0
+or above, and a person who picked at −1 would read it as a promise. Changes
+among values at 0 or above never matter, because the decode does not change.
+The wording in item 3 now names both directions and ends "Exposure at 0 or
+above does not matter." Nothing else in this ruling changes: the
+swatch, the render and the engineer's other items stand. The check is the same
+one (Fringe Map; pick again), so no code or test changes. QA's manual check
+(item 5) gains a second leg: pick at −1, raise Exposure to 0, note whether the
+fringe returns.
 
 ## 20. Pixel magnifier (R19–R36; OQ12, OQ13)
 
@@ -1658,3 +1679,8 @@ replaced, not kept beside this.**
   point 2, as White Balance is; the swatch is correct as built; Color
   Alignment's measurement and Auto White Balance drop the decoder's exposure.
   §14 points 2 and 3 and the user guide's sentence follow.
+- 2026-12-06: DQ-5 revised (§19, from the second code review): the user guide's
+  last sentence said raising Exposure above 0 does not matter, true only for a
+  fringe picked at 0 or above; a pick made below 0 also goes stale when
+  Exposure is raised toward or past 0. New wording in §19 DQ-5 item 3; no code
+  or test change.
