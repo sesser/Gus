@@ -209,3 +209,37 @@ DQ-5 changes are exactly what the ruling asked for, and no new finding.
   the sentence say "after changing Exposure below 0" (or "a pick made at
   Exposure 0 or above is not affected by raising it")? Wording is the
   designer's; I did not measure a fringe returning in that direction.
+
+## Third pass
+
+Date: 2026-12-06. Reviewed: c5ef220..25d3035 (the designer's DQ-5
+Revision 1 and the engineer's guide change). Tests: `swift test --filter
+"HelpBookTests|InAppHelpTests"`, 50 tests in 2 suites pass.
+
+### Verdict
+
+Ready for QA. The second pass's question is answered and the guide follows
+the ruling word for word; no findings.
+
+### What I checked
+
+- **Second pass question: answered.** design.md §19 DQ-5 Revision 1 makes
+  the exception symmetric (a pick made below 0 goes stale when Exposure is
+  raised to 0 or past it, too) and rewords item 3's sentence; the change log
+  at the end of design.md records it.
+- **Guide text matches the ruling exactly.** With whitespace normalized and
+  the design's quote markers removed, the whole Color Fringes parenthetical
+  in `docs/USER_GUIDE.md` (lines 1045–1050), from "(For a raw file" to "does
+  not matter.)", is identical to DQ-5 item 3. The old wording ("Raising
+  Exposure above 0", "lowering Exposure a lot") is gone from the guide. The
+  Lens Vignetting sentence (line 980) is unchanged, as the ruling says.
+- **Help Books.** The guide-reading suites pass (above), including AC1's
+  line-for-line check of the book against the guide. The edit adds no
+  markers, links or headings.
+- **Nothing else changed.** c5ef220 touches only
+  `docs/features/chromatic-aberration/design.md`; 25d3035 only
+  `docs/USER_GUIDE.md` and this bug's `status.md`. Nothing under `Sources/`,
+  `Tests/`, `Scripts/` or `Package.swift`, so no build or golden concern.
+- **status.md.** The USER_GUIDE note names Revision 1; the Help Books row
+  records the rebuild; the QA manual check has the second leg (pick at −1,
+  raise to 0, show the Fringe Map), as Revision 1 asks.
