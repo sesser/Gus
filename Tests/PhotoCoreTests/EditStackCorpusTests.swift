@@ -40,6 +40,11 @@ struct EditStackCorpusTests {
             let stored = EditStack(operations: [EditOperation(kind: "rawDecode", parameters: ["look": .string(look)])])
             result.append(("raw-look\(look.prefix(1).uppercased() + look.dropFirst())", stored))
         }
+        // The golden's name before issue #346, when Exposure below 0 asked for
+        // extended range; the golden is `raw-exposureMinus1` now.
+        var darker = Adjustments()
+        darker.exposure.ev = -1
+        result.append(("raw-extendedRange-exposureMinus1", darker.editStack))
 
         var off = Adjustments()
         off.exposure.ev = 1
