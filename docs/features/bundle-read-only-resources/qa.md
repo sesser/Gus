@@ -84,3 +84,7 @@ None required. If the owner wants to see the fix as a user would: after the next
 ## Follow-up
 
 Not yet run (first pass).
+
+### Owner's sign-off
+
+Signed off by the owner on 2026-12-06 at commit 3e808b2 (the branch tip, `bug/bundle-read-only-resources`), with no checks left open. The optional check (run the release notes' `xattr -dr` lines without sudo on the next CI-built release zip) stays optional and is not a condition of the sign-off. Recorded by qa-tester at the main session's relay; the main session commits it.
