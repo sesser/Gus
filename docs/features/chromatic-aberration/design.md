@@ -857,10 +857,15 @@ The technical definition is the engineer's.
    is a Design question back to me, not a quiet trade-off. (Raised as DQ-1
    and ruled in §19: a raw's own White Balance and Profile come before the
    fringe step and are the accepted exception; every later adjustment is
-   held.)
+   held. DQ-5, 2026-12-06, adds Exposure below 0 on a raw macOS decodes, which
+   that decoder now applies itself, #346.)
 3. **The swatch looks like the fringe on screen** (the picked color shown
    through the current adjustments, as a pixel of that color would look in
-   the photo now), so the person can match swatch to fringe by eye.
+   the photo now), so the person can match swatch to fringe by eye. (The
+   swatch shows the color the slot matches, as a pixel of the decode. For the
+   decode settings of point 2 that is the color as picked: if the fringe on
+   screen no longer looks like the swatch, the pick has gone stale, which is
+   the cue to pick again; DQ-5.)
 4. **When replacing a slot, the person sees the fringe that slot would
    gray** (§4: the loupe without that slot's effect). Whatever the
    sampling image is, it must not contain the slot's own graying.
@@ -1086,6 +1091,7 @@ owner.
 | DQ-2 | **One summary row per command**, like the offline warning, that also lists the files, as Export's row does | The Activity report for unreadable originals (below) | §10, §12 |
 | DQ-3 | **Confirmed as built**: the command's own title, "‹n› of ‹m›" as the detail, Stop | Fit a long preset name in the toolbar title (below) | §10, §12 |
 | DQ-4 | **Picking ends and the caption says why**, when the pixels a tool samples can't be made | End picking, one caption, one announcement (below) | §3, §8, §11, §12, §20, DR22 |
+| DQ-5 | **Accepted exception, option (a):** Exposure below 0 on a raw macOS decodes joins White Balance as a decode setting the fringe step follows. The swatch (C2) is correct as built. Color Alignment's measurement and Auto White Balance must not see it | User guide sentence, a doc comment, two one-line changes and their tests (below) | §14 points 2 and 3, §7 |
 
 ### DQ-1: a raw's white balance comes before the fringe step
 
@@ -1237,6 +1243,122 @@ after they are ready doesn't affect picking, and picks go on working from them.
 This is not a requirements change. R20's "a click still picks" covers pixels that
 are on their way; once picking has ended no click is waiting (R19). The photo's own
 offline state in the Adjust tab (N1) is unchanged.
+
+### DQ-5: Exposure below 0 on a system raw comes before the fringe step (#346)
+
+Raised by code review of the bug fix for #346 (code-review.md, findings C1 and
+C2, DQ-A), ruled 2026-12-06. The owner's ruling E1 on #346 has the system
+RAW decoder apply Exposure below 0 itself (`CIRAWFilter.exposure`), before its
+tone curve, because the old way (extended range) brightened highlights. The
+fringe step, the fringe map, picking and the swatch all work on that decode, so
+they now see Exposure below 0. §14 point 2 asked for tone to be held.
+
+**Ruling: (a), an accepted exception, as DQ-1 ruled for White Balance.** It
+covers only a raw macOS decodes (Sony, Panasonic, Fujifilm and the like)
+with Exposure below 0. Exposure at 0 or above, and every other file (raws
+LibRaw decodes, JPEG, HEIC), keep the rule: Exposure comes after the fringe
+step and is held. This does not revisit E1: nothing in this ruling asks the
+owner to change it.
+
+Why (a) and not (b), (c) or (d):
+
+- **(b), brought back up by 2^−exposure, fails silently**, the outcome §14
+  point 2 exists to prevent. The decoder's exposure goes through its tone
+  curve (midtones darken by about ×0.38 per EV, highlights less), so it is not
+  a gain and an inverse gain is right in the midtones and wrong at the shoulder,
+  where the brightest fringes are. When it is off, the range sits on colors the
+  person never picked and nothing says so. DQ-1 rejected the same shape of fix
+  for the same reason.
+- **(d), a second decode without the exposure,** needs more than a second
+  decode: the fringe step would have to compute its weights on one decode and
+  apply them to the other, a different fringe step. It costs a decode on every
+  frame of an Exposure drag below 0 that has a fringe slot, against R18, to
+  protect a limit that is visible and fixable.
+- **(c) stores more to fix what is not broken** (see C2 below), and would
+  change the stored slot, which is an edit-stack format change.
+- **The failure is visible and fixable,** which is what made DQ-1's option A
+  acceptable. Lowering Exposure after picking can bring a fringe back, and the
+  slider shows it as it moves. The Fringe Map shows it black where it was
+  white, and one new pick or a wider Tolerance fixes it. The user guide says
+  so (below).
+- **How often it bites (judgment; I did not measure real fringes).** The edge
+  rule is an absolute contrast, `smoothstep(0.2, 0.4)` on encoded luma, so a
+  darker decode gives less weight. The classic case, a dark branch against a
+  bright sky, has a range near 0.8 and stays far above 0.4: the decoder
+  keeps the sky bright, so it barely moves. Medium-contrast edges and soft
+  bokeh rims, which sit near the 0.2 to 0.4 knee, are the ones that lose
+  weight, and only at a large reduction (the code review's worked example needs
+  Exposure −2 to reach weight 0; at −0.3 to −1 the loss is small). Exposure sits
+  in Light, above Lens, so the usual order is to set it first and pick later,
+  as with White Balance. Not bad enough to double the decode cost.
+**Revisit after M1**, as for DQ-1: on real raws, pick a fringe at Exposure 0,
+then lower Exposure to −1 and −2 and note whether the fringe returns (and on
+which kind of edge). If ordinary edits lose picks, (d) is a follow-up with its
+own design, not a change to this one.
+
+**C2, the swatch: correct as built; no change to behavior.** The slot stores
+the color as it was in the decode at pick time, and matches it against the
+current decode's pixels. So what the slot grays is, literally, that stored
+color as a pixel of the decode. The swatch shows exactly that, through the
+steps after the decode, and a context that carries the decoder's exposure
+applies none of it again. That is §14 point 3 as far as it can hold: the swatch
+is "a pixel of that color as the photo would show it". If the person lowers
+Exposure after picking, the fringe on screen gets darker than the swatch. A swatch that followed the
+slider would show a color the slot no longer matches, which is a false swatch,
+and a wrong one is worse than a swatch that now differs from the fringe. The
+difference is the sign that the pick went stale, the same sign the fringe
+map gives. (Before #346, Exposure came after the step, so the swatch and the
+fringe both followed it and matched; that no longer holds below 0 for a raw
+macOS decodes, which is the exception.)
+
+**What the engineer must do:**
+
+1. **Nothing in the render, the picker or the swatch code.** Keep C1 and C2 as
+   built; do not store the decoder's exposure with a pick.
+2. **Pin the swatch deliberately.** Add a test that the swatch of a stored color
+   on a system raw at Exposure −1 equals the swatch at Exposure 0 (the
+   decoder's exposure is never applied to it a second time and it does not
+   follow the slider), with a comment naming this ruling, and fix the doc
+   comment of `refreshFringeSwatches`/`swatch` to say "the color the slot
+   matches, as a pixel of the decode" rather than "follows the values" where
+   that is no longer true for Exposure below 0.
+3. **User guide** (`docs/USER_GUIDE.md`, the Color Fringes paragraph around
+   line 1045). Replace the parenthetical with:
+
+   > (For a raw file, White Balance is applied as the file is decoded, before
+   > that point, and so is Exposure below 0 for the raws macOS decodes itself.
+   > After a large White Balance change or after lowering Exposure a lot,
+   > show the Fringe Map: if the fringe no longer shows white, pick or choose
+   > its color again. Raising Exposure above 0 does not matter.)
+
+   The Lens Vignetting sentence the engineer already changed (about line 979)
+   stays. Check the terms against the UI: "Fringe Map" and "Exposure" are
+   the inspector's.
+4. **Color Alignment's measurement and Auto White Balance must not see
+   Exposure below 0** (the "same root" note of the review; ruled here, not left
+   unmeasured). Both are measurements of the scene, not renders: edges are
+   positions, and a gray-world average is a color, so neither should change
+   because the person darkened the picture, and Auto Tone already measures with
+   Exposure at 0 for the same reason. They also decode once for themselves, so
+   this costs nothing. In `ColorAlignmentMeasurement.measure` (the line after
+   `SystemRAWDecoder.settings(...)`) and in `AutoAdjuster.whiteBalance` (the
+   system raw branch, after `var settings = adjustments.decodeSettings`), set
+   `settings.exposure = nil`. Test each at the settings level (a stack with
+   Exposure −2 gives the same settings the stack at 0 does, apart from what
+   `Highlights` asks for), and the Auto White Balance one also on the
+   synthetic raw if the existing tests can do it cheaply: the solved
+   temperature and tint at Exposure −2 equal those at 0. If either needs more
+   than this, return a Design question rather than widening it.
+   Measurement is therefore one more place that does not follow the exception:
+   only the picture and the fringe step do.
+5. Record in `status.md` that the swatch and fringe behavior at Exposure below 0
+   is the ruled exception (DQ-5), so QA does not file it as a bug. QA's manual
+   check: pick a fringe at Exposure 0 on a system raw, lower Exposure to −2,
+   note whether it returns, and show the Fringe Map; read the swatch (stays as
+   picked).
+
+The review's C3 (a stale comment in `LiveRegionRenderer`) is the engineer's;
+it is not a design matter.
 
 ## 20. Pixel magnifier (R19–R36; OQ12, OQ13)
 
@@ -1531,3 +1653,8 @@ replaced, not kept beside this.**
 - 2026-11-08: §4's Esc row now says what was built and confirmed for review
   finding F2: Esc cancels picking from anywhere in the library window, and text
   fields, open menus, sheets and popovers keep their own Esc.
+- 2026-12-06: Ruled DQ-5 (§19, from the code review of the #346 fix):
+  Exposure below 0 on a raw macOS decodes is an accepted exception to §14
+  point 2, as White Balance is; the swatch is correct as built; Color
+  Alignment's measurement and Auto White Balance drop the decoder's exposure.
+  §14 points 2 and 3 and the user guide's sentence follow.
