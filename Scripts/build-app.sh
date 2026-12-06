@@ -162,6 +162,12 @@ ICONSET="$ROOT/build/$SWIFT_PRODUCT.iconset"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 
+# SwiftPM checks packages out read-only (GRDB's PrivacyInfo.xcprivacy is 0444) and cp -R keeps
+# the mode. A file its owner cannot write also blocks `xattr -dr com.apple.quarantine`
+# on the app without sudo. Done before signing, with everything else in the bundle in place:
+# the signature seals file contents, not their write permission.
+chmod -R u+w "$APP"
+
 if [ -n "$SIGNING_IDENTITY" ]; then
     codesign --force --sign "$SIGNING_IDENTITY" --timestamp=none "$APP"
 else
