@@ -22,15 +22,21 @@ public struct RenderContext: Sendable, Hashable {
     /// whether Auto applies and with which tables. Nil when the image did not
     /// come from a file (Auto then applies nothing; Manual does).
     public var lens: CameraLensState?
+    /// The exposure the decoder applied before its tone curve, in EV
+    /// (`RAWDecodeSettings.exposure`): a raw the system decoder reads, with
+    /// Exposure below 0 (issue #346). 0 for every other decode. The renderer
+    /// applies only the rest of the stack's Exposure, as a linear gain.
+    public var decoderExposure: Double
 
     /// - Parameter balancedByDecoder: `isRaw` when not given: the system decoder always applies it.
     public init(scale: Double = 1, isRaw: Bool = false, balancedByDecoder: Bool? = nil, cameraFrame: CropRect? = nil,
-                lens: CameraLensState? = nil) {
+                lens: CameraLensState? = nil, decoderExposure: Double = 0) {
         self.scale = scale
         self.isRaw = isRaw
         self.balancedByDecoder = balancedByDecoder ?? isRaw
         self.cameraFrame = cameraFrame
         self.lens = lens
+        self.decoderExposure = decoderExposure
     }
 }
 
@@ -54,6 +60,11 @@ public struct RAWDecodeSettings: Sendable, Hashable {
     public var colorNoiseReduction: Float?
     /// `extendedDynamicRangeAmount`: values above white are kept instead of rolled off.
     public var extendedDynamicRange: Float?
+    /// The decoder's `exposure`, in EV, applied in the scene's light before
+    /// its tone curve, so the highlights its shoulder rolled off come back
+    /// as they darken (issue #346). Set only for Exposure below 0; the
+    /// decode reports what it applied (`RenderContext.decoderExposure`).
+    public var exposure: Float?
     /// Decode the whole sensor, without the crop the camera recorded
     /// (`CameraFrame`); the edit stack crops instead, or the renderer crops to
     /// the camera's frame (`RenderContext.cameraFrame`).
@@ -61,7 +72,7 @@ public struct RAWDecodeSettings: Sendable, Hashable {
 
     public init(temperature: Float? = nil, tint: Float? = nil, boostAmount: Float? = nil, decoderVersion: String? = nil,
                 machineLearning: Bool = false, luminanceNoiseReduction: Float? = nil, colorNoiseReduction: Float? = nil,
-                extendedDynamicRange: Float? = nil, fullFrame: Bool = false) {
+                extendedDynamicRange: Float? = nil, exposure: Float? = nil, fullFrame: Bool = false) {
         self.temperature = temperature
         self.tint = tint
         self.boostAmount = boostAmount
@@ -70,6 +81,7 @@ public struct RAWDecodeSettings: Sendable, Hashable {
         self.luminanceNoiseReduction = luminanceNoiseReduction
         self.colorNoiseReduction = colorNoiseReduction
         self.extendedDynamicRange = extendedDynamicRange
+        self.exposure = exposure
         self.fullFrame = fullFrame
     }
 
@@ -119,6 +131,7 @@ public struct RAWDecodeSettings: Sendable, Hashable {
         if let tint { raw.neutralTint = tint }
         if let boostAmount { raw.boostAmount = boostAmount }
         if let extendedDynamicRange { raw.extendedDynamicRangeAmount = max(raw.extendedDynamicRangeAmount, extendedDynamicRange) }
+        if let exposure { raw.exposure = exposure }
         let supported = raw.supportedDecoderVersions
         var outcome = MachineLearningNoiseReduction.Outcome.notRequested
         if machineLearning {

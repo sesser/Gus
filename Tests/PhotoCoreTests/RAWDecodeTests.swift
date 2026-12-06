@@ -111,13 +111,13 @@ struct RAWDecodeTests {
         #expect(values.editStack.renderHash != Adjustments().editStack.renderHash)
     }
 
-    /// Negative exposure asks the decoder for extended range: highlights it
+    /// Negative Highlights asks the decoder for extended range: highlights it
     /// would roll off at white come out above 1.0 instead. The plain decode
     /// stays within white (plus one half-float rounding).
     @Test("Extended range keeps values above 1.0")
     func extendedRangeKeepsAboveWhite() throws {
         var adjustments = Adjustments()
-        adjustments.exposure.ev = -1
+        adjustments.tone.highlights = -1
         #expect(adjustments.decodeSettings.extendedDynamicRange == 1)
         func decodedMaximum(_ settings: RAWDecodeSettings) throws -> Float {
             let image = try PreviewGenerator.decode(RAWGoldenCase.master, longEdge: nil, draft: false,
@@ -173,15 +173,17 @@ struct RAWDecodeTests {
     /// part of a raw brighter than the photo at 0. The tolerance is two
     /// half-float roundings (the working format), relative.
     ///
-    /// Known issue until #346 is fixed: either value below 0 decodes with
-    /// extended range, whose shoulder is brighter than the standard decode's,
-    /// so Exposure −0.05 renders white 1.21 times as bright here (2.86 times
-    /// on camera raws), and Highlights −1 1.24 times. At −0.5 EV and
-    /// Highlights −50 this ramp is no brighter (its shoulder is only 1.24
-    /// times brighter), but camera raws are: up to 1.11 and 1.53 times
-    /// (status.md, Bug). `failsUntilFixed` marks the cases that fail today.
+    /// Before the fix, either value below 0 decoded with extended range,
+    /// whose shoulder is brighter than the standard decode's: Exposure −0.05
+    /// rendered white 1.21 times as bright here (2.86 times on camera raws).
+    /// Exposure below 0 is now the decoder's own (`RAWDecodeSettings.exposure`).
+    /// Highlights below 0 still decodes with extended range (owner ruling,
+    /// DQ1: H1), so Highlights −1 is 1.24 times as bright here: a known issue
+    /// until #354. At Highlights −50 this ramp is no brighter (its shoulder is
+    /// only 1.24 times brighter), but camera raws are, up to 1.53 times
+    /// (status.md, Bug). `failsUntilFixed` marks the case that fails today.
     @Test("A small negative Exposure or Highlights does not brighten a raw (#346)",
-          arguments: [("exposure", -0.05, true), ("exposure", -0.5, false), ("highlights", -1.0, true),
+          arguments: [("exposure", -0.05, false), ("exposure", -0.5, false), ("highlights", -1.0, true),
                       ("highlights", -50.0, false)])
     func negativeLightDoesNotBrighten(control: String, value: Double, failsUntilFixed: Bool) throws {
         let reference = try Self.renderLinear({ _ in }, source: Self.rampMaster)
@@ -193,10 +195,48 @@ struct RAWDecodeTests {
             #expect(largest <= 1 + 0x1p-10, "\(control) \(value): largest ratio to the photo at 0 is \(largest)")
         }
         if failsUntilFixed {
-            withKnownIssue("#346: negative Exposure or Highlights switches the decoder's extended range on", check)
+            withKnownIssue("#354: negative Highlights switches the decoder's extended range on", check)
         } else {
             check()
         }
+    }
+
+    /// Lowering Exposure from 0 to −2 EV in steps of 0.05 never brightens a
+    /// pixel of a raw, and each step darkens it somewhere (issue #346): the
+    /// decoder applies Exposure below 0 before its tone curve, which is
+    /// monotone. Same tolerance as above.
+    @Test("Exposure below 0 darkens a raw step by step (#346)")
+    func exposureBelowZeroIsMonotone() throws {
+        var previous = try Self.renderLinear({ _ in }, source: Self.rampMaster)
+        for step in 1...40 {
+            let ev = -0.05 * Double(step)
+            let next = try Self.renderLinear({ $0.exposure.ev = ev }, source: Self.rampMaster)
+            let largest = Self.largestRatio(of: next, to: previous)
+            #expect(largest <= 1 + 0x1p-10, "\(ev) EV: largest ratio to the step before is \(largest)")
+            let mean = { (image: LinearImage) in image.pixels.reduce(0, +) }
+            #expect(mean(next) < mean(previous), "\(ev) EV is not darker than the step before")
+            previous = next
+        }
+    }
+
+    /// The decoder applies Exposure below 0 once: the render of the stack is
+    /// the decode with the decoder's exposure, the renderer adding no gain
+    /// of its own; the context says what the decoder applied.
+    @Test("Exposure below 0 is applied by the decoder, once (#346)")
+    func exposureBelowZeroIsTheDecoders() throws {
+        var adjustments = Adjustments()
+        adjustments.exposure.ev = -1
+        #expect(adjustments.decodeSettings.exposure == -1)
+        #expect(adjustments.decodeSettings.extendedDynamicRange == nil)
+        let decoded = try PreviewGenerator.decode(Self.rampMaster, longEdge: nil, draft: false,
+                                                  settings: RAWDecodeSettings(exposure: -1))
+        #expect(decoded.context.decoderExposure == -1)
+        let rendered = try Self.renderLinear({ $0.exposure.ev = -1 }, source: Self.rampMaster)
+        #expect(rendered.pixels == ReferenceTests.renderLinear(decoded.image).pixels)
+        // The decode without it is brighter: the decoder did apply it.
+        let plain = try PreviewGenerator.decode(Self.rampMaster, longEdge: nil, draft: false, settings: .none)
+        #expect(plain.context.decoderExposure == 0)
+        #expect(Self.largestRatio(of: rendered, to: ReferenceTests.renderLinear(plain.image)) < 1)
     }
 
     @Test("Decoder noise reduction lowers noise")

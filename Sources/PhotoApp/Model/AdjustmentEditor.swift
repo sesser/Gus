@@ -54,9 +54,12 @@ final class AdjustmentEditor {
     /// other files, nothing for a raw whose color data LibRaw cannot use
     /// (`WhiteBalanceControls`, issue #170).
     private(set) var whiteBalanceControls = WhiteBalanceControls.relative
-    /// The decode as the renderer sees it, for renders made without one (swatches).
+    /// The decode as the renderer sees it, for renders made without one
+    /// (swatches): a raw the system decoder reads has its Exposure below 0
+    /// from the decode, as the colors picked from it do.
     var renderContextKind: RenderContext {
-        RenderContext(isRaw: isRaw, balancedByDecoder: isRaw || usesFallbackDecoder)
+        RenderContext(isRaw: isRaw, balancedByDecoder: isRaw || usesFallbackDecoder,
+                      decoderExposure: isRaw ? Double(adjustments.decodeSettings.exposure ?? 0) : 0)
     }
     /// The photo's file is known to hold no color (`SourceColorModel`): the
     /// Black & White heading says its filters change nothing (design §6).

@@ -976,8 +976,10 @@ that is Color Alignment's job.
 
 Distortion is applied first, before Color Fringes, Color Alignment, the spots,
 masks and crop, so they all work on the corrected photo. Lens Vignetting lifts the
-corners before Exposure and the tone sliders; a value it lifts past white stops at
-white, so a clipped sky stays even toward the corners. Masks and spots are placed
+corners before Exposure and the tone sliders (except on a raw macOS decodes with
+Exposure below 0: macOS lowers it while it decodes the raw, before its tone curve,
+so highlights it had rolled off come back as they darken); a value it lifts past
+white stops at white, so a clipped sky stays even toward the corners. Masks and spots are placed
 in the corrected frame, so changing Distortion on a photo that has any asks first
 whether to go ahead, since they can move away from what they cover: **Change**
 (Return) makes the change as one undo step, **Cancel** (Esc) leaves everything as

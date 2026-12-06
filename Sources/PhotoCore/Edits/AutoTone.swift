@@ -85,12 +85,15 @@ import Foundation
 ///   ruling 17).
 /// - **Which decode.** Every render, the model's and the check's, is over the
 ///   decode the loupe and export give that stack (`PreviewGenerator.SharedDecode`).
-///   On a raw the system decoder reads, Highlights or Exposure below 0 decode
-///   with the range above white kept, which is brighter in the highlights. When
-///   the model's values would be rendered from that decode, the model measures
-///   again from it (`AutoAdjuster.tone`), so that it predicts the picture its
-///   values give; what was already clipped before Auto still comes from the
-///   decode the photo has with the five values at 0 (`Sample.clipped`).
+///   On a raw the system decoder reads, Highlights below 0 decode with the
+///   range above white kept, which is brighter in the highlights. When the
+///   model's values would be rendered from that decode, the model measures
+///   again from it (`AutoAdjuster.tone`), with Exposure at 0, so that it
+///   predicts the picture its values give; what was already clipped before
+///   Auto still comes from the decode the photo has with the five values at 0
+///   (`Sample.clipped`). Exposure below 0 is the decoder's on such a raw
+///   (issue #346), applied before its tone curve, so it darkens the midtones a
+///   little more than the model's gain does; the check renders it as it is.
 public struct AutoTone: Sendable, Equatable {
     public var exposure: Double = 0
     public var highlights: Double = 0

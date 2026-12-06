@@ -117,6 +117,44 @@ struct LiveSessionTests {
         }
     }
 
+    /// Exposure below 0 on a raw the system decoder reads is the decoder's
+    /// (issue #346), so each such value decodes again, as white balance does;
+    /// 0 and above share one decode and add a gain. A frame cancelled before
+    /// it starts makes no decode, and the frame at a lower Exposure is
+    /// nowhere brighter than the one at 0 (the 8-bit frame, within a step).
+    @Test("Exposure below 0 on a raw decodes again, cancellably (#346)")
+    func negativeExposureDecodes() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { folder in
+            let url = folder.appending(path: "photo.dng")
+            try SyntheticDNG.write(to: url, options: .init(width: 640, height: 480, seed: 7))
+            #expect(SystemRAWDecoder.reads(url))
+            let session = LiveRenderSession(source: url, generator: PreviewGenerator(), longEdge: 320, colorSpace: nil)
+            var values = Adjustments()
+            let token = RenderCancellation()
+            token.cancel()
+            values.exposure.ev = -0.3
+            await #expect(throws: CancellationError.self) {
+                _ = try await session.render(values, cancellation: token)
+            }
+            #expect(await session.decodeCount == 0)
+            values.exposure.ev = 0
+            let atZero = Self.bytes(try await session.render(values))
+            values.exposure.ev = 0.5
+            _ = try await session.render(values)
+            #expect(await session.decodeCount == 1)
+            values.exposure.ev = -0.3
+            _ = try await session.render(values)
+            values.exposure.ev = -0.6
+            let lowered = Self.bytes(try await session.render(values))
+            #expect(await session.decodeCount == 3)
+            #expect(atZero.count == lowered.count && !atZero.isEmpty)
+            // One 8-bit step of slack: next to black the decoder's output moves by
+            // one either way (measured: 4 of 307,200 values, each at most 2, rose by 1).
+            let brighter = zip(lowered, atZero).filter { Int($0) > Int($1) + 1 }.count
+            #expect(brighter == 0, "\(brighter) bytes more than one step brighter at −0.6 EV than at 0")
+        }
+    }
+
     // MARK: Drafts
 
     static let draftControls: [(name: String, set: @Sendable (inout LocalValues) -> Void)] = [

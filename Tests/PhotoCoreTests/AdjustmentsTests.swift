@@ -136,6 +136,43 @@ struct AdjustmentsModelTests {
         // Recovery needs what the sensor recorded above white.
         adjustments.tone.highlights = -40
         #expect(adjustments.decodeSettings.extendedDynamicRange == 1)
+        #expect(adjustments.decodeSettings.exposure == nil)
+    }
+
+    /// Exposure below 0 is the decoder's, before its tone curve, and no
+    /// longer asks for extended range (issue #346); 0 and above stay a gain
+    /// after the decode, so they reach no decoder setting.
+    @Test func negativeExposureIsTheDecoders() {
+        var adjustments = Adjustments()
+        adjustments.exposure.ev = -0.05
+        #expect(adjustments.decodeSettings.exposure == -0.05)
+        #expect(adjustments.decodeSettings.extendedDynamicRange == nil)
+        adjustments.exposure.ev = 0
+        #expect(adjustments.decodeSettings == .none)
+        adjustments.exposure.ev = 0.5
+        #expect(adjustments.decodeSettings == .none)
+        // A group turned off renders at its default.
+        adjustments.exposure.ev = -1
+        adjustments.setEnabled(.light, false)
+        #expect(adjustments.decodeSettings.exposure == nil)
+        // A raw LibRaw decodes takes the white balance only: Exposure stays a gain.
+        adjustments.setEnabled(.light, true)
+        #expect(adjustments.decodeSettings.whiteBalanceOnly.exposure == nil)
+    }
+
+    /// The renderer applies what the decoder did not: all of the Exposure
+    /// over a decode without the decoder's, nothing over a decode with it.
+    @Test func rendererAppliesTheRestOfExposure() throws {
+        let grey = CIImage(color: CIColor(red: 0.4, green: 0.4, blue: 0.4, colorSpace: RenderEngine.workingColorSpace)!)
+            .cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))
+        var adjustments = Adjustments()
+        adjustments.exposure.ev = -1
+        func value(_ context: RenderContext) -> Float {
+            ReferenceTests.renderLinear(AdjustmentRenderer().render(adjustments, to: grey, context: context)).pixels[1]
+        }
+        #expect(abs(value(RenderContext(isRaw: true)) - 0.2) < 0.001)
+        #expect(abs(value(RenderContext(isRaw: true, decoderExposure: -1)) - 0.4) < 0.001)
+        #expect(abs(value(RenderContext(isRaw: false)) - 0.2) < 0.001)
     }
 
     @Test func extendedRangeOnlyWithoutClampingTables() {

@@ -6,13 +6,19 @@ Owner: swift-macos-engineer. Branch `bug/raw-negative-exposure-brightens-highlig
 (off `develop` at 54e3721). Bug fix: no PRD or design; this file's **Bug**
 section is the spec.
 
-**State: Blocked** (2026-12-06) on a look decision (see **Design question**
-below). The defect is reproduced and its root cause found, and a regression
-test is in place (as a known issue until the fix). No source changed:
-every fix that keeps highlight recovery and makes the sliders monotone changes
-how existing negative-Exposure and negative-Highlights raw edits look, well
-beyond the switch-on point, and there are several reasonable answers with
-different costs. The brief said to stop and ask in that case.
+**State: Done** (2026-12-06). The owner ruled DQ1 (E1 and H1, below). On a
+raw the system decoder reads, Exposure below 0 is now applied by the decoder,
+before its tone curve, and no longer turns on extended range. Highlights
+below 0 still does, as ruled; its jump is #354. Every check in the Bug
+section has a test; `swift build`, the full `swift test` and the Xcode 26.3
+build pass (see **Build and test**). Next: code-reviewer (on opus: Hard, and
+the diff touches rendering of existing stacks and goldens), then qa-tester.
+No UI changed, so no design review unless the main session wants one.
+
+Earlier (Blocked, same day): the defect was reproduced and its root cause
+found, and the decision went back as DQ1. Every fix that keeps highlight
+recovery and makes the sliders monotone changes how existing raw edits look,
+well beyond the switch-on point.
 
 ## Bug
 
@@ -67,7 +73,7 @@ settings).
 condition, same decode). Its fix differs from Exposure's (see the options), so
 it is reported here and not fixed silently.
 
-**Test that fails without the fix.** `RAWDecodeTests.negativeLightDoesNotBrighten`
+**Tests that fail without the fix.** `RAWDecodeTests.negativeLightDoesNotBrighten`
 (`Tests/PhotoCoreTests/RAWDecodeTests.swift`), on a synthetic DNG: a grey ramp
 of raw values from 0 to white, 1536 × 1152, read by the system decoder (a
 512 × 64 ramp decoded the same with and without extended range, so the test
@@ -86,14 +92,26 @@ known-issue wrapper, on develop's code (54e3721):
 
 Exposure −0.5 and Highlights −50 pass on the ramp (its extended shoulder is
 only 1.24 times the standard one) but fail on the camera raws (above). They
-are in the test as guards that pass now and must keep passing. The two
-failing cases are committed inside `withKnownIssue` (`failsUntilFixed: true`)
-so the suite stays green; the fix turns them into plain expectations, and
-`withKnownIssue` fails the run if they stop failing before that. The failure
-is deterministic, not probabilistic: one decode of a fixed file, no shared
-state or timing.
+are in the test as guards. With the fix the Exposure cases are plain
+expectations and pass. Highlights −1 still fails, as ruled (H1), and stays
+inside `withKnownIssue` naming #354 (`failsUntilFixed: true`), which fails the
+run if it stops failing. The failure is deterministic, not probabilistic: one
+decode of a fixed file, no shared state or timing.
+
+`RAWDecodeTests.exposureBelowZeroIsMonotone` (added with the fix) steps the
+same ramp from 0 to −2 EV by 0.05 and expects no pixel brighter than the
+step before, and each step darker on average. With the old rule put back
+(extended range for Exposure below 0, no decoder exposure), it fails, as does
+the Exposure −0.05 case: both run on 2026-12-06.
 
 ## Design question
+
+**Ruling (owner, 2026-12-06): E1 and H1.** Negative Exposure is applied
+inside the decoder (`CIRAWFilter.exposure`), on the standard decode, for
+values below 0 only and unscaled. Positive Exposure, and files the system
+decoder does not read (raws LibRaw decodes, JPEG, HEIC…), keep the linear
+gain. Highlights keeps extended range as today; its jump is filed as #354
+(Bug, Complexity Hard).
 
 **DQ1: what should negative Exposure and negative Highlights do on a raw?**
 For the designer and the owner. Each option below was measured on the owner's
@@ -170,19 +188,132 @@ AC14 tests must be run again. `RAWDecodeTests.extendedRangeKeepsAboveWhite`,
 `AdjustmentsTests` (around line 135) and `LiveSessionTests` (around line 243)
 assert today's rule and change with E1 or E2.
 
+## What was built (E1, H1)
+
+- **`RAWDecodeSettings.exposure`** (`Sources/PhotoCore/Edits/EditStackRenderer.swift`):
+  the decoder's `exposure` in EV, applied by `apply(to:)`. `whiteBalanceOnly`
+  leaves it out, so a raw LibRaw decodes never gets it.
+- **`RenderContext.decoderExposure`**: what the decode applied (read back
+  from the filter), 0 for every other decode. `PreviewGenerator.decodeRAW`
+  sets it.
+- **`Adjustments.rawDecodeSettings`** (`AdjustmentRenderer.swift`): extended
+  range only for Highlights below 0; `exposure` for Exposure below 0
+  (`Adjustments.decoderExposure`).
+- **`AdjustmentRenderer.globalSteps`**: the linear gain is the stack's Exposure
+  minus `context.decoderExposure`, skipped under `exposureTolerance` (the
+  `Float` rounding of the value). So it is never applied twice, and a stack
+  rendered over a decode made without it still gets all of it.
+- **Swatches** (`AdjustmentEditor.renderContextKind`): a system raw's context
+  carries the stack's decoder exposure. The colors come from a decode with
+  it (`FringePicker.samplePixels`), so the swatch does not apply it again.
+- **Auto Tone** (`AutoAdjust.swift`): the model measures again over the
+  proposed values' decode with Exposure at 0. That decode differs from the
+  baseline's only when Highlights is below 0, so the decoder's exposure never
+  darkens the picture the model measures, and the measurement still takes at
+  most two decodes. The check renders each candidate over its own decode, the
+  decoder's exposure included, so its counts are the loupe's. Docs of
+  `SharedDecode`, `AutoAdjuster.tone` and `AutoTone` updated.
+- **Live render session**: no change to how it decodes. A new decode setting
+  gives a new base (`base(for:)`, keyed by the settings, three kept), as a
+  white balance drag does. So every distinct Exposure value below 0 decodes
+  again, a half-size draft decode while dragging. The editor's latest-wins
+  loop (`requestRender`) drops superseded frames. The 100 % region renderer
+  decodes the full master only after a pause or once a moving value's
+  settings stop changing (`shouldDecode(whileMoving:)`), as for white
+  balance. Added: `render` checks its cancellation before the decode, so a
+  refinement cancelled before it starts makes no decode (before, it decoded
+  and then threw). A decode under way is not interrupted, as before.
+- **Pipeline version 14** (`PreviewCacheKey`), with its history line.
+- **USER_GUIDE.md**: the Lens Vignetting order sentence now says that on a
+  raw macOS decodes, Exposure below 0 comes before it (in the decode).
+
+What a person sees: on a raw the system decoder reads, lowering Exposure
+darkens the picture from the first step and brings highlight detail back
+gradually. Midtones darken by about 1.4 stops per −1 EV (the decoder's
+curve), against 1 stop before and above 0; highlights darken less than
+midtones. Existing raw edits with Exposure below 0 render differently
+(previews are made again, pipeline 14). Raws LibRaw decodes, JPEGs and
+HEICs are unchanged.
+
+## Tests
+
+| Check | Test | Result |
+| --- | --- | --- |
+| Exposure −0.05 and −0.5 never brighten a raw (Bug) | `RAWDecodeTests.negativeLightDoesNotBrighten` (exposure cases, plain) | Pass; −0.05 failed before (1.206) |
+| Exposure 0 → −2 EV is monotone and darkens at each 0.05 step | `RAWDecodeTests.exposureBelowZeroIsMonotone` | Pass |
+| The decoder applies it once, the context says so | `RAWDecodeTests.exposureBelowZeroIsTheDecoders` (render = decode with `exposure: -1`, bit for bit; decode without is brighter) | Pass |
+| Highlights −1 still brightens (H1) | `negativeLightDoesNotBrighten` highlights −1, `withKnownIssue` #354 | Known issue (1.236) |
+| Highlights −50 not brighter on the ramp | same test, plain | Pass |
+| Decode settings: Exposure < 0 → `exposure`, no extended range; ≥ 0 → none; group off → none; LibRaw's settings drop it | `AdjustmentsModelTests.negativeExposureIsTheDecoders` | Pass |
+| The renderer applies the rest of the Exposure only | `AdjustmentsModelTests.rendererAppliesTheRestOfExposure` | Pass |
+| Extended range (now asked for by Highlights) keeps values above white | `RAWDecodeTests.extendedRangeKeepsAboveWhite` (was Exposure −1, now Highlights −1) | Pass |
+| Live session: each negative value decodes again, positive ones share one decode; a frame cancelled before it starts makes no decode; −0.6 EV is nowhere brighter than 0 (8-bit, one step of slack) | `LiveSessionTests.negativeExposureDecodes` | Pass |
+| Auto Tone measures without the decoder's exposure, checks with it | `AutoToneRawDecodeTests.brightRawMeasuresWithoutDecoderExposure` (fails with the Exposure-at-0 line removed: mutation run) | Pass |
+| Auto Tone's shared decodes are the loupe's | `AutoToneRawDecodeTests.sharedDecodesAreTheLoupesDecodes` (3 decodes of the raw now: baseline, extended range, decoder exposure) | Pass |
+
+Tests changed for the new rule: `RAWDecodeTests.extendedRangeKeepsAboveWhite`
+(Highlights asks for extended range), `AutoToneTests` (pipeline version 14),
+`AutoToneRawDecodeTests.sharedDecodesAreTheLoupesDecodes` (decode count),
+and a comment in `LibRawDecoderTests`. `AdjustmentsTests` (~135) and
+`LiveSessionTests.aboveWhite` (~243) assert extended range for negative
+Highlights, which still holds: unchanged, plus a check that Highlights adds no
+decoder exposure.
+
+`LiveSessionTests.negativeExposureDecodes` allows one 8-bit step: next to
+black the decoder's output moved up by one step in 4 of 307,200 values (each
+at most 2 of 255). The ramp tests, in linear values above 5 %, need no slack.
+
+## Goldens
+
+A separate commit: "Goldens: Exposure below 0 is the RAW decoder's (#346)".
+
+- `raw-extendedRange-exposureMinus1` is now `raw-exposureMinus1`: the same
+  stack (Exposure −1), renamed because it no longer uses extended range.
+  What differs: before, it was the extended decode halved. Now it is the
+  decoder's exposure −1 on the standard decode, darker in the midtones (×0.42
+  of the photo at 0, against ×0.50) and brighter at the top (largest value
+  0.80, against 0.62), where the standard shoulder holds the highlights.
+- `raw-extendedRange-highlightsMinus50` is new, so extended range keeps a
+  golden.
+- The RAW goldens were fingerprinted on macOS 27.2 (26B123) and are skipped
+  on this Mac (27.2.1, 26B131, decoder 8.dng). `UPDATE_GOLDENS=1` compared
+  them here: the other five PNGs were within tolerance and were not rewritten.
+  Their fingerprints were rewritten to this build, since the set must share
+  one (`rawFingerprintsAgree`). No module (non-RAW) golden changed.
+- `EditStackCorpusTests` still builds the old name's stack
+  (`raw-extendedRange-exposureMinus1`), as it does for the retired Look
+  goldens, since the corpus is matched by name and never rewritten.
+
 ## Build and test
 
 | When | `swift build` | `swift test` |
 | --- | --- | --- |
-| Baseline and latest (2026-12-06, 54e3721 plus the new test) | Pass, no new warnings | 1932 tests in 250 suites pass, with 2 known issues (the two #346 cases) |
-| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` passes (2026-12-06; `/Applications/Xcode_26.3.app` is present) | |
+| Baseline (2026-12-06, 54e3721 plus the reproducing test) | Pass, no new warnings | 1932 tests in 250 suites pass, with 2 known issues (the two #346 cases) |
+| Latest (2026-12-06, the fix and goldens) | Pass; `swift build --build-tests` has only the two older warnings (`SmartAlbumTests`, `VirtualCopiesTests`) | 1938 tests in 250 suites pass, with 1 known issue (Highlights −1, #354) |
+| CI toolchain (latest) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` passes (2026-12-06; `/Applications/Xcode_26.3.app` is present) | |
 
-No source changed, so no pipeline version bump and no golden touched
-(`UPDATE_GOLDENS` not run).
+`Scripts/build-app.sh` was not run (no bundling change); no debug-script check
+was made (nothing on screen changed but the picture).
+
+## Manual checks for QA and the owner
+
+- On a Sony, Panasonic or Fujifilm raw with bright areas (the system decoder
+  reads it), drag Exposure from 0 down to −2: the picture darkens from the
+  first step, nothing jumps brighter, and sky or highlight detail comes back
+  as it darkens. Drag above 0: unchanged from before.
+- The drag below 0 re-decodes each frame (as white balance does): check it
+  still follows the hand acceptably, also at 100 %.
+- Highlights −1 still jumps brighter on those raws (#354, as ruled).
+- A raw LibRaw decodes and a JPEG: Exposure below 0 behaves as before.
 
 ## Open
 
-- DQ1 above. Resume from this file once it is ruled.
+- #354 (Highlights jump), filed; not this branch.
+- Auto Tone's model predicts Exposure as a gain. On a system raw, Auto's
+  negative Exposure is the decoder's, which darkens midtones about 1.4 times
+  as much in stops, so such a photo comes out a little darker than the model
+  aimed for. The check still holds R1 (darker never clips more). Proposed
+  follow-up below, in the report.
 
 ## README
 
