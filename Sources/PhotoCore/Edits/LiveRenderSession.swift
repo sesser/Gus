@@ -308,6 +308,9 @@ public actor LiveRenderSession {
         let stack = adjustments.editStack
         let renderer = generator.renderer
         let wanted = renderer.decodeSettings(for: stack)
+        // A frame given up before it starts makes no decode: the decode
+        // follows Exposure below 0 on a raw (issue #346), as it does white balance.
+        try cancellation?.check()
         let base = try self.base(for: BaseKey(settings: decoder.decodeKey(wanted), draft: interactive,
                                               longEdge: decodeLongEdge(renderer.geometry(for: stack))))
         // The decode itself identifies what the stages start from: a draft

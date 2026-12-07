@@ -664,7 +664,8 @@ struct LibRawFallbackPipelineTests {
                 values.decode.storedLook = "flat"
                 values.noiseReduction = NoiseReduction(luminance: 60, color: 40)
                 _ = try await session.render(values)
-                // Exposure below 0 asks a raw for extended range, a mask or crop for the whole sensor.
+                // Exposure and Highlights below 0 ask a raw for the decoder's exposure and extended
+                // range, a mask or crop for the whole sensor.
                 values.exposure.ev = -1
                 values.tone.highlights = -50
                 values.crop = Crop(rect: CropRect(x: 0, y: 0, width: 0.9, height: 0.9))
