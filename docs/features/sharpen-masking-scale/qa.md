@@ -99,3 +99,7 @@ Only on a copy of the bundle with a scratch library (or a copy of photos); never
 ## Follow-up
 
 Reruns after fixes and the owner's sign-off will be recorded here. None yet.
+
+### Owner's sign-off
+
+Signed off by the owner on 2026-12-06 at commit 491e0f0 (the branch tip, `bug/sharpen-masking-scale`; source as at 47131ad), using the bundle copy `~/sharpen-qa/Gus.app` on a scratch `photobench` library, with no checks left open. Recorded by qa-tester at the main session's relay; the main session commits it.
