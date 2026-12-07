@@ -287,4 +287,61 @@ files it as a follow-up.
 | # | Result | Commit |
 |---|---|---|
 | C4 | Fixed: the hold has no limit until `watch()`, the backstop starts at `endWatch()`, `watch()` is expected true, and the comment and status.md are corrected | `c5d34fa` |
-| C5 | Open | |
+| C5 | Fixed: the refining task finishes `entered` in a `defer`, and the test requires an element, so a refinement that never fills fails at once (see Fifth pass) | `792b966` |
+
+## Fifth pass
+
+Owner: code-reviewer. Date: 2026-12-06. Reviewed: `792b966` only, the fix for C5.
+Build and tests: `swift build --build-tests` clean. Full `swift test`: 1949 tests in 251 suites passed in
+122.1 s, with 1 known issue (#346's).
+
+### Verdict
+
+C5 is fixed, and the change is test-only. A refinement that never fills now fails the test within a
+fraction of a second, where it used to hang. The test still fails without the C1 fix and passes
+repeatedly with it. I found no new problems. Ready for QA.
+
+### Findings
+
+None.
+
+### Checked and fine
+
+- **Test-only.** `git show --stat 792b966` lists only `Tests/PhotoCoreTests/SharpeningMapDragTests.swift`
+  and status.md. `SharpeningMapRefiner.swift` is unchanged since `c5d34fa`.
+- **C5's hang now fails promptly.** I synced the scratch copy to `792b966` and changed only
+  `SharpeningMapRefiner.swift:99` to `kept.withLock { $0?.input }` (the fourth pass's mutation: the key is
+  ignored, so nothing fills). The test failed after 0.180 s (exit 1 after 1 s) on the `#require` at `:254`,
+  with the message "the refinement ended without filling a new input". A second mutation threw before the
+  fill: `throw PreviewGenerator.Failure.renderFailed` before `kept.withLock { $0 = nil }` whenever an input
+  was kept. It failed after 0.168 s on the same `#require`. Both runs had a 300 s alarm, and neither came
+  near it.
+- **Why the fix is sound.** The `defer` runs when the task's closure ends, whether it returns or throws.
+  `AsyncStream.makeStream()` buffers without a limit, so a `yield()` from `hold()` is delivered before the
+  later `finish()`, and a passing run gets its element. `next()` can return nil only once the refining
+  task has ended. That task can't end while `hold()` blocks inside it, so nil means no fill was held. The
+  stream is finished only by that `defer`.
+- **No other wait can last forever.** Each wait after the `#require`, in order:
+  - The two `renderFromKeptInput` calls are synchronous and nonisolated. If a regression made them wait
+    for the actor, the watch would let the fill go after 30 s.
+  - If the live frame waited for the actor, the backstop would let it go after 600 s. That is bounded,
+    and the fourth pass accepted it.
+  - `refining.value` and the `after` frame both come after `letGo()`.
+  - Every throw after the fill is held runs `defer { gate.letGo() }`.
+  - A failed `#require` throws only after the refining task has ended, so nothing is left held.
+  - The first `render(kept)` runs before `arm()`, and there `hold()` returns at once.
+
+  The test never blocks on `FillGate.executor`. The only waits left that aren't the gate's are a decode
+  or a render that never returns, and those are not specific to this test.
+- **Fails without the fix.** In the same scratch copy, with the refiner restored, I made only
+  `renderFromKeptInput` actor-isolated again, with `await` at its six callers (`cancelled` gets
+  `await #expect`). The test failed 2 of 2 runs (30.255 s and 30.252 s), each with the three expected issues:
+  `heldThroughout` (`:263`), `new == nil` (`:265`) and the frame's kind (`:272`). The failure is
+  deterministic: the call waits for the held actor. So two runs show it.
+- **Determinism, with the fix.** The test ran 50 of 50 repetitions clean, alone and unloaded
+  (`--repeat-until fail --maximum-repetitions 50`, 8.1 s in all), and once more in the full suite. The
+  claim rests on the fourth pass's structural argument, which `792b966` leaves intact: the change adds only
+  a `finish()` after the task ends and a nil check. These 51 runs add to the fourth pass's 161 and the
+  engineer's runs recorded in status.md.
+- **status.md** describes the fix and its checks accurately.
+- **Not touched:** pipeline version, goldens, migrations, strings, dependencies. No `/security-review`.
