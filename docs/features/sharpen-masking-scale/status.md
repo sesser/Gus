@@ -228,6 +228,8 @@ slowly (not measured).
 
 ## Review findings (first pass, 2026-12-06)
 
+All five fixed in `8c82688` (code, tests and guide).
+
 | # | From | Finding | Fix | Test |
 |---|---|---|---|---|
 | C1 | code-review.md (Blocker) | Live map frames awaited the refiner actor, which a refinement holds for its whole full-resolution decode: a drag after another control froze for the fill (0.1–0.16 s on a 24 MP DNG, unbounded for slower decodes) | The kept input moved from the actor's state into `Mutex<Kept?>` (the input plus the decoder memo its key was made with, already asked, so a copy never reads the file). The actor's refinements are its only writers (and `purge`); `renderFromKeptInput` and `mapFrame` are `nonisolated` and only copy the snapshot out under the lock. A fill clears the snapshot before decoding (as before: never two inputs held by the refiner) and publishes the new one when materialized. Chosen over an editor-side key because the snapshot stays the one source of truth: an input a cancelled refinement finished is still found, and the editor never has to recompute decode settings | `SharpeningMapDragTests.framesDoNotWaitForAFill` |
