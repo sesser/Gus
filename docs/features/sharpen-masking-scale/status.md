@@ -326,10 +326,11 @@ that no wall-clock limit decides a passing run:
   estimate. That is decided by order too: the frame reads what is kept as
   its first step, before the test lets the fill go; a frame that waited for
   the fill could only be drawn from the new input. A slow estimate render
-  changes nothing. Outside the watch the hold has a 600 s backstop, only so
-  a failed test does not leave the refiner blocked; even if it expired
-  during a slow estimate render, the frame's read would already have
-  happened, so it decides nothing.
+  changes nothing. After `endWatch()` the hold has a 600 s backstop, only
+  so that a frame that waited for the actor fails instead of hanging; even
+  if it expired during a slow estimate render, the frame's read would
+  already have happened, so it decides nothing. Before `watch()` the hold
+  has no limit (code review C4, below).
 - The held fill now runs on a one-thread executor of its own
   (`FillGate.executor`, a `BlockingWorkExecutor(width: 1)`, via
   `Task(executorPreference:)`), so it takes no thread from the cooperative
@@ -350,9 +351,23 @@ Expectation failed: new == nil
 Expectation failed: !frame.isFullResolutionMap && frame.content == .sharpeningMap
 ```
 
-**With the fix, determinism.** The structural argument above (the watch
-covers only synchronous code; the frame's check is program order; neither
-limit can decide a passing run). Runs:
+**C4 (code review, third pass): the backstop started when the fill
+entered.** So it also bounded the test's resume after `await
+entered.next()`, which waits for a slot of `BlockingWorkExecutor.shared`
+(three wide on CI): a 600 s wait there would have let the fill go and failed
+`heldThroughout` and `new == nil` with the fix in place (the reviewer
+measured 13.6 s under load here). Fixed: the hold now enters with no
+deadline (`.held(until: .distantFuture)`); `watch()` sets the 30 s watch;
+`endWatch()` sets the 600 s backstop from then. The test's `defer {
+gate.letGo() }` ends the hold on every exit, and nothing between
+`entered.next()` and `watch()` can throw. `watch()`'s result is now
+expected true. The one limit that could fail a run with the fix is the
+30 s watch over synchronous code.
+
+**With the fix, determinism.** The structural argument above (no limit
+before the watch; the watch covers only synchronous code; the frame's check
+is program order; the backstop starts after it and cannot decide a passing
+run). Runs before C4:
 
 | Condition (M4 Pro, 14 cores) | Runs | Result |
 |---|---|---|
@@ -369,6 +384,16 @@ outside this branch, both on wall-clock bounds, and nothing else:
 `MachineLearningNoiseReductionTests` AC6 (`availability(for: learned)`) and
 `PublishJobTests` AC23 (`endedAt < stoppedAt + bound`). Neither failed
 unloaded or on CI; proposed as a follow-up in the report, not fixed here.
+
+After C4 (same conditions, the final test): failed without the fix 2 of 2
+(30.28 s and 30.27 s, the same three issues); with it, 312 of 312 passed:
+200 alone unloaded, 100 alone beside a full-suite process with 14 hogs and
+the strict pool, 10 with the five off-pool suites in one process, and 2
+inside the full suite under that load (which again failed only the
+unrelated `MachineLearningNoiseReductionTests` AC6). Unloaded full
+`swift test`: 1949 tests in 251 suites passed (119.1 s), 1 known issue.
+Xcode 26.3 `swift build --build-tests --scratch-path .build-xcode26.3`:
+Build complete (10.7 s), no warnings or errors.
 
 ## Design questions
 

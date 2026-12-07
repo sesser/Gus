@@ -118,8 +118,14 @@ struct SharpeningMapDragTests {
     /// microseconds of its own thread, with no executor or thread pool to be
     /// starved by (the CI failure of 2026-12-07, status.md).
     ///
-    /// Outside a watch the fill is held for at most `backstop`, which keeps a
-    /// failed test from leaving the refiner blocked; nothing is decided by it.
+    /// Before the watch the fill is held with no limit: the test's resume
+    /// after the fill entered waits for a slot of the shared off-pool
+    /// executor, for as long as a loaded runner takes, and a limit there would
+    /// decide the result (code review C4). The test's `defer` lets it go on
+    /// every exit. After `endWatch()` it is held for at most `backstop`, only
+    /// so that code whose frame waited for the actor fails instead of
+    /// hanging; by then the frame check is decided by order (see the test),
+    /// so the backstop decides nothing.
     final class FillGate: Sendable {
         static let watchLimit = 30.0
         static let backstop = 600.0
@@ -152,11 +158,11 @@ struct SharpeningMapDragTests {
         }
 
         /// The refiner's hook: blocks the fill while armed, until `letGo()`
-        /// or the current limit.
+        /// or the current limit (none until `watch()`).
         func hold() {
             let entering = state.withLock { state in
                 guard state == .armed else { return false }
-                state = .held(until: .now() + Self.backstop)
+                state = .held(until: .distantFuture)
                 return true
             }
             guard entering else { return }
@@ -178,14 +184,13 @@ struct SharpeningMapDragTests {
 
         /// Starts a watch: the fill is let go after `watchLimit` unless
         /// `endWatch()` comes first. False when no fill is held.
-        @discardableResult
         func watch() -> Bool {
             setLimit(Self.watchLimit)
         }
 
         /// Ends a watch: true when the fill was still held, so nothing
         /// called since `watch()` waited for it. The fill stays held, for at
-        /// most `backstop`.
+        /// most `backstop` from now.
         func endWatch() -> Bool {
             setLimit(Self.backstop)
         }
@@ -243,7 +248,7 @@ struct SharpeningMapDragTests {
             // A drag of Masking meanwhile: nothing kept for its values, nor for the old ones.
             var dragged = exposed
             dragged.sharpen.masking = 30
-            gate.watch()
+            #expect(gate.watch(), "the fill was let go before the watch")
             let old = try refiner.renderFromKeptInput(kept, longEdge: session.longEdge)
             let new = try refiner.renderFromKeptInput(dragged, longEdge: session.longEdge)
             let heldThroughout = gate.endWatch()
