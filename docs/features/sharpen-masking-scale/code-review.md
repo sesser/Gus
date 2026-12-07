@@ -225,3 +225,66 @@ pass accepted for the 30 s span, which then failed on CI. The fix is a few lines
   the probe run above. With the engineer's 540, that is about 745 clean runs, which rules out a rate
   above about 1 in 250 on this Mac. It says nothing about CI's tail, which is what C4 is about.
 - **Not touched:** pipeline version, goldens, migrations, strings, dependencies. No `/security-review`.
+
+## Fourth pass
+
+Owner: code-reviewer. Date: 2026-12-06. Reviewed: `c5d34fa` only (test and status.md), the fix for C4.
+Build and tests: `swift build --build-tests` clean; full `swift test`: 1949 tests in 251 suites passed in
+119.6 s, 1 known issue (#346's).
+
+### Verdict
+
+C4 is fixed. Production code is unchanged, and no time limit can now decide a passing run. The test
+still fails without the C1 fix, and it fails rather than hangs. One failing case still hangs the suite,
+though: the refiner returning without filling (C5). That predates `c5d34fa`, and a passing run doesn't
+reach it. The fix is a few lines in the test. Ready for QA once C5 is fixed, or once the main session
+files it as a follow-up.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C5 | Should fix | `SharpeningMapDragTests.swift:246` (`await entered.next()`), with `SharpeningMapRefiner.swift:99`, `:107` | The test waits for the fill to enter with no way out. `entered` yields only from `hold()`, which runs only when `render` fills, and nothing finishes the stream. If `render(exposed)` returns without filling (or throws before `willFill`), the test waits forever. No limit applies, because `FillGate` sets one only once the fill is held. `defer { gate.letGo() }` doesn't help, since nothing throws. This predates `c5d34fa` (it is there since `f4dd528`). | A regression in which the kept input is reused when Exposure changes. Reproduced in a scratch copy with `SharpeningMapRefiner.swift:99` changed to `kept.withLock { $0?.input }` (key ignored): `swift test --filter framesDoNotWaitForAFill` printed nothing. The test process was still running after 4 min 19 s (the test normally takes about 1 s), with its main thread idle in `swift_task_asyncMainDrainQueue`, and I killed it. On CI that is a job running until its timeout, not a failure that names the test. Fix (test only): the refining task ends the stream once `render` returns or throws (for example `defer { gate.finishEntered() }` in the task, which calls `enteredContinuation.finish()`). The test then requires an element: `try #require(await entered.next() != nil, "the refinement did not fill")`. A fill that entered yielded before the finish, so a passing run is unchanged. | `docs/WORKFLOW.md` Determinism claims (a failing case must fail, not hang); the caller's check for this pass |
+
+### Checked and fine
+
+- **Production unchanged.** `git show --stat c5d34fa` lists only `Tests/PhotoCoreTests/SharpeningMapDragTests.swift`
+  and status.md. Between `cfa53a9` (the third pass's HEAD) and `c5d34fa`, the only other change is this
+  file's third pass.
+- **No limit decides a passing run.** `hold()` enters as `.held(until: .distantFuture)` (`:165`).
+  `DispatchTime.distantFuture` is never `<= .now()`, and `wait(timeout: .distantFuture)` waits until a
+  signal, so the resume after `entered.next()` (`:246`) has no bound, however long a loaded runner takes
+  to give it a slot. `watch()` (`:251`) sets `now + 30` and signals. The loop reads the state again, so a
+  `watch()` that lands before the held thread first waits isn't lost. From `watch()` to `endWatch()`
+  there are two synchronous nonisolated calls that return at the `kept.withLock` guard. `endWatch()`
+  sets `now + 600` from then, and the frame's kept-input read comes before any suspension after it (as
+  the third pass found), so the backstop decides nothing. The one limit that could fail a passing run is
+  30 s of a running thread descheduled between two lock reads, which isn't executor or pool starvation.
+- **`watch()` is now checked.** `#expect(gate.watch(), …)` fails if the fill was let go before the watch.
+  With `.distantFuture`, only `letGo()` can do that, and it is called only at `:262` and in the `defer`.
+  Dropping `@discardableResult` is right, since the result is now used.
+- **No hang once the fill is held.** Nothing between `:246` and `:251` can throw (two value copies). Every
+  throw after the fill is held (`renderFromKeptInput`, the live frame, `refining.value`) runs the `defer`
+  at `:231`. Code whose calls wait for the actor is let go by the 30 s watch. A frame that waits for the
+  actor is let go by the 600 s backstop. The test never waits on `FillGate.executor` itself, so nothing
+  deadlocks.
+- **Fails without the fix, and ends.** In a scratch copy of `c5d34fa`, I made only `renderFromKeptInput`
+  actor-isolated again, with `await` at its six call sites (`cancelled` gets `await #expect`). It failed
+  2 of 2 runs (30.259 s and 30.256 s) with the three expected issues: `heldThroughout` (`:255`),
+  `new == nil` (`:257`), and the frame's kind (`:264`). The failure is deterministic: the call waits for
+  the held actor. So two runs show it, and no run count is needed.
+- **Determinism, with the fix.** The claim rests on the structural argument above. The runs back it, all
+  passed: 60 repetitions unloaded (`--maximum-repetitions 60 --repeat-until fail`), 100 repetitions
+  beside 12 CPU hogs, and the test inside the full suite once. Those 161 clean runs rule out a flake rate
+  above about 1 in 54 on this Mac. With the engineer's 312 after C4, about 470 runs rule out a rate above
+  about 1 in 160. The rate on CI's tail rests on the structural argument, not on these runs.
+- **status.md** now describes the hold correctly ("Before `watch()` the hold has no limit"; the backstop
+  runs from `endWatch()`). The test's doc comment says the same.
+- **Not touched:** pipeline version, goldens, migrations, strings, dependencies. No `/security-review`.
+
+### Follow-up
+
+| # | Result | Commit |
+|---|---|---|
+| C4 | Fixed: the hold has no limit until `watch()`, the backstop starts at `endWatch()`, `watch()` is expected true, and the comment and status.md are corrected | `c5d34fa` |
+| C5 | Open | |
