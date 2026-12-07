@@ -22,6 +22,14 @@ slow frame sends the map back to the estimate for the rest of that zoom, so
 the original bug returns silently on large masters and busy or slower Macs,
 and the switch itself happens in the middle of a drag.
 
+## After the code review (2026-12-06)
+
+The engineer is applying F1 and F2 now, together with the code review's C3
+(the guide's "below 100%" qualifier, which is wrong for the map: its estimate
+is the reduced decode at every zoom). design.md §5 and §16 carry the same
+correction. This review stays as written; the fixes are confirmed in a
+follow-up here once they land.
+
 ## Design checks
 
 | # | Requirement | Result | Notes |
