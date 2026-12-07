@@ -9,9 +9,11 @@ Owner: swift-macos-engineer. Bug fix (no PRD or `design.md`,
 **Status: Done.** Built to the owner's ruling on DQ1 (option 2a, below);
 first-pass review findings C1, C2, C3 (code review) and F1, F2 (designer
 review) fixed (see Review findings). No rendering changes: no pipeline bump,
-no golden update. Next: code-reviewer second pass (on opus: Hard, and the
-fix touches off-main-actor work and shared state), the designer to confirm
-F1 and F2 in `review.md`, then qa-tester.
+no golden update. CI on PR #358 failed `framesDoNotWaitForAFill` on a
+timing-dependent assertion; the test was rewritten to decide by order only
+(see CI failure, PR #358); production code unchanged. Next: code-reviewer
+second pass on that test change (on opus: Hard), then qa-tester (the test's
+evidence changed, the behavior did not).
 
 ## Ruling
 
@@ -269,6 +271,8 @@ Test "A live map frame asked for during a refinement's fill does not wait for it
 (The second: the frame waited for the fill, which by then held an input
 for its values.) With the fix: passes in about 0.3 s. Determinism: the
 structural argument above; also 20 of 20 runs of the whole suite passed.
+**Superseded:** that argument did not hold on CI; the test was rewritten
+(see CI failure, PR #358, below).
 
 C2 and F1 are decided by `KeptFrames`, a value type with no shared state,
 timing or ordering dependence (the frames' `seconds` are fixed in the
@@ -276,6 +280,95 @@ tests), so those tests are deterministic by construction. Without the fix
 there was no such rule (one slow frame set the flag; a frame of any size
 stopped the refinement), so the tests did not exist to fail; the editor's
 use of the rule is checked by reading and by the debug-script run below.
+
+## CI failure, PR #358 (2026-12-07)
+
+Run 47747408323 (macOS 26 runner, Xcode 26.3): one failure,
+`SharpeningMapDragTests.framesDoNotWaitForAFill`, after 521 s, on
+`#expect(!waited)` only. The frame was the estimate and `old == nil`, so the
+fix held: had the frame waited for the fill, it would have been drawn from
+the new input (as in the unfixed run above).
+
+**Cause: the test, not the code.** `waited` was the gate's `timedOut`: true
+when 30 s passed between the fill entering the gate and the test letting it
+go. That span included the test resuming after the fill entered and the
+whole estimate render (`LiveRenderSession.render`, a reduced decode and the
+map). On the runner (three cores, the whole suite in parallel, ordinary tests
+taking 50–140 s) that render alone can pass 30 s. The status note above
+("the estimate render would have to take 30 s to fail it") named exactly
+this, and called it implausible; on that runner it is not. The hold made it
+worse: here the held fill ran on a `tests.blocking-work` thread (the test's
+task executor preference reaches the refiner, a default actor, even through
+the plain `Task {}`), so for the whole frame it occupied one of
+`BlockingWorkExecutor.shared`'s slots (as wide as the active cores, three on
+CI), which the estimate render and the other off-pool suites (Goldens, Lens,
+Sharpening map, full-size decode) share. It was not a cooperative-pool
+thread, as first supposed.
+
+**Fix (test only; production code unchanged).** `FillGate` was rewritten so
+that no wall-clock limit decides a passing run:
+
+- Watch: the test brackets the two kept-input reads,
+  `renderFromKeptInput(kept)` and `renderFromKeptInput(dragged)`, with
+  `gate.watch()` and `gate.endWatch()`; `endWatch()` is true when the fill
+  was still held, so neither read waited for it. Both reads must be nil.
+  The watch starts in the test, after it has resumed, not when the fill
+  enters, and nothing between `watch()` and `endWatch()` can suspend: the
+  calls are synchronous and nonisolated (the compiler checks this; with the
+  method actor-isolated they need `await`). With the fix they cost a lock
+  and a nil check on the test's own thread, so the 30 s watch limit can
+  expire only if the system stops that thread for 30 s between two
+  statements; no executor, pool or render is involved. Code that waits for
+  the actor cannot return until the limit lets the fill go, which
+  `endWatch()` reports.
+- The drag frame (`SharpeningMapLiveFrame.render`, as the editor calls it)
+  comes after the watch, while the fill stays held, and must be the
+  estimate. That is decided by order too: the frame reads what is kept as
+  its first step, before the test lets the fill go; a frame that waited for
+  the fill could only be drawn from the new input. A slow estimate render
+  changes nothing. Outside the watch the hold has a 600 s backstop, only so
+  a failed test does not leave the refiner blocked; even if it expired
+  during a slow estimate render, the frame's read would already have
+  happened, so it decides nothing.
+- The held fill now runs on a one-thread executor of its own
+  (`FillGate.executor`, a `BlockingWorkExecutor(width: 1)`, via
+  `Task(executorPreference:)`), so it takes no thread from the cooperative
+  pool or from the shared off-pool executor. Checked with a probe in the
+  hook (queue label, removed after).
+- `defer { gate.letGo() }`, so a thrown `#require` never leaves the fill
+  held.
+
+**Fails without the fix.** Scratch copy of this branch with only
+`renderFromKeptInput` made actor-isolated again (`nonisolated` removed;
+`await` added at its call sites in `SharpeningMapLiveFrame` and the tests),
+the new test unchanged otherwise: failed 2 of 2 runs, after 30.29 s and
+30.25 s, with 3 issues each:
+
+```
+Expectation failed: heldThroughout
+Expectation failed: new == nil
+Expectation failed: !frame.isFullResolutionMap && frame.content == .sharpeningMap
+```
+
+**With the fix, determinism.** The structural argument above (the watch
+covers only synchronous code; the frame's check is program order; neither
+limit can decide a passing run). Runs:
+
+| Condition (M4 Pro, 14 cores) | Runs | Result |
+|---|---|---|
+| Alone, unloaded (`--maximum-repetitions 200 --repeat-until fail`) | 200 | 200 passed |
+| Alone, with 14 CPU hogs (`yes`, one per core), `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`, beside a second process running the full suite | 300 | 300 passed |
+| In one process with the five off-pool suites that share `BlockingWorkExecutor.shared` (Goldens, Lens, Sharpening map, full-size decode, this suite), same hogs, strict pool | 30 | 30 passed |
+| Inside the full suite in parallel, same hogs, strict pool (`--maximum-repetitions 10`) | 10 | 10 passed; the last took 767 s, past the old 30 s span many times over |
+| **Total** | **540** | **540 passed** |
+
+540 clean runs rule out a flake rate above about 1 in 180 at roughly 95%
+(3 / 540); the structural argument is the claim, the runs back it. The
+loaded full-suite run (2205 s against 121 s unloaded) failed two tests
+outside this branch, both on wall-clock bounds, and nothing else:
+`MachineLearningNoiseReductionTests` AC6 (`availability(for: learned)`) and
+`PublishJobTests` AC23 (`endedAt < stoppedAt + bound`). Neither failed
+unloaded or on CI; proposed as a follow-up in the report, not fixed here.
 
 ## Design questions
 
@@ -366,7 +459,7 @@ wording is the designer's to update; I did not change `design.md`.
 | Zoomed: whole frame, identical to the refinement's | `zoomedIsWhole` (worst 0) | Pass |
 | Cancellation | `cancelled` | Pass |
 | Budget rule | `budget` | Pass |
-| C1: a frame asked for during a fill does not wait for it | `framesDoNotWaitForAFill` | Pass; failed without the fix (above) |
+| C1: a frame asked for during a fill does not wait for it | `framesDoNotWaitForAFill` (rewritten after CI, decided by order only) | Pass, 540 of 540 runs incl. under load; failed without the fix (CI failure, PR #358) |
 | F1: three in a row trip the fallback, until a reset | `overBudgetRun` | Pass |
 | C2: a kept frame of the zoom before is an estimate, not counted | `zoomChangedWhileRendering` (2 cases) | Pass |
 | 24 MP cost | `LargeSharpeningMapTests` (measured) | Kept-input drag frame at fit 0.034–0.036 s, whole 0.042–0.048 s (budget 0.1 s); mean at fit, Masking 30, 0.927 = refined 0.927 (live estimate 0.504). After the review fixes: at fit 0.033–0.034 s, whole 0.040–0.045 s; means unchanged |
@@ -427,6 +520,12 @@ under `Tests/PhotoCoreTests/Goldens` changed (`git diff 0a3d493`), and
   are in files this branch does not touch.
 - `Scripts/build-app.sh all`: both apps built, both Help Books made from the
   revised guide (`sharpening-map.html` carries the new sentence).
+- After the CI fix (test change only): `swift build --build-tests` clean, no
+  warnings in the file changed. Full `swift test`: **1949 tests in 251
+  suites passed** after 121.5 s, 1 known issue (the same).
+  `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`:
+  Build complete (21.3 s), no warnings or errors printed. No bundle rebuild:
+  nothing under `Sources/`, `Scripts/` or the guide changed.
 
 ## For a person
 
