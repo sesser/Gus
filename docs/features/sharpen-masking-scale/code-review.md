@@ -172,3 +172,56 @@ doesn't block.
   live frames' 0.1 s budget". Since F1, the trigger is three kept frames in a row over budget, and only
   for the zoom shown (`SharpeningMapLiveFrame.overBudgetRun`). The code, the guide and status.md agree
   with each other. Only design.md's wording is out of date. This doesn't block.
+
+## Third pass
+
+Owner: code-reviewer. Date: 2026-12-06. Reviewed: `f4dd528` (test) and `cfa53a9` (status) only, after
+CI on PR #358 failed `framesDoNotWaitForAFill` (run 47747408323). HEAD is `cfa53a9`. Build and tests:
+`swift build --build-tests` clean, and the CI toolchain build (`Xcode_26.3`, `--build-tests`) too. Full
+`swift test`: 1949 tests in 251 suites passed in 118 s, 1 known issue (#346's).
+
+### Verdict
+
+Not ready yet, but close. Production code is unchanged, and the rewrite fixes what failed on CI: the
+estimate render is no longer inside any limit. One time limit still decides a run, though: the 600 s
+backstop covers the test's resume after the fill enters (C4). That is the same kind of bound my second
+pass accepted for the 30 s span, which then failed on CI. The fix is a few lines in the test.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C4 | Should fix | `SharpeningMapDragTests.swift:159` with `:241`, `:246`; comment `:122`; status.md line 332 | The deadline starts when the fill enters, at `now + backstop`, not at `watch()`. Between them the test suspends at `await entered.next()`. Its continuation needs a slot on `BlockingWorkExecutor.shared`, which is three wide on CI and shared by every off-pool suite. So the backstop is a limit on that wait, and "nothing is decided by it" (`:122`) and "neither limit can decide a passing run" (status.md) don't hold for this window. | With the fix in place: the test's resume waits 600 s or more for a slot. `hold()` sets `.letGo`, and the fill decodes and keeps the new input. `watch()` then finds nothing held (its result is discarded), `renderFromKeptInput(dragged)` returns a frame, and `heldThroughout` is false and `new == nil` fails. Measured with a probe in a scratch copy (shared executor set to width 3 as on CI, 28 CPU hogs, strict pool, full suite): the gap was 13.6 s, about 44 times under the limit. The old 30 s span had about 100 times the margin locally (0.29 s) and still failed on CI, where this test took 521 s in all. Fix (test only): hold with no deadline until `watch()` (enter as `.held(until: .distantFuture)`) and after `endWatch()`. `defer { gate.letGo() }` already ends the hold on every exit, and nothing between `entered.next()` and `watch()` can throw. After that, the only limit left is the 30 s watch over synchronous code. Or keep the backstop but start it at `watch()`, and correct the comment and status.md. | `docs/WORKFLOW.md` Determinism claims |
+
+### Checked and fine
+
+- **Production unchanged.** `git diff e3dd043 HEAD` touches only `SharpeningMapDragTests.swift` and
+  status.md.
+- **The watch** (`:246`–`:249`) covers two synchronous, nonisolated calls. With the fix, each returns at
+  the `kept.withLock` guard: `kept` was set to nil before `willFill`, and that is ordered before the
+  test's resume by the `AsyncStream` yield. No suspension, executor or render sits inside it, so it is
+  decided by order.
+- **The frame check** is order too. `SharpeningMapLiveFrame.render` reads the kept input first, through
+  a synchronous call, and there is no await between `endWatch()` and that read: the call into the
+  nonisolated async function doesn't switch executors, and the package enables no upcoming features. So
+  a slow estimate render, or the backstop expiring during it, can't change the result.
+- **Executor and hangs.** The held fill blocks a thread of `FillGate.executor`, one GCD thread, used
+  only by this test. It doesn't block the cooperative pool or a shared slot (status.md says a probe
+  confirmed this; SE-0417: a default actor runs on its caller's preferred executor). It is held until
+  `letGo()` right after the frame, or by `defer` on a throw. `wake` signals are counted, so no wakeup is
+  lost, and leftover counts at deinit are safe (the value is never below its initial 0). No lock is held
+  while it waits. Nothing else needs that executor, and the estimate render takes no lock the held fill
+  holds (`willFill` runs before the decode and `materialize`), so there is no deadlock. Nothing leaks
+  across the suite: one static, idle executor.
+- **Fails without the fix.** Checked myself in a scratch copy of HEAD. Only `renderFromKeptInput` was
+  made actor-isolated again, with `await` at its six call sites (the live frame, three in this file,
+  two in `SharpeningMapSessionTests`; `cancelled` needs `await #expect`). It failed 3 of 3 runs, about
+  30.2 s each, with the engineer's three issues: `heldThroughout`, `new == nil`, and the frame's kind.
+  The failure is deterministic (the call waits for the held actor), so no run count is needed.
+- **Determinism.** The rule allows a structural argument. It holds for the watch and the frame (above),
+  not yet for the resume window (C4). Runs here, all passed: 100 in a row alone (during a concurrent
+  build); 100 in a row with the strict pool and 14 CPU hogs beside a full-suite process; 3 with the suites
+  that share the off-pool executor (strict pool); 2 full suites (one unloaded, one under the hogs); and
+  the probe run above. With the engineer's 540, that is about 745 clean runs, which rules out a rate
+  above about 1 in 250 on this Mac. It says nothing about CI's tail, which is what C4 is about.
+- **Not touched:** pipeline version, goldens, migrations, strings, dependencies. No `/security-review`.
