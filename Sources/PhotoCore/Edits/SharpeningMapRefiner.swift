@@ -67,16 +67,11 @@ public actor SharpeningMapRefiner {
         let started = clock.now
         guard let renderer = generator.renderer as? AdjustmentRenderer else { throw PreviewGenerator.Failure.renderFailed }
         try cancellation?.check()
-        let stack = adjustments.editStack
-        let settings = decoder.decodeSettings(renderer.decodeSettings(for: stack))
-        // Sharpening and grain come after the map's input: changing them keeps it.
-        var before = adjustments
-        before.sharpen = Sharpen()
-        before.grain = Grain()
-        let key = Key(settings: settings, renderHash: before.editStack.renderHash)
+        let key = key(for: adjustments, renderer: renderer)
         let filled = input?.key != key
         if filled {
             input = nil
+            let settings = key.settings
             let decoded = try PreviewGenerator.decode(source, longEdge: nil, draft: false, settings: settings)
             let image = renderer.sharpeningInput(adjustments, to: decoded.image, context: decoded.context)
             input = Input(key: key, image: try materialize(image), context: decoded.context,
@@ -84,6 +79,39 @@ public actor SharpeningMapRefiner {
         }
         guard let entering = input else { throw PreviewGenerator.Failure.renderFailed }
         try cancellation?.check()
+        return try mapFrame(adjustments, from: entering, longEdge: longEdge, filled: filled, clock: clock,
+                            started: started)
+    }
+
+    /// The map of `adjustments` from the full-resolution input already kept,
+    /// as `render` makes it, or nil when none is kept for them: the input
+    /// was never rendered, was purged, or was rendered for other values
+    /// than Sharpening and Grain. Never decodes or renders an input, so it
+    /// costs only the mask (issue #72, owner ruling 2a: the map while
+    /// Sharpening changes).
+    public func renderFromKeptInput(_ adjustments: Adjustments, longEdge: Int?,
+                                    cancellation: RenderCancellation? = nil) throws -> LiveRenderSession.Frame? {
+        let clock = ContinuousClock()
+        let started = clock.now
+        guard let entering = input, let renderer = generator.renderer as? AdjustmentRenderer,
+              entering.key == key(for: adjustments, renderer: renderer) else { return nil }
+        try cancellation?.check()
+        return try mapFrame(adjustments, from: entering, longEdge: longEdge, filled: false, clock: clock,
+                            started: started)
+    }
+
+    /// What the kept input depends on: the decode settings and everything
+    /// before the sharpening step (Sharpening and Grain come after it).
+    private func key(for adjustments: Adjustments, renderer: AdjustmentRenderer) -> Key {
+        let settings = decoder.decodeSettings(renderer.decodeSettings(for: adjustments.editStack))
+        var before = adjustments
+        before.sharpen = Sharpen()
+        before.grain = Grain()
+        return Key(settings: settings, renderHash: before.editStack.renderHash)
+    }
+
+    private func mapFrame(_ adjustments: Adjustments, from entering: Input, longEdge: Int?, filled: Bool,
+                          clock: ContinuousClock, started: ContinuousClock.Instant) throws -> LiveRenderSession.Frame {
         var mask = AdjustmentRenderer.sharpeningMask(entering.image, adjustments.sharpen, scale: entering.context.scale)
         if let longEdge { mask = mask.scaledToFit(longEdge: longEdge) }
         guard let rendered = generator.engine.makeCGImage(AdjustmentRenderer.sharpeningMapDisplay(mask),
@@ -94,7 +122,8 @@ public actor SharpeningMapRefiner {
                                        hasOverlay: false, adjustments: adjustments,
                                        maskFrameSize: entering.maskFrameSize, scale: 1,
                                        seconds: Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18,
-                                       filledCache: filled, machineLearning: entering.machineLearning)
+                                       filledCache: filled, machineLearning: entering.machineLearning,
+                                       isFullResolutionMap: true)
     }
 
     /// The fringe map, or the photo itself (a replaced slot's preview while

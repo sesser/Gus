@@ -261,8 +261,9 @@ struct SharpeningMapSessionTests {
     }
 }
 
-/// R6's cost on a 24 MP raw and the PRD's scale assumption (Q5): measured,
-/// not asserted. `LARGE_RENDER_TESTS=1 swift test --filter LargeSharpeningMapTests`.
+/// R6's cost on a 24 MP raw, the PRD's scale assumption (Q5), and the cost
+/// of a drag frame from the kept input (issue #72): measured, not asserted.
+/// `LARGE_RENDER_TESTS=1 swift test --filter LargeSharpeningMapTests`.
 @Suite("Large sharpening map",
        .enabled(if: ProcessInfo.processInfo.environment["LARGE_RENDER_TESTS"] == "1",
                 "Set LARGE_RENDER_TESTS=1 to run"))
@@ -307,6 +308,20 @@ struct LargeSharpeningMapTests {
                 let whole = try await refiner.render(values, longEdge: nil)
                 _ = whole.image.cgImage.dataProvider?.data
                 let wholeTime = clock.now - start
+                // A drag frame from the kept input (issue #72), at fit and whole.
+                start = clock.now
+                let keptFit = try #require(try await refiner.renderFromKeptInput(values, longEdge: 2560))
+                _ = keptFit.image.cgImage.dataProvider?.data
+                let keptFitTime = clock.now - start
+                start = clock.now
+                let keptWhole = try #require(try await refiner.renderFromKeptInput(values, longEdge: nil))
+                _ = keptWhole.image.cgImage.dataProvider?.data
+                let keptWholeTime = clock.now - start
+                print("""
+                    large map, masking \(masking): drag frame from the kept input at fit \(Self.seconds(keptFitTime)), \
+                    whole \(Self.seconds(keptWholeTime)) (budget \(SharpeningMapLiveFrame.budget) s); \
+                    mean at fit \(String(format: "%.3f", try Self.mean(keptFit.image.cgImage)))
+                    """)
                 print("""
                     large map, masking \(masking): live (2560 px) \(Self.seconds(liveTime)), \
                     refined at fit \(Self.seconds(fitTime)) (filled \(fit.filledCache)), \

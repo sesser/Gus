@@ -423,9 +423,20 @@ final class AdjustmentEditor {
     private(set) var isRefiningSharpeningMap = false
     /// The loupe is zoomed in: the refined map renders at full size, not the fit size.
     @ObservationIgnored var loupeIsZoomed = false {
-        didSet { if loupeIsZoomed != oldValue, refinementWanted != nil { scheduleMapRefinement() } }
+        didSet {
+            guard loupeIsZoomed != oldValue else { return }
+            // Another size: map frames from the kept input get another try (issue #72).
+            keptMapFramesOverBudget = false
+            if refinementWanted != nil { scheduleMapRefinement() }
+        }
     }
     @ObservationIgnored private var mapRefiner: SharpeningMapRefiner?
+    /// A map frame drawn from the refiner's kept input took longer than the
+    /// live frames' budget at this zoom: the estimate again until the zoom
+    /// or the photo changes, or the map is shown anew (issue #72).
+    @ObservationIgnored private(set) var keptMapFramesOverBudget = false
+    /// Map frames drawn from the kept full-resolution input (for the debug script).
+    @ObservationIgnored private(set) var debugKeptMapFrames = 0
     /// The full-resolution map's input is held (for the debug script).
     var holdsFullResolutionMap: Bool { mapRefiner != nil }
     @ObservationIgnored private var mapRefineTask: Task<Void, Never>?
@@ -649,6 +660,7 @@ final class AdjustmentEditor {
         let restore = sharpeningMap.end()
         stopMapRefinement()
         mapRefiner = nil
+        keptMapFramesOverBudget = false
         shownSharpeningMap = nil
         loadTask?.cancel()
         loadTask = nil
@@ -926,6 +938,7 @@ final class AdjustmentEditor {
     private func leaveSharpeningMap() {
         stopMapRefinement()
         mapRefiner = nil
+        keptMapFramesOverBudget = false
         mapKind = .sharpeningMap
     }
 
@@ -1658,10 +1671,21 @@ final class AdjustmentEditor {
                         seedPreviewIfRendered()
                         continue
                     }
-                    let rendered = try await session.render(next.values, interactive: next.interactive,
-                                                            allowsDrafts: allowsDrafts, overlayMask: overlay,
-                                                            content: content, hdrHeadroom: headroom,
-                                                            cancellation: next.cancellation)
+                    let rendered = if content == .sharpeningMap {
+                        // While the refiner keeps the full-resolution input for these values (only
+                        // Sharpening changed since), the map is drawn from it, at the refinement's size:
+                        // what the release shows (issue #72, owner ruling 2a). Otherwise the estimate.
+                        try await SharpeningMapLiveFrame.render(next.values, session: session, refiner: mapRefiner,
+                                                                longEdge: loupeIsZoomed ? nil : session.longEdge,
+                                                                usesKeptInput: !keptMapFramesOverBudget,
+                                                                interactive: next.interactive, allowsDrafts: allowsDrafts,
+                                                                cancellation: next.cancellation)
+                    } else {
+                        try await session.render(next.values, interactive: next.interactive,
+                                                 allowsDrafts: allowsDrafts, overlayMask: overlay,
+                                                 content: content, hdrHeadroom: headroom,
+                                                 cancellation: next.cancellation)
+                    }
                     guard !Task.isCancelled, session === self.session else { break }
                     // A frame rendered before the map was hidden or switched: the right one follows.
                     if rendered.content != currentContent { continue }
@@ -1690,7 +1714,12 @@ final class AdjustmentEditor {
                               values: rendered.adjustments, decode: decodeNote)
                     }
                     seedPreviewIfRendered()
-                    if rendered.content.isMap {
+                    if rendered.isFullResolutionMap {
+                        debugKeptMapFrames += 1
+                        if SharpeningMapLiveFrame.isOverBudget(rendered) { keptMapFramesOverBudget = true }
+                        // Already what a refinement would render for these values at this zoom.
+                        stopMapRefinement()
+                    } else if rendered.content.isMap {
                         // The map's refinement is the full-resolution one, not a full-size frame.
                         if pendingRender == nil { scheduleMapRefinement() }
                     } else if fringeSlotIsReplaced(pickingFringeSlot), loupeIsZoomed {
