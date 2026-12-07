@@ -144,7 +144,21 @@ Sharpening map (`docs/features/sharpen-mask-preview/`, PR #37): the loupe
 shows where Sharpening's Masking lets sharpening through, as a live estimate
 while values change and at full resolution once input pauses
 (`Edits/SharpeningMap.swift`). A view only: never saved, never in previews
-or exports.
+or exports. Sharpening map scale (#72, bug fix, branch
+`bug/sharpen-masking-scale`, `docs/features/sharpen-masking-scale/`, shipped
+2026-12-06): the estimate comes from a reduced decode, which understates
+Masking's sharpened noise at every zoom (Masking measures noise per rendered
+pixel and downsampling averages noise away by a photo-dependent amount). So
+while the map is shown and only Sharpening's controls have changed since the
+last full-resolution refinement, frames during a drag are drawn from the
+full-resolution image the refiner keeps, at fit and zoomed (about 0.033 s at
+fit and 0.045 s zoomed at 24 MP), and the map no longer changes on release.
+The estimate still shows before the first refinement, while other controls
+change, and after three full-size frames in a row go over the 0.1 s budget
+at the zoom shown; it stays until the zoom, the photo or the map's showing
+changes. No rendering change (pipeline version 14, exports unchanged). Known
+limit: the photo itself below 100% still understates Masking's sharpened
+noise (#357).
 
 Machine learning noise reduction for raws (`docs/features/ml-denoise/`, PR
 #39): `noiseReduction.machineLearning` in the Noise Reduction group decodes

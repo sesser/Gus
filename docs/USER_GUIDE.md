@@ -891,10 +891,15 @@ white areas are sharpened, gray areas in part, and black areas not at all. A
 **Sharpening Map** badge in the caption says so. The map follows Masking and
 the other controls as you change them; once you pause, it is replaced by the map
 of the full-size photo, which is what an export sharpens (a small spinner in the
-caption shows while that takes more than half a second). With Amount at 0 or
-Sharpening turned off, the map still shows where sharpening would go; the badge
-reads **Sharpening Map · Not Applied** when nothing at all is sharpened, and the
-text under the toggle says why. With Amount at 0, masks with Sharpness still
+caption shows while that takes more than half a second). After that, while you
+change only Sharpening's controls, the map stays the full-size one, so it
+doesn't change when you let go. Changing any other control shows a quicker
+estimate again until you pause; the estimate shows smooth, noisy areas as less
+sharpened than an export sharpens them. On a very large photo, or while your Mac
+is busy, the estimate may show while you change Sharpening's controls too. With
+Amount at 0 or Sharpening turned off, the map still shows where sharpening would
+go; the badge reads **Sharpening Map · Not Applied** when nothing at all is
+sharpened, and the text under the toggle says why. With Amount at 0, masks with Sharpness still
 sharpen the areas they cover, with the Radius, Detail and Masking set here.
 Turning Sharpening off turns the masks' Sharpness off too, so nothing is
 sharpened; each mask keeps its Sharpness value, which applies again when you turn
