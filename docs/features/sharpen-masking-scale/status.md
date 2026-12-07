@@ -6,11 +6,12 @@ Owner: swift-macos-engineer. Bug fix (no PRD or `design.md`,
 `docs/WORKFLOW.md` "Bug fixes"). Branch `bug/sharpen-masking-scale`, cut from
 `develop` at `0a3d493`.
 
-**Status: Done.** Built to the owner's ruling on DQ1 (option 2a, below).
-No rendering changes: no pipeline bump, no golden update. Next: code-reviewer
-(on opus: Hard, and the diff touches off-main-actor work), then qa-tester.
-The map's frames during a drag change source but not their look or any
-control, so a designer review is the main session's call (see Design record).
+**Status: Done.** Built to the owner's ruling on DQ1 (option 2a, below);
+first-pass review findings C1, C2, C3 (code review) and F1, F2 (designer
+review) fixed (see Review findings). No rendering changes: no pipeline bump,
+no golden update. Next: code-reviewer second pass (on opus: Hard, and the
+fix touches off-main-actor work and shared state), the designer to confirm
+F1 and F2 in `review.md`, then qa-tester.
 
 ## Ruling
 
@@ -115,21 +116,33 @@ refinement runs over the same kept pixels, at the refinement's size (the
 session's frame size at fit, whole when zoomed). Otherwise it is the
 session's estimate, as before.
 
-- **Never decodes.** `renderFromKeptInput` returns nil instead of rendering
-  an input; only the refinement after a pause fills it, as before. Work runs
-  on the refiner actor, off the main actor.
+- **Never decodes, never waits for a refinement.** `renderFromKeptInput`
+  returns nil instead of rendering an input; only the refinement after a
+  pause fills it, as before. It is `nonisolated` and reads the kept input
+  from a `Mutex` snapshot, so a live frame never waits for the refiner actor
+  (code review C1): while a refinement fills a new input there is none kept
+  and the frame is the estimate, at once. It renders off the main actor
+  (`SharpeningMapLiveFrame.render` is a nonisolated async function).
 - **Falls back** to the estimate when: no input yet (the map was just shown,
-  before its first refinement), another control changed (Exposure and so
-  on), the input was purged (map hidden), or a kept frame went over the
-  live frames' budget (`SharpeningMapLiveFrame.budget`,
-  `LiveRenderSession.draftDropThreshold`, 0.1 s). The over-budget flag lasts
-  until the zoom or the photo changes or the map is shown anew.
+  before its first refinement, or a refinement is filling one), another
+  control changed (Exposure and so on), the input was purged (map hidden),
+  or **three kept frames in a row** went over the live frames' budget
+  (`SharpeningMapLiveFrame.budget`, `LiveRenderSession.draftDropThreshold`,
+  0.1 s; `overBudgetRun`, designer review F1). Once tripped it lasts until
+  the zoom or the photo changes or the map is shown anew; a refinement does
+  not clear it (F1: that would flip a slow Mac to the estimate at the start
+  of every drag).
 - **Cancellable**: the request's `RenderCancellation` is checked before the
   mask renders.
 - A frame from the kept input is marked `Frame.isFullResolutionMap`. It is
   already what the refinement would show for its values and zoom, so the
   editor skips the refinement after it (and stops one under way); after an
-  estimate frame the refinement is scheduled as before.
+  estimate frame the refinement is scheduled as before. A kept frame asked
+  for at another zoom than the loupe shows when it lands (the zoom changed
+  while it rendered) is taken as an estimate: it is shown, refined after,
+  does not stop the new zoom's refinement and does not count toward its
+  budget (code review C2). The rule is `SharpeningMapLiveFrame.KeptFrames`
+  (PhotoCore, tested); the editor only records the size it asked for.
 - Every map frame request uses it: drags, key steps, typed values, hover
   previews of a preset that changes only Sharpening.
 - Unchanged: export, previews, thumbnails, the refinement, the photo's own
@@ -212,6 +225,55 @@ at -O, timed through reading the pixels back):
 The kept input is pixels × 8 bytes (192 MB at 24 MP), already held while the
 map is shown. The DNG is uncompressed; a compressed camera raw decodes more
 slowly (not measured).
+
+## Review findings (first pass, 2026-12-06)
+
+| # | From | Finding | Fix | Test |
+|---|---|---|---|---|
+| C1 | code-review.md (Blocker) | Live map frames awaited the refiner actor, which a refinement holds for its whole full-resolution decode: a drag after another control froze for the fill (0.1–0.16 s on a 24 MP DNG, unbounded for slower decodes) | The kept input moved from the actor's state into `Mutex<Kept?>` (the input plus the decoder memo its key was made with, already asked, so a copy never reads the file). The actor's refinements are its only writers (and `purge`); `renderFromKeptInput` and `mapFrame` are `nonisolated` and only copy the snapshot out under the lock. A fill clears the snapshot before decoding (as before: never two inputs held by the refiner) and publishes the new one when materialized. Chosen over an editor-side key because the snapshot stays the one source of truth: an input a cancelled refinement finished is still found, and the editor never has to recompute decode settings | `SharpeningMapDragTests.framesDoNotWaitForAFill` |
+| C2 | code-review.md | A kept frame landing after a zoom change was taken as the new zoom's map: it stopped the new zoom's refinement (leaving a fit-size map at 100%, or a whole map at fit) and could set the over-budget flag the zoom change had just cleared | The editor records the size each map frame was asked for; `KeptFrames.land(_:askedLongEdge:currentLongEdge:)` takes a kept frame of another size as an estimate (shown, refined after, not counted). The zoom's `didSet` still resets the record and reschedules the refinement | `zoomChangedWhileRendering` (fit → zoomed and zoomed → fit) |
+| C3 | code-review.md (nit) | The guide said the estimate understates "below 100%"; the map's estimate is the reduced decode at every zoom | Qualifier dropped (with F2). design.md §5's own qualifier is the designer's (being fixed separately; not edited here) | Read; Help Books built |
+| F1 | review.md | One over-budget kept frame sent the map back to the estimate for the rest of the zoom | Trips after `overBudgetRun` (3) kept frames in a row over budget; an in-budget kept frame starts the run again; estimates neither break nor extend it; once tripped it stays until the zoom or photo changes or the map is shown anew (a late in-budget frame does not undo it). Not cleared by refinements, as the review asked. The flag still times the mask render only (the reviewer's note): the layer commit is not in it, so M4 stays a person's check | `overBudgetRun` |
+| F2 | review.md | Guide: drop "(or Grain's)"; add that the estimate may show during Sharpening changes on a very large photo or a busy Mac | Both done, in the guide's terms ("Sharpening's controls", "estimate" defined in the sentence before) | Read; Help Books built |
+
+Memory note on C1: a kept frame in flight copies the snapshot, so it holds
+the previous input until it returns (about 0.04 s at 24 MP). A refinement
+that starts filling meanwhile frees the refiner's own reference first, so
+two inputs coexist only if the new decode materializes within that frame's
+time; the decode alone takes longer (0.15 s here), so in practice they don't.
+
+### C1: the test fails without the fix
+
+`framesDoNotWaitForAFill` holds a refinement inside its fill with a test hook
+(`SharpeningMapRefiner`'s internal `willFill`, called on the actor after the
+old input is let go and before the decode), asks for a drag frame and a kept
+frame for the old values, and only then lets the fill go. The assertion is
+one of order: frames that wait for the fill could come back only after the
+gate's 30 s limit let it go, which the test detects (`timedOut`). The limit
+only keeps the unfixed code from hanging; with the fix the frames never touch
+the actor, so passing depends on no timing (the estimate render would have to
+take 30 s to fail it).
+
+Run with the hook and the test, but `renderFromKeptInput` still
+actor-isolated (the code at `6be121a`, with `await` on the call): failed
+twice, both after 30.24 s:
+
+```
+Expectation failed: !waited
+Expectation failed: !frame.isFullResolutionMap && frame.content == .sharpeningMap
+Test "A live map frame asked for during a refinement's fill does not wait for it (code review C1)" failed after 30.239 seconds with 2 issues.
+```
+
+(The second: the frame waited for the fill, which by then held an input
+for its values.) With the fix: passes in about 0.3 s. Determinism: the
+structural argument above; also 20 of 20 runs of the whole suite passed.
+
+C2 and F1 are decided by `KeptFrames`, a value type with no shared state,
+timing or ordering dependence (the frames' `seconds` are fixed in the
+tests), so those tests are deterministic by construction. Without the fix
+there was no such rule (one slow frame set the flag; a frame of any size
+stopped the refinement), so the tests did not exist to fail; the editor's
+use of the rule is checked by reading and by the debug-script run below.
 
 ## Design questions
 
@@ -302,7 +364,10 @@ wording is the designer's to update; I did not change `design.md`.
 | Zoomed: whole frame, identical to the refinement's | `zoomedIsWhole` (worst 0) | Pass |
 | Cancellation | `cancelled` | Pass |
 | Budget rule | `budget` | Pass |
-| 24 MP cost | `LargeSharpeningMapTests` (measured) | Kept-input drag frame at fit 0.034–0.036 s, whole 0.042–0.048 s (budget 0.1 s); mean at fit, Masking 30, 0.927 = refined 0.927 (live estimate 0.504) |
+| C1: a frame asked for during a fill does not wait for it | `framesDoNotWaitForAFill` | Pass; failed without the fix (above) |
+| F1: three in a row trip the fallback, until a reset | `overBudgetRun` | Pass |
+| C2: a kept frame of the zoom before is an estimate, not counted | `zoomChangedWhileRendering` (2 cases) | Pass |
+| 24 MP cost | `LargeSharpeningMapTests` (measured) | Kept-input drag frame at fit 0.034–0.036 s, whole 0.042–0.048 s (budget 0.1 s); mean at fit, Masking 30, 0.927 = refined 0.927 (live estimate 0.504). After the review fixes: at fit 0.033–0.034 s, whole 0.040–0.045 s; means unchanged |
 
 Determinism: the drag tests compare one render of a fixed graph over fixed
 pixels with another (structural: no shared state between suites, no timing
@@ -325,6 +390,17 @@ scrub, `zoom`, another Masking scrub, `print sharpenmap` after each:
 - Zoomed, Masking scrub: kept frames 13 → 17, "full resolution".
 - `overBudget false` throughout (release build, M4 Pro).
 
+After the review fixes (bundle from this change, copy with bundle identifier
+`me.sesser.gus.debugtest`, scratch library from `photobench generate --dng 1
+--dng-size 6000x4000` and `photobench import`, `--library-root` on the
+launch): map on (Amount 60) → "full resolution", 0 kept frames; Masking
+scrub 10 → 30 → 7 kept frames, "full resolution", `refining false`; Exposure
+scrub → "estimate"; after the pause → "full resolution"; zoom → 10 kept
+frames, "full resolution"; zoomed Masking scrub → 16–18, "full resolution";
+zoom out and a Masking scrub → 25, "full resolution"; `overBudget false`
+throughout. The C2 race itself (a zoom inside one frame's 0.04 s) cannot be
+timed from a script; its rule is the unit test.
+
 ## Pipeline version and goldens
 
 Unchanged: `PreviewCacheKey.currentPipelineVersion` is still 14, nothing
@@ -335,15 +411,20 @@ under `Tests/PhotoCoreTests/Goldens` changed (`git diff 0a3d493`), and
 
 - Baseline at `0a3d493`: `swift build` clean; full `swift test` 1941 tests in
   250 suites passed, 1 known issue (the existing one in "RAW decode settings").
-- Latest: `swift build` clean, no warnings. Full `swift test`: 1946 tests in
-  251 suites passed, 1 known issue (the same).
+- First pass (`38c36a6`): `swift build` clean; full `swift test` 1946 tests
+  in 251 suites passed, 1 known issue (the same).
+- Latest (review fixes): `swift build` clean, no warnings in the files this
+  branch touches. Full `swift test`: **1949 tests in 251 suites passed**, 1
+  known issue (the same, "RAW decode settings", #346's `failsUntilFixed`).
 - `LARGE_RENDER_TESTS=1 swift test --filter LargeSharpeningMapTests`: passed
   (figures above).
 - CI toolchain:
   `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`:
-  Build complete. Its one warning, `SmartAlbumTests.swift:165` (unused
-  result), is in a file this branch does not touch.
-- `Scripts/build-app.sh`: built.
+  Build complete (44 s). Its two warnings, `SmartAlbumTests.swift:165`
+  (unused result) and `VirtualCopiesTests.swift:170` (redundant `#require`),
+  are in files this branch does not touch.
+- `Scripts/build-app.sh all`: both apps built, both Help Books made from the
+  revised guide (`sharpening-map.html` carries the new sentence).
 
 ## For a person
 
@@ -353,21 +434,27 @@ under `Tests/PhotoCoreTests/Goldens` changed (`git diff 0a3d493`), and
   after release: the first frames may be the estimate (darker in smooth
   areas) until the pause, which is expected.
 - The same at 100% and 400%, and on the largest raw at hand (45 MP or more):
-  the drag should stay as smooth as before; if kept frames were too slow,
-  the map shows the estimate during drags at that zoom (still exact on
-  release).
+  the drag should stay as smooth as before; if three kept frames in a row
+  were too slow, the map shows the estimate during drags at that zoom (still
+  exact on release). The budget times the mask render only, not the layer's
+  commit of a whole-size frame (96 MB at 24 MP), so smoothness when zoomed
+  is a person's check (designer M4).
+- Drag Exposure, release, and grab Masking at once, on a compressed raw of
+  24 MP or more: the drag must not stall while the refinement decodes (C1).
 
 ## Files
 
 - `Sources/PhotoCore/Edits/SharpeningMapLiveFrame.swift` (new): the frame
-  source and the budget rule.
-- `Sources/PhotoCore/Edits/SharpeningMapRefiner.swift`: `renderFromKeptInput`;
-  the key and the map frame shared with `render`.
+  source, the budget rule and `KeptFrames` (the run of three, the zoom
+  check).
+- `Sources/PhotoCore/Edits/SharpeningMapRefiner.swift`: `renderFromKeptInput`
+  (nonisolated over a `Mutex` snapshot of the kept input); the key and the
+  map frame shared with `render`; the test hook `willFill`.
 - `Sources/PhotoCore/Edits/LiveRenderSession.swift`:
   `Frame.isFullResolutionMap`.
 - `Sources/PhotoApp/Model/AdjustmentEditor.swift`: map frames through
-  `SharpeningMapLiveFrame`; the over-budget flag; no refinement after a
-  kept frame.
+  `SharpeningMapLiveFrame`; `KeptFrames` and the size each frame was asked
+  for; no refinement after a kept frame of the zoom shown.
 - `Sources/PhotoApp/Model/DebugScript.swift`: `print sharpenmap` shows the
   frame's source, the kept-frame count and the flag.
 - `Tests/PhotoCoreTests/SharpeningMapDragTests.swift` (new);
