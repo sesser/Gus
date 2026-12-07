@@ -24,11 +24,28 @@ and the switch itself happens in the middle of a drag.
 
 ## After the code review (2026-12-06)
 
-The engineer is applying F1 and F2 now, together with the code review's C3
-(the guide's "below 100%" qualifier, which is wrong for the map: its estimate
-is the reduced decode at every zoom). design.md §5 and §16 carry the same
-correction. This review stays as written; the fixes are confirmed in a
-follow-up here once they land.
+The engineer applied F1 and F2 together with the code review's C3 (the guide's
+"below 100%" qualifier, which is wrong for the map: its estimate is the
+reduced decode at every zoom). design.md §5 and §16 carry the same
+correction. This review stays as written; the confirmation follows.
+
+## Confirmation of F1 and F2 (2026-12-06, fixes in `8c82688`)
+
+Read, not run: the code in the worktree, the tests' text and the guide. The
+test results are the engineer's (`status.md`).
+
+| # | Result | Evidence |
+|---|---|---|
+| F1 | **Confirmed** | `KeptFrames` (`SharpeningMapLiveFrame.swift`): `usesKeptInput` is `overBudgetRun < 3`. A kept frame over budget adds to the run, an in-budget one resets it to 0 while the switch is still on, estimates and kept frames of another zoom neither break nor extend it, and once three in a row have gone over, a late quick frame does not undo it. The editor resets it only where the zoom changes (`loupeIsZoomed`), the photo changes, or the map ends (`leaveSharpeningMap`, so it is on again when the map is next shown); a refinement does not touch it, as asked. Test `overBudgetRun` covers two-then-quick, estimates in between, the third in a row, the late quick frame, and `reset`. A single stall no longer changes the map's look. The flag still times only the mask render, not the layer commit of a whole-size frame, so M4 stays a manual check |
+| F2 | **Confirmed** | Guide, Sharpening Map topic (lines 892–899): "(or Grain's)" is gone, "Sharpening's controls" is used, the estimate is defined in the sentence before, and "On a very large photo, or while your Mac is busy, the estimate may show while you change Sharpening's controls too" is added. The promise "doesn't change when you let go" now carries its exception. Terms match the UI (Sharpening Map, Masking, Esc, Adjust ▸ …) |
+| C3 | **Confirmed** | The guide says the estimate shows smooth, noisy areas as less sharpened with no zoom qualifier. design.md §5 and §16 already say "at every zoom" (line 517) |
+
+One note, not a finding: the guide says "while your Mac is busy" and a slow
+Mac does fall back only after three slow frames in a row, then stays on the
+estimate for the rest of that zoom, which the guide's sentence does not say.
+That is acceptable for a user-facing topic; the stickiness is recorded in
+`status.md`. No new findings. The review has no open findings; what remains is
+the manual checks below and qa-tester.
 
 ## Design checks
 
@@ -49,7 +66,8 @@ follow-up here once they land.
 ## Findings for the engineer
 
 **F1. The over-budget fallback is a one-strike, sticky switch (recommended;
-judgment, not a violation of the ruling).**
+judgment, not a violation of the ruling). Confirmed fixed, see above.** (Text
+below is the finding as raised: one strike; it is now three in a row.)
 `AdjustmentEditor.swift:1719` sets `keptMapFramesOverBudget` when a single
 kept frame takes more than 0.1 s, and it stays set until the zoom or photo
 changes or the map is shown anew (lines 429, 663, 941).
@@ -75,7 +93,8 @@ changes or the map is shown anew (lines 429, 663, 941).
   guide (F2), so it is a known tradeoff and not a surprise. Say which in the
   report.
 
-**F2. USER_GUIDE.md, Sharpening Map topic, lines 894–898.**
+**F2. USER_GUIDE.md, Sharpening Map topic, lines 894–898. Confirmed fixed,
+see above.**
 - Remove "(or Grain's)". Grain sits after sharpening, so the map does not
   change with it. Naming it in a topic about the map makes a reader look for
   an effect that is not there. The code rule can keep covering Grain.
@@ -126,16 +145,23 @@ kept-frame count and the over-budget flag.
 - **M4, large master or slower Mac (F1; script).** On the largest raw at hand
   (45 MP or more) and, if one is available, a base-model or older Mac: drag
   Masking at fit and at 100% and 400%. Check `overBudget` and whether the
-  drag stays as smooth as the photo's own frames. If the flag trips, say
-  where, and whether the map darkens mid-drag.
+  drag stays as smooth as the photo's own frames, including the layer's
+  commit of a whole-size frame, which the budget does not time. The flag now
+  trips only after three kept frames in a row over 0.1 s; if it does, say
+  where, and whether the map darkens mid-drag (once, for the rest of that
+  zoom).
 - **M5, a busy Mac (F1).** Start an export or an import, then drag Masking at
-  fit. Does the map drop to the estimate partway through a drag, and does it
-  stay on the estimate for later drags?
+  fit. A short stall should not change the map. If the map drops to the
+  estimate partway through a drag (three slow frames), it stays there for
+  later drags at that zoom until the zoom or photo changes or the map is
+  turned off and on; say whether the Mac was slow enough to expect that.
 - **M6, zoom.** At 100% and 400%, drag Masking, pan, and release. The whole
   map stays put and does not change on release.
 - **M7, hover and undo.** With the map shown, hover a preset that changes
   only Sharpening, then one that changes Exposure, then undo and redo a
   Masking change. The map follows each, returns on hover end, and no
   spinner appears after the Sharpening-only ones.
-- **M8, the guide.** After F2, read the topic in the built Help Book and
-  confirm it says what a person will see in M1 to M5.
+- **M8, the guide.** Read the topic in the built Help Book (F2 is in the
+  source; the built page was not opened here) and confirm it says what a
+  person will see in M1 to M5, including that the estimate may show during
+  Sharpening's controls on a very large photo or a busy Mac.
