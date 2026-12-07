@@ -85,4 +85,90 @@ C2 is a narrower race that leaves a zoomed map at fit resolution.
 
 ## Follow-up
 
-(Second pass: each finding with Fixed, Not fixed (and why) or Withdrawn, and the commit.)
+Second pass, 2026-12-06 (details under Second pass below).
+
+| # | Result | Commit | How it was checked |
+|---|---|---|---|
+| C1 | **Fixed** | `8c82688` | The kept input moved out of the actor's state into `Mutex<Kept?>`; `renderFromKeptInput` and `mapFrame` are `nonisolated` and copy the snapshot out under the lock. A frame asked for during a fill finds nothing kept (the fill clears it before `willFill` and the decode) and returns the session's estimate without touching the actor. `framesDoNotWaitForAFill` fails without the fix: I reverted only the isolation in a scratch copy (`renderFromKeptInput` actor-isolated again, `await` at its callers). It failed after 30.25 s on `!waited` and on the frame's kind, as `status.md` says. With the fix it passed 20 of 20 runs of the suite, in 0.28–0.29 s each |
+| C2 | **Fixed** | `8c82688` | The editor records `askedMapLongEdge` before the await. `KeptFrames.land` treats a kept frame of another size as an estimate: it is shown, a refinement is scheduled, and it neither stops the new zoom's refinement nor counts toward the budget. `zoomChangedWhileRendering` covers both directions |
+| C3 | **Fixed** | `8c82688` (guide), `c274f83` (design.md §5) | The guide has no zoom qualifier, and design.md §5 says "at every zoom" |
+
+## Second pass
+
+Owner: code-reviewer. Date: 2026-12-06. Reviewed: the commits after `6be121a`: `c274f83` (design),
+`8c82688` (code, tests, guide), `d4cc792` and `e9b2e2b` (status), `fcbf621` (design review). HEAD is
+`fcbf621`. Build and tests: `swift build` clean. Full `swift test`: 1949 tests in 251 suites passed in
+121 s, with 1 known issue (the existing one in "RAW decode settings", #346).
+`LARGE_RENDER_TESTS=1 swift test --filter LargeSharpeningMapTests` passed: kept frame at fit 0.032–0.034 s,
+whole 0.041–0.045 s; mean at fit for Masking 30 is 0.927, the same as the refinement (estimate 0.504).
+The CI toolchain build (`Xcode_26.3`, `--build-tests`) is up to date and clean. A fresh compile of the
+changed PhotoCore files and `AdjustmentEditor.swift` gives no warnings.
+
+### Verdict
+
+Ready for qa-tester. C1, C2 and C3 are fixed, and the designer's F1 and F2 are built as review.md
+confirms. The second pass found nothing new. One design-doc wording question for the designer (below)
+doesn't block.
+
+### Checked and fine
+
+- **Mutex snapshot, Swift 6.** `Kept` (an `Input` plus a `SystemRAWDecoder.Memo`) is `Sendable` with no
+  `@unchecked`. It holds `CIImage`, which is Sendable in the SDK (PhotoCore is in Swift 6 mode, and no
+  file in it uses `@preconcurrency import`), a `RenderContext`, a `CGSize` and a `Sendable` enum. The
+  `CIImage` is the materialized half-float image (`deferred: false`), so it is immutable pixels. The memo
+  copied out has already been asked: every key is made through `decodeSettings`, which calls `reads()`,
+  and the copy is published after that, so a nonisolated key check never reads the file. Lock scope: a
+  struct copy (`withLock { $0 }`), or a key compare plus a copy in `render`. No render, decode or
+  `materialize` runs under the lock. `Mutex` needs macOS 15, which is the minimum, and
+  `Synchronization` is already used in PhotoCore.
+- **Writers and readers.** Only actor-isolated code writes the snapshot: `render`'s clear and publish,
+  and `purge`. `render` is synchronous, so writes never interleave. The only writer outside `render` is
+  `purge`, which the editor never calls (it drops the refiner), so only tests use it. A reader that
+  copied the input before a clear, purge or publish renders the input it copied, for values that match
+  that input's key, so the frame is right for its own values. It holds that input only until it returns.
+  `generator` and `colorSpace` are Sendable `let`s, and `RenderEngine.withContext` picks the least busy
+  context under its own `Mutex` without blocking, so a kept frame and a fill's `materialize` share the
+  engine safely.
+- **Fill and publish order.** Clear, then `willFill`, then decode and `materialize`, then publish. A
+  frame asked for during a fill gets the estimate. A failed decode leaves nothing kept, as before. A
+  cancelled refinement still publishes the input it finished, as before and as documented.
+- **Off the main actor.** `SharpeningMapLiveFrame.render` is a nonisolated `async` function, and the
+  package enables no upcoming features (tools 6.0, no `NonisolatedNonsendingByDefault`). So it runs on
+  the global executor, and the synchronous `renderFromKeptInput` inside it never runs on the main actor.
+  The refiner's own doc line ("a slow first refinement never holds up the live frames") holds again.
+- **Memory note (status.md).** The structural bound is two inputs at once: the editor has one map frame
+  in flight at a time, plus the actor's one input. Two coexist only if a new fill finishes its decode and
+  `materialize` before a kept frame that started before it returns. "In practice they don't" is a timing
+  argument (0.15 s or more of decode against about 0.04 s per frame at 24 MP), not a guarantee, but the
+  worst case is bounded and short (one frame's time). Accepted.
+- **Fails without the fix, and passes without depending on time.** `framesDoNotWaitForAFill` depends on
+  order, not time. The snapshot is cleared before `willFill`, so once `entered` yields, nothing is kept.
+  The frames come back before `letGo`, and `timedOut` can only be set 30 s into the hold. A pass
+  therefore needs the estimate render to finish in under 30 s (it takes 0.29 s here). Evidence:
+  structural, plus 20 of 20 runs (that bounds a flake rate only above about 1 in 7, so the structural
+  argument is what carries it). Without the fix it fails every time, because the frame waits for the
+  actor. `hold()` blocks one cooperative thread with a semaphore. That is test-only, bounded, and the
+  frames' path doesn't need that thread, so it can't deadlock on a 3-core runner either.
+- **C2 in the editor.** `askedMapLongEdge` is taken right before the request, and `mapLongEdge` when the
+  frame lands. `session.longEdge` is a `nonisolated let`, and the `session === self.session` guard comes
+  first, so only a zoom change can make them differ. Zooming A → B → A within one frame lands as full
+  resolution. That is correct: the frame is A's map, and stopping the refinement A's `didSet` scheduled
+  is right. A stale frame is shown and refined after, like any estimate.
+- **F1 in the editor.** `keptMapFrames` is reset by the zoom `didSet`, `finishSession` and
+  `leaveSharpeningMap`, and nothing else. `land` counts only kept frames of the zoom shown, and stays
+  tripped once three in a row go over budget. `usesKeptInput` is read when the frame is asked for.
+  `keptMapFramesOverBudget` (debug script) is now computed from it. The flag still times only the mask
+  render, so M4 stays a manual check, as both reviews say.
+- **Tests from the review fixes.** `overBudgetRun` and `zoomChangedWhileRendering` run on a value type
+  with fixed `seconds` (deterministic by construction). The test-only `willFill` init is `internal`, and
+  production passes nil.
+- **Still not touched:** pipeline version (14), goldens, migrations, edit-stack format, strings,
+  branding, dependencies. No parser, subprocess, network code or file writing, so no `/security-review`.
+
+### Questions
+
+- **Design question (designer, design.md §5, row "A value is changing, in any other case", and the
+  2026-12-06 revision row):** it still says the estimate shows "after a kept-input frame went over the
+  live frames' 0.1 s budget". Since F1, the trigger is three kept frames in a row over budget, and only
+  for the zoom shown (`SharpeningMapLiveFrame.overBudgetRun`). The code, the guide and status.md agree
+  with each other. Only design.md's wording is out of date. This doesn't block.
