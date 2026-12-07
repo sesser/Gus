@@ -205,6 +205,12 @@ struct SharpeningMapDragTests {
             return held
         }
 
+        /// No fill will enter: `entered` ends, so a test waiting for one
+        /// fails at once instead of waiting forever (code review C5).
+        func finishEntering() {
+            enteredContinuation.finish()
+        }
+
         /// Lets the fill go (and any later fill through).
         func letGo() {
             state.withLock { $0 = .letGo }
@@ -240,10 +246,12 @@ struct SharpeningMapDragTests {
             exposed.exposure.ev = 0.4
             gate.arm()
             let refining = Task(executorPreference: FillGate.executor) {
-                try await refiner.render(exposed, longEdge: session.longEdge)
+                // A refinement that returns or throws without filling ends the wait below.
+                defer { gate.finishEntering() }
+                return try await refiner.render(exposed, longEdge: session.longEdge)
             }
             var entered = gate.entered.makeAsyncIterator()
-            _ = await entered.next()
+            try #require(await entered.next() != nil, "the refinement ended without filling a new input")
 
             // A drag of Masking meanwhile: nothing kept for its values, nor for the old ones.
             var dragged = exposed

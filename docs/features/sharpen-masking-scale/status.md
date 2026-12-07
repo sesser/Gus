@@ -395,6 +395,28 @@ unrelated `MachineLearningNoiseReductionTests` AC6). Unloaded full
 Xcode 26.3 `swift build --build-tests --scratch-path .build-xcode26.3`:
 Build complete (10.7 s), no warnings or errors.
 
+**C5 (code review, fourth pass): the wait for the fill to enter had no way
+out.** `entered` yielded only from `hold()`, and nothing finished it, so a
+refinement that returned or threw without filling (a regression that reused
+the kept input when Exposure changed, say) left the test waiting forever.
+Fixed: the refining task ends the stream when `render` returns or throws
+(`defer { gate.finishEntering() }`), and the test requires an element
+(`try #require(await entered.next() != nil, …)`). A fill that entered
+yielded before the finish, so a passing run is unchanged. The other waits
+are bounded: the hold is let go by `defer` on every exit, a frame that
+waits for the actor meets the backstop, and `refining.value` comes after
+`letGo()`. Checked:
+
+- The reviewer's mutation (`SharpeningMapRefiner.render` reusing the kept
+  input whatever its key): failed 2 of 2 after 0.16 s on the `#require`,
+  where it had hung for over 4 minutes.
+- Unfixed code (`renderFromKeptInput` actor-isolated): still fails 2 of 2,
+  30.25 s, the same three issues.
+- With the fix: 100 of 100 alone; with 14 hogs and the strict pool, 50 of
+  50 alone and 5 of 5 with the five off-pool suites in one process.
+  Unloaded full `swift test`: 1949 tests in 251 suites passed (124.1 s),
+  1 known issue. Xcode 26.3 CI build: Build complete (10.7 s), no warnings.
+
 ## Design questions
 
 None open. DQ1 was ruled (above); its record follows.
