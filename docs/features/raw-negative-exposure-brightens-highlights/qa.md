@@ -103,3 +103,7 @@ Use a copy of the bundle with a scratch library, as the owner's sign-off command
 ## Follow-up
 
 Reruns after fixes, and the owner's sign-off, will be recorded here. None yet.
+
+### Owner's sign-off
+
+Signed off by the owner on 2026-12-06 at commit c581ebc (the branch tip, `bug/raw-negative-exposure-brightens-highlights`), using the bundle copy `~/raw-exposure-qa/Gus.app` on a scratch `photobench` library, with no checks left open. The owner gave no separate ruling on Q1 (the near-black rise): it is signed off without one, and no follow-up is filed. Recorded by qa-tester at the main session's relay; the main session commits it.
