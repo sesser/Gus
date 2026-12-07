@@ -158,9 +158,11 @@ extension AdjustmentRenderer {
 
     /// A small patch of `okLab`'s color with the adjustments that render
     /// after the fringe step (white balance through color grading, then the
-    /// look-up table): how a pixel of that color looks in the photo now,
-    /// for the slot's swatch (design §14 OQ2, point 3), leaving out Black &
-    /// White. In the working space.
+    /// look-up table), leaving out Black & White: the color the slot matches,
+    /// as a pixel of the decode, for the slot's swatch (design §14 OQ2,
+    /// point 3). What the decode applied (`context`: a raw's white balance,
+    /// the decoder's exposure) is not applied again, so the swatch does not
+    /// follow those (design §19 DQ-5). In the working space.
     public func swatch(_ okLab: SIMD3<Double>, values: Adjustments, context: RenderContext) -> CIImage {
         var after = values.effective
         after.crop = Crop()

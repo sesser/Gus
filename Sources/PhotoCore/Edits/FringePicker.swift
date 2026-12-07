@@ -233,9 +233,10 @@ public enum FringePicker {
         return FringeSamplePixels(width: width, height: height, halves: halves)
     }
 
-    /// The slot's color as a pixel of it looks in the photo now, after the
+    /// The color the slot matches, as a pixel of the decode, after the
     /// adjustments that follow the fringe step (design §14 OQ2, point 3), in
-    /// linear Rec. 2020, for its swatch.
+    /// linear Rec. 2020, for its swatch. It does not follow what the decode
+    /// applies (design §19 DQ-5).
     ///
     /// - Parameter context: The photo's decode as the renderer sees it (`isRaw`, `balancedByDecoder`).
     public static func swatch(_ okLab: SIMD3<Double>, values: Adjustments, context: RenderContext,

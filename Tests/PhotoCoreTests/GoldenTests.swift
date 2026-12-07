@@ -383,8 +383,9 @@ struct GoldenTests {
         },
     ]
 
-    /// The decoder's own settings: Kelvin white balance, extended range (asked
-    /// for by negative exposure), and its noise reduction. A stored Look no
+    /// The decoder's own settings: Kelvin white balance, its exposure (asked
+    /// for by negative Exposure, issue #346), extended range (asked for by
+    /// negative Highlights), and its noise reduction. A stored Look no
     /// longer renders (issue #219), so it has no golden. Not covered:
     /// `decoderVersion` (the versions offered depend on the macOS release; see
     /// `DecoderFingerprint`) and the whole-sensor decode (`CameraFrame`, which
@@ -396,7 +397,8 @@ struct GoldenTests {
             $0.whiteBalance = WhiteBalance(preset: .custom, temperature: 8000, tint: 30)
         },
         RAWGoldenCase("raw-tungstenPreset") { $0.whiteBalance = .raw(.tungsten) },
-        RAWGoldenCase("raw-extendedRange-exposureMinus1") { $0.exposure.ev = -1 },
+        RAWGoldenCase("raw-exposureMinus1") { $0.exposure.ev = -1 },
+        RAWGoldenCase("raw-extendedRange-highlightsMinus50") { $0.tone.highlights = -50 },
         RAWGoldenCase("raw-noiseReduction") { $0.noiseReduction = NoiseReduction(luminance: 80, color: 80) },
     ]
 

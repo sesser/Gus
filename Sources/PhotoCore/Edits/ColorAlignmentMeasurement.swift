@@ -41,10 +41,8 @@ public enum ColorAlignmentMeasurement {
     /// The values Align automatically stores for the master at `source`
     /// decoded with `adjustments`' decode settings.
     public static func measure(source: URL, adjustments: Adjustments, generator: PreviewGenerator) throws -> ColorAlignment {
-        // A raw LibRaw decodes takes the white balance only and has one frame only.
         let isRaw = SystemRAWDecoder.reads(source)
-        var settings = SystemRAWDecoder.settings(adjustments.decodeSettings, reaching: source, systemReads: isRaw)
-        settings.fullFrame = isRaw
+        let settings = decodeSettings(adjustments, source: source, systemReads: isRaw)
         let decoded: PreviewGenerator.Decoded
         do {
             decoded = try PreviewGenerator.decode(source, longEdge: measureSize, draft: false, settings: settings)
@@ -69,6 +67,19 @@ public enum ColorAlignmentMeasurement {
         }
         let scales = measure(rgba: rgba, width: width, height: height)
         return ColorAlignment(automatic: true, red: units(scales.red), blue: units(scales.blue))
+    }
+
+    /// The settings the master is decoded with for a measurement: the stack's,
+    /// the whole sensor for a raw the system decoder reads, and never the
+    /// decoder's exposure. Edges are positions in the scene, so darkening the
+    /// picture must not change which are found (chromatic-aberration design
+    /// §19 DQ-5, issue #346).
+    static func decodeSettings(_ adjustments: Adjustments, source: URL, systemReads: Bool) -> RAWDecodeSettings {
+        // A raw LibRaw decodes takes the white balance only and has one frame only.
+        var settings = SystemRAWDecoder.settings(adjustments.decodeSettings, reaching: source, systemReads: systemReads)
+        settings.exposure = nil
+        settings.fullFrame = systemReads
+        return settings
     }
 
     /// The image a measurement reads: the decode as the Distortion and Lens

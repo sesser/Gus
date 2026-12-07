@@ -85,8 +85,10 @@ import PhotoUI
 ///                           `pixels` also lists every cell drawn)
 ///     print fringe          (slots, their menu, picking, the last sample, the cursor, captions, the fringe
 ///                           map, color alignment)
-///     print sharpenmap      (asked for, on screen with its badge and legend, refining, can show, the
-///                           overlay and Show Original, the inspector, the scroll position of the Adjust tab)
+///     print sharpenmap      (asked for, on screen with its badge and legend, refining, can show, frames
+///                           drawn from the kept full-resolution input and whether they went over budget,
+///                           the frame's values and source (full resolution or estimate), the overlay and
+///                           Show Original, the inspector, the scroll position of the Adjust tab)
 ///     hdr on|off            (the View menu's Show HDR; snapshots show HDR clipped at white)
 ///     hdr display <h>|sdr|system (#282: what the loupe takes the screen to allow now, as a settled
 ///                           reading; `sdr` a screen without extended range; `flat` the screen's
@@ -1646,11 +1648,13 @@ enum DebugScript {
             let details = InspectorExpansion.shared.isExpanded(LibraryModel.detailsExpansionKey, family: .adjust, default: true)
             print("debug-script: sharpenmap asked \(editor.showsSharpeningMap) onScreen \(shown != nil)"
                   + " badge '\(badge)' refining \(editor.isRefiningSharpeningMap) canShow \(model.canShowSharpeningMap)"
-                  + " fullResolution \(editor.holdsFullResolutionMap)")
+                  + " fullResolution \(editor.holdsFullResolutionMap)"
+                  + " keptFrames \(editor.debugKeptMapFrames) overBudget \(editor.keptMapFramesOverBudget)")
             let frame = editor.frame.map { frame in
                 "\(frame.content == .sharpeningMap ? "map" : "photo") of "
                     + (frame.adjustments == editor.adjustments ? "applied values" : "other values")
                     + " masking \(Int(frame.adjustments.sharpen.masking))"
+                    + (frame.content == .sharpeningMap ? (frame.isFullResolutionMap ? " full resolution" : " estimate") : "")
             } ?? "none"
             print("debug-script: sharpenmap frame \(frame)")
             print("debug-script: sharpenmap overlay \(editor.showsMaskOverlay) original \(editor.showsOriginal)"

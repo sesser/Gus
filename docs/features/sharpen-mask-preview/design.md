@@ -4,7 +4,8 @@ Owner: apple-ui-designer. Date: 2026-11-05. Status: Designed. The Q4
 answers are final (§14). The owner ruled on RI-1 and RI-2 on 2026-11-05
 (§13), and prd.md R10, AC11 and the non-goals record the rulings. The
 engineer's design questions are ruled in §15. The designer review is in
-[`review.md`](review.md). Nothing is open.
+[`review.md`](review.md). Nothing is open. §5 was revised on 2026-12-06 for
+issue #72 (§16).
 
 **Inputs.**
 
@@ -177,7 +178,8 @@ Noise Reduction                                    [ ]
   the edge hard to read on real photos, that is a follow-up change.
 - **Value changes while the map is shown.** The map follows every change at
   the cadence of today's live frames: Masking (R2) and any other slider,
-  because sharpening's input depends on them. When the Sharpening group is
+  because sharpening's input depends on them (frames come from the full-size
+  input or the estimate, by the rows below and §16). When the Sharpening group is
   turned off, the map is computed from the stored (turned-off) Sharpening
   values, not the effective ones (R10; see §11).
 
@@ -186,8 +188,9 @@ Noise Reduction                                    [ ]
 | Moment | What is on screen |
 |---|---|
 | The map is turned on | The photo stays until the first map frame is ready, which takes no longer than a live frame. Then the map replaces it. The caption badge and the inspector legend change **with that frame**, so the caption never claims a map that is not on screen. The loupe is never blank |
-| A value is changing (drag, key steps, typing) | The live estimate, at the same cadence and draft scale as the photo's live frames today. **No indicator.** The photo's own drafts are not marked either, and the person is watching the map change under their hand |
-| Input has paused (about 150 ms, as for photo refinement today) | Refinement to the full-resolution map starts, at any zoom (R6). The estimate stays on screen until the exact map replaces it, with no blank or flash in between |
+| A value is changing (drag, key steps, typing), **and only Sharpening's or Grain's values have changed since the last refinement** (revised 2026-12-06, #72, §16) | The **full-size map**, drawn for each frame from the full-resolution image the refiner keeps, at the size the refinement renders (the loupe's frame size at fit, whole when zoomed), at the same cadence as the live frames. It is the map the refinement would show for those values, so nothing changes when the hand lets go, and no refinement or spinner follows. **No indicator** |
+| A value is changing, **in any other case**: before the first refinement, after another control changed (Exposure and so on) and until the next refinement, or after three full-size frames in a row, at the zoom shown, went over the live frames' 0.1 s budget (one slow frame does not bring it back; it stays until the zoom, the photo or the map's showing changes) | The live estimate, at the same cadence and draft scale as the photo's live frames today. **No indicator.** The photo's own drafts are not marked either, and the person is watching the map change under their hand. Where it differs from the full-size map (at every zoom: the estimate is the reduced decode, so smooth noisy areas look less sharpened), the refinement after the pause replaces it |
+| Input has paused (about 150 ms, as for photo refinement today) after an **estimate** frame | Refinement to the full-resolution map starts, at any zoom (R6). The estimate stays on screen until the exact map replaces it, with no blank or flash in between. After a full-size frame (row above) there is nothing to refine: the frame on screen is already the exact map |
 | Refinement is still running 0.5 s after the last input | A **small system spinner** (`ProgressView`, mini control size) appears in the caption right after the badge, until the exact map is on screen. It has no visible label (HIG Progress indicators: "Avoid labeling a spinning progress indicator"), a tooltip, and a VoiceOver label (§9). The 0.5 s delay keeps it from flickering when refinement is quick. The caption is where the loupe's status already lives (HIG: "Display a progress indicator in a consistent location") |
 | The map is turned off | The photo with its current adjustments comes back at once: the last photo frame, or the cached rendition if nothing changed. It then refines as after any change today. The loupe is never blank |
 
@@ -429,7 +432,7 @@ Nothing goes on the glass layer.
 | DR4 | VoiceOver: the button speaks its name and state; the canvas actions include Show / Hide Sharpening Map; the announcements in §8 are spoken; `accessibility image` output starts its value with "Sharpening map" (AC5, AC10) | Manual; debug script `accessibility` |
 | DR5 | The map is neutral gray, and in the same frame as the photo (snapshots of photo and map line up at fit and at 100%). The badge and legend match the state | `snapshot` (the content area renders) and `print` |
 | DR6 | Partial amounts read as in between: mask 0.5 is the interface's middle gray | Engineer's unit test (§11) |
-| DR7 | Refine on pause: no indicator during a drag; the spinner appears only when the exact map takes more than 0.5 s after input stops, and goes away when it arrives (AC7 covers the pixels) | Manual on a 24 MP raw at fit and at 400% |
+| DR7 | Refine on pause: no indicator during a drag; the spinner appears only when the exact map takes more than 0.5 s after input stops, and goes away when it arrives (AC7 covers the pixels). After a Sharpening-only change with the exact map already on screen (§16) no refinement runs, so no spinner | Manual on a 24 MP raw at fit and at 400% |
 | DR8 | §6 rules: overlay suspended and restored (AC9); Show Original suspended and restored when nothing changed, ended when Masking changed; `\` while shown ends the map; Crop ends it and dims it; Paint, Pick Colors and New Mask end it; handles hidden and a drag with a brush mask selected leaves the stack unchanged (AC9); zoom keeps it; an arrow key, a film strip click, review, the grid and a relaunch all end it (AC10) | Debug script per row; manual for the film strip |
 | DR9 | §7, AC11's four cases, with the map shown. (a) Amount 0, no mask with Sharpness: badge "Sharpening Map · Not Applied", legend "Amount is 0…". (b) Group off, no mask with Sharpness: the same badge, legend "Sharpening is turned off…". (c) Amount 0, and separately group off, each with one mask in effect at Sharpness 50: badge "Sharpening Map", no "Not Applied" anywhere (badge, VoiceOver value, announcement), and the legend's reason followed by "Masks with Sharpness still sharpen the areas they cover." (d) Case (c) with that mask turned off: the not-applied state returns. In every case no wording says local masks follow the map | `print` (badge, legend), `accessibility image`; debug-script `mask add`, mask checkbox; manual |
 | DR10 | Showing from the menu with the inspector hidden on the Info tab: the inspector appears on Adjust with Details expanded and Masking visible; hiding leaves the inspector alone | `menupress`, then `print` |
@@ -504,3 +507,26 @@ versus full size is its own roadmap Idea, outside this feature.
 |---|---|---|---|
 | D-Q1 | Look-up table and preset hover previews while the map is shown. (a) As built: the map follows the previewed values. (b) Hovering ends the map. (c) The map ignores hover and keeps the applied values | **(a), as built.** The map shows the hovered values, its badge and legend follow them (a preset with Amount 0 can show "Not Applied" while hovered), and it refines on pause like any change. When the hover ends, it returns to the applied values. (b) is rejected: a passive hover would end a view the person turned on, the kind of side effect HIG Accessibility warns about ("Prefer dismissing views with an explicit action"). (c) is rejected: hovering would do nothing visible, so the preview would look broken, and the map would disagree with the values the loupe is previewing. This keeps one rule: the map follows every value the loupe would show. A preset that sets Masking is exactly where the map helps. I read the PRD non-goal ("the mask in … preset or look-up table hover previews") as covering the preview *surfaces* (the preset tiles, the look-up table browser's pictures), which keep showing photos. The loupe is the map's own surface. If the product manager reads it otherwise, it is theirs to rule | §6 row "Hovering a preset or look-up table"; P5 (one rule); HIG Accessibility |
 | D-Q2 | The Sharpening Map toggle's frame measured 20 pt high in one inspector layout and 24 pt in another | **Acceptable**, provided the drawn bezel matches the Original toggle's in the same window. Both heights meet the macOS minimum control size of 20 pt (HIG Accessibility). The concern is only consistency: if the 24 pt case is the bezel itself stretching rather than its hit area, pin the button to its intrinsic height. That is a manual check at review (review.md) | HIG Accessibility (20 × 20 pt minimum); UIR §4, I15 (inspector toggles share one look) |
+
+## 16. Revisions
+
+| Date | Change | Why |
+|---|---|---|
+| 2026-11-05 | First design; §14 answers Q4; §15 rules D-Q1 and D-Q2 | Implementation questions |
+| 2026-12-06 | **§5, rows "A value is changing" and "Input has paused", and DR7** (issue #72, owner ruling DQ1, option 2a, recorded in `docs/features/sharpen-masking-scale/status.md`). While the map is shown and only Sharpening's or Grain's values have changed since the last refinement, drag, key-step, typed and hover-preview frames are the **full-size map**, drawn from the full-resolution image the refiner keeps, instead of the live estimate. The estimate still shows before the first refinement, while any other control changes, and after three full-size frames in a row, at the zoom shown, go over the live frames' 0.1 s budget (it stays until the zoom, the photo or the map's showing changes). A full-size frame needs no refinement after it | The estimate is computed on a reduced decode, whose resampling has averaged noise away, so at fit Masking held back more there than at full size and the map visibly whitened on release. The weight cannot be made scale-invariant without changing the full-size measure (every export), so the loupe uses the full-size data instead (no rendering change, no pipeline bump) |
+| 2026-12-06 | **§5, row "A value is changing, in any other case": wording only** (issue #72, code review C3 and its design question). The estimate differs from the full-size map **at every zoom**, not "below 100%". Region rendering is for the photo only, so the map's estimate is the session's reduced decode at fit and zoomed alike. The "photo below 100%" sentence under §16's "What did not change" is about the photo and stands | The qualifier was wrong for the map, and would have led the guide to promise an exact map at 100% and above that the estimate does not give |
+| 2026-12-06 | **§5, rows "A value is changing" (both) and the 2026-12-06 revision row above: wording only** (issue #72, second code review; follows design review F1). One full-size frame over the 0.1 s budget does not bring the estimate back: it takes three in a row at the zoom shown, and the estimate then stays until the zoom, the photo or the map's showing changes | The text still described the earlier one-frame rule, which F1 replaced, so the guide and the tests would have followed the wrong trigger |
+
+What did not change, and why it still holds:
+
+- **No indicator** during a change, in either source. The two sources look the
+  same (same grayscale mapping, same frame, same display color space); the
+  difference is only how much noise Masking sees, so a label would explain
+  nothing the person can act on. The 0.5 s spinner (§5) still marks only a
+  refinement that is actually running.
+- **The estimate remains the first frame** after the map is turned on (§5, "The
+  map is turned on") and the frame for every control but Sharpening and Grain.
+- **The photo** below 100% keeps its estimate and still sharpens less of the
+  noise than an export does. That is issue #357, not the map.
+- A drag that starts while the first refinement is still running shows
+  estimate frames and the exact map after the pause, as before.

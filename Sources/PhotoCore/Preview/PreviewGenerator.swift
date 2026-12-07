@@ -83,11 +83,12 @@ public struct PreviewGenerator: Sendable {
     /// and its decode settings (`EditStackRenderer.decodeSettings(for:)`) as
     /// the decoder that read the file applies them (`Decoder.decodesAlike`).
     /// The settings can depend on the Light values: on a raw the system
-    /// decoder reads, Highlights or Exposure below 0 decode with the range
-    /// above white kept (`extendedDynamicRange`), a brighter picture in the
-    /// highlights than the decode at 0 (code review C10). So Auto Tone's
-    /// stacks, which differ only in those values, need at most two decodes of
-    /// such a raw, and one of anything else. Each decode is made once, on
+    /// decoder reads, Highlights below 0 decode with the range above white
+    /// kept (`extendedDynamicRange`), a brighter picture in the highlights
+    /// than the decode at 0 (code review C10), and Exposure below 0 is the
+    /// decoder's (`RAWDecodeSettings.exposure`, issue #346). So Auto Tone's
+    /// stacks, which differ only in those values, need a decode of such a raw
+    /// for each of those settings they have, and one of anything else. Each decode is made once, on
     /// first use, through `decode` (for a raw, `RAWDecodeGraph.output(of:)`:
     /// a graph of its own), and rendered as often as asked; no decode's
     /// prepared graph is used for another's.
@@ -553,7 +554,9 @@ public struct PreviewGenerator: Sendable {
                 return Decoded(image: output, context: RenderContext(scale: Self.scale(of: output, native: native),
                                                                      isRaw: true, balancedByDecoder: true,
                                                                      cameraFrame: wholeSensor == nil ? nil : CameraFrame.rect(of: url),
-                                                                     lens: lens),
+                                                                     lens: lens,
+                                                                     // What the filter holds, not what was asked.
+                                                                     decoderExposure: settings.exposure == nil ? 0 : Double(raw.exposure)),
                                machineLearning: outcome, decoder: .systemRAW)
             }
         }

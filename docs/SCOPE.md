@@ -88,9 +88,13 @@ percentage points tolerance). Known limits:
 - A slider drag stores Exposure as `n × 0.05` (2.3000000000000003), a slightly
   different value from what Auto or typing stores, so the render hashes differ
   (#347).
-- A raw gets one extra decode per press when Auto sets a negative Highlights or
-  Exposure (the extended decode); the rule that such a raw's highlights render
-  brighter just below 0 than at 0 is older (#346).
+- Auto's model still treats Exposure as a 1:1 gain, but on a raw the system
+  decoder reads a negative Exposure is applied by the decoder and darkens about
+  1.4 stops per -1 EV (#346, shipped 2026-12-06), so its values may differ from
+  what the check expects (#355). Each back-off candidate with a different
+  negative Exposure is one more decode on such a raw, and a negative Highlights
+  still costs the extended decode; the rule that such a raw's highlights render
+  brighter just below 0 than at 0 now holds for Highlights only (#354).
 - The debug script's `click` on a photo-changing button crashes (#345; use
   `adjust auto tone`).
 - Auto White Balance is a separate measurement, unchanged.
@@ -140,7 +144,21 @@ Sharpening map (`docs/features/sharpen-mask-preview/`, PR #37): the loupe
 shows where Sharpening's Masking lets sharpening through, as a live estimate
 while values change and at full resolution once input pauses
 (`Edits/SharpeningMap.swift`). A view only: never saved, never in previews
-or exports.
+or exports. Sharpening map scale (#72, bug fix, branch
+`bug/sharpen-masking-scale`, `docs/features/sharpen-masking-scale/`, shipped
+2026-12-06): the estimate comes from a reduced decode, which understates
+Masking's sharpened noise at every zoom (Masking measures noise per rendered
+pixel and downsampling averages noise away by a photo-dependent amount). So
+while the map is shown and only Sharpening's controls have changed since the
+last full-resolution refinement, frames during a drag are drawn from the
+full-resolution image the refiner keeps, at fit and zoomed (about 0.033 s at
+fit and 0.045 s zoomed at 24 MP), and the map no longer changes on release.
+The estimate still shows before the first refinement, while other controls
+change, and after three full-size frames in a row go over the 0.1 s budget
+at the zoom shown; it stays until the zoom, the photo or the map's showing
+changes. No rendering change (pipeline version 14, exports unchanged). Known
+limit: the photo itself below 100% still understates Masking's sharpened
+noise (#357).
 
 Machine learning noise reduction for raws (`docs/features/ml-denoise/`, PR
 #39): `noiseReduction.machineLearning` in the Noise Reduction group decodes
@@ -194,7 +212,11 @@ Magnifier (`Edits/PixelMagnifier.swift`, `PixelMagnifierTool`;
 pixels while picking, the pixel a click takes and its values, at a level kept
 as a preference. A view only, built for other tools; only the fringe eyedropper
 uses it so far. If the Lens kernels can't compile, the corrections are skipped
-with no message (RI-CR1, a known limitation).
+with no message (RI-CR1, a known limitation). Exception to "tone changes don't
+affect a pick" (DQ-5, #346): Exposure below 0 on a raw the system decoder reads
+is applied by the decoder, like White Balance, so a pick can go stale after a
+large change there and the Fringe Map shows it. Color Alignment's automatic
+measurement and Auto White Balance ignore the decoder's exposure.
 
 Sharp live frames at 100% (`docs/features/viewport-render-1to1/`, PR #49,
 and the bug fix `docs/features/viewport-render-qa-findings/`): at 100% and
@@ -203,7 +225,8 @@ decode at the photo's own scale, matching the render after letting go,
 for every live change (sliders, curve, wheels, mask handles, brush, hover
 previews, Show Original, mask overlay). RAW decode settings are soft while
 moving and sharp on a pause; a drag may start soft, or go soft briefly while
-a mid-drag decode change (Exposure or Highlights crossing 0) decodes. Never
+a mid-drag decode change (Highlights crossing 0, or any Exposure value below 0
+on a raw the system decoder reads) decodes. Never
 blank; the histogram stays whole-photo. The full-resolution copy is held
 only at covered zooms, with no memory cap. Below 100% nothing changed; no
 rendering changed.
@@ -245,6 +268,24 @@ checks pending: P2 (macOS 26 and 15, whether the fault and the fix hold
 there) in `docs/features/raw-edge-smear/qa.md`. Color Alignment values
 measured automatically before the fix may be slightly wrong until measured
 again.
+
+Negative Exposure on raws (`docs/features/raw-negative-exposure-brightens-highlights/`,
+bug fix, issue #346, shipped 2026-12-06, branch
+`bug/raw-negative-exposure-brightens-highlights`): on a raw the system decoder
+reads, Exposure below 0 was applied after the decoder switched extended range
+on, so a small negative value made highlights brighter. Now the decoder applies
+it, before its tone curve, and extended range stays off: the photo darkens from
+the first step and highlight detail comes back gradually. Midtones darken about
+1.4 stops per -1 EV (1 stop per EV above 0). Each value below 0 re-decodes, like
+a White Balance drag, so a drag may go soft briefly. Positive Exposure, raws
+decoded by LibRaw, JPEG and HEIC are unchanged. `PreviewCacheKey.currentPipelineVersion`
+is 14, so cached previews of photos with negative Exposure are made again.
+Known limits: at -0.5 to -2 EV, 0.01 to 0.12 % of near-black pixels rise by up
+to 12/255 levels (the decoder's curve; no highlight or midtone pixel rises;
+accepted at sign-off). Highlights below 0 still uses extended range and still
+renders brighter than at 0 (#354, open). Auto Tone's model is not adjusted for
+the decoder's exposure (#355, open). Color Fringes: see DQ-5 in that entry.
+No checks left open.
 
 Activity popover (`docs/features/activity-popover/`, bug fix, issue #56,
 branch `bug/activity-popover-anchor`): clicking the toolbar's Activity item

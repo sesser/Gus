@@ -171,8 +171,10 @@ public struct AutoAdjuster: Sendable {
     /// sets at their defaults and every other adjustment as it is, then
     /// checked with real renders of the same size (`AutoTone.verified`, R15).
     /// Every render is over the decode the loupe and export give its stack
-    /// (`PreviewGenerator.SharedDecode`: two decodes of a raw the system reads
-    /// when the values keep the range above white, one otherwise). Both the
+    /// (`PreviewGenerator.SharedDecode`: of a raw the system reads, one for
+    /// the measurement, one more when the values keep the range above white,
+    /// and one for each Exposure below 0 the check renders, which the decoder
+    /// applies; one decode of any other file). Both the
     /// Adjust tab's button and the grid's batch command call this, so the two
     /// give the same values for the same photo. Nil when there is too little to
     /// measure (R14) or when no values pass the check (ruling 17): the caller
@@ -227,15 +229,20 @@ public struct AutoAdjuster: Sendable {
         guard var proposed = propose(measuring, pixels, clipped: nil) else { return nil }
 
         // The baseline's decode is the one measured. When the proposed values are rendered from another
-        // (a raw the system decodes with the range above white kept, for Highlights or Exposure below
-        // 0: brighter in the highlights), the model measures again from that one, so it predicts the
-        // picture its values give. What was clipped before Auto is still the baseline decode's (R2).
+        // (a raw the system decodes with the range above white kept, for Highlights below 0: brighter
+        // in the highlights), the model measures again from that one, so it predicts the picture its
+        // values give. What was clipped before Auto is still the baseline decode's (R2). The decode
+        // measured has no Exposure of its own: the system decoder applies Exposure below 0 (issue
+        // #346), and the model's Exposure is its own, a gain over the picture at 0. The check below
+        // renders each stack over its own decode, the decoder's Exposure included.
         let baseline = AutoTone.baseline(adjustments)
         var proposedValues = baseline
         proposed.apply(to: &proposedValues)
-        if try !source.decodesAlike(neutralized, proposedValues.editStack) {
+        var measuredDecode = proposedValues
+        measuredDecode.exposure.ev = 0
+        if try !source.decodesAlike(neutralized, measuredDecode.editStack) {
             try Task.checkCancellation()
-            let extended = try source.image(neutralized, decodedAs: proposedValues.editStack)
+            let extended = try source.image(neutralized, decodedAs: measuredDecode.editStack)
             guard let sample = PixelSample(extended, engine: engine), sample.rgba.count == pixels.rgba.count
             else { throw Failure.renderFailed }
             guard let again = propose(extended, sample, clipped: pixels.clipped()) else { return nil }
@@ -269,6 +276,20 @@ public struct AutoAdjuster: Sendable {
         case renderFailed
     }
 
+    /// The settings a raw the system decoder reads is decoded with to measure
+    /// its white balance: the stack's, without its white balance (the search
+    /// sets it) and without the decoder's exposure. A grey-world average is a
+    /// color of the scene, so darkening the picture must not change it, and
+    /// lowering Exposure must not push more pixels under "very dark"
+    /// (chromatic-aberration design §19 DQ-5, issue #346).
+    static func whiteBalanceDecodeSettings(_ adjustments: Adjustments) -> RAWDecodeSettings {
+        var settings = adjustments.decodeSettings
+        settings.temperature = nil
+        settings.tint = nil
+        settings.exposure = nil
+        return settings
+    }
+
     /// A white balance that renders the image's average color neutral (grey world,
     /// ignoring clipped and very dark pixels). RAW files get a Kelvin and tint,
     /// whichever decoder reads them; other files relative shifts. The preset
@@ -277,10 +298,7 @@ public struct AutoAdjuster: Sendable {
         let engine = generator.engine
         if SupportedFormats.isRaw(pathExtension: source.pathExtension), let raw = CIRAWFilter(imageURL: source),
            SystemRAWDecoder.givesImageUntouched(raw) {
-            var settings = adjustments.decodeSettings
-            settings.temperature = nil
-            settings.tint = nil
-            settings.apply(to: raw)
+            Self.whiteBalanceDecodeSettings(adjustments).apply(to: raw)
             let native = raw.nativeSize
             if native.width > 0 {
                 raw.scaleFactor = Float(min(1, Double(Self.measureSize) / max(native.width, native.height)))

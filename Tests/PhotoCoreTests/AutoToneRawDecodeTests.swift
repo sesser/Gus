@@ -5,9 +5,10 @@ import Testing
 @testable import PhotoCore
 
 /// Auto Tone on a raw the system decoder reads (issue #344, code review C10): the decoder keeps the range
-/// above white for a stack with Highlights or Exposure below 0 (`Adjustments.decodeSettings`), which is
-/// brighter in the highlights than the decode at 0. Auto's values usually have Highlights below 0, so the
-/// loupe and export render them from that brighter decode, and so must Auto Tone's measurement and check.
+/// above white for a stack with Highlights below 0 (`Adjustments.decodeSettings`), which is brighter in
+/// the highlights than the decode at 0, and applies Exposure below 0 itself (issue #346). Auto's values
+/// usually have Highlights below 0, so the loupe and export render them from that brighter decode, and
+/// so must Auto Tone's measurement and check.
 /// Every count here is taken through `PreviewGenerator.image`, the path the loupe and export take, one
 /// decode per stack, never through Auto Tone's own shared decodes.
 @Suite("Auto Tone on a raw's decodes", .serialized)
@@ -99,7 +100,10 @@ struct AutoToneRawDecodeTests {
         }
     }
 
-    @Test("C10: each stack is rendered over the decode the loupe gives it; two decodes of a system raw at most, one of a JPEG")
+    /// Of the system raw: one decode for the baseline and Exposure above 0,
+    /// one with extended range for negative Highlights, and one with the
+    /// decoder's exposure for Exposure below 0 (issue #346).
+    @Test("C10: each stack is rendered over the decode the loupe gives it; one per decode setting of a system raw, one of a JPEG")
     func sharedDecodesAreTheLoupesDecodes() async throws {
         try await RepositoryFiles.withTemporaryDirectory { folder in
             let raw = try Self.darkRaw(in: folder, level: 0.75)
@@ -117,7 +121,7 @@ struct AutoToneRawDecodeTests {
             brighter.exposure.ev = 1
             brighter.tone.shadows = 40
             let stacks = [baseline, recovering, darker, brighter].map(\.editStack)
-            for (url, decodes) in [(raw, 2), (jpeg, 1)] {
+            for (url, decodes) in [(raw, 3), (jpeg, 1)] {
                 let generator = Self.generator
                 let shared = generator.sharedDecode(source: url, longEdge: AutoAdjuster.measureSize, draft: true)
                 for stack in stacks {
@@ -129,9 +133,57 @@ struct AutoToneRawDecodeTests {
                 }
                 #expect(shared.decodeCount == decodes, "\(url.lastPathComponent)")
                 #expect(try shared.decodesAlike(stacks[0], stacks[3]))
-                #expect(try shared.decodesAlike(stacks[1], stacks[2]))
+                #expect(try shared.decodesAlike(stacks[1], stacks[2]) == (decodes == 1))
                 #expect(try shared.decodesAlike(stacks[0], stacks[1]) == (decodes == 1))
+                #expect(try shared.decodesAlike(stacks[0], stacks[2]) == (decodes == 1))
             }
+        }
+    }
+
+    /// Records the decodes Auto Tone measures and checks over.
+    final class RecordingSource: AutoAdjuster.ToneSource {
+        let shared: PreviewGenerator.SharedDecode
+        var measuredOver: [Adjustments] = []
+        var checked: [Adjustments] = []
+        init(_ shared: PreviewGenerator.SharedDecode) { self.shared = shared }
+        func image(_ stack: EditStack, decodedAs: EditStack?) throws -> CIImage {
+            if let decodedAs { measuredOver.append(Adjustments(stack: decodedAs)) } else { checked.append(Adjustments(stack: stack)) }
+            return try shared.image(stack, decodedAs: decodedAs)
+        }
+        func decodesAlike(_ first: EditStack, _ second: EditStack) throws -> Bool {
+            try shared.decodesAlike(first, second)
+        }
+    }
+
+    /// A bright raw, for which Auto lowers Exposure: the model measures again only over a decode with
+    /// no Exposure of its own (the decoder's Exposure below 0 would darken the picture it measures,
+    /// issue #346), and the check renders each value over its own decode, the decoder's Exposure
+    /// included, so its counts are the loupe's.
+    @Test("A bright raw: Auto measures without the decoder's Exposure and checks with it (#346)")
+    func brightRawMeasuresWithoutDecoderExposure() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { folder in
+            let options = SyntheticDNG.Options(width: Self.width, height: Self.height, seed: 7)
+            var mosaic = Data(count: Self.width * Self.height * 2)
+            mosaic.withUnsafeMutableBytes { raw in
+                let samples = raw.bindMemory(to: UInt16.self)
+                for y in 0..<Self.height {
+                    for x in 0..<Self.width {
+                        samples[y * Self.width + x] = UInt16((0.3 + 0.7 * Double(x) / Double(Self.width)) * 65535)
+                    }
+                }
+            }
+            let url = folder.appending(path: "bright.dng")
+            try SyntheticDNG.write(to: url, options: options, mosaic: mosaic)
+            try #require(SystemRAWDecoder.reads(url))
+            let generator = Self.generator
+            let source = RecordingSource(generator.sharedDecode(source: url, longEdge: AutoAdjuster.measureSize,
+                                                                draft: true))
+            let tone = try #require(try AutoAdjuster.tone(adjustments: Adjustments(), engine: generator.engine,
+                                                          source: source))
+            #expect(tone.exposure < 0, "\(tone)")
+            #expect(source.measuredOver.allSatisfy { $0.exposure.ev == 0 }, "\(source.measuredOver.map(\.exposure))")
+            #expect(source.checked.contains { $0.exposure.ev < 0 })
+            #expect(try Self.newlyClipped(url, tone).count <= AutoTone.allowedNewlyClipped(in: 0))
         }
     }
 

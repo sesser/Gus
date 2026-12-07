@@ -64,6 +64,9 @@ public actor LiveRenderSession {
         /// version at the file's full brightening (`HDRHistogram`, design §7);
         /// `histogram` stays the SDR version's (the Tone Curve's backdrop, §7.3).
         public var hdrHistogram: HDRHistogram? = nil
+        /// A sharpening map drawn from the full-resolution master
+        /// (`SharpeningMapRefiner`), not the estimate on a reduced decode.
+        public var isFullResolutionMap = false
 
         /// The frame shows the photo as it is (no overlay, not the map): only
         /// such a frame may give the histogram or become a cached preview.
@@ -308,6 +311,9 @@ public actor LiveRenderSession {
         let stack = adjustments.editStack
         let renderer = generator.renderer
         let wanted = renderer.decodeSettings(for: stack)
+        // A frame given up before it starts makes no decode: the decode
+        // follows Exposure below 0 on a raw (issue #346), as it does white balance.
+        try cancellation?.check()
         let base = try self.base(for: BaseKey(settings: decoder.decodeKey(wanted), draft: interactive,
                                               longEdge: decodeLongEdge(renderer.geometry(for: stack))))
         // The decode itself identifies what the stages start from: a draft

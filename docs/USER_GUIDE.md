@@ -891,10 +891,15 @@ white areas are sharpened, gray areas in part, and black areas not at all. A
 **Sharpening Map** badge in the caption says so. The map follows Masking and
 the other controls as you change them; once you pause, it is replaced by the map
 of the full-size photo, which is what an export sharpens (a small spinner in the
-caption shows while that takes more than half a second). With Amount at 0 or
-Sharpening turned off, the map still shows where sharpening would go; the badge
-reads **Sharpening Map · Not Applied** when nothing at all is sharpened, and the
-text under the toggle says why. With Amount at 0, masks with Sharpness still
+caption shows while that takes more than half a second). After that, while you
+change only Sharpening's controls, the map stays the full-size one, so it
+doesn't change when you let go. Changing any other control shows a quicker
+estimate again until you pause; the estimate shows smooth, noisy areas as less
+sharpened than an export sharpens them. On a very large photo, or while your Mac
+is busy, the estimate may show while you change Sharpening's controls too. With
+Amount at 0 or Sharpening turned off, the map still shows where sharpening would
+go; the badge reads **Sharpening Map · Not Applied** when nothing at all is
+sharpened, and the text under the toggle says why. With Amount at 0, masks with Sharpness still
 sharpen the areas they cover, with the Radius, Detail and Masking set here.
 Turning Sharpening off turns the masks' Sharpness off too, so nothing is
 sharpened; each mask keeps its Sharpness value, which applies again when you turn
@@ -976,8 +981,10 @@ that is Color Alignment's job.
 
 Distortion is applied first, before Color Fringes, Color Alignment, the spots,
 masks and crop, so they all work on the corrected photo. Lens Vignetting lifts the
-corners before Exposure and the tone sliders; a value it lifts past white stops at
-white, so a clipped sky stays even toward the corners. Masks and spots are placed
+corners before Exposure and the tone sliders (except on a raw macOS decodes with
+Exposure below 0: macOS lowers it while it decodes the raw, before its tone curve,
+so highlights it had rolled off come back as they darken); a value it lifts past
+white stops at white, so a clipped sky stays even toward the corners. Masks and spots are placed
 in the corrected frame, so changing Distortion on a photo that has any asks first
 whether to go ahead, since they can move away from what they cover: **Change**
 (Return) makes the change as one undo step, **Cancel** (Esc) leaves everything as
@@ -1041,9 +1048,11 @@ is even when its color is in a range; only its outline can be grayed if it is a
 high-contrast edge. The colors are matched on the photo as it comes from the
 file, before the other adjustments, so changing Saturation, a look-up table or
 any later adjustment does not change what is grayed. (For a raw file, White
-Balance is applied as the file is decoded, before that point.
-After a large White Balance change, show the Fringe Map:
-if the fringe no longer shows white, pick or choose its color again.)
+Balance is applied as the file is decoded, before that point, and so is
+Exposure below 0 for the raws macOS decodes itself. After a large change to
+White Balance, or to Exposure below 0 (lowering it, or raising it back up from
+below 0), show the Fringe Map: if the fringe no longer shows white, pick or
+choose its color again. Exposure at 0 or above does not matter.)
 
 **Fringe Map** (the toggle under the slots, **Adjust ▸ Show Fringe Map**, or the
 loupe's context menu) shows where fringe color is removed, in place of the

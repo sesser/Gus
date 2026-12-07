@@ -251,8 +251,9 @@ struct AutoToneTests {
         }
         // The scenes reach steps whose n x 0.05 differs from the decimal, so the comparison above can fail.
         #expect(exposures.filter { (($0 * 20).rounded()) * 0.05 != Self.typed($0) }.count >= 2, "\(exposures.sorted())")
-        // No new operation, no pipeline version change: these change only on purpose.
-        #expect(PreviewCacheKey.currentPipelineVersion == 13)
+        // No new operation, no pipeline version change: these change only on purpose
+        // (14: Exposure below 0 is the system RAW decoder's, issue #346).
+        #expect(PreviewCacheKey.currentPipelineVersion == 14)
     }
 
     @Test("AC5: every Exposure step Auto can write, rounded or pulled back, is the decimal the slider shows")
