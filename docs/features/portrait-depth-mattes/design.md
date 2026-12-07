@@ -1,11 +1,11 @@
-# Camera mattes as masks (Portrait Subject, Skin, Hair, Teeth, Glasses, Sky): design
+# Camera mattes as masks (Portrait Subject, Skin, Hair, Teeth, Glasses): design
 
-Owner: apple-ui-designer. Date: 2026-12-03. Issue: #332 (slug `portrait-depth-mattes`).
+Owner: apple-ui-designer. Date: 2026-12-03; revised 2026-12-07 (see Revisions at the end). Issue: #332 (slug `portrait-depth-mattes`).
 Status: Designed. No rulings recorded yet (section 13 holds them as the engineer returns Design questions).
 
 **Inputs.**
 
-- Requirements: the issue body (the PRD, approved 2026-12-03), cited as R1 to R9 and AC1 to AC9.
+- Requirements: the issue body (the PRD, approved 2026-12-03, revised 2026-12-07), cited as R1 to R9 and AC1 to AC9.
   This document answers its designer open question: how the camera-matte choices sit beside
   Subject, People and Background in New Mask (and Add to Mask).
 - Earlier records followed: [`../ai-masks/design.md`](../ai-masks/design.md) (cited as AI §n and
@@ -23,8 +23,8 @@ Status: Designed. No rulings recorded yet (section 13 holds them as the engineer
 - HIG pages read on 2026-12-03 (markdown versions): Menus, Pull-down buttons. Where the HIG is silent I
   say "judgment".
 
-**Clean-room note.** The words are common nouns for what a photo contains (Skin, Hair, Teeth, Glasses,
-Sky) plus "Portrait Subject", the name of the camera's own Portrait feature; the groups follow the types
+**Clean-room note.** The words are common nouns for what a photo contains (Skin, Hair, Teeth, Glasses)
+plus "Portrait Subject", the name of the camera's own Portrait feature; the groups follow the types
 Apple's frameworks give the camera's data, not another photo application's mask list. The layout (one more
 group in this app's own wand pull-down; the AI masks' component row) extends what is already here.
 
@@ -34,8 +34,8 @@ group in this app's own wand pull-down; the AI masks' component row) extends wha
 |---|---|
 | C1 | **One control, not two.** The camera's choices go into the **existing wand pull-down** (both rows) and **Adjust ▸ New Mask ▸**, as a second group under the section header **From the Camera**, after a separator. No new button, no new row, no submenu (section 2) |
 | C2 | **The group is absent, not dimmed, when the photo has no camera data**, and a kind the photo lacks is absent from the group. A photo with none shows no change anywhere, not even a tooltip (R3). This departs from the HIG's "show people when a menu item is unavailable" on purpose (section 3) |
-| C3 | Six kinds, fixed order: **Portrait Subject, Skin, Hair, Teeth, Glasses, Sky**. "Portrait Subject", not "Subject", so it can't be mistaken for the Vision Subject (section 1) |
-| C4 | Adding is **immediate**: no Detecting line, no Cancel. The component goes into the stack at once as one undo step and one History entry. A new mask starts with +0.3 EV (Sky −0.5 EV) so it shows an effect (section 4) |
+| C3 | Five kinds, fixed order: **Portrait Subject, Skin, Hair, Teeth, Glasses**. "Portrait Subject", not "Subject", so it can't be mistaken for the Vision Subject (section 1) |
+| C4 | Adding is **immediate**: no Detecting line, no Cancel. The component goes into the stack at once as one undo step and one History entry. A new mask starts with +0.3 EV, the same for all five kinds, so it shows an effect (section 4) |
 | C5 | The component row is the AI row without Update: icon, title, operation, Invert, Remove, and a **state caption** in the sliders' slot: Found says **"From the camera."**; Empty, Not in the photo and Can't be read say that the mask selects nothing (section 5) |
 | C6 | A component with no usable result is **skipped**, exactly as AI A5: it contributes nothing whatever its operation or Invert (section 6) |
 | C7 | **There is no Update, no stored result and no refresh** for camera components, so none of the Update Detection items, buttons or Activity rows apply to them (section 7) |
@@ -49,14 +49,10 @@ group in this app's own wand pull-down; the AI masks' component row) extends wha
 |---|---|---|
 | **From the Camera** | The group header: choices the camera recorded in the file when the photo was taken, as opposed to the first group, which the Mac finds by looking at the picture | Says where the data comes from, which is the one fact that separates the two groups and the reason these never need Update. "Camera data" is plain; "matte" is jargon and appears nowhere in the interface |
 | **Portrait Subject** | The person or subject the camera separated from the background for Portrait mode | The PRD's term and the Portrait feature's name. The prefix is what keeps it apart from **Subject** (Vision) in the same menu, the mask list, Undo and History |
-| **Skin, Hair, Teeth, Glasses, Sky** | The parts the camera marked | Plain nouns, one word each, the same as the camera's categories. No "Select" verb: the existing AI items ("Subject", "People") have none either (AI §1) |
+| **Skin, Hair, Teeth, Glasses** | The parts the camera marked | Plain nouns, one word each, the same as the camera's categories. No "Select" verb: the existing AI items ("Subject", "People") have none either (AI §1) |
 
 Kind title, default mask name and undo wording all use the kind's title, like the AI masks ("Skin", not
 "Mask 3"). In sentences: "the camera's skin data", lowercase.
-
-**Sky.** #220 (`ai-sky-mask`) may later add a Vision-based Sky. The two would then both be titled "Sky".
-That issue must name its own (the header says which is which today); recorded here so it is not a surprise.
-This design does not decide #220's name.
 
 ## 2. Where the choices live
 
@@ -78,12 +74,12 @@ This design does not decide #220's name.
 |---|---|---|
 | A. Second group inside the existing wand pull-down, under a header | **Chosen** | No new control, no width, no change on photos without data, one place to look for "masks from the photo". HIG Pull-down buttons: a pull-down for "an Add button [that] could present a menu that lets people specify the item they want to add". Grouping with a separator and a header is the HIG's Menus advice ("grouping logically related items") |
 | B. A second pull-down (camera or person symbol), shown only on photos with data | Rejected | Does not fit at 256 pt; a control that appears per photo moves the row's right edge as you arrow through photos |
-| C. A submenu "From the Camera ▸" in the pull-down | Rejected | Two clicks, and the six items are hidden behind a chevron. HIG Menus: "Use submenus sparingly… they hide the items they contain." Nothing is gained: the flat list is at most ten rows |
+| C. A submenu "From the Camera ▸" in the pull-down | Rejected | Two clicks, and the five items are hidden behind a chevron. HIG Menus: "Use submenus sparingly… they hide the items they contain." Nothing is gained: the flat list is at most nine rows |
 | D. Fold the choices into the AI kinds (a "Source" choice on Subject) | Rejected | Different data with different behavior (no Update, no count); one row type that changes meaning is the harder thing to read |
 | E. A separate "Camera" heading in the inspector | Rejected | New chrome for a conditional feature; masks are one heading (Masks) with one list |
 
 **Resulting menu** (the pull-down on both rows, and Adjust ▸ New Mask ▸ in the menu bar). On a photo with
-all six, with the header over the second group only:
+all five, with the header over the second group only:
 
 ```
 Linear Gradient              ← menu bar only; the five shape buttons are icons in the inspector
@@ -102,7 +98,6 @@ Skin
 Hair
 Teeth
 Glasses
-Sky
 ```
 
 The pull-down shows only the last two groups (the shapes are the five buttons beside it). Why a header
@@ -115,7 +110,7 @@ disambiguate.
 as in the first group (HIG Menus: "provide icons for all menu items in a group, or none of them").
 
 **The type.** Camera kinds are a separate type (working name `CameraMatteKind`: `portrait`, `skin`,
-`hair`, `teeth`, `glasses`, `sky`, with `title`, `symbol`), not new cases of `MaskDetectionKind`, for the
+`hair`, `teeth`, `glasses`, with `title`, `symbol`), not new cases of `MaskDetectionKind`, for the
 reason AI §2 gave about shape kinds: `MaskDetectionKind` drives Update, the stored `raster`, the Vision
 request and the captions. A camera kind must never reach that code, and a separate type makes that a
 compile-time fact. `ComponentRow` handles both types.
@@ -124,7 +119,7 @@ compile-time fact. `ComponentRow` handles both types.
 
 The group (and any kind the photo lacks) is **left out of the menu**, with no dimmed copy.
 
-- **R3 is a Must** ("a photo with none shows no change anywhere"). Six dimmed items on every JPEG, raw
+- **R3 is a Must** ("a photo with none shows no change anywhere"). Five dimmed items on every JPEG, raw
   and edited export would be a change on nearly every photo.
 - It is a property of the file, not a state the person can reach. Dimming serves a command that becomes
   available when something changes (a selection, a mode). Nothing the person does here makes a camera
@@ -135,7 +130,7 @@ The group (and any kind the photo lacks) is **left out of the menu**, with no di
   has no menu hint that it exists on iPhone Portrait photos. The user guide says so (section 11). If the
   owner prefers dimmed items, the change is local to the menu code; see Design question DQ-1 (resolved:
   hidden).
-- **A photo with some kinds** (say no Sky, no Glasses) lists only those it has, in the fixed order.
+- **A photo with some kinds** (say no Teeth, no Glasses) lists only those it has, in the fixed order.
   A kind that is present but has no pixels set (no teeth showing) **is still listed**: it is in the file
   (R2), and the component says it selects nothing (section 5), as an AI mask that finds nothing does.
 - **Until known.** The photo's list is read once, off the main thread, when the photo opens in the loupe
@@ -158,9 +153,8 @@ The group (and any kind the photo lacks) is **left out of the menu**, with no di
   about a selection that moved on cannot arise.
 - **Starting values.** A mask with all default values does not render (`LocalAdjustments.renderedMasks`),
   so the person would see nothing happen. As with the AI masks (AI §5), a new mask made from a camera kind
-  starts with a visible effect: **+0.3 EV** for Portrait Subject, Skin, Hair, Teeth and Glasses, and
-  **−0.5 EV** for Sky (the usual job is darkening it). One value for the five avoids tuning taste per kind;
-  the person sets what they want. Judgment. A component added to a mask never changes its values.
+  starts with a visible effect: **+0.3 EV**, the same for Portrait Subject, Skin, Hair, Teeth and Glasses.
+  One value for all five avoids tuning taste per kind; the person sets what they want. Judgment. A component added to a mask never changes its values.
 - **Limits.** The 32-mask and 16-component limits apply as to every kind; the pull-down is dimmed as a
   whole with the existing tooltips (AI §2).
 - **The overlay flash** (AI §9, A8) is reused: when a **Found** camera component is added to the selected
@@ -186,8 +180,7 @@ triangle where the state is a problem). No Update button; there is no feather or
 
 Row icons (judgment; the engineer confirms each exists at the app's deployment target in the SF
 Symbols app and otherwise picks the nearest, saying so in `status.md`): Portrait Subject
-`person.crop.rectangle`, Skin `face.smiling`, Hair `comb`, Teeth `mouth`, Glasses `eyeglasses`, Sky
-`cloud.sun`.
+`person.crop.rectangle`, Skin `face.smiling`, Hair `comb`, Teeth `mouth`, Glasses `eyeglasses`.
 
 ### States and captions
 
@@ -206,7 +199,6 @@ Empty captions (one key each; a format with a lowercase noun would not translate
 - Hair: "The camera found no hair in this photo. It selects nothing."
 - Teeth: "The camera found no teeth in this photo. It selects nothing."
 - Glasses: "The camera found no glasses in this photo. It selects nothing."
-- Sky: "The camera found no sky in this photo. It selects nothing."
 
 Why these:
 
@@ -220,7 +212,7 @@ Why these:
   the row, or an adjustment elsewhere; the caption does not instruct, to keep it a statement.
 - Problems carry a triangle and a sentence, never color alone (HIG Color).
 - Emptiness needs the matte's pixels (a small single-channel image). The engineer reads it with the
-  photo's list, off the main thread. If this costs noticeably, drop the Empty state and its six captions
+  photo's list, off the main thread. If this costs noticeably, drop the Empty state and its five captions
   (an empty matte then reads as Found) and return a Design question; the rest of the design stands.
 - The stored data is the kind only (R5); every state above is derived from the file when the photo
   opens, never saved.
@@ -275,7 +267,7 @@ crop and straighten (R4) and needs no UI for it.
 
 | Command | Menu | Shortcut | Enabled |
 |---|---|---|---|
-| **Portrait Subject … Sky** under the header **From the Camera** | **Adjust ▸ New Mask ▸**, after the AI items, only for the kinds the loupe's photo has | none | As the AI items (AI §11) |
+| **Portrait Subject … Glasses** under the header **From the Camera** | **Adjust ▸ New Mask ▸**, after the AI items, only for the kinds the loupe's photo has | none | As the AI items (AI §11) |
 | Add to Mask with a camera kind | Inspector only: the pull-down in the Add to Mask row | none | A mask selected, under 16 components, as the AI items |
 
 - **Every command except adding a component to an existing mask is in the menu bar**, as the shipped rule
@@ -321,13 +313,13 @@ No brand value in any string.
 | Key (English) | Use |
 |---|---|
 | "From the Camera" | Section header, pull-down and menu bar (comment: group of choices the camera recorded) |
-| "Portrait Subject", "Skin", "Hair", "Teeth", "Glasses", "Sky" | Items, row titles, default mask names. Comment: "Camera data kind". "Sky" and "Skin" etc. get their own keys with this comment, not shared with any future key of the same word |
+| "Portrait Subject", "Skin", "Hair", "Teeth", "Glasses" | Items, row titles, default mask names. Comment: "Camera data kind". "Skin" etc. get their own keys with this comment, not shared with any future key of the same word |
 | "New mask from the photo or from the camera's data" / "Add to this mask from the photo or from the camera's data" | Tooltips on photos with camera data |
 | "From the camera." | Found caption |
-| Six Empty captions (section 5) | Empty |
+| Five Empty captions (section 5) | Empty |
 | "This photo no longer has the camera data this mask uses. It selects nothing." | Not in the photo |
 | "The camera data in this photo could not be read. It selects nothing. Open the photo again to try once more." | Can't be read |
-| "Add Portrait Subject Mask", "Add Skin Mask", … and "Add Portrait Subject to Mask", "Add Skin to Mask", … (six each) | Undo action names and History labels |
+| "Add Portrait Subject Mask", "Add Skin Mask", … and "Add Portrait Subject to Mask", "Add Skin to Mask", … (five each) | Undo action names and History labels |
 | "%@ mask added." | VoiceOver, with the kind's title |
 | "Couldn't read the camera data in %@." | Activity warning, file name via `%@` |
 
@@ -337,17 +329,17 @@ No brand value in any string.
 (`linear|radial|brush|luminanceRange|colorRange|subject|people|background`), not `--kind`
 (RI-1, resolved 2026-12-03: `--shape` it is). The camera kinds are accepted by `--shape <camera kind>`.
 **Recommended identifiers** (judgment; storage is the engineer's decision, but these names are also what a
-person types): prefix every one so none can collide with a future Vision kind such as #220's sky:
-`cameraPortrait`, `cameraSkin`, `cameraHair`, `cameraTeeth`, `cameraGlasses`, `cameraSky`. The error when
+person types): prefix every one so none can collide with a future Vision kind (Subject today, and whatever #220 adds):
+`cameraPortrait`, `cameraSkin`, `cameraHair`, `cameraTeeth`, `cameraGlasses`. The error when
 the photo lacks the kind says so: "This photo has no camera data for skin." (and the kinds it has).
 
 **User guide (`docs/USER_GUIDE.md`).** The engineer adds one paragraph after "Masks from the photo",
 keeping the terms exact (proposed wording):
 
 > **Masks from the camera.** Some photos carry data the camera itself recorded: iPhone Portrait photos
-> mark the person or subject, skin, hair, teeth, glasses and sometimes the sky (photographers call these
+> mark the person or subject, skin, hair, teeth and glasses (photographers call these
 > mattes). When the photo in the loupe has any, the wand button's menu (and **Adjust ▸ New Mask**) adds a
-> **From the Camera** group with the ones it has: **Portrait Subject, Skin, Hair, Teeth, Glasses, Sky**.
+> **From the Camera** group with the ones it has: **Portrait Subject, Skin, Hair, Teeth, Glasses**.
 > Other photos, raws and exports show no such group. These work like Subject and the other masks from the
 > photo: they combine, invert and follow the crop. They are read from the original when the photo
 > shows, nothing is detected, so there is nothing to Update, and the row says **From the camera.** If
@@ -357,7 +349,7 @@ keeping the terms exact (proposed wording):
 > masks they are left out of Copy and Paste Adjustments and of presets.
 
 Terms checked against the UI at review: **From the Camera, Portrait Subject, Skin, Hair, Teeth, Glasses,
-Sky, From the camera.**
+From the camera.**
 
 ## 12. Debug-script needs
 
@@ -401,7 +393,7 @@ combined with Intersect and Subtract. M6: the volume going away with the photo o
 on photos without camera data (section 3), following PRD R3 over the HIG's "show people when a menu item
 is unavailable". The owner accepted this ("Accept both"): the group is hidden, not dimmed. The rest stands.
 
-Nothing else is open for the owner. **For the engineer, to verify while building (not blocking):** the six
+Nothing else is open for the owner. **For the engineer, to verify while building (not blocking):** the five
 row symbols (fallbacks allowed), `Section` header in the menu bar (fallback in section 8), the cost of
 the emptiness read (fallback in section 5), the 256 pt fit.
 
@@ -421,3 +413,17 @@ the emptiness read (fallback in section 5), the 256 pt fit.
 `status.md`.)
 
 None yet.
+
+## Revisions
+
+- **2026-12-07: Sky dropped.** The owner ruled that Sky is not one of the camera mattes (PRD revision of
+  the same date): iPhone files carry no sky matte (10 Portrait-mode iPhone 17 Pro samples with open sky
+  had none), and AVFoundation's capture matte types are only Skin, Hair, Teeth and Glasses. Sky selection
+  belongs to #220. Changed in this design: the title; C3 (five kinds, not six); C4 and section 4 (the
+  starting value is +0.3 EV for all five, the Sky −0.5 EV default is gone); the clean-room note; section 1
+  (terms table, and the note about a possible collision with #220's Sky, removed); section 2 (menu listing,
+  counts, the `CameraMatteKind` cases); section 3 (counts and example); section 5 (Sky's symbol and its
+  Empty caption, counts); section 8 (menu bar row); section 10 (String Catalog rows and counts); section 11
+  (the `cameraSky` identifier, the user-guide paragraph and the terms list); the engineer's verify list in
+  section 13. The `camera…` identifier prefix stays: it still keeps these names apart from the Vision
+  kinds (Subject today, #220's later). No other decision changed.
