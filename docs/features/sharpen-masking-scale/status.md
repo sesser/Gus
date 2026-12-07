@@ -6,10 +6,19 @@ Owner: swift-macos-engineer. Bug fix (no PRD or `design.md`,
 `docs/WORKFLOW.md` "Bug fixes"). Branch `bug/sharpen-masking-scale`, cut from
 `develop` at `0a3d493`.
 
-**Status: Blocked** on Design question DQ1 below: the fix is a choice
-between changing how every existing stack with Masking exports and paying
-for full-resolution rendering in the loupe. Nothing under `Sources/` or
-`Tests/` has changed yet.
+**Status: Done.** Built to the owner's ruling on DQ1 (option 2a, below).
+No rendering changes: no pipeline bump, no golden update. Next: code-reviewer
+(on opus: Hard, and the diff touches off-main-actor work), then qa-tester.
+The map's frames during a drag change source but not their look or any
+control, so a designer review is the main session's call (see Design record).
+
+## Ruling
+
+Owner, 2026-12-06, DQ1: **option 2a.** While the sharpening map is shown and
+only Sharpening changes, map frames are drawn from the full-resolution image
+the refiner already keeps; the current estimate shows until the first
+full-resolution frame is ready. Not here: 2b (refining the photo below
+100%), split out to #357, and option 1. RI-1 settled: #72 closes with 2a.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -29,10 +38,12 @@ fit, show the sharpening map, drag Masking to about 30 and release.
 
 ### Expected
 
-What the loupe shows at fit, while the value changes and after, agrees with
-what a full-size export sharpens closely enough that the map does not
-visibly jump on release, and the photo at fit does not understate the
-sharpened noise of an export.
+While Masking (or another Sharpening control) changes with the sharpening
+map shown, at any zoom, the map agrees with the full-size result (what the
+refinement on release shows, and what an export sharpens) closely enough
+that release doesn't visibly jump. As ruled (2a): the estimate may show until
+the first full-resolution frame is ready and while other controls change.
+The photo below 100% understating an export's sharpened noise is #357.
 
 ### Actual
 
@@ -91,16 +102,62 @@ its mask from `maskingMask`, and of `sharpeningMask`):
 | Export output sharpening (`ExportRenderer`, `scale: 1` on the resized image) | 1 on the output | no (it sharpens the output's own pixels) |
 | Local sharpening (`downstream`'s mask loop) | render scale | yes, same `sharpen` |
 
+### Fix (option 2a)
+
+The loupe's map frames, which came from the session's reduced decode, now
+come from `SharpeningMapLiveFrame.render` (PhotoCore,
+`Edits/SharpeningMapLiveFrame.swift`): when the refiner keeps a
+full-resolution input for the frame's values (its key is the decode
+settings and the render hash without Sharpening and Grain, so exactly "only
+Sharpening or Grain changed"), the frame is
+`SharpeningMapRefiner.renderFromKeptInput`, the same mask graph the
+refinement runs over the same kept pixels, at the refinement's size (the
+session's frame size at fit, whole when zoomed). Otherwise it is the
+session's estimate, as before.
+
+- **Never decodes.** `renderFromKeptInput` returns nil instead of rendering
+  an input; only the refinement after a pause fills it, as before. Work runs
+  on the refiner actor, off the main actor.
+- **Falls back** to the estimate when: no input yet (the map was just shown,
+  before its first refinement), another control changed (Exposure and so
+  on), the input was purged (map hidden), or a kept frame went over the
+  live frames' budget (`SharpeningMapLiveFrame.budget`,
+  `LiveRenderSession.draftDropThreshold`, 0.1 s). The over-budget flag lasts
+  until the zoom or the photo changes or the map is shown anew.
+- **Cancellable**: the request's `RenderCancellation` is checked before the
+  mask renders.
+- A frame from the kept input is marked `Frame.isFullResolutionMap`. It is
+  already what the refinement would show for its values and zoom, so the
+  editor skips the refinement after it (and stops one under way); after an
+  estimate frame the refinement is scheduled as before.
+- Every map frame request uses it: drags, key steps, typed values, hover
+  previews of a preset that changes only Sharpening.
+- Unchanged: export, previews, thumbnails, the refinement, the photo's own
+  frames at every zoom (#357 covers the photo below 100%).
+
 ### Test that fails without the fix
 
-Depends on the option ruled in DQ1 (the code path it checks differs:
-`AdjustmentRenderer.sharpeningMask` itself for Option 1, the editor's frame
-source for Option 2). Planned either way: a synthetic noisy flat area
-(white and demosaic-like noise, `PhotoFixtures`) plus soft and hard edges,
-comparing what the loupe shows at scale about 0.43 with the full-size
-result reduced to that size; the bound derived from the option's own
-error sources. The unfixed code fails it by about 0.43 in the flat area
-(the run above).
+`SharpeningMapDragTests.dragMatchesFullSize` (Masking 30 and 45): a
+synthetic 1600 × 1200 Bayer DNG (`PhotoFixtures`, stripes 200 px wide with
+photosite noise 0.01), session at 600 px (decode scale 0.47); the map is
+shown, refined at Masking 10, then a drag frame at the new Masking is
+compared with the map computed directly on the full-resolution decode and
+reduced to 600 px. Tolerance: `allowedSteps(roundings: 1, upstream: 1,
+masking:)`, the bound `refinedIsFullResolution` (AC7 of sharpen-mask-preview)
+derived for one extra half-float rounding of the sharpening input, scaled by
+the mask's ramp: 4 steps at Masking 30, 3 at 45; and mean under 0.5 steps.
+
+Run at `b285605` with only the test and a stub of
+`SharpeningMapLiveFrame.render` that returned the session's frame (today's
+editor path): failed, both cases.
+
+```
+masking 30: worst 255, allowed 4, mean 22.85
+masking 45: worst 255, allowed 3, mean 81.72
+```
+
+With the fix: both pass (the frame is the same graph over the same kept
+pixels as the refinement, so within the derived bound).
 
 ## DQ1 measurements
 
@@ -158,7 +215,9 @@ slowly (not measured).
 
 ## Design questions
 
-### DQ1: How should the loupe at reduced scale match the full-size Masking weight?
+None open. DQ1 was ruled (above); its record follows.
+
+### DQ1 (ruled: 2a): How should the loupe at reduced scale match the full-size Masking weight?
 
 What I hit: the weight cannot be made scale-invariant while the full-size
 measure stays as it is, because what it measures (noise above the reduced
@@ -211,9 +270,21 @@ timing and spinner, and the histogram rule for refined frames, which
 `design.md` of sharpen-mask-preview does not cover). Option 1 only if the
 owner accepts that every existing export with Masking changes.
 
+## Design record
+
+`docs/features/sharpen-mask-preview/design.md` §5, row "A value is
+changing", says the map then shows "the live estimate, at the same cadence
+and draft scale as the photo's live frames today". The owner's ruling
+replaces the estimate with the full-resolution map while only Sharpening
+changes and the input is kept. What the row protects is kept: frames follow
+the hand at the live frames' cadence (each within their 0.1 s budget, else
+the estimate), no indicator during the change, and the estimate is still
+what shows before the first refinement and for other controls. The row's
+wording is the designer's to update; I did not change `design.md`.
+
 ## Requirements issues
 
-- **RI-1 (for the product manager, depends on DQ1):** the issue's Notes say
+- **RI-1 (settled 2026-12-06: #72 closes with 2a; the photo is #357).** The issue's Notes say
   "Any fix is a rendering change that needs a pipeline bump". Under Option 2
   nothing renders differently and no bump is needed; cached previews and
   thumbnails keep understating Masking at reduced scale (the PRD Q5 finding
@@ -222,11 +293,86 @@ owner accepts that every existing export with Masking changes.
   the issue's Problem sentence; the issue would then be closed by 2a for the
   map and a follow-up kept for the photo, or held open for 2b.
 
-## Builds and tests
+## Tests
+
+| Check | Test | Result |
+|---|---|---|
+| Bug: drag frame at fit equals the full-size map reduced | `SharpeningMapDragTests.dragMatchesFullSize` (30, 45) | Pass; failed without the fix (above) |
+| Falls back without input, after another control, when turned off, after purge; never decodes or replaces the input | `fallsBackToTheEstimate` | Pass |
+| Zoomed: whole frame, identical to the refinement's | `zoomedIsWhole` (worst 0) | Pass |
+| Cancellation | `cancelled` | Pass |
+| Budget rule | `budget` | Pass |
+| 24 MP cost | `LargeSharpeningMapTests` (measured) | Kept-input drag frame at fit 0.034–0.036 s, whole 0.042–0.048 s (budget 0.1 s); mean at fit, Masking 30, 0.927 = refined 0.927 (live estimate 0.504) |
+
+Determinism: the drag tests compare one render of a fixed graph over fixed
+pixels with another (structural: no shared state between suites, no timing
+in any assertion; the budget test uses fixed `seconds`).
+
+### Debug-script check (bundle)
+
+Copy of `build/Gus.app` with bundle identifier `me.sesser.gus.debugtest`,
+scratch library from `photobench import` of a noisy 6000 × 4000 synthetic
+DNG (noise 0.01, stripes), every launch with `--library-root`. Script:
+map on, then `adjust scrub masking 10 30 8 40 hold`, `adjust masking 30`,
+`adjust scrub exposure 0 0.3 4 40 hold`, `adjust exposure 0.3`, a Masking
+scrub, `zoom`, another Masking scrub, `print sharpenmap` after each:
+
+- After the first refinement: frame "full resolution", 0 kept frames.
+- Masking scrub at fit: 6 kept frames, frame "full resolution"; after the
+  commit 8, still "full resolution", `refining false`.
+- Exposure scrub: frame "estimate"; after the pause, "full resolution"
+  (refined).
+- Zoomed, Masking scrub: kept frames 13 → 17, "full resolution".
+- `overBudget false` throughout (release build, M4 Pro).
+
+## Pipeline version and goldens
+
+Unchanged: `PreviewCacheKey.currentPipelineVersion` is still 14, nothing
+under `Tests/PhotoCoreTests/Goldens` changed (`git diff 0a3d493`), and
+`UPDATE_GOLDENS` was never run. No rendering of any stack changed.
+
+## Builds
 
 - Baseline at `0a3d493`: `swift build` clean; full `swift test` 1941 tests in
   250 suites passed, 1 known issue (the existing one in "RAW decode settings").
-- No code changes yet, so no CI-toolchain build recorded.
+- Latest: `swift build` clean, no warnings. Full `swift test`: 1946 tests in
+  251 suites passed, 1 known issue (the same).
+- `LARGE_RENDER_TESTS=1 swift test --filter LargeSharpeningMapTests`: passed
+  (figures above).
+- CI toolchain:
+  `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`:
+  Build complete. Its one warning, `SmartAlbumTests.swift:165` (unused
+  result), is in a file this branch does not touch.
+- `Scripts/build-app.sh`: built.
+
+## For a person
+
+- At fit on a noisy photo (a high-ISO raw), with Amount above 0: show the
+  sharpening map, wait for it to settle, drag Masking slowly and release.
+  The map should not change on release. Drag Exposure, then Masking right
+  after release: the first frames may be the estimate (darker in smooth
+  areas) until the pause, which is expected.
+- The same at 100% and 400%, and on the largest raw at hand (45 MP or more):
+  the drag should stay as smooth as before; if kept frames were too slow,
+  the map shows the estimate during drags at that zoom (still exact on
+  release).
+
+## Files
+
+- `Sources/PhotoCore/Edits/SharpeningMapLiveFrame.swift` (new): the frame
+  source and the budget rule.
+- `Sources/PhotoCore/Edits/SharpeningMapRefiner.swift`: `renderFromKeptInput`;
+  the key and the map frame shared with `render`.
+- `Sources/PhotoCore/Edits/LiveRenderSession.swift`:
+  `Frame.isFullResolutionMap`.
+- `Sources/PhotoApp/Model/AdjustmentEditor.swift`: map frames through
+  `SharpeningMapLiveFrame`; the over-budget flag; no refinement after a
+  kept frame.
+- `Sources/PhotoApp/Model/DebugScript.swift`: `print sharpenmap` shows the
+  frame's source, the kept-frame count and the flag.
+- `Tests/PhotoCoreTests/SharpeningMapDragTests.swift` (new);
+  `SharpeningMapSessionTests.swift` (the large test measures kept frames).
+- `docs/USER_GUIDE.md`: Sharpening Map topic.
 
 ## README
 
