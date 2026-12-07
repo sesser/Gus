@@ -104,44 +104,126 @@ struct SharpeningMapDragTests {
     }
 
     /// Holds a refinement inside its fill (`SharpeningMapRefiner`'s
-    /// `willFill`) until the test lets it go, or for at most `limit` seconds
-    /// so that a test of code that waits for the fill fails instead of
-    /// hanging.
+    /// `willFill`, which runs on the refiner actor) until the test lets it go.
+    ///
+    /// Whether code waited for the fill is decided by order, not by how long
+    /// anything took. The test brackets the calls under test with `watch()`
+    /// and `endWatch()`; `endWatch()` says whether the fill was still held
+    /// when they had returned. Code that waits for the actor cannot return
+    /// while the fill is held, so it returns only after `watchLimit` let the
+    /// fill go, and `endWatch()` reports that. The limit exists only so that
+    /// such code fails instead of hanging: the calls bracketed are
+    /// synchronous, with no suspension point between `watch()` and
+    /// `endWatch()`, so code that does not wait finishes there in
+    /// microseconds of its own thread, with no executor or thread pool to be
+    /// starved by (the CI failure of 2026-12-07, status.md).
+    ///
+    /// Outside a watch the fill is held for at most `backstop`, which keeps a
+    /// failed test from leaving the refiner blocked; nothing is decided by it.
     final class FillGate: Sendable {
-        static let limit = 30.0
-        let armed = Mutex(false)
-        /// The fill was let go by the limit, not by the test.
-        let timedOut = Mutex(false)
+        static let watchLimit = 30.0
+        static let backstop = 600.0
+        /// Where the held fill blocks: a thread of its own, never one of the
+        /// cooperative pool's (a few on CI, shared by every test) or one of
+        /// `BlockingWorkExecutor.shared`'s slots. The refiner is a default
+        /// actor, so its code runs on the executor its caller's task prefers.
+        static let executor = BlockingWorkExecutor(width: 1)
+
+        private enum State: Equatable, Sendable {
+            case idle
+            case armed
+            case held(until: DispatchTime)
+            case letGo
+        }
+
+        private let state = Mutex(State.idle)
+        /// Wakes the held fill to read `state` again.
+        private let wake = DispatchSemaphore(value: 0)
         let entered: AsyncStream<Void>
         private let enteredContinuation: AsyncStream<Void>.Continuation
-        private let release = DispatchSemaphore(value: 0)
 
         init() {
             (entered, enteredContinuation) = AsyncStream.makeStream()
         }
 
-        /// The refiner's hook: blocks the fill while armed.
-        func hold() {
-            guard armed.withLock({ $0 }) else { return }
-            enteredContinuation.yield()
-            if release.wait(timeout: .now() + Self.limit) == .timedOut { timedOut.withLock { $0 = true } }
+        /// The next fill is held.
+        func arm() {
+            state.withLock { $0 = .armed }
         }
 
+        /// The refiner's hook: blocks the fill while armed, until `letGo()`
+        /// or the current limit.
+        func hold() {
+            let entering = state.withLock { state in
+                guard state == .armed else { return false }
+                state = .held(until: .now() + Self.backstop)
+                return true
+            }
+            guard entering else { return }
+            enteredContinuation.yield()
+            while true {
+                let until: DispatchTime? = state.withLock { state in
+                    guard case .held(let until) = state else { return nil }
+                    if until <= .now() {
+                        state = .letGo
+                        return nil
+                    }
+                    return until
+                }
+                guard let until else { return }
+                // Woken by the limit, `letGo()` or a new limit; the state says which.
+                _ = wake.wait(timeout: until)
+            }
+        }
+
+        /// Starts a watch: the fill is let go after `watchLimit` unless
+        /// `endWatch()` comes first. False when no fill is held.
+        @discardableResult
+        func watch() -> Bool {
+            setLimit(Self.watchLimit)
+        }
+
+        /// Ends a watch: true when the fill was still held, so nothing
+        /// called since `watch()` waited for it. The fill stays held, for at
+        /// most `backstop`.
+        func endWatch() -> Bool {
+            setLimit(Self.backstop)
+        }
+
+        private func setLimit(_ seconds: Double) -> Bool {
+            let held = state.withLock { state in
+                guard case .held = state else { return false }
+                state = .held(until: .now() + seconds)
+                return true
+            }
+            wake.signal()
+            return held
+        }
+
+        /// Lets the fill go (and any later fill through).
         func letGo() {
-            armed.withLock { $0 = false }
-            release.signal()
+            state.withLock { $0 = .letGo }
+            wake.signal()
         }
     }
 
     /// Code review C1: a live map frame asked for while a refinement fills
     /// its input (a full-resolution decode, seconds for a slow raw) must not
-    /// wait for the fill. The fill is held until the frames have come back,
-    /// so the assertion is one of order, not of time: frames that waited
-    /// for it could come back only once `FillGate.limit` let it go.
+    /// wait for the fill. The fill is held until the frames have come back.
+    ///
+    /// Two checks, neither decided by time. While the fill is held, nothing
+    /// is kept for the old values or the new: `renderFromKeptInput` returns
+    /// nil for both, inside a watch (`FillGate`), so had it waited for the
+    /// actor the watch would say so. Then a drag frame: it reads what is
+    /// kept before the test lets the fill go, so it is the estimate; a frame
+    /// that waited for the fill could only be drawn from the new input. How
+    /// long the estimate takes to render (over 30 s on a loaded CI runner)
+    /// changes neither.
     @Test("A live map frame asked for during a refinement's fill does not wait for it (code review C1)")
     func framesDoNotWaitForAFill() async throws {
         try await Self.withNoisyRaw { url, generator in
             let gate = FillGate()
+            defer { gate.letGo() }
             let session = LiveRenderSession(source: url, generator: generator, longEdge: 600, colorSpace: nil)
             let refiner = SharpeningMapRefiner(source: url, generator: generator, colorSpace: nil, systemDecodesRaw: nil,
                                                willFill: { gate.hold() })
@@ -151,23 +233,30 @@ struct SharpeningMapDragTests {
             // Exposure changed and input paused: the refinement fills a new input, and is held there.
             var exposed = Self.values(masking: 10)
             exposed.exposure.ev = 0.4
-            gate.armed.withLock { $0 = true }
-            let refining = Task { try await refiner.render(exposed, longEdge: session.longEdge) }
+            gate.arm()
+            let refining = Task(executorPreference: FillGate.executor) {
+                try await refiner.render(exposed, longEdge: session.longEdge)
+            }
             var entered = gate.entered.makeAsyncIterator()
             _ = await entered.next()
 
-            // A drag of Masking meanwhile: the estimate, at once; and nothing kept for the old values either.
+            // A drag of Masking meanwhile: nothing kept for its values, nor for the old ones.
             var dragged = exposed
             dragged.sharpen.masking = 30
+            gate.watch()
+            let old = try refiner.renderFromKeptInput(kept, longEdge: session.longEdge)
+            let new = try refiner.renderFromKeptInput(dragged, longEdge: session.longEdge)
+            let heldThroughout = gate.endWatch()
+            #expect(heldThroughout, "the kept input was read only after the fill was let go")
+            #expect(old == nil)
+            #expect(new == nil)
+
+            // The drag's frame: the estimate, drawn while the fill is still held.
             let frame = try await SharpeningMapLiveFrame.render(dragged, session: session, refiner: refiner,
                                                                 longEdge: session.longEdge, usesKeptInput: true,
                                                                 interactive: true)
-            let old = try refiner.renderFromKeptInput(kept, longEdge: session.longEdge)
-            let waited = gate.timedOut.withLock { $0 }
             gate.letGo()
-            #expect(!waited, "the frames came back only after the fill was let go")
             #expect(!frame.isFullResolutionMap && frame.content == .sharpeningMap)
-            #expect(old == nil)
 
             // Once filled, the new input serves the drag's frames.
             #expect(try await refining.value.filledCache)
