@@ -1,6 +1,7 @@
 import CoreImage
 import Foundation
 import PhotoFixtures
+import Synchronization
 import Testing
 @testable import PhotoCore
 
@@ -102,6 +103,81 @@ struct SharpeningMapDragTests {
         }
     }
 
+    /// Holds a refinement inside its fill (`SharpeningMapRefiner`'s
+    /// `willFill`) until the test lets it go, or for at most `limit` seconds
+    /// so that a test of code that waits for the fill fails instead of
+    /// hanging.
+    final class FillGate: Sendable {
+        static let limit = 30.0
+        let armed = Mutex(false)
+        /// The fill was let go by the limit, not by the test.
+        let timedOut = Mutex(false)
+        let entered: AsyncStream<Void>
+        private let enteredContinuation: AsyncStream<Void>.Continuation
+        private let release = DispatchSemaphore(value: 0)
+
+        init() {
+            (entered, enteredContinuation) = AsyncStream.makeStream()
+        }
+
+        /// The refiner's hook: blocks the fill while armed.
+        func hold() {
+            guard armed.withLock({ $0 }) else { return }
+            enteredContinuation.yield()
+            if release.wait(timeout: .now() + Self.limit) == .timedOut { timedOut.withLock { $0 = true } }
+        }
+
+        func letGo() {
+            armed.withLock { $0 = false }
+            release.signal()
+        }
+    }
+
+    /// Code review C1: a live map frame asked for while a refinement fills
+    /// its input (a full-resolution decode, seconds for a slow raw) must not
+    /// wait for the fill. The fill is held until the frames have come back,
+    /// so the assertion is one of order, not of time: frames that waited
+    /// for it could come back only once `FillGate.limit` let it go.
+    @Test("A live map frame asked for during a refinement's fill does not wait for it (code review C1)")
+    func framesDoNotWaitForAFill() async throws {
+        try await Self.withNoisyRaw { url, generator in
+            let gate = FillGate()
+            let session = LiveRenderSession(source: url, generator: generator, longEdge: 600, colorSpace: nil)
+            let refiner = SharpeningMapRefiner(source: url, generator: generator, colorSpace: nil, systemDecodesRaw: nil,
+                                               willFill: { gate.hold() })
+            let kept = Self.values(masking: 10)
+            _ = try await refiner.render(kept, longEdge: session.longEdge)
+
+            // Exposure changed and input paused: the refinement fills a new input, and is held there.
+            var exposed = Self.values(masking: 10)
+            exposed.exposure.ev = 0.4
+            gate.armed.withLock { $0 = true }
+            let refining = Task { try await refiner.render(exposed, longEdge: session.longEdge) }
+            var entered = gate.entered.makeAsyncIterator()
+            _ = await entered.next()
+
+            // A drag of Masking meanwhile: the estimate, at once; and nothing kept for the old values either.
+            var dragged = exposed
+            dragged.sharpen.masking = 30
+            let frame = try await SharpeningMapLiveFrame.render(dragged, session: session, refiner: refiner,
+                                                                longEdge: session.longEdge, usesKeptInput: true,
+                                                                interactive: true)
+            let old = try refiner.renderFromKeptInput(kept, longEdge: session.longEdge)
+            let waited = gate.timedOut.withLock { $0 }
+            gate.letGo()
+            #expect(!waited, "the frames came back only after the fill was let go")
+            #expect(!frame.isFullResolutionMap && frame.content == .sharpeningMap)
+            #expect(old == nil)
+
+            // Once filled, the new input serves the drag's frames.
+            #expect(try await refining.value.filledCache)
+            let after = try await SharpeningMapLiveFrame.render(dragged, session: session, refiner: refiner,
+                                                                longEdge: session.longEdge, usesKeptInput: true,
+                                                                interactive: true)
+            #expect(after.isFullResolutionMap)
+        }
+    }
+
     @Test("Zoomed in, the frame is the whole full-resolution map, as the refinement's")
     func zoomedIsWhole() async throws {
         try await Self.withNoisyRaw { url, generator in
@@ -125,27 +201,73 @@ struct SharpeningMapDragTests {
             _ = try await refiner.render(Self.values(masking: 10), longEdge: 600)
             let token = RenderCancellation()
             token.cancel()
-            await #expect(throws: CancellationError.self) {
-                _ = try await refiner.renderFromKeptInput(Self.values(masking: 30), longEdge: 600, cancellation: token)
+            #expect(throws: CancellationError.self) {
+                _ = try refiner.renderFromKeptInput(Self.values(masking: 30), longEdge: 600, cancellation: token)
             }
         }
     }
 
-    @Test("Only a kept-input frame over the live frames' budget turns them off")
-    func budget() throws {
+    static func frame(seconds: Double, full: Bool) throws -> LiveRenderSession.Frame {
         let image = DecodedImage(cgImage: try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
                                                                  bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
                                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
             .makeImage()))
-        func frame(seconds: Double, full: Bool) -> LiveRenderSession.Frame {
-            LiveRenderSession.Frame(image: image, histogram: nil, content: .sharpeningMap, hasOverlay: false,
-                                    adjustments: Adjustments(), maskFrameSize: CGSize(width: 1, height: 1), scale: 1,
-                                    seconds: seconds, filledCache: false, machineLearning: .notRequested,
-                                    isFullResolutionMap: full)
-        }
+        return LiveRenderSession.Frame(image: image, histogram: nil, content: .sharpeningMap, hasOverlay: false,
+                                       adjustments: Adjustments(), maskFrameSize: CGSize(width: 1, height: 1), scale: 1,
+                                       seconds: seconds, filledCache: false, machineLearning: .notRequested,
+                                       isFullResolutionMap: full)
+    }
+
+    @Test("A kept-input frame is over the live frames' budget only past it")
+    func budget() throws {
         #expect(SharpeningMapLiveFrame.budget == LiveRenderSession.draftDropThreshold)
-        #expect(SharpeningMapLiveFrame.isOverBudget(frame(seconds: 0.11, full: true)))
-        #expect(!SharpeningMapLiveFrame.isOverBudget(frame(seconds: 0.09, full: true)))
-        #expect(!SharpeningMapLiveFrame.isOverBudget(frame(seconds: 0.5, full: false)))
+        #expect(SharpeningMapLiveFrame.isOverBudget(try Self.frame(seconds: 0.11, full: true)))
+        #expect(!SharpeningMapLiveFrame.isOverBudget(try Self.frame(seconds: 0.09, full: true)))
+        #expect(!SharpeningMapLiveFrame.isOverBudget(try Self.frame(seconds: 0.5, full: false)))
+    }
+
+    /// Designer review F1: one slow frame (a stall) must not send the map
+    /// back to the estimate; a run of `overBudgetRun` does, until a reset.
+    @Test("Only a run of three kept-input frames over budget turns them off, until a reset (review F1)")
+    func overBudgetRun() throws {
+        let slow = try Self.frame(seconds: 0.15, full: true)
+        let quick = try Self.frame(seconds: 0.04, full: true)
+        let estimate = try Self.frame(seconds: 0.5, full: false)
+        #expect(SharpeningMapLiveFrame.overBudgetRun == 3)
+        var frames = SharpeningMapLiveFrame.KeptFrames()
+        func land(_ frame: LiveRenderSession.Frame) -> SharpeningMapLiveFrame.KeptFrames.Landing {
+            frames.land(frame, askedLongEdge: 600, currentLongEdge: 600)
+        }
+        // Two slow ones, then a quick one: the run starts again.
+        #expect(land(slow) == .fullResolution && land(slow) == .fullResolution)
+        #expect(frames.usesKeptInput && frames.overBudgetRun == 2)
+        #expect(land(quick) == .fullResolution && frames.overBudgetRun == 0)
+        // Estimates in between neither break nor extend a run.
+        #expect(land(slow) == .fullResolution && land(estimate) == .estimate && land(slow) == .fullResolution)
+        #expect(frames.usesKeptInput && frames.overBudgetRun == 2)
+        // The third in a row turns them off; a quick frame landing late (asked for before) does not undo it.
+        #expect(land(slow) == .fullResolution && !frames.usesKeptInput)
+        #expect(land(quick) == .fullResolution && !frames.usesKeptInput)
+        // A refinement's frame is not landed here; a reset (zoom, photo, map shown anew) turns them on.
+        frames.reset()
+        #expect(frames.usesKeptInput && frames.overBudgetRun == 0)
+    }
+
+    /// Code review C2: a kept-input frame asked for at one zoom that lands
+    /// after the zoom changed is not the map for the new zoom.
+    @Test("A kept-input frame asked for before a zoom change lands as an estimate and leaves the budget alone (C2)",
+          arguments: [(Int?.some(600), Int?.none), (Int?.none, Int?.some(600))])
+    func zoomChangedWhileRendering(asked: Int?, now: Int?) throws {
+        var frames = SharpeningMapLiveFrame.KeptFrames()
+        let slow = try Self.frame(seconds: 0.15, full: true)
+        _ = frames.land(slow, askedLongEdge: now, currentLongEdge: now)
+        _ = frames.land(slow, askedLongEdge: now, currentLongEdge: now)
+        #expect(frames.overBudgetRun == 2)
+        // At the old size: refined after, as an estimate, and not counted (a third would turn frames off).
+        #expect(frames.land(slow, askedLongEdge: asked, currentLongEdge: now) == .estimate)
+        #expect(frames.usesKeptInput && frames.overBudgetRun == 2)
+        // At the size shown: counted.
+        #expect(frames.land(slow, askedLongEdge: now, currentLongEdge: now) == .fullResolution)
+        #expect(!frames.usesKeptInput)
     }
 }

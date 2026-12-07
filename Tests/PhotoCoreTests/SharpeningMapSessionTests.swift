@@ -310,11 +310,11 @@ struct LargeSharpeningMapTests {
                 let wholeTime = clock.now - start
                 // A drag frame from the kept input (issue #72), at fit and whole.
                 start = clock.now
-                let keptFit = try #require(try await refiner.renderFromKeptInput(values, longEdge: 2560))
+                let keptFit = try #require(try refiner.renderFromKeptInput(values, longEdge: 2560))
                 _ = keptFit.image.cgImage.dataProvider?.data
                 let keptFitTime = clock.now - start
                 start = clock.now
-                let keptWhole = try #require(try await refiner.renderFromKeptInput(values, longEdge: nil))
+                let keptWhole = try #require(try refiner.renderFromKeptInput(values, longEdge: nil))
                 _ = keptWhole.image.cgImage.dataProvider?.data
                 let keptWholeTime = clock.now - start
                 print("""
