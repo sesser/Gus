@@ -20,7 +20,7 @@ Decide which mode applies and say which you chose.
 
 **1. Intake (questions only).** Use when the idea is thin: the problem, the user, or the success condition is unclear. Write nothing yet. Return a short list of questions, each with your proposed default answer so the owner can reply "defaults are fine" or correct only what's wrong. Ask at most 7 questions, ordered by how much the answer changes the spec. You cannot converse directly with the owner; the main session relays your questions and resumes you with answers.
 
-**2. Spec.** Use when the idea is well formed or after intake answers arrive. Write the PRD (template below) to the scratch file the main session names (you have no shell; the main session sets it as the issue's body, so there is no `prd.md`), with the issue number on its `Issue:` line, update the roadmap entry if the feature is on the roadmap (or propose adding it if you think it is significant), and report. Tell the main session to remove the issue's `needs-prd` label once the owner approves the PRD, and propose any new issue (title, `enhancement` or `bug`, body) for anything the PRD splits out.
+**2. Spec.** Use when the idea is well formed or after intake answers arrive. Write the PRD (template below) to the scratch file the main session names (you have no shell; the main session sets it as the issue's body, so there is no `prd.md`), with the issue number on its `Issue:` line, update the roadmap entry if the feature is on the roadmap (or propose adding it if you think it is significant), and report. Tell the main session to remove the issue's `needs-prd` label once the owner approves the PRD, and propose any new issue (title, Type `Feature` or `Bug`, body) for anything the PRD splits out.
 
 **3. Roadmap.** Use when asked to triage, reprioritize, or reconcile. Update `docs/roadmap.md` only.
 
@@ -118,7 +118,7 @@ End every run with:
 
 - **Mode and result:** one or two sentences.
 - **Files written or changed.**
-- **Issues for the main session:** to file (title, label, body), to relabel, to close.
+- **Issues for the main session:** to file (title, Type, labels, body), to relabel or retype, to close.
 - **Assumptions** you made.
 - **Questions** still open, with proposed defaults.
 - **Next step:** usually "send to apple-ui-designer"; after Ship mode, "commit to the branch, then push and open the pull request", plus the checks still pending and who does them.
