@@ -312,4 +312,26 @@ quit) or **File ▸ Add Folder Without Copying…**. After a rebuild, repeat fro
 
 ## Follow-up
 
-None yet.
+**Q1: Fixed** (`462c1ed`, tests and a test fixture only).
+`VideoExportTests.soundStaysInStepWithThePicture` looks for bursts of sound at
+their source time minus the in point, with the source's frame on screen there,
+at a constant (MOV and MP4) and a variable frame rate. Rerun on 2026-12-08 at
+`096447e`: `swift test --filter VideoExportTests`, 12 tests passed, this one
+among them. That it fails when the sound is shifted one frame is from
+`code-review.md`'s fourth pass, not rerun here. AC3's test gap is closed.
+
+**Owner's sign-off: 2026-12-08.** "In that case, I sign off. First step is good."
+
+- Commit signed off: branch `feature/video-trim-export` at `096447e`. The app
+  copy the owner tested was built from source commit `56841d9`; after it,
+  `462c1ed` changed only tests, a test fixture (`SyntheticVideo`, which the app
+  does not call) and `status.md`, and the other commits only documents.
+- Tested with the owner's own iPhone 17 Pro HLG clips, a low light one and a
+  Cinematic original included.
+- AC11: Pass, on the sign-off. P1 to P4 and P6 are not left open; no
+  item-by-item results were reported.
+- **Left open: P5 (M4), HDR playback of a trimmed clip.** It cannot be judged
+  on the owner's monitor, a Dell U2723QE: in its HDR mode every HDR video was
+  badly overexposed on screen, though not in screenshots. Turning HDR off in
+  System Settings fixed it, and the owner runs with HDR off.
+- P7 was optional and was not reported.
