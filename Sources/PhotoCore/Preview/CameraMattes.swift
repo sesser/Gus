@@ -102,9 +102,11 @@ public enum CameraMattes {
     }
 
     /// The highest level that counts as not set: a matte with no level above
-    /// it is Empty (design §5, "none of it is set"), selects nothing and is
-    /// left out of its mask (design §6).
-    public static let emptyLevel: UInt8 = 0
+    /// it is Empty (design §5 and ruling DQ-2: highest level 31 or less of
+    /// 255), selects nothing and is left out of its mask (design §6). The
+    /// owner's iPhone Portrait photos hold faint traces (peaks 3 to 25) where
+    /// there are no teeth or glasses, and real mattes peak at 70 or more.
+    public static let emptyLevel: UInt8 = 31
 
     /// `pixels`, stored as the photo's pixels are, turned and mirrored as an
     /// EXIF orientation (1 … 8) shows them; others leave it as stored.

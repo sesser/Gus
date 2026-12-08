@@ -765,7 +765,8 @@ These work like Subject and the other masks from the photo: they combine,
 invert and follow the crop. A new one starts at +0.3 EV. They are read from
 the original when the photo shows, nothing is detected, so there is nothing
 to Update, and the row says **From the camera.** If the camera marked
-nothing the row says so and selects nothing; if the photo no longer has the
+nothing, or only a faint trace, the row says so and the mask selects
+nothing; if the photo no longer has the
 data, or the original can't be read, the row says that. They are a little
 soft at the edges at the camera's resolution, so the photo's own edges
 guide them (the same refinement as the other masks). Like all masks they

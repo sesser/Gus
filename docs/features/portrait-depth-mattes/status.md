@@ -9,8 +9,8 @@ Feature, branch `feature/portrait-depth-mattes`, cut from `develop` at
 
 **State: Done** (2026-12-07). Every acceptance criterion is built and has a
 test or a scripted check; the checks only a person can make are listed under
-Manual checks. Two Design questions are open (DQ-2, DQ-3 below); neither
-blocks, and each names what was built in the meantime.
+Manual checks. The designer's rulings on DQ-2 and DQ-3 (design §13.1,
+2026-12-07) are built; no question is open.
 
 ## Commits
 
@@ -19,7 +19,8 @@ blocks, and each names what was built in the meantime.
 | `c9c6485` | PhotoCore: `MaskShape.cameraMatte`, `CameraMatteKind`, the reader (`CameraMattes`), `CameraMatteStore`, rendering through `MaskRenderer`, `photocli mask add/list`, PhotoFixtures' `CameraMatteImages`, the three test suites. This commit alone does not build `PhotoApp` (its `MasksSection` switch is not exhaustive until the next commit); the branch builds at every later commit. |
 | `8ba53d4` | PhotoApp: the From the Camera group in the Detect pull-down and Adjust ▸ New Mask, captions, the Activity warning, the debug-script commands; the String Catalog; the user guide. |
 | `16ae7bc` | `photobench mattes` (synthetic Portrait photos for scripted checks) and `CameraMatteSampleTests` (real files, env-gated). |
-| (this commit) | `status.md`; the AC5 assertion in `CameraMatteCommandTests` (stack unchanged with the master offline). |
+| `4cd5670` | `status.md`; the AC5 assertion in `CameraMatteCommandTests` (stack unchanged with the master offline). |
+| (this commit) | Rulings DQ-2 and DQ-3: `CameraMattes.emptyLevel = 31`; `ActivityTitle.cameraData(_:)` and the reworded detail; String Catalog; user guide sentence; `CameraMatteTests.emptyThreshold`, `CameraMatteSampleTests.emptyThreshold`. |
 
 ## Owner rulings recorded here (2026-12-07)
 
@@ -64,7 +65,19 @@ blocks, and each names what was built in the meantime.
 - No pipeline-version bump, no golden changed, no migration (none needed:
   existing stacks render byte-identically, `CameraMatteRenderingTests.existingStacksUnchanged`).
 
-Results at `16ae7bc` plus this commit's test change (2026-12-07):
+Results after the DQ-2 and DQ-3 rulings (2026-12-07, the rulings commit):
+
+- `swift build`: clean, no warnings.
+- `swift test` (full): **1,813 tests in 244 suites passed** (117.9 s),
+  exit 0; goldens unchanged.
+- CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`:
+  **Build complete, exit 0** (16.8 s, incremental), no warnings in the
+  rebuilt files.
+- Real samples: `CAMERA_MATTE_SAMPLES=<IMG_0613 … IMG_0627, the 10 Portrait HEICs> CAMERA_MATTE_NONE=<IMG_0593 … IMG_0605, the 6 HEICs without Portrait, and the 2 PXL Portrait JPEGs> swift test --filter "CameraMatte|LocalizationTests|DetectionMaskModelTests"`:
+  39 tests in 6 suites passed; the three real-file tests ran (not skipped),
+  10 of the owner's samples checked by name, each file unchanged.
+
+Earlier results at `16ae7bc` plus the `4cd5670` test change (2026-12-07):
 
 - `swift test` (full, at `16ae7bc`): **1,811 tests in 244 suites passed**
   (116 s), exit 0; the env-gated suites (this branch's
@@ -91,7 +104,7 @@ Results at `16ae7bc` plus this commit's test change (2026-12-07):
 
 | AC | State | Test or check |
 |---|---|---|
-| AC1 (R1) reader: each matte from HEIC/JPEG; none without, no failure; master unchanged | Done | `CameraMatteTests.readsEachMatte` (HEIC and JPEG, orientation 6, master bytes, hash and mtime unchanged), `.noMattes` (plain JPEG, gain-map HEIC, some kinds only, a `.dng` name, a missing file), `.empty`, `.damaged`; real files: `CameraMatteSampleTests` |
+| AC1 (R1) reader: each matte from HEIC/JPEG; none without, no failure; master unchanged | Done | `CameraMatteTests.readsEachMatte` (HEIC and JPEG, orientation 6, master bytes, hash and mtime unchanged), `.noMattes` (plain JPEG, gain-map HEIC, some kinds only, a `.dng` name, a missing file), `.empty`, `.emptyThreshold` (DQ-2), `.damaged`; real files: `CameraMatteSampleTests` (`.emptyThreshold` for DQ-2) |
 | AC2 (R2) Skin offered; adding makes a mask that edits only there | Done | Script: `print masks` on `portrait-all` offers all five in order; `adjust mask camera skin` adds mask "Skin" (+0.3 EV), undo "Add Skin Mask"; `menupick` on the Detect pull-down adds "Hair" on `portrait-some`, and finds no Teeth or Glasses there. Rendering: `CameraMatteRenderingTests.turnedQuarterMatte`, `.combines` |
 | AC3 (R3) no data: nothing offered, renders identical, goldens unchanged | Done | `CameraMatteRenderingTests.idleComponentsRenderAsWithout` (empty, absent, raw, unreadable × operations × invert: byte-equal), `.existingStacksUnchanged`; goldens untouched; script: `plain.jpg` and `pair.dng` offer `[]`, the pull-down's tooltip on `plain.jpg` is the shipped one |
 | AC4 (R4) quarter-size turned matte = same shape on the oriented photo; follows crop and straighten | Done | `CameraMatteRenderingTests.turnedQuarterMatte` (orientations 6, 8, 3, 1), `.followsCropAndStraighten`, `.followsDistortion`; `CameraMatteTests.orientation` (1…8 against `CIImage.oriented`); script snapshot of `portrait-turned.heic`'s overlay sits on the upright figure |
@@ -130,8 +143,8 @@ over it, as for the AI masks (`kindVersion` stays 1, as there).
 - **`mask list` reads the master** for the camera states, as the app does.
 - **The debug override** (`adjust mask camerastate`) changes captions, menus
   and tooltips only; renders always use the file's real data.
-- **The Activity warning** for unreadable data is titled with the kind
-  (e.g. "Skin") and posted once per visit to the photo; see DQ-3.
+- **The Activity warning** for unreadable data is posted once per visit to
+  the photo, titled `Camera Data “Skin”` (ruling DQ-3, below).
 - **Symbols** (design §5, verified in the SDK's CoreGlyphs availability list):
   `person.crop.rectangle`, `face.smiling`, `comb`, `mouth`, `eyeglasses`, all
   available from macOS 11 or earlier; no fallback needed.
@@ -176,20 +189,64 @@ from `swift run -c release photobench mattes --output <photos>` then
 - **M5** Skin, Hair and Portrait Subject combined with Intersect and Subtract.
 - **M6** The volume going away with the photo open (the "Original Offline"
   pane; no stack rewrite).
-- **M7** The Activity warning for unreadable camera data (title and text,
-  DQ-3); only a damaged real file produces it, the override does not.
+- **M7** The Activity warning for unreadable camera data: title
+  `Camera Data “<kind>”`, then "Couldn't read the camera data in <file>." and
+  the reason (DQ-3); only a damaged real file produces it, the override does
+  not.
 
-## Open questions
+## Design questions (closed)
 
-- **DQ-2 (designer): the Empty threshold.** Built as the design reads:
-  Empty means no level above 0. The owner's real Teeth and Glasses mattes on
-  photos without teeth or glasses showing have a few faint pixels (maximum
-  7–17 of 255), so they read **Found** and their caption is "From the
-  camera." although the mask selects nearly nothing visible. Options in the
-  report.
-- **DQ-3 (designer): the Activity warning's title and detail text** for
-  unreadable camera data are not in the design; built with the kind's title
-  and three detail strings (file unreadable, unsupported format, damaged).
+Both ruled by the designer on 2026-12-07 (design §13.1 and its Revisions
+entry) and built in the rulings commit.
+
+- **DQ-2: the Empty threshold. Ruled: a peak threshold at 31.** A matte is
+  Empty when its highest level is 31 or less of 255, Found at 32 or more, for
+  all five kinds: `CameraMattes.emptyLevel = 31` (was 0). Row padding is not
+  read as levels. As the designer noted, this changes the render as well as
+  the caption: an Empty lookup carries no pixels and the renderer skips the
+  component (design §6), so Invert, Intersect and Subtract of a near-empty
+  matte now leave the mask as it was. A Found matte still renders all its
+  levels, faint ones included; only its peak decides the state.
+  - **No pipeline-version bump; the reasoning holds.** `PreviewCacheKey`'s
+    pipeline version guards cached previews of stacks that exist. The
+    camera shapes are new on this branch (nothing on `develop` or in any
+    shipped build writes `cameraPortrait` … `cameraGlasses`), so no stored
+    stack can name a camera kind, and every stack that can exist renders
+    exactly as before (`CameraMatteRenderingTests.existingStacksUnchanged`,
+    goldens untouched). The only previews this could leave stale are ones
+    made by this branch's own pre-ruling builds on scratch libraries.
+  - **The owner's samples, measured.** The ruling quotes noise peaks of 7 to
+    17 and a weakest real matte of 75. Measured again from the bytes (row
+    padding left out) on all ten Portrait samples, Teeth and Glasses peak at
+    3, 7, 9, 10, 11, 17 and 25 where nothing is there, and the two weakest
+    real ones are IMG_0624's teeth at **70** (a slight smile, teeth
+    showing) and IMG_0615's glasses at 75. IMG_0626's Teeth at 25 is a faint
+    line along closed lips (looked at, brightened 8×): noise, so Empty is
+    right. 31 still separates the groups (anything from 26 to 69 would), but
+    the margin above the highest noise is 6 levels, not the "about twice"
+    the ruling gives. Not a new question: the ruling's own limit ("move the
+    constant, not the rule") covers a device with noise at 32 or more.
+  - Tests: `CameraMatteTests.emptyThreshold` (for each kind: peak 0 and 31
+    Empty, 32 and 255 Found, a single peak pixel among faint ones and a flat
+    matte; 255 in row padding ignored; a Found matte keeps its faint levels).
+    It reads ImageIO's bytes directly, since both containers store mattes
+    lossily and a file could not pin 31 against 32.
+    `CameraMatteSampleTests.emptyThreshold` (env-gated) checks every matte
+    of every sample against its independently measured peak, and the
+    owner's ten files by name: Teeth Empty on IMG_0617, 0621, 0626; Glasses
+    Empty on IMG_0613, 0614, 0617, 0618; IMG_0615's glasses (75) and
+    IMG_0624's teeth (70) Found.
+- **DQ-3: the Activity warning. Ruled.** The row title is
+  `ActivityTitle.cameraData(kind)`, "Camera Data “%@”" with the kind's
+  title, in place of the bare `kind.title` in
+  `reportUnreadableCameraMattes`. First line unchanged ("Couldn't read the
+  camera data in %@."). Second line: "The original could not be opened."
+  (also the default), "The camera data is in a format this version can't
+  read." (reworded; the old key "…in a form this app can't read." is
+  removed from the String Catalog), "The camera data is damaged.". The
+  title is not covered by an automated test (the row needs a damaged real
+  file; `LocalizationTests` checks the catalog entries); it stays manual
+  check M7.
 
 ## README
 

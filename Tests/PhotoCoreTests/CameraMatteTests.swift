@@ -153,12 +153,48 @@ struct CameraMatteTests {
         }
     }
 
+    /// Ruling DQ-2 (design §13.1): Empty is a highest level of 31 or less
+    /// of 255, Found 32 or more, for every kind. Read from the bytes ImageIO
+    /// hands over, since both containers store mattes lossily (a level of 31
+    /// may come back as 32), so a file could not pin the boundary.
+    @Test("A matte peaking at 31 is Empty and at 32 is Found", arguments: CameraMatteKind.allCases)
+    func emptyThreshold(kind: CameraMatteKind) {
+        #expect(CameraMattes.emptyLevel == 31)
+        let width = 8, height = 4, rowBytes = 10
+        func info(peak: UInt8, everywhere: Bool, padding: UInt8 = 0) -> [CFString: Any] {
+            var bytes = [UInt8](repeating: padding, count: rowBytes * height)
+            for y in 0..<height {
+                for x in 0..<width { bytes[y * rowBytes + x] = everywhere ? peak : (x + y) % 3 == 0 ? 7 : 0 }
+            }
+            bytes[2 * rowBytes + 5] = peak
+            let description: [String: Any] = ["Width": width, "Height": height, "BytesPerRow": rowBytes,
+                                              "PixelFormat": CameraMattes.grayPixelFormat]
+            return [kCGImageAuxiliaryDataInfoDataDescription: description,
+                    kCGImageAuxiliaryDataInfoData: Data(bytes)]
+        }
+        for everywhere in [false, true] {
+            #expect(CameraMattes.lookup(info(peak: 0, everywhere: everywhere), orientation: 1) == .empty, "\(kind)")
+            #expect(CameraMattes.lookup(info(peak: 31, everywhere: everywhere), orientation: 1) == .empty, "\(kind)")
+            #expect(CameraMattes.lookup(info(peak: 32, everywhere: everywhere), orientation: 1).state == .found, "\(kind)")
+            #expect(CameraMattes.lookup(info(peak: 255, everywhere: everywhere), orientation: 1).state == .found, "\(kind)")
+        }
+        // Bytes past each row's width are padding, not levels.
+        #expect(CameraMattes.lookup(info(peak: 31, everywhere: false, padding: 255), orientation: 1) == .empty)
+        // A Found matte keeps its faint levels: only the peak decides the state.
+        guard case .found(let pixels) = CameraMattes.lookup(info(peak: 32, everywhere: false), orientation: 1) else {
+            Issue.record("32 should be Found")
+            return
+        }
+        #expect(pixels.levels[2 * width + 5] == 32)
+        #expect(pixels.levels[0] == 7)
+    }
+
     @Test("A matte in another pixel format, or whose bytes are short, can't be read")
     func damaged() {
         let good: [String: Any] = ["Width": 4, "Height": 2, "BytesPerRow": 4, "PixelFormat": CameraMattes.grayPixelFormat]
         func info(_ description: [String: Any], bytes: Int = 8) -> [CFString: Any] {
             [kCGImageAuxiliaryDataInfoDataDescription: description,
-             kCGImageAuxiliaryDataInfoData: Data(repeating: 9, count: bytes)]
+             kCGImageAuxiliaryDataInfoData: Data(repeating: 200, count: bytes)]
         }
         #expect(CameraMattes.lookup(info(good), orientation: 1).state == .found)
         var half = good

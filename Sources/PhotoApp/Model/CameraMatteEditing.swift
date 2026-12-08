@@ -137,7 +137,7 @@ enum CameraMatteText {
         switch failure {
         case .fileUnreadable: String(localized: "The original could not be opened.",
                                      comment: "Activity warning's detail: the camera data's file could not be opened")
-        case .unsupportedFormat: String(localized: "The camera data is in a form this app can't read.",
+        case .unsupportedFormat: String(localized: "The camera data is in a format this version can't read.",
                                         comment: "Activity warning's detail: the camera data's pixel format is unknown")
         case .damaged: String(localized: "The camera data is damaged.",
                               comment: "Activity warning's detail: the camera data's bytes don't hold together")
@@ -225,7 +225,7 @@ extension AdjustmentEditor {
         cameraMatteWarned = true
         let failure = cameraMatteSurvey?.failures[kind] ?? .fileUnreadable
         library.postActivity(CameraMatteText.couldNotRead(fileName: item.fileName) + "\n" + CameraMatteText.detail(failure),
-                             action: kind.title, warning: true)
+                             action: ActivityTitle.cameraData(kind), warning: true)
     }
 
     /// The caption a camera matte component shows now.

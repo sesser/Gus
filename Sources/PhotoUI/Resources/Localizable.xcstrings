@@ -5812,13 +5812,13 @@
         }
       }
     },
-    "The camera data is in a form this app can't read." : {
+    "The camera data is in a format this version can't read." : {
       "comment" : "Activity warning's detail: the camera data's pixel format is unknown",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The camera data is in a form this app can't read."
+            "value" : "The camera data is in a format this version can't read."
           }
         }
       }
@@ -6776,6 +6776,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Camera"
+          }
+        }
+      }
+    },
+    "Camera Data “%@”" : {
+      "comment" : "Activity row title: camera data a mask uses that could not be read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera Data “%@”"
           }
         }
       }

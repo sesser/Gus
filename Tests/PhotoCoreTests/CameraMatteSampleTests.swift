@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import ImageIO
 import Testing
 @testable import PhotoCore
 
@@ -23,6 +24,69 @@ struct CameraMatteSampleTests {
 
     static func stack(_ kind: CameraMatteKind) -> EditStack {
         DetectionMaskModelTests.masks([MaskComponent(.cameraMatte(kind))], exposure: 1).editStack
+    }
+
+    /// The highest level of `kind`'s matte in `url`, read straight from
+    /// ImageIO's bytes (row padding left out), or nil without one.
+    static func peak(_ url: URL, _ kind: CameraMatteKind) -> UInt8? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let info = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, CameraMattes.auxiliaryType(kind))
+                as? [CFString: Any],
+              let description = info[kCGImageAuxiliaryDataInfoDataDescription] as? [String: Any],
+              let data = info[kCGImageAuxiliaryDataInfoData] as? Data,
+              let width = (description["Width"] as? NSNumber)?.intValue,
+              let height = (description["Height"] as? NSNumber)?.intValue,
+              let rowBytes = (description["BytesPerRow"] as? NSNumber)?.intValue,
+              data.count >= rowBytes * (height - 1) + width else { return nil }
+        var peak: UInt8 = 0
+        for y in 0..<height {
+            for x in 0..<width { peak = max(peak, data[y * rowBytes + x]) }
+        }
+        return peak
+    }
+
+    /// Ruling DQ-2 on the owner's iPhone 17 Pro Portrait samples, by file
+    /// name (other files get only the peak rule): Teeth and Glasses with
+    /// nothing there peak at 3 to 25 and are Empty; the weakest real ones,
+    /// IMG_0624's teeth (a slight smile, 70) and IMG_0615's glasses (75), are Found.
+    static let ownerSamples: [String: [CameraMatteKind: CameraMatteState]] = [
+        "IMG_0613.heic": [.teeth: .found, .glasses: .empty],
+        "IMG_0614.heic": [.teeth: .found, .glasses: .empty],
+        "IMG_0615.heic": [.teeth: .found, .glasses: .found],
+        "IMG_0617.heic": [.teeth: .empty, .glasses: .empty],
+        "IMG_0618.heic": [.teeth: .found, .glasses: .empty],
+        "IMG_0621.heic": [.teeth: .empty, .glasses: .found],
+        "IMG_0622.heic": [.teeth: .found, .glasses: .found],
+        "IMG_0624.heic": [.teeth: .found, .glasses: .found],
+        "IMG_0626.heic": [.teeth: .empty, .glasses: .found],
+        "IMG_0627.heic": [.teeth: .found, .glasses: .found],
+    ]
+
+    @Test("A Portrait photo's mattes are Empty at a peak of 31 or less and Found above (DQ-2)",
+          .enabled(if: ProcessInfo.processInfo.environment["CAMERA_MATTE_SAMPLES"] != nil,
+                   "Set CAMERA_MATTE_SAMPLES to Portrait photos with mattes, a:b"))
+    func emptyThreshold() throws {
+        var named = 0
+        for url in Self.paths("CAMERA_MATTE_SAMPLES") {
+            let before = try Self.fingerprint(url)
+            let survey = CameraMattes.survey(url)
+            for kind in CameraMatteKind.allCases {
+                guard let peak = Self.peak(url, kind) else {
+                    #expect(survey[kind] == .absent, "\(url.lastPathComponent) \(kind)")
+                    continue
+                }
+                let expected: CameraMatteState = peak <= CameraMattes.emptyLevel ? .empty : .found
+                #expect(survey[kind]?.state == expected, "\(url.lastPathComponent) \(kind): peak \(peak)")
+            }
+            if let states = Self.ownerSamples[url.lastPathComponent] {
+                named += 1
+                for (kind, state) in states {
+                    #expect(survey[kind]?.state == state, "\(url.lastPathComponent) \(kind)")
+                }
+            }
+            #expect(try Self.fingerprint(url) == before, "\(url.lastPathComponent) was changed")
+        }
+        print("CameraMatteSampleTests: \(named) of the owner's samples checked by name")
     }
 
     @Test("A Portrait photo offers the Portrait Subject, and a mask from it changes the render",
