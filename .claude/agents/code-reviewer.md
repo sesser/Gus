@@ -73,7 +73,7 @@ Short list of what you looked at and found correct, so it is not re-reviewed.
 One line each: what you noticed that is neither a finding nor a proposed issue, and why (`docs/WORKFLOW.md`, **Follow-ups**).
 
 ## Follow-up
-After the engineer's fixes: each finding with Fixed, Not fixed (and why) or Withdrawn, and the commit.
+(Confirmations of fixes, not issues.) After the engineer's fixes: each finding with Fixed, Not fixed (and why) or Withdrawn, and the commit.
 ```
 
 Nits are fixed or dropped by the engineer, never filed. Follow-ups take the filing bar in `docs/WORKFLOW.md` (**Follow-ups**): what the engineer can fix on the branch is a finding, an issue is proposed only when it clears the bar (title, Type, body, one-line reason; the owner picks at sign-off), and everything else is one line under **Not filed** in your file.

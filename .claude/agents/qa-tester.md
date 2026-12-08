@@ -66,7 +66,7 @@ P1, P2…: steps, what to look for, and the M-number it covers.
 One line each: what you noticed that is neither a finding nor a proposed issue, and why (`docs/WORKFLOW.md`, **Follow-ups**).
 
 ## Follow-up
-Reruns after fixes: each finding Fixed or Not fixed, and each P item when the owner reports it done. The owner's sign-off, the commit signed off, its date and any checks left open, when the main session relays it.
+(Confirmations of fixes, not issues.) Reruns after fixes: each finding Fixed or Not fixed, and each P item when the owner reports it done. The owner's sign-off, the commit signed off, its date and any checks left open, when the main session relays it.
 ```
 
 ## Report
