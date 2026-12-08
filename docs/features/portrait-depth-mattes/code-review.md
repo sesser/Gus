@@ -80,4 +80,37 @@ still say "From the camera." and no warning is posted (design §6 and C8 are not
 
 ## Follow-up
 
-(For the second pass.)
+Second pass, 2026-12-07: `80edf02..f525a97` (one commit, `f525a97`). Build and tests: `swift build` clean;
+`swift test` **1,817 tests in 244 suites passed** (117.9 s, exit 0), goldens unchanged; with
+`CAMERA_MATTE_SAMPLES` (the ten Portrait HEICs) and `CAMERA_MATTE_NONE` (the six other HEICs and two Pixel JPEGs),
+`--filter "CameraMatte|DetectionMaskModelTests"` 40 tests in 5 suites passed and `CameraMatteSampleTests` ran its
+3 tests (not skipped); the 18 files' SHA-256 unchanged before and after; `--filter CameraMatteTests` 10 of 10 runs
+clean. The CI-toolchain build was not rerun here (`status.md` records it clean for this commit).
+
+| # | Result | Commit | Notes |
+|---|---|---|---|
+| C1 | Fixed (the volume case) | `f525a97` | `LibraryModel.refreshVolumes` (main actor) calls `AdjustmentEditor.volumesChanged()` only when the online set changes; `volumesChanged` re-runs the survey with the open photo's `sourceURL` when the editor is ready or loading (`.offline` has no `sourceURL`, so it is a no-op there). The previous survey task is cancelled, the result is dropped unless the same version is still open, the rows keep the old survey until the new one lands, and `cameraMatteWarned` (reset only in `finishSession`) keeps the warning to one per visit. The store's contract it rests on (`stat` first, so a gone file is `.fileUnreadable` for every kind even with the mattes in memory; back with the same size and date, served from memory) is pinned by `storeFileGoesAway`; the editor wiring by the engineer's scripted FAT32 eject and remount check, shown failing without the call. A remount at another mount point leaves `sourceURL` and the live session on the old path, so the rows say Can't be read and the renders skip the mask until the photo is reopened: consistent, not a drift. **The render-side trigger is acceptable as a follow-up**, and is not built: a master deleted or moved by another app while open on a mounted volume still shows "From the camera." while renders skip the mask (the drift C1 described, from a rarer cause). The volume list is the app's offline signal everywhere else, nothing else in the editor re-checks the file mid-session, and a callback from the off-main renderer per frame is a larger change than this branch should carry. Propose it as a Bug issue (title below), together with C5. |
+| C2 | Fixed | `f525a97` | `rowBytes >= width, rowBytes <= data.count` before any arithmetic, then `multipliedReportingOverflow` and `lastRow <= data.count - width` (a negative right side when `data.count < width` fails the guard, as it should). With `rowBytes <= data.count` and `height <= 8192` the product cannot overflow, so the overflow check is belt and braces. The copy loop reads at most `rowBytes * (height - 1) + width` bytes, which the guard bounds. `strideOverflow` covers `Int.max`, 2^62, `Int.max / 2 + 1` and a short last row. |
+| C3 | Fixed | `f525a97` | `entryCapacity` (default 512, floored at 1) evicts least recently used first alongside the byte cap, in the same loop under the lock; `order` and `entries` stay in step (an update of an existing key does not append). `storeEntryCapacity` would hold 15 entries without the cap. |
+| C4 | Fixed | `f525a97` | `withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }`: the handler runs at once if the outer task was already cancelled, `read` is a `Task` (Sendable), and `{ Task.isCancelled }` is called synchronously inside the detached task, so it reads that task's flag. The store asks before reading and before keeping; renderers use the default `{ false }` and are unchanged. A cancelled survey's partial result is dropped by the `!Task.isCancelled` guard. `storeCancelled` pins both points. |
+| C5 | New, Nit | `Sources/PhotoApp/Model/AdjustmentEditor.swift:1180-1191` (`seedPreviewIfRendered`) | Found on this pass, in first-pass code (not introduced by `f525a97`). Camera mattes are the one render input read from the master on every frame, and a committed frame is seeded into the memory cache as the new edit hash's preview. Trace: open a Portrait HEIC on an external disk, add Skin; eject (rows now read Can't be read, correctly); drag the Skin mask's Exposure to +1 and let go. The commit saves hash H2, the frame renders without the Skin component (`lookup` fails the `stat`), and `insertIntoMemory` stores it as H2's preview; `showsLive` goes false, so the loupe shows that rendition. Remount: the rows go back to "From the camera.", but the loupe (and any revisit this session, since `PreviewService.image(for:)` returns a memory hit first) shows H2 without the Skin edit until another change or eviction. Memory only: a relaunch renders H2 correctly from the master. Fix, when the follow-up is taken: skip the seed while a used camera kind is `.unreadable`, and request a render when a re-survey turns it back to found. Fits the same follow-up issue as the deleted-master case. |
+
+New-code tests: Swift Testing, no sleeps. **Determinism (structural argument):** each new test has its own
+`CameraMatteStore` and its own temporary folder; `storeCancelled`'s cancellation is a counted closure, not a task;
+`storeFileGoesAway` relies on a same-volume rename keeping the size and modification date, which it does. Nothing
+depends on timing or pool order. The 10 clean runs only bound a flake rate above about 30%. "Fails without the fix"
+I confirmed by reading (C3: 15 entries, not 7; C4: 5 entries kept, not 0; C2: `Int.max * 2` traps), not by running
+the unfixed code.
+
+Doc points for the main session to relay: `review.md`'s M7 (the designer's) still expects "Original Offline with no
+mask rows" for a volume taken away with the photo open; what happens, and what design §6 says, is the editor staying
+ready with the rows reading Can't be read and one Activity warning (status M6, corrected). Its C8 and AC5 rows say
+the same "Original Offline" for the mid-session case. The designer should correct M7 before QA uses it.
+
+Proposed follow-up issue (Type Bug, Complexity Routine or Hard by the main session's call; it touches the editor's
+preview hand-off, not a risk-area format): **"Camera masks: a master deleted or moved while open on a mounted disk
+still reads From the camera, and a frame rendered without the matte is kept as the edit's preview."** Body: the two
+cases above (C1's render-side trigger, C5), with the traces, slug `portrait-depth-mattes`.
+
+Second-pass verdict: C1 to C4 are fixed and the new code is correct under Swift 6 concurrency; C5 is a Nit that can
+go with the follow-up. Ready for QA.
