@@ -60,13 +60,16 @@ struct CameraMatteCommandTests {
             #expect(components.map { $0["shape"] } == ["cameraSkin", "cameraTeeth"])
             #expect(components.map { $0["state"] } == ["found", "empty"])
 
-            // The original gone: the list says the data can't be read, and nothing is written.
+            // The original gone: the list says the data can't be read, and nothing is written (AC5).
+            let kept = try #require(try await catalog.version(id: portrait)).editStack
             try FileManager.default.removeItem(at: library.photos.appending(path: "IMG_0613.heic"))
             let offline = await library.run("mask", "list", "--version", id)
             let states = offline.json["masks"]?.arrayValue?.first?["components"]?.arrayValue?.map { $0["state"] }
             #expect(states == ["unreadable", "unreadable"])
             let refused = await library.run("mask", "add", "--version", id, "--shape", "cameraSkin")
             #expect(refused.json["code"] == "fileNotFound")
+            let after = try #require(try await Catalog.open(at: library.locations.catalogFileURL).version(id: portrait))
+            #expect(after.editStack == kept, "the stack was rewritten with the master offline")
         }
     }
 
