@@ -37,14 +37,22 @@ public struct ExportRequest: Sendable {
     public var destination: URL
     public var policy: ExportConflictPolicy
     public var date: Date
+    /// Videos are exported with `video` (issue #368, R16); otherwise they are
+    /// counted and skipped, as `photocli export` still does (R27 is a later
+    /// slice).
+    public var includesVideos: Bool
+    public var video: VideoExportSettings
 
     public init(versionIDs: [Int64], settings: ExportSettings, destination: URL,
-                policy: ExportConflictPolicy = .keepBoth, date: Date = Date()) {
+                policy: ExportConflictPolicy = .keepBoth, date: Date = Date(), includesVideos: Bool = false,
+                video: VideoExportSettings = VideoExportSettings()) {
         self.versionIDs = versionIDs
         self.settings = settings
         self.destination = destination
         self.policy = policy
         self.date = date
+        self.includesVideos = includesVideos
+        self.video = video
     }
 }
 
@@ -64,6 +72,11 @@ public struct ExportSummary: Sendable, Hashable {
             /// now (the file changed since its HDR choice was made, say). No
             /// file was written.
             case noUsableGainMap
+            /// A video whose stored edits this build can't read: it is not
+            /// exported without them (issue #368, design §2).
+            case unreadableEdits
+            /// A video the encoder could not convert or write, with no reason given.
+            case encodingFailed
 
             /// One of the two HDR failures: the photo can still be exported in
             /// SDR (design §9).
@@ -152,11 +165,23 @@ public struct ExportJob: Sendable {
     /// how many of those files are library masters, for asking before an
     /// export starts. Reads the catalog and the folder off the caller's actor.
     public func clashes(for items: [ExportItem], settings: ExportSettings, in destination: URL,
-                        date: Date = Date()) async throws -> ExportClashes {
+                        date: Date = Date(), video: VideoExportSettings? = nil) async throws -> ExportClashes {
         let masters = try await catalog.masterFiles(mounted: mountedVolumes())
-        let contexts = items.filter { !$0.isVideo }.enumerated()
-            .map { $1.templateContext(sequence: $0 + 1, exportDate: date) }
-        return try Self.clashes(contexts, settings: settings, in: destination, masters: masters)
+        let exportable = Self.exportable(items, includesVideos: video != nil)
+        let contexts = exportable.enumerated().map { $1.templateContext(sequence: $0 + 1, exportDate: date) }
+        return try Self.clashes(contexts, settings: settings, in: destination, masters: masters,
+                                fileExtensions: Self.fileExtensions(exportable, video: video))
+    }
+
+    /// What an export writes: every item, or the photos only.
+    static func exportable(_ items: [ExportItem], includesVideos: Bool) -> [ExportItem] {
+        includesVideos ? items : items.filter { !$0.isVideo }
+    }
+
+    /// Each item's file extension when it isn't the photo format's: a video's.
+    static func fileExtensions(_ items: [ExportItem], video: VideoExportSettings?) -> [String?] {
+        guard let video else { return [] }
+        return items.map { $0.isVideo ? video.format.fileExtension : nil }
     }
 
     /// The count itself (`ExportNaming.clashes`), unless the task was cancelled
@@ -164,18 +189,23 @@ public struct ExportJob: Sendable {
     /// master (`MasterFiles.holdsContent`), so such a count is not an answer.
     static func clashes(_ contexts: [TemplateContext], settings: ExportSettings, in destination: URL,
                         masters: MasterFiles, holdsMasterContent: ((URL) -> Bool)? = nil,
+                        fileExtensions: [String?] = [],
                         fileExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) })
         throws -> ExportClashes {
         let clashes = ExportNaming.clashes(contexts, settings: settings, in: destination, masters: masters,
-                                           holdsMasterContent: holdsMasterContent, fileExists: fileExists)
+                                           holdsMasterContent: holdsMasterContent, fileExtensions: fileExtensions,
+                                           fileExists: fileExists)
         try Task.checkCancellation()
         return clashes
     }
 
     /// Exports `items` (or the request's versions when nil). Videos are
-    /// counted and skipped. `progress` gets (done, total) after each image.
+    /// exported when the request includes them, otherwise counted and
+    /// skipped. `progress` gets (done, total) after each item, where done
+    /// counts the part of each running video written so far, so it moves
+    /// within a long video (design §9).
     public func run(_ request: ExportRequest, items: [ExportItem]? = nil,
-                    progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> ExportSummary {
+                    progress: @escaping @Sendable (Double, Int) -> Void = { _, _ in }) async -> ExportSummary {
         var summary = ExportSummary(destination: request.destination)
         let all: [ExportItem]
         do {
@@ -188,7 +218,7 @@ public struct ExportJob: Sendable {
             summary.cancelled = Task.isCancelled
             return summary
         }
-        let exportable = all.filter { !$0.isVideo }
+        let exportable = Self.exportable(all, includesVideos: request.includesVideos)
         summary.skippedVideos = all.count - exportable.count
 
         // The masters first: without them nothing is written or made, since a name
@@ -225,7 +255,9 @@ public struct ExportJob: Sendable {
         // counts as one, so nothing is replaced, and nothing starts below.
         let entries = ExportNaming.entries(contexts, settings: request.settings, in: request.destination,
                                            policy: request.policy, protected: protected,
-                                           holdsMasterContent: masters.holdsContent(ofFileAt:))
+                                           holdsMasterContent: masters.holdsContent(ofFileAt:),
+                                           fileExtensions: Self.fileExtensions(exportable,
+                                                                               video: request.includesVideos ? request.video : nil))
         let destinations = entries.map(\.destination)
         summary.protectedMasters = entries.count { entry in
             if case .write = entry.destination { entry.isMaster } else { false }
@@ -236,31 +268,69 @@ public struct ExportJob: Sendable {
 
         let renderer = self.renderer
         let settings = request.settings
+        let video = request.video
         // Include HDR on and available (issue #286, R1, R7); each photo then follows its own choice.
         let writesHDR = HDRExportRule.writesHDR(settings, offered: hdrOffered)
-        await withTaskGroup(of: Outcome.self) { group in
-            var pending = zip(exportable, destinations).makeIterator()
+        // Items finished, and the part of each running video written so far by
+        // its place in the batch: one lock, so a report never mixes a finished
+        // count with a part that count already includes.
+        let counts = OSAllocatedUnfairLock(initialState: ExportProgressCounts())
+        let report: @Sendable (Int, Double) -> Void = { index, fraction in
+            progress(counts.withLock { $0.setting(fraction, at: index) }, total)
+        }
+        await withTaskGroup(of: (Int, Outcome).self) { group in
+            var pending = zip(exportable, destinations).enumerated().makeIterator()
             var running = 0
             func startNext() -> Bool {
-                guard !Task.isCancelled, let (item, destination) = pending.next() else { return false }
+                guard !Task.isCancelled, let (index, (item, destination)) = pending.next() else { return false }
                 group.addTask {
-                    Self.export(item, to: destination, settings: settings, writesHDR: writesHDR, renderer: renderer)
+                    if item.isVideo {
+                        let outcome = await Self.exportVideo(item, to: destination, metadata: settings.metadata,
+                                                             video: video) { report(index, $0) }
+                        return (index, outcome)
+                    }
+                    return (index, Self.export(item, to: destination, settings: settings, writesHDR: writesHDR,
+                                               renderer: renderer))
                 }
                 running += 1
                 return true
             }
             while running < maxConcurrentRenders, startNext() {}
-            while let outcome = await group.next() {
+            while let (index, outcome) = await group.next() {
                 running -= 1
-                if Self.tally(outcome, into: &summary) {
+                let counted = Self.tally(outcome, into: &summary)
+                let value = counts.withLock { $0.ending(index, counted: counted) }
+                if counted {
                     done += 1
-                    progress(done, total)
+                    progress(value, total)
                 }
                 _ = startNext()
             }
         }
         summary.cancelled = Task.isCancelled && done < total
         return summary
+    }
+
+    /// The progress an export reports (design §9): items finished, plus the
+    /// part written of each video still running.
+    struct ExportProgressCounts {
+        var finished = 0
+        var parts: [Int: Double] = [:]
+
+        var value: Double { Double(finished) + parts.values.reduce(0, +) }
+
+        /// A running video at `index` has written `fraction` of itself.
+        mutating func setting(_ fraction: Double, at index: Int) -> Double {
+            parts[index] = fraction
+            return value
+        }
+
+        /// The item at `index` ended; `counted`: it counts as done.
+        mutating func ending(_ index: Int, counted: Bool) -> Double {
+            parts[index] = nil
+            if counted { finished += 1 }
+            return value
+        }
     }
 
     enum Outcome: Sendable {
@@ -295,6 +365,35 @@ public struct ExportJob: Sendable {
         if error is CancellationError { return .cancelled }
         log.error("Export of \(name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
         return .failed(.init(fileName: name, reason: .writeFailed(error.localizedDescription)))
+    }
+
+    /// One video with its stored edits (issue #368): offline, or edits this
+    /// build can't read, fail without writing anything.
+    static func exportVideo(_ item: ExportItem, to destination: ExportDestination, metadata: ExportSettings.Metadata,
+                            video: VideoExportSettings, progress: @escaping @Sendable (Double) -> Void) async -> Outcome {
+        let name = item.reportName
+        guard case .write(let url, let replacing) = destination else { return .skipped }
+        guard item.isOnline else { return .failed(.init(fileName: name, reason: .offline(volumeName: item.details.volume.name))) }
+        let edits: VideoEdits
+        do {
+            edits = try VideoEdits(stack: try item.details.version.decodedEditStack())
+        } catch {
+            return .failed(.init(fileName: name, reason: .unreadableEdits))
+        }
+        do {
+            try await VideoExporter().export(source: item.sourceURL, edits: edits, values: item.values, settings: video,
+                                             metadata: metadata, to: url, replacing: replacing, progress: progress)
+            return .written(url, nil)
+        } catch VideoExporter.Failure.noVideoTrack {
+            return .failed(.init(fileName: name, reason: .unreadable))
+        } catch VideoExporter.Failure.failed(let reason) {
+            log.error("Export of \(name, privacy: .public) failed: \(reason ?? "", privacy: .public)")
+            return .failed(.init(fileName: name, reason: reason.map(ExportSummary.Failure.Reason.writeFailed) ?? .encodingFailed))
+        } catch VideoExporter.Failure.unsupported, VideoExporter.Failure.emptyRange {
+            return .failed(.init(fileName: name, reason: .encodingFailed))
+        } catch {
+            return outcome(of: error, name: name)
+        }
     }
 
     /// `writesHDR`: the export writes HDR (`HDRExportRule.writesHDR`); the

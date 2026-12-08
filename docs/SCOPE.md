@@ -244,8 +244,8 @@ clear command), written in the same transaction as the stack by
 `setEditStack` and the batch writers (`historyLabel` is required), so undo,
 redo, revert, batch actions and `photocli` edits all record entries. Edits
 only; each file of a RAW+JPEG pair has its own history; a copied version
-starts empty; history is gone with its version; unreadable stacks, videos
-and offline masters have none (`Catalog/EditHistory.swift`,
+starts empty; history is gone with its version; unreadable stacks and offline
+masters have none (videos have it since #368) (`Catalog/EditHistory.swift`,
 `EditHistoryPanel.swift`; `Views/HistoryPanel.swift`). No rendering changed.
 Manual checks P1–P6 are open (`docs/features/edit-history/qa.md`).
 
@@ -359,7 +359,7 @@ sidebar, scrolling the field out of view) in #82 and
 `docs/features/rename-albums-in-place/qa.md`.
 
 Virtual copies (`docs/features/virtual-copies/`, issue #62): Duplicate makes a
-copy of each selected photo (videos skipped and counted in Activity): another
+copy of each selected photo or video (videos since #368): another
 version of the same master (not its default) with the original's edit stack as
 a snapshot, one undo step, no migration, no pipeline bump. A copy has its own
 edits, history, rating, flag, label, keywords and albums (seeded from the
@@ -1274,7 +1274,8 @@ photo's context menu; the library app only, not the standalone importer or
 `photocli`) uploads the selected photos, or the loupe's, to one saved Immich
 server per run, rendered as an export with `ExportSettings` unchanged (the
 sheet's File Settings or an export preset, always SDR, the naming setting's
-file name). Targets follow Export: videos left out and counted, a RAW+JPEG pair
+file name). Targets: videos left out and counted (Export takes them since #368;
+Publish does not), a RAW+JPEG pair
 once from its RAW, each virtual copy on its own, an offline original failing
 that photo only. The sheet chooses the server (Add Server… and Edit open the
 shared Server sheet), an album (none, new, or one of the account's own),
@@ -1751,9 +1752,51 @@ exports, sky (the camera writes no sky matte; #220), mattes from raws, a feather
 or refine control. Shipped; the owner signed off 2026-12-07, no checks left open
 (`docs/features/portrait-depth-mattes/qa.md`).
 
+Video trim and export (`docs/features/video-trim-export/`, issue #368, branch
+`feature/video-trim-export`; slice 1 of #100, design in
+`docs/features/video-editing-export/design.md`). Owner ruling 2026-12-08: the app
+stays photo-first, video features finish short clips and are not a video editor.
+A video has at most one in and one out point, on the source's own frame times
+(variable frame rate included): Adjust ▸ Video ▸ Trim… (⌘T, AVKit's trim
+handles over the whole clip), I and O at the playhead (they only narrow; widen
+with Trim… or Reset Trim), and a Trim section in the Adjust tab (read-only In,
+Out, Duration). Outside trim mode the loupe and review play only the trimmed
+range; the thumbnail comes from inside it, the badge shows its length and an
+edited mark. Stored as one edit-stack operation, `videoTrim` (no migration, no
+pipeline bump); one undo step each; Reset All Adjustments leaves videos alone.
+Duplicate and History now take videos. A video whose stored edits this build
+can't read shows Can't Edit This Video and fails to export with that reason.
+Export (⇧⌘E) takes videos, edited or not, alone or with photos in one run: MOV
+(first-time default) or MP4, H.264 or H.265, Original, 4K, 1080p or 720p (the
+short side, never enlarged), High, Medium or Small, the source's frame rate,
+always re-encoded, 8-bit SDR (an HDR source is said so in the sheet), with
+photo export's names, conflict choices, master protection and four metadata
+levels; progress within a video, one export at a time, no partial file after
+Stop or a failure. Known limits: an MP4 keeps no keywords or camera make and
+model, and one made on macOS 26 no software field either. Its movie header is
+dated by the export, so apps that read only the header show that date; the MP4
+also carries the capture date in a form macOS 26 and 27 both keep, and this app
+dates a re-imported MP4 by its capture time. The app reads no location from an
+MP4 it exported (`VideoMetadataReader` does not read the MP4's location item),
+so a re-imported MP4 export has no place. A MOV re-imports with both, though its
+header also holds the export time. The owner was offered a follow-up on MP4
+re-import and did not take it up. A source whose
+metadata AVFoundation does not report as QuickTime keys (seen with one ffmpeg
+option) exports without date, location or camera. `photocli export` still leaves
+videos out (R27, #371); Publish stays photo-only. Shipped, checks pending: the
+owner signed off 2026-12-08 at `096447e` with their own iPhone HLG clips (a low
+light and a Cinematic one included); open is P5, that a trimmed HDR clip still
+plays in HDR (built to, never confirmed: on the owner's monitor in HDR mode
+every HDR video was overexposed on screen, though not in screenshots), in #82
+and `docs/features/video-trim-export/qa.md`.
+
 ## Not yet
 
-Not yet: help in other languages, contextual help buttons (#341), a guide
+Not yet: presets and look-up tables on videos (#369), keeping or removing a
+video's sound or adding an audio file (#370), MKV and AV1 export through ffmpeg
+and videos in `photocli export` (#371), HDR or 10-bit video output, video
+adjustment sliders, crop, joining or cutting from the middle, a timeline or log
+grading (non-goals of #100), help in other languages, contextual help buttons (#341), a guide
 topic for the Adjust tab's basics (#340), albums in Apple Photos (full access), replacing a photo there, finding
 out whether a published photo is still in Photos, Apple Photos' caption and
 keywords from the macOS 27 calls (waiting for CI on Xcode 27), publishing to

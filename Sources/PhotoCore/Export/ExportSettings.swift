@@ -146,6 +146,13 @@ public struct ExportSettings: Codable, Hashable, Sendable {
         watermarkEnabled ? watermark : nil
     }
 
+    /// The watermark image an export must find before it starts: the active
+    /// one when photos are among what is exported, none for videos alone,
+    /// which take no watermark (issue #368, design review F1).
+    public func requiredWatermark(exportsPhotos: Bool) -> Watermark? {
+        exportsPhotos ? activeWatermark : nil
+    }
+
     // MARK: Codable
 
     private enum CodingKeys: String, CodingKey {

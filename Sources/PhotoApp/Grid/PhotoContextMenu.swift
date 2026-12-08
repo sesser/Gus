@@ -97,6 +97,14 @@ enum PhotoContextMenu {
         let menu = NSMenu()
         addPhotoItems(to: menu, model: model, state: state)
         if !menu.items.isEmpty { menu.addItem(.separator()) }
+        // Trim… and, when trimmed, Reset Trim, above Play / Pause (video-editing-export design §5),
+        // left out when they can't act (design §17.6).
+        if model.video.canBeginTrimming {
+            menu.addItem(ActionMenuItem(VideoText.trimMenu) { model.video.beginTrimming() })
+        }
+        if model.video.canResetTrim {
+            menu.addItem(ActionMenuItem(VideoText.resetTrim) { model.video.resetTrim() })
+        }
         menu.addItem(ActionMenuItem(state.isVideoPlaying ? String(localized: "Pause") : String(localized: "Play")) {
             model.playback.toggle()
         })
@@ -211,7 +219,7 @@ enum PhotoContextMenu {
         if state.canDuplicate || merges || state.canExport || state.canPublish || state.canShowTargetsInFinder || showsPair {
             menu.addItem(.separator())
         }
-        // Left out for videos, which are not duplicated (virtual-copies design §2.2).
+        // Videos too, with their trims (issue #368, video-editing-export design §6).
         if state.canDuplicate {
             menu.addItem(ActionMenuItem(DuplicateText.title) { model.duplicateTargets() })
         }

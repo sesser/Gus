@@ -908,6 +908,52 @@
         }
       }
     },
+    "%lld of them are originals in the library. Originals are never replaced, so those videos are written under numbered names." : {
+      "comment" : "Export window: existing files alert message when some of the files are originals, exporting videos; how many",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of them is an original in the library. Originals are never replaced, so that video is written under a numbered name."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of them are originals in the library. Originals are never replaced, so those videos are written under numbered names."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of them are originals in the library. Originals are never replaced, so those items are written under numbered names." : {
+      "comment" : "Export window: existing files alert message when some of the files are originals, exporting photos and videos; how many",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of them is an original in the library. Originals are never replaced, so that item is written under a numbered name."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of them are originals in the library. Originals are never replaced, so those items are written under numbered names."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld outside the crop" : {
       "comment" : "Spots caption: how many spots lie outside the crop",
       "localizations" : {
@@ -1820,29 +1866,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld videos were left unchanged."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld videos weren't duplicated." : {
-      "comment" : "Activity, after Duplicate on a selection with videos",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld video wasn't duplicated."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld videos weren't duplicated."
                 }
               }
             }
@@ -7298,13 +7321,13 @@
         }
       }
     },
-    "Choose the folder exported photos are written to." : {
+    "Choose the folder to export to." : {
       "comment" : "Export window: folder panel message",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose the folder exported photos are written to."
+            "value" : "Choose the folder to export to."
           }
         }
       }
@@ -8749,6 +8772,29 @@
         }
       }
     },
+    "Duplicating %lld items…" : {
+      "comment" : "Activity: under the title of a Duplicate of photos and videos that takes a while",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Duplicating %lld item…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Duplicating %lld items…"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Edit Spots" : {
       "comment" : "Adjust ▸ Spots, the Spots heading's toggle, the loupe's context menu and the toolbar item",
       "localizations" : {
@@ -8789,6 +8835,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Each change you make to this photo is listed here."
+          }
+        }
+      }
+    },
+    "Each change you make to this video is listed here." : {
+      "comment" : "History panel: empty list of a video, explanation",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each change you make to this video is listed here."
           }
         }
       }
@@ -9103,13 +9160,13 @@
         }
       }
     },
-    "Export the selected photos" : {
+    "Export the selected photos and videos" : {
       "comment" : "Toolbar Export button tooltip",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Export the selected photos"
+            "value" : "Export the selected photos and videos"
           }
         }
       }
@@ -10124,13 +10181,13 @@
         }
       }
     },
-    "History is unavailable. This version can't read this photo's edits." : {
-      "comment" : "History panel: the stored edits are from a newer version or damaged",
+    "History is unavailable. This version can't read these edits." : {
+      "comment" : "History panel: the photo's or video's stored edits are from a newer version or damaged",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "History is unavailable. This version can't read this photo's edits."
+            "value" : "History is unavailable. This version can't read these edits."
           }
         }
       }
@@ -12303,17 +12360,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No .cube files were found."
-          }
-        }
-      }
-    },
-    "No Adjustments for Videos" : {
-      "comment" : "Adjust tab: a video is in the loupe",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Adjustments for Videos"
           }
         }
       }
@@ -17162,6 +17208,17 @@
         }
       }
     },
+    "The items couldn't be duplicated. The library is unchanged." : {
+      "comment" : "Activity warning, after Duplicate on photos and videos",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The items couldn't be duplicated. The library is unchanged."
+          }
+        }
+      }
+    },
     "The photos couldn't be removed. The library is unchanged." : {
       "comment" : "Activity warning; the error follows on the next line",
       "localizations" : {
@@ -17934,17 +17991,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vibrance"
-          }
-        }
-      }
-    },
-    "Videos have no edit history." : {
-      "comment" : "History panel: a video is in the loupe",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Videos have no edit history."
           }
         }
       }
@@ -23178,6 +23224,755 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld videos were skipped because their files already exist." : {
+      "comment" : "Activity: an export skipped videos whose names were taken, as the person chose",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld video was skipped because its file already exists."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld videos were skipped because their files already exist."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items were skipped because their files already exist." : {
+      "comment" : "Activity: an export of photos and videos skipped some whose names were taken, as the person chose",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item was skipped because its file already exists."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items were skipped because their files already exist."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Could not read the videos to export: %@" : {
+      "comment" : "Export window: reading the selection of videos failed; the error",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read the videos to export: %@"
+          }
+        }
+      }
+    },
+    "Could not read the items to export: %@" : {
+      "comment" : "Export window: reading the selection of photos and videos failed; the error",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read the items to export: %@"
+          }
+        }
+      }
+    },
+    "Export stopped after %lld videos." : {
+      "comment" : "Activity: an export of videos was stopped; how many were written",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export stopped after %lld video."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export stopped after %lld videos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Export stopped after %lld items." : {
+      "comment" : "Activity: an export of photos and videos was stopped; how many were written",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export stopped after %lld item."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export stopped after %lld items."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Exported %lld videos." : {
+      "comment" : "Activity: an export of videos finished",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exported %lld video."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exported %lld videos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Exported %lld items." : {
+      "comment" : "Activity: an export of photos and videos finished",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exported %lld item."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exported %lld items."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld videos could not be written." : {
+      "comment" : "Activity: an export of videos wrote nothing",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld video could not be written."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld videos could not be written."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items could not be written." : {
+      "comment" : "Activity: an export of photos and videos wrote nothing",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item could not be written."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items could not be written."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Exported %lld of %lld videos. %lld could not be written." : {
+      "comment" : "Activity: an export of videos finished with failures",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exported %1$lld of %2$lld videos. %3$lld could not be written."
+          }
+        }
+      }
+    },
+    "Exported %lld of %lld items. %lld could not be written." : {
+      "comment" : "Activity: an export of photos and videos finished with failures",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exported %1$lld of %2$lld items. %3$lld could not be written."
+          }
+        }
+      }
+    },
+    "video %lld of %lld" : {
+      "comment" : "Activity: which video an export is writing",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "video %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "item %lld of %lld" : {
+      "comment" : "Activity: which photo or video an export is writing",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "item %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "This video is HDR. It is exported in standard dynamic range (SDR)." : {
+      "comment" : "Export sheet header: the one video exported is HDR",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This video is HDR. It is exported in standard dynamic range (SDR)."
+          }
+        }
+      }
+    },
+    "%lld videos are HDR. They are exported in standard dynamic range (SDR)." : {
+      "comment" : "Export sheet header: how many of the videos exported are HDR",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld video is HDR. It is exported in standard dynamic range (SDR)."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld videos are HDR. They are exported in standard dynamic range (SDR)."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%@: its saved edits can't be read by this version of %@." : {
+      "comment" : "Activity: a video whose edits are from a newer version or damaged was not exported; the file name, then the app's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: its saved edits can't be read by this version of %2$@."
+          }
+        }
+      }
+    },
+    "%@: the video could not be converted." : {
+      "comment" : "Activity: the encoder failed on a video with no reason given; the file name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: the video could not be converted."
+          }
+        }
+      }
+    },
+    "Its saved state can't be read. The video is unchanged." : {
+      "comment" : "Activity, after choosing a History entry of a video whose saved state is damaged or from a newer version",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its saved state can't be read. The video is unchanged."
+          }
+        }
+      }
+    },
+    "Trim" : {
+      "comment" : "Undo name, History entry, VoiceOver action and the inspector's section heading: a trim of the video",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trim"
+          }
+        }
+      }
+    },
+    "Trim…" : {
+      "comment" : "Menu item and inspector button: starts trimming the video in the loupe",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trim…"
+          }
+        }
+      }
+    },
+    "Set In Point" : {
+      "comment" : "Menu item, undo name and History entry: the video's in point at the frame on screen",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set In Point"
+          }
+        }
+      }
+    },
+    "Set Out Point" : {
+      "comment" : "Menu item, undo name and History entry: the video's out point at the frame on screen",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set Out Point"
+          }
+        }
+      }
+    },
+    "Reset Trim" : {
+      "comment" : "Menu item, undo name and History entry: the whole video again",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Trim"
+          }
+        }
+      }
+    },
+    "Video" : {
+      "comment" : "Adjust menu: the submenu of video commands; Export sheet: the section of video settings",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
+          }
+        }
+      }
+    },
+    "Trimmed to %@ of %@" : {
+      "comment" : "Loupe caption badge for a trimmed video: its trimmed length, then the whole clip's",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trimmed to %1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "Only the trimmed part plays and is exported. Choose Trim… to widen it." : {
+      "comment" : "Help tag of the loupe caption's Trimmed badge",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the trimmed part plays and is exported. Choose Trim… to widen it."
+          }
+        }
+      }
+    },
+    "In point %@, duration %@" : {
+      "comment" : "VoiceOver, after setting an in or out point or resetting the trim",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In point %1$@, duration %2$@"
+          }
+        }
+      }
+    },
+    "Trimming" : {
+      "comment" : "VoiceOver, when the video loupe enters trim mode",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trimming"
+          }
+        }
+      }
+    },
+    "Trimmed to %lld of %lld seconds" : {
+      "comment" : "VoiceOver: part of a trimmed video's value; whole seconds",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trimmed to %1$lld of %2$lld seconds"
+          }
+        }
+      }
+    },
+    "Trimmed" : {
+      "comment" : "Grid badge tooltip and VoiceOver: the video is trimmed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trimmed"
+          }
+        }
+      }
+    },
+    "Out" : {
+      "comment" : "Inspector, Trim section: the out point's row",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Out"
+          }
+        }
+      }
+    },
+    "Duration" : {
+      "comment" : "Inspector, Trim section: the trimmed length's row",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duration"
+          }
+        }
+      }
+    },
+    "Open a Video to Edit It" : {
+      "comment" : "Inspector, Adjust tab, for a focused video in the grid",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open a Video to Edit It"
+          }
+        }
+      }
+    },
+    "Connect its volume to edit this video." : {
+      "comment" : "Inspector, Adjust tab: the video's original is not connected",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect its volume to edit this video."
+          }
+        }
+      }
+    },
+    "Can't Edit This Video" : {
+      "comment" : "Inspector, Adjust tab: the video's stored edits can't be read by this version",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't Edit This Video"
+          }
+        }
+      }
+    },
+    "Show the focused video in the loupe" : {
+      "comment" : "Help tag of Open in Loupe in the Adjust tab for a video",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the focused video in the loupe"
+          }
+        }
+      }
+    },
+    "MP4 files keep no keywords or camera model, and some apps may date them by the export." : {
+      "comment" : "Export sheet, Metadata section, with videos while Format is MP4: what an MP4 loses",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MP4 files keep no keywords or camera model, and some apps may date them by the export."
+          }
+        }
+      }
+    },
+    "Photo File Type" : {
+      "comment" : "Export sheet section heading when photos and videos are exported",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo File Type"
+          }
+        }
+      }
+    },
+    "Photo Size" : {
+      "comment" : "Export sheet section heading when photos and videos are exported",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo Size"
+          }
+        }
+      }
+    },
+    "Photo Watermark" : {
+      "comment" : "Export sheet section heading when photos and videos are exported",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo Watermark"
+          }
+        }
+      }
+    },
+    "Codec" : {
+      "comment" : "Export sheet, Video section: the video codec",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codec"
+          }
+        }
+      }
+    },
+    "H.265 (HEVC)" : {
+      "comment" : "Export sheet, Video section: the HEVC codec",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "H.265 (HEVC)"
+          }
+        }
+      }
+    },
+    "The number is the shorter side. Videos are never enlarged." : {
+      "comment" : "Export sheet, Video section: caption under Size",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The number is the shorter side. Videos are never enlarged."
+          }
+        }
+      }
+    },
+    "4K (2160p)" : {
+      "comment" : "Export sheet, Video section: a size",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4K (2160p)"
+          }
+        }
+      }
+    },
+    "High" : {
+      "comment" : "Export sheet, video quality",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High"
+          }
+        }
+      }
+    },
+    "Medium" : {
+      "comment" : "Export sheet, video quality",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
+          }
+        }
+      }
+    },
+    "Small" : {
+      "comment" : "Export sheet, video quality: small files",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Small"
+          }
+        }
+      }
+    },
+    "Plays almost everywhere." : {
+      "comment" : "Export sheet, Video section: caption under Codec for H.264",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays almost everywhere."
+          }
+        }
+      }
+    },
+    "Smaller files. Some older devices can't play it." : {
+      "comment" : "Export sheet, Video section: caption under Codec for HEVC",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smaller files. Some older devices can't play it."
+          }
+        }
+      }
+    },
+    "Export %lld Videos" : {
+      "comment" : "Export sheet title and button, videos only",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export %lld Video"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export %lld Videos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Export %lld Items" : {
+      "comment" : "Export sheet title and button, photos and videos",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export %lld Item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export %lld Items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld videos" : {
+      "comment" : "Export sheet subtitle in a mixed export: how many videos, after how many photos",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld video"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld videos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Show the trim handles on the whole clip (⌘T)" : {
+      "comment" : "Help tag of the inspector's Trim… button",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the trim handles on the whole clip (⌘T)"
+          }
+        }
+      }
+    },
+    "Play and export the whole clip again" : {
+      "comment" : "Help tag of the inspector's Trim Reset button",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play and export the whole clip again"
           }
         }
       }

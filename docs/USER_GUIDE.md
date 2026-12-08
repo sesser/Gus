@@ -239,8 +239,49 @@ thumbnail, the grid shows their length, and the loupe plays them (Space, or
 **View ▸ Play / Pause**, plays and pauses; the arrow and culling keys still move between and rate items, a
 double-click on the picture goes back to the grid, and a right-click or
 Control-click on it shows the rating, flag, label, keyword and album commands,
-**Play** / **Pause** and **Show Grid**). They
-take ratings, keywords, albums and sidecars. There is no video editing or export.
+**Trim…**, **Reset Trim**, **Play** / **Pause** and **Show Grid**). They
+take ratings, keywords, albums and sidecars, can be trimmed (see
+[Trimming a video](#trimming-a-video)), duplicated and exported. There are no
+adjustments, looks or sound changes for videos yet.
+
+### Trimming a video
+
+A video in the loupe can be trimmed: the original file is never changed, the
+trim is kept in the library like a photo's adjustments, and only the trimmed
+part plays and is exported. Its timeline, times and length in the loupe are
+those of the trimmed part; the caption says **Trimmed to 0:04 of 0:10** so a
+short result isn't taken for a short original, and the grid shows the trimmed
+length with a mark after it (its tooltip and VoiceOver say "Trimmed"). The
+thumbnail is a frame from inside the trimmed part. Play at the end starts again
+from the in point.
+
+- **Trim…** (**Adjust ▸ Video ▸ Trim…**, ⌘T, the **Trim…** button in the
+  Adjust tab, or the loupe's right-click menu) shows the whole clip with the
+  system's trim handles at the current in and out points, so a trim can be
+  widened as well as narrowed. Drag the handles, then click **Trim** (or press
+  Return) to keep them, or **Cancel** (Esc) to change nothing; Space plays and
+  pauses. Handles at both ends give the whole clip back. While the handles are
+  up every key and click is theirs: the rating, flag and label keys, Duplicate,
+  Export, Publish and Remove from Library are off. Moving to another photo,
+  closing the loupe, entering review or undoing a trim cancels it. From the
+  grid, **Trim…** opens the focused video in the loupe and shows the handles.
+- **I** (**Adjust ▸ Video ▸ Set In Point**) starts the video at the frame on
+  screen; **O** (**Set Out Point**) ends it after that frame. The playhead stays
+  where it is, and a playing video keeps playing. Since only the trimmed part
+  plays, I and O can only narrow it; the shortest trim is one frame.
+- **Reset Trim** (the menu, the right-click menu, or **Reset** in the Adjust
+  tab) gives the whole clip back. **Adjust ▸ Reset All Adjustments** never
+  resets a video's trim.
+
+Points fall on the video's own frames, including phone videos whose frame rate
+varies, so what you see at the in point is the first frame of the export. Each
+change is one step of **Edit ▸ Undo** and an entry in History ("Trim", "Set In
+Point", "Set Out Point", "Reset Trim"). The Adjust tab's **Trim** section shows
+**In**, **Out** and **Duration** as minutes, seconds and hundredths. For a
+video whose original is offline it says "Original Offline", and for one whose
+edits were made by a newer version of the app it says "Can't Edit This Video":
+the loupe plays the whole original, nothing is written over, and an export of
+it fails rather than drop the edits.
 
 <!-- /book -->
 
@@ -275,7 +316,9 @@ take ratings, keywords, albums and sidecars. There is no video editing or export
 | ⌘I | import from a card or folder | |
 | ⌘N, ⌥⌘N | new album, new smart album | |
 | ⌫ | remove from the album on screen | |
-| ⌘D | make a copy of each selected photo (**File ▸ Duplicate**) | make a copy of the photo |
+| ⌘D | make a copy of each selected photo or video (**File ▸ Duplicate**) | make a copy of the photo |
+| ⌘T | trim the focused video in the loupe (**Adjust ▸ Video ▸ Trim…**) | show the trim handles on the video |
+| I, O | | set the video's in point at the frame on screen, its out point after it |
 | ⇧⌘L | merge the selected photos into one (**File ▸ Merge to HDR…**) | |
 | ⇧⌘R | show the originals in the Finder (**File ▸ Show in Finder**) | same |
 | ⌘⌫ | remove from the library, after a confirmation (**File ▸ Remove from Library…**) | same |
@@ -450,8 +493,8 @@ is by name. Renaming is one undo step. A smart album is renamed in its editor
 ### Copies
 
 **File ▸ Duplicate** (⌘D, and **Duplicate** in the grid's and the
-loupe's context menus) makes a copy of each selected photo, or of the photo in
-the loupe, so that one photo can have two or more treatments (color and black
+loupe's context menus) makes a copy of each selected photo or video, or of the
+one in the loupe, so that one photo can have two or more treatments (color and black
 and white, two crops) without importing its file twice. No file is copied: a
 copy is another item in the library for the same original. It starts with the
 original's adjustments, rating, flag, color label, keywords and albums as they
@@ -470,9 +513,8 @@ film strip mark a copy with two overlapping squares at the top-right corner of i
 picture, the loupe's caption shows a **Copy** badge, and the window title
 shows the copy's name. The Info tab still describes the file, which is the
 original's, and **Show in Finder** reveals that file. A copy can be duplicated
-too; the result is one more copy of the same original. Videos are not
-duplicated: with only videos selected the command is dimmed, and videos in a
-mixed selection are left out, which the toolbar's Activity item reports. For a
+too; the result is one more copy of the same original. A video's copy takes
+its trim and can then be trimmed differently. For a
 RAW+JPEG pair, Duplicate copies the one file the cell shows (the RAW, unless
 **Photo ▸ RAW+JPEG Pair** says otherwise); the copy is not part of the pair, so
 its rating, flag, label, keywords and albums are not shared with the other
@@ -1219,7 +1261,7 @@ imports it.
 
 In the loupe, the **History** panel at the bottom of the inspector
 (under the Info and Adjust tabs) lists the changes made to the open photo's
-adjustments, newest first, each with its name ("Exposure", "Crop", "Paste
+adjustments (or the open video's trim), newest first, each with its name ("Exposure", "Crop", "Paste
 Adjustments"…) and the time. It is collapsed until you open it: click its
 heading, or choose **View ▸ Show History** (⌥⌘3, which also brings the
 inspector back if it is hidden and puts the keyboard in the list). The entry
@@ -1240,9 +1282,10 @@ also has a size limit, and the newest entry is always kept), and cannot be
 cleared. A copy (**File ▸ Duplicate**) starts with an empty list. History is kept in the library and is there
 after you quit and open the app again, but it begins with the first recorded change:
 there is no entry for the photo as it was before that change, so to get back to the start use **Reset All Adjustments**, **Undo** or the
-**Original** toggle (which only shows the original). While a crop is being
-edited the rows are dimmed and do nothing: finish cropping first. The panel
-says so instead of listing when the photo is a video, when its original is
+**Original** toggle (which only shows the original); for a video, **Reset Trim**
+or **Undo**. While a crop is being edited, or a video's trim handles are
+showing, the rows are dimmed and do nothing: finish cropping or trimming first. The panel
+says so instead of listing when its original is
 offline, when its adjustments were made by a newer version of the app and
 cannot be read (they are never written over), or when the list could not be read.
 An earlier state whose saved copy is damaged or from a newer version reports it
@@ -1256,7 +1299,7 @@ Edits made with
 ### Undo
 
 ⌘Z and ⇧⌘Z undo and redo culling, keyword, album and pair changes,
-project and album renames, merges to HDR, adjustments, crop and rotation, and the Info tab's descriptive
+project and album renames, merges to HDR, adjustments, crop and rotation, video trims, and the Info tab's descriptive
 fields (title, description and the like), including changes made to many photos
 at once. Removing photos or a project from the library cannot be undone.
 
@@ -1440,9 +1483,16 @@ merge runs in the toolbar's Activity item, with Stop (or **File ▸ Stop Merge**
 
 ### Export
 
-**Export** (**File ▸ Export…**, ⇧⌘E) writes the selected photos, or the one in
-the loupe, to a folder with their adjustments. A RAW+JPEG pair is exported once,
-from its RAW; videos are not exported. A sheet on the library window sets:
+**Export** (**File ▸ Export…**, ⇧⌘E) writes the selected photos and videos,
+or the one in the loupe, to a folder with their adjustments and trims. A
+RAW+JPEG pair is exported once, from its RAW. The sheet's title says what it
+exports (**Export 6 Photos**, **Export 2 Videos**, or **Export 8 Items** for
+both, with "6 photos, 2 videos" under it). With videos only, the sheet shows
+the folder, file names, the **Video** section and metadata, and no preset (export
+presets are photo settings); with both, the photo sections are headed **Photo
+File Type**, **Photo Size** and **Photo Watermark**, and the folder, file names
+(one `{seq}` runs over everything) and metadata apply to both. A sheet on the
+library window sets:
 
 - **File names**: the original name, or a template with the import tokens, plus
   `{export:yyyy-MM-dd}` for today and `{seq:4}` for the position in the export.
@@ -1457,10 +1507,30 @@ from its RAW; videos are not exported. A sheet on the library window sets:
   exports can get output sharpening for screen or print.
 - **Metadata**: all of it, all except location (GPS and place names), copyright
   and contact only, or none. Keywords, description, creator and copyright come from
-  the library. Ratings and labels are never included.
+  the library. Ratings and labels are never included. A MOV video keeps the
+  capture date, camera make and model, software, location, title, description,
+  keywords, creator and copyright. An MP4 video keeps the capture date (in its
+  metadata), location, title, description, creator and copyright, but no
+  keywords or camera make and model, and apps that read only the file's own
+  header date it by the export instead; the sheet says so while **Format** is
+  MP4 and **Include** is All metadata or All except location.
 - **Watermark**: a PNG (transparent areas stay see-through), placed in one of
   nine positions with a margin, size and opacity, with a preview of the first photo
-  while a watermark is on.
+  while a watermark is on. Photos only.
+- **Video**: **Format** MOV (the default, which keeps all of a video's
+  metadata) or MP4; **Codec** H.264 (plays almost
+  everywhere, the default) or H.265 (HEVC: smaller files that some older
+  devices can't play); **Size** Original, 4K (2160p), 1080p (the default) or
+  720p, where the number is the shorter side and videos are never enlarged (a
+  vertical phone video at 1080p is 1080 × 1920); **Quality** High, Medium or
+  Small. The last choices are remembered. A video is exported from its in point
+  to its out point, to the frame, with its sound in step, keeping a phone
+  video's varying frame rate and its rotation. Videos are always written in
+  standard dynamic range (SDR), in 8-bit Rec. 709 color, and an HDR video (as
+  an iPhone records by default) is converted to SDR on the way; the sheet says
+  "This video is HDR. It is exported in standard dynamic range (SDR)." (or how
+  many are) once it has read the files. HDR videos still play in HDR in the
+  loupe.
 - **HDR**: **Include HDR**, last under File Type, off at first (macOS 26 or
   later; earlier there is no check box and exports are SDR). With it on, each
   photo whose own **HDR** choice is on (a photo with a gain map, see [HDR photos with a gain map](#hdr-photos-with-a-gain-map)) is written as one JPEG holding the SDR picture and a gain
@@ -1529,10 +1599,16 @@ backup) is left alone too and counted with the originals. Checking the folder
 can take a moment when it holds large files; pressing Export or Return again
 meanwhile starts nothing more, and **Cancel** stops the check: nothing is
 exported and the sheet does not ask. The export runs
-in the background, with progress and Stop in the toolbar's Activity item. When it
+in the background, with progress and Stop in the toolbar's Activity item; with
+videos the bar moves within each video and says which one it is on ("video 2
+of 3", or "item 2 of 5" with photos). One export runs at a time: Export is off
+until it ends or is stopped. Stopping leaves no partly written file. When it
 ends, Activity reports the result; there is no alert. If any photos could not
 be exported (an offline volume, for instance), the report is a warning that
-lists up to ten of them with the reason for each. A photo that should be
+lists up to ten of them with the reason for each (for a video also: edits a
+newer version of the app made, or a video that could not be converted); the
+rest of the export goes on. The report says "videos" when only videos were
+exported and "items" when photos and videos were. A photo that should be
 written in HDR and can't be (its HDR version couldn't be made, macOS wrote its
 gain map with something the export doesn't carry, or its original no longer has
 a usable gain map) is never written in SDR instead: it is listed

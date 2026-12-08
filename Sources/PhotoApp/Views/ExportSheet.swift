@@ -36,7 +36,8 @@ struct ExportSheet: View {
             Button("Skip Them") { resolve(.skip) }
             Button("Cancel", role: .cancel) { export.conflict = nil }
         } message: {
-            Text(ExportModel.conflictMessage(count: export.conflict?.count ?? 0, masters: export.conflict?.masters ?? 0))
+            Text(ExportModel.conflictMessage(count: export.conflict?.count ?? 0, masters: export.conflict?.masters ?? 0,
+                                             content: export.content))
         }
     }
 
@@ -54,7 +55,7 @@ struct ExportSheet: View {
             Spacer()
             Button("Cancel", role: .cancel) { model.showsExportSheet = false }
                 .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Export \(export.versionIDs.count) Photos")) {
+            Button(ExportSheetText.title(export.content, count: export.versionIDs.count)) {
                 Task {
                     if await export.requestExport() { model.showsExportSheet = false }
                 }
@@ -84,7 +85,7 @@ private struct ExportHeader: View {
             .frame(width: 44, height: 44)
             .clipShape(RoundedRectangle(cornerRadius: 4))
             VStack(alignment: .leading, spacing: 2) {
-                Text("Export \(export.versionIDs.count) Photos")
+                Text(ExportSheetText.title(export.content, count: export.versionIDs.count))
                     .font(.system(size: 13, weight: .semibold))
                 Text(subtitle)
                     .font(.system(size: 11))
@@ -96,14 +97,12 @@ private struct ExportHeader: View {
                     if notice.isWarning {
                         IssueText(text: text)
                     } else {
-                        Label {
-                            Text(text).fixedSize(horizontal: false, vertical: true)
-                        } icon: {
-                            Image(systemName: "info.circle").accessibilityHidden(true)
-                        }
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        InfoNotice(text: text)
                     }
+                }
+                // HDR videos, below the photo line, once their files are read (issue #368, R23).
+                if let text = export.hdrVideoNotice {
+                    InfoNotice(text: text)
                 }
                 if let issue = export.issue, issue.place == .general {
                     IssueText(text: issue.text)
@@ -116,15 +115,52 @@ private struct ExportHeader: View {
         .onChange(of: HDRText.exportNotice(export.hdrNotice)) { _, new in
             if let new { AccessibilityText.announce(new, priority: .medium) }
         }
+        // Said once the videos have been read (design §8).
+        .onChange(of: export.hdrVideoNotice) { _, new in
+            if let new { AccessibilityText.announce(new, priority: .medium) }
+        }
     }
 
-    /// "From All Photos · 3 videos are skipped".
+    /// "From All Photos", and in a mixed export "From All Photos · 2 photos, 1 video".
     private var subtitle: String {
         let source = String(localized: "From \(model.title(for: model.sidebarSelection))", comment: "Export and Merge to HDR sheets: the sidebar source")
-        let skipped = model.export.skippedVideos
-        guard skipped > 0 else { return source }
-        return [source, String(localized: "\(skipped) videos are skipped", comment: "Export sheet: videos are not exported")]
+        let export = model.export
+        guard export.content == .items else { return source }
+        return [source, ExportSheetText.counts(photos: export.photoCount, videos: export.videoCount)]
             .joined(separator: " · ")
+    }
+}
+
+/// An information line in the header: not a warning, never blocking.
+private struct InfoNotice: View {
+    let text: String
+
+    var body: some View {
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "info.circle").accessibilityHidden(true)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// The sheet's words that follow what is exported (issue #368, design §8).
+enum ExportSheetText {
+    static func title(_ content: ExportModel.Content, count: Int) -> String {
+        switch content {
+        case .photos: String(localized: "Export \(count) Photos")
+        case .videos: String(localized: "Export \(count) Videos", comment: "Export sheet title and button, videos only")
+        case .items: String(localized: "Export \(count) Items", comment: "Export sheet title and button, photos and videos")
+        }
+    }
+
+    /// "2 photos, 1 video": each count with its own plural.
+    static func counts(photos: Int, videos: Int) -> String {
+        [String(localized: "\(photos) photos"),
+         String(localized: "\(videos) videos", comment: "Export sheet subtitle in a mixed export: how many videos, after how many photos")]
+            .joined(separator: ", ")
     }
 }
 
@@ -163,10 +199,13 @@ private struct ExportForm: View {
     var body: some View {
         @Bindable var export = export
         Form {
-            ExportPresetRow(presets: export.presets, selectedID: export.presetID, modified: export.modifiedPreset,
-                            issue: export.issue?.place == .preset ? export.issue?.text : nil,
-                            apply: { export.applyPreset(id: $0) }, save: { export.savePreset(named: $0) },
-                            update: { export.updateSelectedPreset() }, delete: { export.deleteSelectedPreset() })
+            // Export presets are photo settings: none with videos only (design §8).
+            if export.content != .videos {
+                ExportPresetRow(presets: export.presets, selectedID: export.presetID, modified: export.modifiedPreset,
+                                issue: export.issue?.place == .preset ? export.issue?.text : nil,
+                                apply: { export.applyPreset(id: $0) }, save: { export.savePreset(named: $0) },
+                                update: { export.updateSelectedPreset() }, delete: { export.deleteSelectedPreset() })
+            }
             Section("Destination") {
                 LabeledContent("Folder") {
                     HStack {
@@ -182,7 +221,8 @@ private struct ExportForm: View {
                 if let issue = export.issue, issue.place == .destination { IssueText(text: issue.text) }
             }
             ExportSettingsSections(editor: export.editor, offersHDR: true,
-                                   watermarkIssue: export.issue?.place == .watermark ? export.issue?.text : nil)
+                                   watermarkIssue: export.issue?.place == .watermark ? export.issue?.text : nil,
+                                   content: export.content, video: $export.video)
         }
         .formStyle(.grouped)
     }

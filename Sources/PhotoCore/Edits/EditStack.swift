@@ -115,6 +115,11 @@ public struct EditStack: Codable, Hashable, Sendable {
             } catch .exceedsLimits(let reason) {
                 throw DecodingFailure.exceedsLimits(reason)
             }
+            do {
+                try VideoTrim.validate(operation)
+            } catch .invalid(let reason) {
+                throw DecodingFailure.invalidOperation(reason)
+            }
         }
         return stack
     }

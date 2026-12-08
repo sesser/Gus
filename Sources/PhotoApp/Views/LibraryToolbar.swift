@@ -46,7 +46,7 @@ struct LibraryToolbar: CustomizableToolbarContent {
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
-            .help("Export the selected photos")
+            .help("Export the selected photos and videos")
             .disabled(!LibraryMenuState(model).canExport)
         }
         // Publishing (issue #28, design §2.2): after Export, shown by default.

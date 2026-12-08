@@ -15,10 +15,13 @@ import PhotoUI
 ///                                   dest=<folder>  reveal=on|off
 ///                                   watermark=<png>|off  anchor=<name>  wmsize=<n>  margin=<n>  opacity=<0…1>
 ///                                   hdr=on|off  (Include HDR, available or not; issue #286)
+///                                   vformat=mp4|mov  vcodec=h264|hevc  vsize=original|uhd2160|hd1080|hd720
+///                                   vquality=high|medium|small  (the Video section; issue #368)
 ///     export hdrfail on|nogainmap|off   (HDR photos of later exports fail: the HDR version, or no gain map)
 ///     export template <text>        (the file name template; also switches names to it)
 ///     export tokens …               (the sheet's template field, see TemplateFieldProbe)
-///     export run [keepboth|overwrite|skip] [nowait]   (waits, then prints the summary; nowait returns at once)
+///     export run [keepboth|overwrite|skip] [nowait]   (waits, then prints the summary and the Activity
+///                                   details seen while it ran; nowait returns at once)
 ///     export run twice …            (two requests at once, as a double Return: prints how many started)
 ///     export run cancel             (closes the sheet while the request counts: prints whether it started or asked)
 ///     export preset save|apply|delete <name>
@@ -95,7 +98,8 @@ enum DebugExportCommands {
                           + " originals \(export.conflict?.masters ?? 0), using \(policy.rawValue)")
                     print("debug-script:   alert message: "
                           + ExportModel.conflictMessage(count: export.conflict?.count ?? 0,
-                                                        masters: export.conflict?.masters ?? 0))
+                                                        masters: export.conflict?.masters ?? 0,
+                                                        content: export.content))
                     export.resolveConflict(policy)
                 } else {
                     print("debug-script: export did not start: \(export.issue?.text ?? "")")
@@ -107,8 +111,17 @@ enum DebugExportCommands {
                 try? await Task.sleep(for: .milliseconds(200))
                 return
             }
-            while export.isExporting { try? await Task.sleep(for: .milliseconds(100)) }
+            // What Activity showed: its detail lines, and whether the bar moved within an item.
+            var details: [String] = []
+            var withinItem = false
+            while export.isExporting {
+                if let detail = export.progressDetail, details.last != detail { details.append(detail) }
+                if let done = export.progress?.done, done != done.rounded(.down) { withinItem = true }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            print("debug-script: export progress \(details.joined(separator: " | ")) within item \(withinItem)")
             if let summary = export.lastSummary {
+                print("debug-script: export finished '\(ExportModel.finishedMessage(summary, export.content))'")
                 print("debug-script: exported \(summary.written.count) to \(summary.destination.path)"
                       + " skipped \(summary.skippedExisting) originals kept \(summary.protectedMasters)"
                       + " videos \(summary.skippedVideos)"
@@ -137,13 +150,18 @@ enum DebugExportCommands {
             }
             print("debug-script: export presets " + export.presets.map(\.name).joined(separator: ", "))
         default:
-            print("debug-script: export \(export.versionIDs.count) photos (videos \(export.skippedVideos)) to \(export.destination.path)")
+            print("debug-script: export \(export.versionIDs.count) \(export.content) (photos \(export.photoCount)"
+                  + " videos \(export.videoCount)) to \(export.destination.path)")
+            print("debug-script: export title '\(ExportSheetText.title(export.content, count: export.versionIDs.count))'"
+                  + " video \((try? export.video.jsonString()) ?? "")")
+            print("debug-script: export hdr videos \(export.hdrVideos.map(String.init) ?? "unread")"
+                  + " notice '\(export.hdrVideoNotice ?? "")'")
             // Issue #286, design §13.2: Include HDR as the form shows it, and the header's line.
             print("debug-script: export " + hdrControlLine(export.settings, offersHDR: true))
             let notice = export.hdrNotice
             let kind = HDRText.exportNotice(notice) == nil ? "none" : notice.isWarning ? "warning" : "info"
             print("debug-script: export hdr notice \(kind) '\(HDRText.exportNotice(notice) ?? "")'"
-                  + " photos \(export.versionIDs.count) hdrPhotos \(export.hdrPhotos)")
+                  + " photos \(export.photoCount) hdrPhotos \(export.hdrPhotos)")
             print("debug-script: export settings \((try? export.settings.jsonString()) ?? "")")
             // The sheet's issue line, and the shared form's own watermark issue (code review C3).
             print("debug-script: export issue '\(export.issue?.text ?? "-")' place \(export.issue.map { "\($0.place)" } ?? "-") "
@@ -228,6 +246,14 @@ enum DebugExportCommands {
             if let number = Double(value) { settings.watermark?.opacity = number }
         case "hdr":
             settings.hdr = value == "on"
+        case "vformat":
+            export.video.format = VideoExportSettings.Format(rawValue: value) ?? export.video.format
+        case "vcodec":
+            export.video.codec = VideoExportSettings.Codec(rawValue: value) ?? export.video.codec
+        case "vsize":
+            export.video.size = VideoExportSettings.Size(rawValue: value) ?? export.video.size
+        case "vquality":
+            export.video.quality = VideoExportSettings.Quality(rawValue: value) ?? export.video.quality
         default:
             print("debug-script: unknown export setting \(key)")
         }

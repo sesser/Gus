@@ -117,8 +117,8 @@ struct ActivityToolbarItem: View {
             let folder = model.export.destination.lastPathComponent
             jobs.append(ActivityJob(id: "export", title: ActivityTitle.exportTo(folder),
                                     toolbarTitle: ToolbarMetrics.statusLine(name: folder) { ActivityTitle.exportTo($0) },
-                                    detail: String(localized: "\(progress.done) of \(progress.total)"),
-                                    progress: Double(progress.done) / Double(max(progress.total, 1)),
+                                    detail: model.export.progressDetail,
+                                    progress: progress.done / Double(max(progress.total, 1)),
                                     stop: { model.export.cancel() }))
         }
         // A publish run (issue #28, design §9). A retry's check: a spinner,
