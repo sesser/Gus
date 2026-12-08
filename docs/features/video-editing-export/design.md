@@ -22,8 +22,8 @@ accessibility in §14, what to probe first in §15.
   selection exports both in one run (§8).
 - **Skipped preset parts** are reported in Activity, and in the video's Look
   section (§10.3).
-- **HDR** (PRD assumption, not yet confirmed by the owner): a clip with no look
-  plays in HDR as today; with a look the loupe shows SDR, as it exports.
+- **HDR** (ruled by the owner, 2026-12-08): a clip with no look plays in HDR as
+  today; with a look the loupe shows SDR, as it exports.
 
 ## 2. Where everything lives
 
@@ -97,8 +97,8 @@ buttons. This is how a trim is widened (R13).
 - Leaving the video (film strip, closing the loupe, review, quitting) cancels.
   This differs from Crop, which keeps its change: here the system's Trim button
   is the commit.
-- If the video's stored trim changes underneath (Undo, Redo, a History entry),
-  trim mode ends as Cancel. AVKit has no public call to cancel trimming, so
+- If the video's stored trim changes underneath (Undo, Redo), trim mode ends as
+  Cancel. History rows are dimmed during trim mode (§17.5). AVKit has no public call to cancel trimming, so
   replace the player view if need be.
 
 **Keyboard in trim mode.** Every key, click, double-click and right-click
@@ -124,7 +124,8 @@ Outside trim mode, in the video loupe:
   changes nothing makes none. Key repeat is ignored.
 - **Reset Trim** restores the whole clip, one undo step, dimmed when there is no
   trim. It acts on the loupe's video only. **Adjust ▸ Reset All Adjustments**
-  stays photo-only, so resetting a mixed selection never wipes trims.
+  leaves videos alone (ruled by the owner, 2026-12-08), so resetting a mixed
+  selection never wipes trims.
 
 Points are stored on frame boundaries of the source's own sample times (variable
 frame rate included), so what is shown is what is exported (AC3).
@@ -158,8 +159,8 @@ Play / Pause. Duplicate and Export… appear there by the existing rules.
 File ▸ Export…, the toolbar's Export (help: "Export the selected photos and
 videos") and the context menus are enabled when the targets include a photo
 **or a video** and no export runs. Videos with no edits export too (R16). One
-export runs at a time, as today, so a long video export holds the next one until
-it ends or is stopped.
+export runs at a time, with no queue (ruled by the owner, 2026-12-08), so a long
+video export holds the next one until it ends or is stopped.
 
 ## 8. Export sheet
 
@@ -225,7 +226,9 @@ and O to the shortcut table, and update Export, Duplicate and History.
 A video has **at most one look**: the color and tone parts of one preset (R8),
 or one LUT. Applying either **replaces** the whole look; Remove Look clears it.
 With no sliders, merging would build a stack the person can neither see nor
-edit. Photos keep merging as today. (Pending the owner: see §16.)
+edit. Photos keep merging as today. (Ruled by the owner, 2026-12-08.) A LUT
+reaches a selection only through a preset; there is no command to apply a LUT to
+a selection (ruled by the owner, 2026-12-08).
 
 ## 10.2 Controls
 
@@ -378,15 +381,57 @@ Scripted checks need an activated launch for the monitor
 (`.claude/rules/ui-checks.md`), so ask the owner before running one; trim keys
 are a person check otherwise.
 
-## 16. Open with the owner
+## 16. Owner rulings and open questions
 
-- HDR playback with no look (PRD assumption). §10.4's SDR "original" is built on
-  the same ruling.
-- §10.1: a preset or LUT replaces a video's look.
-- R11 says "a preset or LUT to a selection", but photos have no way to apply a
-  LUT to a selection today. Designed: LUTs reach a selection through presets
-  only.
+Ruled by the owner, 2026-12-08 (the PRD's Revisions record them too):
+
+- **Ruled.** A clip with no look keeps playing in HDR (§1, §3). §10.4's SDR
+  "original" is built on this.
+- **Ruled.** One export runs at a time; there is no queue (§7).
+- **Ruled.** Reset All Adjustments leaves videos alone (§5).
+- **Ruled.** A preset or LUT replaces a video's whole look (§10.1).
+- **Ruled.** LUTs reach a selection only through presets (§10.1).
+
+Open:
+
+- The first-time video format, MP4 (§8) or MOV: §17.1.
 
 ## 17. Rulings
 
-Answers to Design questions are added here, numbered 17.1 onwards.
+Answers to Design questions are added here, numbered 17.1 onwards. 17.1 to 17.9
+are from the design review of slice 1 (#368, 2026-12-08); where they differ from
+the sections above, they win.
+
+**17.1 MP4 metadata.** In a videos-only or mixed sheet the Metadata caption of
+§8 is replaced by "MP4 files keep no keywords or camera model, and some apps may
+date them by the export.", shown only while Format is MP4 and Include is All
+metadata or All except location. No video caption otherwise. Whether MOV becomes
+the first-time format is **open with the owner** (recommended: yes); until then
+§8's MP4 stands.
+
+**17.2 The Trimmed badge** takes the Original badge's slot and width level in the
+loupe caption. In slice 2, Original takes the slot while Show Original is on.
+
+**17.3 Adjust ▸ Video ▸** sits after Rotate Right, before Spots.
+
+**17.4 Unreadable video edits.** The grid tooltip and VoiceOver say "Edited". The
+History panel says "History is unavailable. This version can't read these
+edits." for photos and videos. The empty History panel of a video says "Each
+change you make to this video is listed here."
+
+**17.5 History during trim mode.** The rows are dimmed and do nothing, as during
+a crop. Undo and Redo still end trim mode as Cancel.
+
+**17.6 Context menu.** The video loupe's context menu leaves out Trim… and Reset
+Trim when they can't act (HIG, Context menus: hide, don't dim). The menu bar
+dims them.
+
+**17.7 Words for videos.** §9's rule (videos, items, photos) also covers the
+existing-file alert and Duplicate's Activity messages ("items" when a video is
+among them). The Choose Folder panel says "Choose the folder to export to."
+
+**17.8 Return in trim mode** is AVKit's: its Trim button stays dimmed, and Return
+does nothing, until a handle moves. Accepted.
+
+**17.9 Trim… from the grid** stays enabled for a video whose edits can't be read:
+it opens the loupe, which says why, and trim mode does not start.

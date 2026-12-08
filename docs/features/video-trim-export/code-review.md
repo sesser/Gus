@@ -1,0 +1,127 @@
+# Video trim and export: code review
+
+Owner: code-reviewer. Date: 2026-12-08. Step 4 of `docs/WORKFLOW.md`.
+Reviewed: `feature/video-trim-export`, b77a662..baed14d (commits 13e8a1e,
+7e3ed69, 4cd23ab, 0821fc8, baed14d). Build and tests: `swift build` clean, no
+warnings; `swift test` 2005 tests in 258 suites passed (1 known issue, from
+before this branch), 129 s. CI toolchain build taken from `status.md`, not rerun.
+
+## Verdict
+
+Almost ready. The core is sound: trim storage, frame snapping, the exporter,
+master protection, metadata levels and the menus all hold, and every criterion
+in this slice has a test. One state bug in `VideoEditor` (C1) should be fixed
+before QA. C2 and C3 are small.
+
+## Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C1 | Should fix | `Sources/PhotoApp/Model/VideoEditor.swift:82-90` and `:253-256` | `catalogChanged` adopts a stack while `state == .loading`, but the load task then overwrites `stack` and `trim` with the stack it read when the video opened. | Trim video A (I at 2.0 s), go to another item, come back to A and press ⌘Z before A's frame times finish loading (one pass over the sample table; longer for long clips or network volumes). The undo writes A's earlier stack (no trim), and `catalogChanged` adopts it. Then `read` returns `.ready(oldStack, …)` and sets `stack` and `trim` back to In 0:02. The loupe plays 2.0 s to the end and the inspector shows In 0:02.00, while the catalog, grid badge and History have the whole clip. The next I or O starts from the stale trim and registers the stale stack as its undo target. Fix: once the load completes, keep a stack adopted while loading (or read the stack after the frame times). About 5 lines; a scripted check can cover it. | Correctness: two sources of truth that drift; Undo: "each step records exactly what it changed" |
+| C2 | Nit | `Sources/PhotoApp/Views/LibraryToolbar.swift:49` | The toolbar Export button's help still reads "Export the selected photos". Design §7 says "Export the selected photos and videos", and the button now exports videos too. | Hovering Export with only videos selected says it exports photos. | design §7; `Localizable.xcstrings` needs the new key |
+| C3 | Nit | `Sources/PhotoApp/Views/LibraryMenuContext.swift:253` (`canTrim` in the grid), `VideoEditor.swift:311` (`trimVideo`) | In the grid, Trim… is enabled for a focused video whose edits this build can't read. Design §4 says it should be dimmed when "the edits are unreadable". | Focus a video whose stack holds a later build's operation and press ⌘T. The loupe opens and nothing happens, because `trimsWhenReady` is cleared on `.unreadable`. The item already knows the answer: `videoIsEdited && videoTrim == nil`. | design §4 |
+
+## Questions
+
+None for the designer or product manager. Design question 1 in `status.md`
+(what an MP4 can hold) is the designer's call; the code matches option (a).
+
+## Checked and fine
+
+- **Edit stack.** `videoTrim` v1 is a new operation, not a module, so
+  `AdjustmentParameters.swift` is not involved. It holds whole ticks, has its
+  bounds checked (`≤ 2^53`, timescale `1…Int32.max`, `end > start`, no
+  unknown keys), and a malformed trim makes `EditStack.decode` refuse the
+  stack, so it is never written over. `VideoEdits` refuses any operation or
+  kind version it doesn't know and is the only writer, so a later slice's look
+  or audio is never dropped. No trim gives `EditStack.identity`, and the render
+  hash follows the trim. `Adjustments` keeps the operation as it is (test).
+- **Pipeline version.** No bump is needed. For identity stacks, the poster time
+  (`posterTime(in: 0..<duration)`) and tolerances are what they were before, so
+  no existing render changes. No goldens were touched. The trimmed poster's
+  tolerances keep it inside the range.
+- **Migrations, branding, persisted names.** No migration. `videoTrim`,
+  `timescale`, `start`, `end` and `export.video` are generic. The one string
+  with the app name goes through `AppBranding.displayName`. `LocalizationTests`
+  and `BrandingTests` pass.
+- **Masters.** `VideoExporter` writes a hidden `.partial` file beside the
+  destination and moves it into place only when complete. A Stop or failure
+  removes it and the writer's `.sb-` leftovers. Removal is by exact
+  `.<name>.<UUID>.partial` prefix, so nothing else in the folder can match.
+  Names, Keep Both, Replace and master protection go through the same
+  `ExportNaming.entries` as photos, with per-item extensions and one `{seq}`.
+  `replacingInTheMastersFolderWritesANumberedName` checks the master's bytes,
+  mtime and folder listing (AC1, AC8).
+- **Exporter.** The reader's `timeRange`, `startSession(atSourceTime:)` and
+  `endSession(atSourceTime:)` give a file exactly as long as the range. The
+  composition takes the source's frame timing, so VFR is kept. Rec. 709 color
+  properties are on both the composition and the writer. Output is 8-bit 4:2:0,
+  H.264 High or HEVC Main. Output sizes are even, never enlarged, and the short
+  side is the target. I probed `endSession`, `markAsFinished` and
+  `finishWriting` after a bad append: they don't raise, and the failure shows
+  as status `.failed` after `finishWriting`, which `run` turns into an error.
+- **Concurrency.** `Transcode`'s `@unchecked Sendable` reason holds: each
+  output and input pair is touched only on its own serial queue, `cancel` only
+  calls the two cancel methods, and `run` touches the writer only before and
+  after the pumps. `PumpBox` resumes its continuation once. The export progress
+  lock pairs `finished` with the parts. Frame times and the stack are read off
+  the main actor (`nonisolated static read`), and the reader loop checks
+  cancellation.
+- **Undo and `persist`.** `applyVideoStack` writes on the `persist` chain and
+  registers its inverse with the stack it replaces. A press that changes
+  nothing makes no step. History revert reads the snapshot, refuses a stack
+  this build can't read, and is one step. `changesVideo` opens an undo group for
+  the debug-script commands that write (`in`, `out`, `reset`, `press`).
+- **Menus.** The Video submenu reads `LibraryMenuState` through the focused
+  value. I and O go through `canByKey`. During trim mode, `bareKeysActive`
+  turns off every bare key and ⌘⌫ Remove from Library (`canByKey`), and
+  Export, Duplicate and Publish are dimmed. Publish still uses the photo-only
+  `ExportTargets.resolve` and `canExport`. ⌘T, I and O clash with no existing
+  shortcut or culling key. `autoenablesItems = false` on the video loupe's
+  context menu changes nothing else: every other item is an `ActionMenuItem`
+  with its own target.
+- **Item queries.** Both `SELECT`s add the 17th column, and `item(from:)` is
+  their only decoder. Photo stacks are not loaded (`CASE WHEN image.duration
+  IS NOT NULL`).
+- **Metadata (R25).** `.none` writes nothing. `.copyright` writes creator and
+  copyright only. `.noLocation` leaves out both location keys. No rating, flag
+  or label is ever written. Tested for MOV and MP4.
+- **Tests.** Every criterion in this slice maps to a test that fails without
+  the change: AC1, AC3 (CFR and VFR, frame index at the in point), AC8, AC10,
+  AC11 (synthetic HLG part), AC12, AC13 (duplicate part), AC14 (duration
+  part). Changed tests reflect changed requirements; none was loosened:
+  `HeadingResetTests` counts one more reset, and `VirtualCopiesTests` and
+  `EditHistoryTests` drop the "videos are left out" rule that R12 replaced.
+- **Determinism.** `stoppingLeavesNothing` and
+  `anOfflineVideoIsNamedAndTheRestAreWritten`: the engineer ran the first 30
+  times (sized to a 1-in-10 flake). I ran both together 30 more times
+  (`swift test --skip-build --filter "stoppingLeavesNothing|anOfflineVideoIsNamedAndTheRestAreWritten"`),
+  and all 30 passed. With the engineer's 30, that is 60 clean runs, which rules
+  out a flake of about 1 in 20 or more at roughly 95%. Structural argument for the first: the encode would have
+  to finish between the first >5% report and `task.cancel()`, and even then
+  `Task.checkCancellation()` after `run` throws before the move. For the
+  second: each video reports one value per frame, so a fractional value is
+  certain for any clip of two frames or more.
+- **Dependencies, network, subprocess.** None added. `VideoToolbox` is an
+  Apple framework.
+
+## Not filed
+
+- A build without this slice caches a trimmed video's poster from the whole
+  clip under the trimmed render hash. Moving back to this build would show it
+  until the cache is cleared. Only after a downgrade, and the cache is
+  disposable.
+- Shift-I and Shift-O also set points (`handle` checks only ⌘, ⌥ and ⌃). They
+  do no harm, and no other command uses them.
+- Clips with more than one video track (iPhone Cinematic mode carries a
+  disparity track): the exporter takes the first video track, and the loupe's
+  trimmed composition copies every video track, disabled ones included. A
+  synthetic two-track probe (second track disabled) showed the first track in
+  the composition, so I have no failure to report. Worth including one
+  Cinematic clip in the AC11 person check.
+- `DuplicateTargets.canDuplicate` is `contains { _ in true }`; this is only
+  style.
+
+## Follow-up
+
+(After the engineer's fixes.)
