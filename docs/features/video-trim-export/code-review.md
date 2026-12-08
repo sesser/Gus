@@ -172,3 +172,29 @@ Format pop-up now lists MOV, then MP4; the tags are unchanged and the
 labels are still `verbatim`, so the string catalog is unaffected. The status.md
 build table matches the engineer's run (2014 tests). Not re-run: a reorder of
 two picker rows.
+
+Fourth pass, 2026-12-08: commit 462c1ed (QA Q1: no test failed when exported
+sound was out of step), checked and fine. Build and tests: `swift build
+--build-tests` clean; `swift test` 2015 tests in 259 suites passed (1 known
+issue, #346, from before this branch), 126 s.
+
+- **The test closes Q1.** `soundStaysInStepWithThePicture` finds each 1 kHz
+  burst inside the trim at its source time minus the in point (tolerance half a
+  30 fps frame), counts out the bursts outside the trim, and checks the frame
+  on screen there, for MOV and MP4 at a constant rate and MOV at a variable
+  one. In a scratch copy with the onsets printed, the export measured exactly
+  [1.0, 3.5] (both formats) and [0.25, 0.85] s. With the exporter's audio
+  buffers shifted one 30 fps frame late (scratch copy only, nothing in the
+  repository touched), the test failed all six timing checks ([1.033, 3.533]
+  and [0.283, 0.883]) while the old `aTrimIsExactToTheFrame` still passed,
+  which is the gap Q1 named.
+- **Fixture.** `toneBursts` defaults to nil, and then `sounds(at:)` is true
+  for every frame, so the samples are the same as before and no other caller
+  changes. A burst spans 2,400 samples and every 1 ms detection block holds a
+  whole 1 kHz period, so no block inside a burst reads as quiet. Bursts are
+  seconds apart, well past the 20 ms of silence the detector needs.
+- **Determinism.** The engineer gives a structural argument: the test reads
+  only files it wrote, with no timing, shared state or pool order. It holds,
+  and the measured margin (0 ms of 16.7 ms) leaves room for AAC encoder
+  differences between macOS releases. I also ran the test 30 times, and all
+  30 passed; that rules out only a flake rate above about 1 in 10.
