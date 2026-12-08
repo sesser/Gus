@@ -165,3 +165,10 @@ MOV ruling) and found nothing to file:
 - Not filed: design.md §8 and §16 still say MP4 is the first-time format
   (status.md Design question 5). That file is the designer's to update; the
   code follows the owner's ruling.
+
+Third pass, 2026-12-08: commit 56841d9 (design review F8), checked and fine. The
+Format pop-up now lists MOV, then MP4; the tags are unchanged and the
+`VideoExportSettings` default is `.mov`, so it opens on the first row. The
+labels are still `verbatim`, so the string catalog is unaffected. The status.md
+build table matches the engineer's run (2014 tests). Not re-run: a reorder of
+two picker rows.

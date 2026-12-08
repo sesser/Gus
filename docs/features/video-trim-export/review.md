@@ -15,9 +15,8 @@ everything about how it looks or behaves in an active app is a manual check.
 
 ## Verdict
 
-**Approved with one small change (F8).** F1 to F7 and the catalog nit are fixed
-as asked. The owner ruled that video export starts on MOV, which the code
-already does; what is left is to list MOV first in the Format pop-up.
+**Approved.** F1 to F8 and the catalog nit are fixed as asked; the manual checks
+below remain. The owner ruled that video export starts on MOV.
 
 ## Design requirements
 
@@ -44,7 +43,7 @@ already does; what is left is to list MOV first in the Format pop-up.
 | 8 | Titles, sections and headings for photos, videos, both; mixed subtitle | Pass |
 | 8 | Videos-only sheet works with Destination, File Names, Video, Metadata | Pass (F1 fixed) |
 | 8 | Video section choices, first values (Format MOV), captions, remembered | Pass |
-| 8 | Format pop-up lists MOV, then MP4 (17.1) | **Fail** (F8) |
+| 8 | Format pop-up lists MOV, then MP4 (17.1) | Pass (F8 fixed) |
 | 8 | HDR line once files are read, announced, never blocks | Pass |
 | 8 | Metadata caption for MP4 (17.1) | Pass (F6 fixed) |
 | 9 | Progress moves within a video, "video 2 of 3"; Stop; no partial file | Pass |
@@ -55,14 +54,13 @@ already does; what is left is to list MOV first in the Format pop-up.
 
 ## Findings for the engineer
 
-**Open**
+None open.
 
-**F8. List MOV first in the Format pop-up.** `VideoExportSection`
-(`Sources/PhotoApp/Views/ExportSettingsForm.swift`) lists MP4, then MOV, from
-when MP4 was the first-time value. Swap the two `Text` rows. HIG, Menus: "Prefer
-listing important or frequently used menu items first", guidance it applies to
-pop-up menus too; Codec and Quality already list their defaults first. No new
-string, test or guide change (the guide already says MOV first).
+**Closed after the second pass**
+
+| # | Finding | Confirmed |
+|---|---|---|
+| F8 | Format pop-up listed MP4 before MOV | `VideoExportSection` lists MOV, then MP4 (`56841d9`) |
 
 **Closed at the second pass**
 
