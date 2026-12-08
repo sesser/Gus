@@ -54,6 +54,8 @@ extension LibraryModel {
         let announcement = ids.count == 1
             ? item(versionID: ids[0]).map { DuplicateText.madeCopy(of: PhotoName.display($0)) }
             : nil
+        // "items" when a video is among them (design §17.7).
+        let withVideos = targets.contains(where: \.isVideo)
         let catalog = self.catalog
         isDuplicating = true
         // On the write chain, after every change made before it. Not
@@ -64,7 +66,8 @@ extension LibraryModel {
             let showJob = Task {
                 try await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled else { return }
-                duplicateJob = RemovalJob(title: DuplicateText.title, detail: DuplicateText.duplicating(ids.count))
+                duplicateJob = RemovalJob(title: DuplicateText.title,
+                                          detail: DuplicateText.duplicating(ids.count, withVideos: withVideos))
             }
             defer {
                 showJob.cancel()
@@ -79,8 +82,9 @@ extension LibraryModel {
                 AccessibilityText.announce(announcement ?? DuplicateText.madeCopies(made.count))
             } catch {
                 Self.duplicateLog.error("Duplicate failed: \(String(describing: error), privacy: .public)")
-                report(DuplicateText.failed + "\n" + error.localizedDescription, action: DuplicateText.title, warning: true,
-                       announcing: DuplicateText.failed)
+                let failed = DuplicateText.failed(withVideos: withVideos)
+                report(failed + "\n" + error.localizedDescription, action: DuplicateText.title, warning: true,
+                       announcing: failed)
             }
         }
     }
@@ -165,12 +169,19 @@ enum DuplicateText {
         String(localized: "Duplicate", comment: "File menu and photo context menus: makes a copy of each selected photo in the library (no file is copied). Also its undo action name and its Activity row title")
     }
 
-    static func duplicating(_ count: Int) -> String {
-        String(localized: "Duplicating \(count) photos…", comment: "Activity: under the title of a Duplicate that takes a while")
+    /// "items" when the copies include a video (design §17.7).
+    static func duplicating(_ count: Int, withVideos: Bool) -> String {
+        withVideos
+            ? String(localized: "Duplicating \(count) items…",
+                     comment: "Activity: under the title of a Duplicate of photos and videos that takes a while")
+            : String(localized: "Duplicating \(count) photos…", comment: "Activity: under the title of a Duplicate that takes a while")
     }
 
-    static var failed: String {
-        String(localized: "The photos couldn't be duplicated. The library is unchanged.", comment: "Activity warning")
+    static func failed(withVideos: Bool) -> String {
+        withVideos
+            ? String(localized: "The items couldn't be duplicated. The library is unchanged.",
+                     comment: "Activity warning, after Duplicate on photos and videos")
+            : String(localized: "The photos couldn't be duplicated. The library is unchanged.", comment: "Activity warning")
     }
 
     static func madeCopy(of name: String) -> String {

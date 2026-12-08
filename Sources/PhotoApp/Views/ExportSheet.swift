@@ -36,7 +36,8 @@ struct ExportSheet: View {
             Button("Skip Them") { resolve(.skip) }
             Button("Cancel", role: .cancel) { export.conflict = nil }
         } message: {
-            Text(ExportModel.conflictMessage(count: export.conflict?.count ?? 0, masters: export.conflict?.masters ?? 0))
+            Text(ExportModel.conflictMessage(count: export.conflict?.count ?? 0, masters: export.conflict?.masters ?? 0,
+                                             content: export.content))
         }
     }
 

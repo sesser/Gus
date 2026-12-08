@@ -7,23 +7,28 @@ Spec: the PRD (issue #100 body; this slice's requirements R1, R2, R12, R13 and
 R14 for trim, R16, R17, R20, R21, R23 to R25; criteria AC1 to AC3, AC8, AC10 to
 AC12, the duplicate part of AC13 and the duration part of AC14) and
 [`../video-editing-export/design.md`](../video-editing-export/design.md) §1 to §9,
-§13 to §15. Owner rulings of 2026-12-08 applied: photo-first; an HDR clip with
-no look plays in HDR and exports SDR; one export at a time; Reset All
-Adjustments leaves video edits alone.
+§13 to §15 and §17. Owner rulings of 2026-12-08 applied: photo-first; an HDR
+clip with no look plays in HDR and exports SDR; one export at a time; Reset All
+Adjustments leaves video edits alone; video export starts on MOV the first time
+(MP4 stays a choice, the last choice remembered: PRD R17, R25, AC12).
 
-**State: Done** (2026-12-08). Every criterion of this slice is built and has a
-test or a scripted check, except the ones that need a person (listed under
-"Person checks"). Next: code-reviewer and the designer, then qa-tester.
+**State: Done** (2026-12-08, review fixes). Every criterion of this slice is
+built and has a test or a scripted check, except the ones that need a person
+(listed under "Person checks"). The review findings are fixed or answered
+(see "Review findings"). Next: code-reviewer's and the designer's second pass,
+then qa-tester.
 
 ## Build and tests
 
 | When | Command | Result |
 |---|---|---|
 | Baseline, before any change | `swift build --build-tests` | clean, no warnings (21 s) |
-| Latest | `swift build` | clean, no warnings |
-| Latest | `swift test` | 2005 tests in 258 suites passed (one known issue, from before), 129 s. An earlier run failed `HeadingResetTests` (it counts heading resets; the Trim section adds one): count updated, and the section's Trim… and Reset buttons now carry `.disabled` too |
-| Latest | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (57 s), exit 0, no errors; only the two warnings below |
-| Latest | `Scripts/build-app.sh` | bundle built and signed |
+| First build | `swift test` | 2005 tests in 258 suites passed (one known issue, from before), 129 s. An earlier run failed `HeadingResetTests` (it counts heading resets; the Trim section adds one): count updated, and the section's Trim… and Reset buttons now carry `.disabled` too |
+| Review fixes, before | `swift build --build-tests` | clean (from `cc274a3`) |
+| Latest (review fixes) | `swift build --build-tests` | clean, no new warnings |
+| Latest (review fixes) | `swift test` | 2014 tests in 259 suites passed (one known issue, from before), 131 s |
+| Latest (review fixes) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | exit 0, no errors; only the `SmartAlbumTests.swift:165` warning below |
+| Latest (review fixes) | `Scripts/build-app.sh` | bundle built and signed, help book 54 topics |
 
 Two warnings show in test code when those files recompile, both from before
 this branch: `SmartAlbumTests.swift:165` (unused result of `insertMasters`) and
@@ -105,7 +110,7 @@ Without the color properties the frames pass through as HLG, tagged 2020.
 | AC8 (R16, R24): three videos, one offline, writes two and names the third; stop leaves no partial file; Replace into the master's folder writes a numbered name; one export at a time | `VideoExportJobTests.anOfflineVideoIsNamedAndTheRestAreWritten`, `replacingInTheMastersFolderWritesANumberedName`, `exportIsOfferedForVideosButNotWhileOneRuns`; `VideoExportTests.stoppingLeavesNothing` |
 | AC10 (R20): 2160p source at 1080p is 1920x1080; vertical 1080x1920; 720p at 4K stays 720p | `VideoExportTests.sizesFollowTheShortSide`, `aRotatedSourceExportsUpright` |
 | AC11 (R23): real iPhone HDR clips export as SDR, tagged, look right | `VideoExportTests.hdrSourcesExportAsStandardDynamicRange` (synthetic HLG: 8-bit, 709 tags, ramp order and range); `VideoExportJobTests.hdrClipsAreFoundFromTheirFiles`. The look beside the originals is a person check (PRD) |
-| AC12 (R25): "no location" has no coordinates; "all" keeps capture date and location | `VideoExportTests.metadataFollowsTheFourLevels` (all four levels, MOV and MP4). See Design question 1 for MP4's limits |
+| AC12 (R17, R25): first-time format MOV, then the last choice; "no location" has no coordinates; "all" keeps capture date and location; MP4's gaps said in the sheet and the guide | `VideoExportTests.theFirstExportIsMOVAndTheLastChoiceIsKept` (first-time MOV, MP4 remembered after it is chosen, back to MOV, unreadable value starts over), `metadataFollowsTheFourLevels` (all four levels, MOV and MP4), `onlyMP4AtTheFullerLevelsLosesMetadata` (when the sheet's MP4 caption shows); the guide's Export section |
 | AC13, duplicate part (R12): a duplicated video can hold a different trim | `VideoExportJobTests.aDuplicatedVideoCanHoldADifferentTrim`; `VirtualCopiesTests.videosAreDuplicated` |
 | AC14, duration part (R14): the grid shows the edited duration | `VideoTrimTests.theItemShowsTheTrimmedLength`, `thePosterComesFromInsideTheTrim`; scripted grid snapshot (below) |
 
@@ -181,7 +186,11 @@ These need eyes or an activated launch (not allowed without the owner's OK):
 
 ## Design questions
 
-1. **What an MP4 can hold (R25, AC12).** AVFoundation writes an MP4 with
+Questions 1 to 4 were answered in design.md §17 (17.1 to 17.4), and question 1
+by the owner (MOV first). One new item and one answer follow them.
+
+1. *(Answered: §17.1 and the owner's ruling; MOV is now the first-time format.)*
+   **What an MP4 can hold (R25, AC12).** AVFoundation writes an MP4 with
    iTunes and 3GPP fields only: it drops QuickTime `mdta` keys. So an MP4
    keeps capture date (as `©day`), software, location, title, description,
    creator and copyright, but not keywords or the camera's make and model, and
@@ -206,6 +215,46 @@ These need eyes or an activated launch (not allowed without the owner's OK):
    photo's edits" for a video too. Recommendation: "Edited" as built; the
    History line could say "these edits".
 
+5. **§8 and §16 still say MP4 is the first-time format.** design.md §8's
+   Video table ("Format | MP4, MOV | MP4") and §16's open item, and §17.1's
+   "until then §8's MP4 stands", predate the owner's ruling of 2026-12-08 (MOV
+   first, PRD R17 and AC12). The code follows the ruling; the designer's file
+   needs the ruling recorded. Not edited here (the designer owns it). The
+   Format pop-up keeps §8's order, MP4 then MOV; say if MOV should now be
+   listed first.
+6. **Code review C3 against ruling 17.9.** C3 asks to dim Trim… in the grid for
+   a video whose edits can't be read (design §4's first wording); ruling 17.9
+   keeps it enabled (the loupe opens and says why, trim mode does not start).
+   They contradict; §17 wins over the sections above it, so the code is
+   unchanged and C3 is answered by 17.9. If the designer meant otherwise, the
+   fix is one line (`canTrim` in `LibraryMenuContext` also checks
+   `!(item.videoIsEdited && item.videoTrim == nil)`).
+
+### Answer to the designer: `AVURLAsset.creationDate` of an exported file
+
+Probed on this Mac (macOS 27.2) with a throwaway test (not committed): a
+synthetic MOV with `com.apple.quicktime.creationdate` 2024-05-01 08:00 UTC,
+exported by `VideoExporter` at each level, then read with
+`asset.load(.creationDate)` and `VideoMetadataReader.read`:
+
+| Exported as | Include | `creationDate` (common key) | Movie header (`mvhd`) |
+|---|---|---|---|
+| MP4 | All metadata | export time (2026-12-08 14:35 UTC) | export time |
+| MP4 | Copyright only | export time | export time |
+| MOV | All metadata | 2024-05-01 08:00 UTC, the capture date | export time |
+| MOV | Copyright only | export time (no date written at that level) | export time |
+
+So for an MP4 AVFoundation's common `creationDate` falls back to the movie
+header: the `©day` item the export writes is not used for it. This app's own
+import (`VideoMetadataReader`) therefore dates a re-imported MP4 by the
+export, and it also reads no location from it (it reads only the QuickTime
+ISO 6709 key, and an MP4 holds the 3GPP one). A MOV re-imports with its
+capture date and location. The user guide now says this app is among those
+that date an MP4 by the export. Every exported file's movie header holds the
+export time, MOV too; apps that read only the header date a MOV by the export
+as well, but AVFoundation and apps built on it read the MOV's metadata date
+first.
+
 ## Requirements issues
 
 None blocking. `photocli export` still leaves videos out (`ExportRequest`
@@ -213,15 +262,37 @@ defaults to photos only); that is R27, a later slice.
 
 ## Review findings
 
-None yet.
+From `code-review.md` and `review.md` (2026-12-08), and the owner's ruling of
+the same day.
+
+| # | Finding | What was done |
+|---|---|---|
+| C1 | A stack adopted while the video loads was overwritten by the read's older one | Fixed. The read state (phase, stack, trim, frames) moved to PhotoCore's `VideoEditState`, which `VideoEditor` holds; `loaded(_:frames:)` keeps a stack adopted while loading. Test: `VideoEditStateTests.aWriteWhileLoadingOutlivesTheRead`, which fails with the old rule (read stack wins: 2 failed expectations, run 2026-12-08), plus five tests of the other transitions |
+| C2 | Toolbar Export help said photos | Fixed: "Export the selected photos and videos" (with F4) |
+| C3 | Trim… enabled in the grid for unreadable edits | Not changed: design ruling 17.9 keeps it enabled. See Design question 6 |
+| F1 | Videos-only export silently refused over a missing watermark | Fixed: the watermark check applies only when photos are exported (`ExportSettings.requiredWatermark(exportsPhotos:)`, used by `ExportSettingsEditor.settingsIssue(exportsPhotos:)`). Test: `VideoExportJobTests.aMissingWatermarkDoesNotHoldBackVideos` (the rule, and a job run where the video is written and the photo fails as missing watermark); it fails when the rule ignores `exportsPhotos` |
+| F2 | History said "photo" for a video | Fixed: "Each change you make to this video is listed here." for a video; the unreadable reason is "History is unavailable. This version can't read these edits." for both (17.4) |
+| F3 | Video loupe context menu dimmed Trim… and Reset Trim | Fixed: each is added only when it can act; `autoenablesItems = false` removed (17.6) |
+| F4 | Export words for videos | Fixed: toolbar help; the existing-file alert's some-are-originals case says photos, videos or items (with its singular forms); the folder panel says "Choose the folder to export to." (17.7) |
+| F5 | Duplicate said photos for videos | Fixed: "Duplicating N items…" and "The items couldn't be duplicated. The library is unchanged." when a video is among the targets |
+| F6 | Say what MP4 loses | Fixed: the caption is "MP4 files keep no keywords or camera model, and some apps may date them by the export.", shown only with videos, Format MP4 and Include All metadata or All except location (`VideoExportSettings.losesMetadata(at:)`, tested by `onlyMP4AtTheFullerLevelsLosesMetadata`); the guide no longer names AVFoundation or the movie header |
+| F7 | User guide gaps | Fixed: History rows dimmed while trim handles show; Reset Trim or Undo to get a video back to the start; Copies "each selected photo or video" |
+| Nit | Orphaned catalog keys | Deleted: "%lld videos weren't duplicated.", "No Adjustments for Videos", "Videos have no edit history.", and the four keys this round replaced |
+| Owner | Video export starts on MOV | Done: `VideoExportSettings` defaults (property, initializer, decoding) are MOV; the remembered choice moved to `VideoExportSettings.remembered(in:)` and `remember(in:)` (same defaults key, `export.video`) so it is tested; the guide says MOV is the default. Tests whose output names said `.mp4` with the default format now say `.mov`, and the codec test writes its H.264 file as an explicit MP4 so both containers stay covered |
 
 ## Not filed
 
-- Activity's "Duplicating N photos…" and the batch commands' "N videos were
-  left unchanged" keep saying photos for selections with videos; copy only,
-  for the designer at review.
+- ~~Activity's "Duplicating N photos…"~~ fixed as F5; "N videos were left
+  unchanged" is correct as it is (review.md).
 - `In` (the Trim section's row) shares its catalog key with the album
-  location picker's "In"; a translator may want two entries.
+  location picker's "In"; left as is (review.md: English only).
+- `VideoMetadataReader` (import, not this branch's code) reads a video's date
+  from AVFoundation's common `creationDate` and its location from the
+  QuickTime ISO 6709 key only, so an MP4 whose date and place are in `©day`
+  and the 3GPP location item (this app's MP4 exports, some other apps') is
+  imported with the movie header's date and no place. Only a re-imported
+  export hits it here, and MOV is now the default; the designer's proposed
+  issue on MP4 header dates covers the same ground.
 - Pre-existing test warnings listed under "Build and tests".
 
 ## README

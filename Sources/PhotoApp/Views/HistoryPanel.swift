@@ -110,7 +110,12 @@ struct HistoryPanel: View {
         case .empty:
             VStack(spacing: 2) {
                 Text("No Edits Yet").font(.system(size: 11, weight: .semibold))
-                Text("Each change you make to this photo is listed here.").font(.system(size: 11))
+                Text(model.focusedItem?.isVideo == true
+                     ? String(localized: "Each change you make to this video is listed here.",
+                              comment: "History panel: empty list of a video, explanation")
+                     : String(localized: "Each change you make to this photo is listed here.",
+                              comment: "History panel: empty list, explanation"))
+                    .font(.system(size: 11))
                     .multilineTextAlignment(.center)
             }
             .foregroundStyle(.secondary)
@@ -131,7 +136,8 @@ struct HistoryPanel: View {
     static func reason(_ reason: EditHistoryPanelState.Reason) -> String {
         switch reason {
         case .offline: String(localized: "History is unavailable while the original is offline.")
-        case .unreadable: String(localized: "History is unavailable. This version can't read this photo's edits.")
+        // One string for photos and videos (design §17.4).
+        case .unreadable: String(localized: "History is unavailable. This version can't read these edits.")
         case .failed: String(localized: "History is unavailable. It can't be read from the library.")
         }
     }

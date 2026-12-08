@@ -57,9 +57,10 @@ struct ExportSettingsSections: View {
             }
             .pickerStyle(.radioGroup)
             Caption(text: String(localized: "Keywords and descriptions come from the library. Ratings and labels are never included."))
-            if content != .photos {
-                Caption(text: String(localized: "Videos keep what their file type can hold.",
-                                     comment: "Export sheet, Metadata section, with videos: an MP4 has no room for some fields"))
+            // Only while it applies: MP4 at the levels that keep those fields (design §17.1).
+            if content != .photos, let video, video.wrappedValue.losesMetadata(at: settings.wrappedValue.metadata) {
+                Caption(text: String(localized: "MP4 files keep no keywords or camera model, and some apps may date them by the export.",
+                                     comment: "Export sheet, Metadata section, with videos while Format is MP4: what an MP4 loses"))
             }
         }
     }

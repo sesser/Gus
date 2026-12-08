@@ -493,8 +493,8 @@ is by name. Renaming is one undo step. A smart album is renamed in its editor
 ### Copies
 
 **File ▸ Duplicate** (⌘D, and **Duplicate** in the grid's and the
-loupe's context menus) makes a copy of each selected photo, or of the photo in
-the loupe, so that one photo can have two or more treatments (color and black
+loupe's context menus) makes a copy of each selected photo or video, or of the
+one in the loupe, so that one photo can have two or more treatments (color and black
 and white, two crops) without importing its file twice. No file is copied: a
 copy is another item in the library for the same original. It starts with the
 original's adjustments, rating, flag, color label, keywords and albums as they
@@ -1282,8 +1282,9 @@ also has a size limit, and the newest entry is always kept), and cannot be
 cleared. A copy (**File ▸ Duplicate**) starts with an empty list. History is kept in the library and is there
 after you quit and open the app again, but it begins with the first recorded change:
 there is no entry for the photo as it was before that change, so to get back to the start use **Reset All Adjustments**, **Undo** or the
-**Original** toggle (which only shows the original). While a crop is being
-edited the rows are dimmed and do nothing: finish cropping first. The panel
+**Original** toggle (which only shows the original); for a video, **Reset Trim**
+or **Undo**. While a crop is being edited, or a video's trim handles are
+showing, the rows are dimmed and do nothing: finish cropping or trimming first. The panel
 says so instead of listing when its original is
 offline, when its adjustments were made by a newer version of the app and
 cannot be read (they are never written over), or when the list could not be read.
@@ -1506,16 +1507,19 @@ library window sets:
   exports can get output sharpening for screen or print.
 - **Metadata**: all of it, all except location (GPS and place names), copyright
   and contact only, or none. Keywords, description, creator and copyright come from
-  the library. Ratings and labels are never included. Videos keep what their
-  file type can hold: a MOV keeps the capture date, camera make and model,
-  software, location, title, description, keywords, creator and copyright; an
-  MP4 keeps the capture date, software, location, title, description, creator
-  and copyright, but has no place AVFoundation keeps for keywords or the
-  camera's make and model, and its movie header's own date is the export's.
+  the library. Ratings and labels are never included. A MOV video keeps the
+  capture date, camera make and model, software, location, title, description,
+  keywords, creator and copyright. An MP4 video keeps the capture date (in its
+  metadata), software, location, title, description, creator and copyright,
+  but no keywords or camera make and model, and some apps (this one among
+  them, if you import the file again) date it by the export instead; the sheet
+  says so while **Format** is MP4 and **Include** is All metadata or All except
+  location.
 - **Watermark**: a PNG (transparent areas stay see-through), placed in one of
   nine positions with a margin, size and opacity, with a preview of the first photo
   while a watermark is on. Photos only.
-- **Video**: **Format** MP4 (the default) or MOV; **Codec** H.264 (plays almost
+- **Video**: **Format** MOV (the default, which keeps all of a video's
+  metadata) or MP4; **Codec** H.264 (plays almost
   everywhere, the default) or H.265 (HEVC: smaller files that some older
   devices can't play); **Size** Original, 4K (2160p), 1080p (the default) or
   720p, where the number is the shorter side and videos are never enlarged (a

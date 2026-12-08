@@ -77,6 +77,35 @@ struct VideoExportJobTests {
         }
     }
 
+    /// Review F1: a watermark the library no longer holds stops photo
+    /// exports before they start, but not a videos-only one, whose sheet has
+    /// no Watermark section to say so: videos take no watermark, so they are
+    /// written as they would be without it.
+    @Test func aMissingWatermarkDoesNotHoldBackVideos() async throws {
+        var settings = ExportSettings()
+        let gone = Watermark(identifier: String(repeating: "0", count: 64), name: "gone.png")
+        settings.watermarkEnabled = true
+        settings.watermark = gone
+        #expect(settings.requiredWatermark(exportsPhotos: true) == gone)
+        #expect(settings.requiredWatermark(exportsPhotos: false) == nil)
+        settings.watermarkEnabled = false
+        #expect(settings.requiredWatermark(exportsPhotos: true) == nil)
+
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root)
+            let targets = try await library.items().filter { ["a.mov", "d.jpg"].contains($0.fileName) }
+            let ids = ExportTargets.resolveIncludingVideos(targets).versionIDs
+            var request = Self.request(ids, to: library.output)
+            request.settings.watermarkEnabled = true
+            request.settings.watermark = gone
+            let items = try await library.job.items(for: ids)
+            let summary = await library.job.run(request, items: items) { _, _ in }
+            #expect(summary.written.map(\.lastPathComponent) == ["a.mp4"])
+            #expect(summary.failures.map(\.fileName) == ["d.jpg"])
+            #expect(summary.failures.map(\.reason) == [.missingWatermark])
+        }
+    }
+
     /// AC8: Replace aimed at the masters' own folder never replaces a master:
     /// the export is written under a numbered name. AC1: the master's bytes
     /// and modification date are unchanged, and nothing else is made beside it.

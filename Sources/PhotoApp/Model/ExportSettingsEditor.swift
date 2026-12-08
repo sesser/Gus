@@ -150,8 +150,13 @@ final class ExportSettingsEditor {
 
     /// A settings problem Export would report (publishing design §3.6): the
     /// watermark image missing.
-    var settingsIssue: String? {
-        if let watermark = settings.activeWatermark, watermarks?.contains(watermark.identifier) != true {
+    var settingsIssue: String? { settingsIssue(exportsPhotos: true) }
+
+    /// The same for an export with or without photos: videos alone take no
+    /// watermark, so a missing one is no issue for them (issue #368, review F1).
+    func settingsIssue(exportsPhotos: Bool) -> String? {
+        if let watermark = settings.requiredWatermark(exportsPhotos: exportsPhotos),
+           watermarks?.contains(watermark.identifier) != true {
             return String(localized: "The watermark image is missing. Choose it again.")
         }
         return nil

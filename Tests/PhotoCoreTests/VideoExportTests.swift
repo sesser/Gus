@@ -125,9 +125,9 @@ struct VideoExportTests {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let source = root.appending(path: "upright.mov")
             try await SyntheticVideo.write(to: source, options: .init(width: 320, height: 180, seconds: 1, rotated: true))
-            let probe = try await Probe.read(try await export(source, settings: .init(size: .original), to: "a.mp4"))
+            let probe = try await Probe.read(try await export(source, settings: .init(size: .original), to: "a.mov"))
             #expect(probe.size == CGSize(width: 180, height: 320))
-            let smaller = try await Probe.read(try await export(source, settings: .init(size: .hd720), to: "b.mp4"))
+            let smaller = try await Probe.read(try await export(source, settings: .init(size: .hd720), to: "b.mov"))
             #expect(smaller.size == CGSize(width: 180, height: 320), "never enlarged")
         }
     }
@@ -136,7 +136,7 @@ struct VideoExportTests {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let source = root.appending(path: "clip.mov")
             try await SyntheticVideo.write(to: source, options: .init(seconds: 1))
-            let h264 = try await Probe.read(try await export(source, settings: .init(codec: .h264, size: .original),
+            let h264 = try await Probe.read(try await export(source, settings: .init(format: .mp4, codec: .h264, size: .original),
                                                              to: "h264.mp4"))
             #expect(h264.codec == kCMVideoCodecType_H264)
             let hevc = try await Probe.read(try await export(source, settings: .init(codec: .hevc, size: .original),
@@ -256,7 +256,7 @@ struct VideoExportTests {
             let task = Task {
                 try await Self.exporter.export(source: source, edits: .none, values: SidecarValues(),
                                                settings: .init(size: .original), metadata: .all,
-                                               to: out.appending(path: "long.mp4"), replacing: false) { fraction in
+                                               to: out.appending(path: "long.mov"), replacing: false) { fraction in
                     if fraction > 0.05 { started.continuation.yield() }
                 }
             }
@@ -267,8 +267,41 @@ struct VideoExportTests {
         }
     }
 
+    /// AC12 (R17, owner ruling 2026-12-08): with no remembered choice the
+    /// format is MOV; after an MP4 export it is MP4, and so on.
+    @Test func theFirstExportIsMOVAndTheLastChoiceIsKept() throws {
+        let suite = "VideoExportTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(VideoExportSettings.defaultsKey == "export.video")
+        #expect(VideoExportSettings().format == .mov)
+        #expect(VideoExportSettings.remembered(in: defaults).format == .mov)
+        var chosen = VideoExportSettings.remembered(in: defaults)
+        chosen.format = .mp4
+        chosen.codec = .hevc
+        chosen.remember(in: defaults)
+        #expect(VideoExportSettings.remembered(in: defaults) == chosen)
+        chosen.format = .mov
+        chosen.remember(in: defaults)
+        #expect(VideoExportSettings.remembered(in: defaults).format == .mov)
+        // A stored value this build can't read starts over.
+        defaults.set("not json", forKey: VideoExportSettings.defaultsKey)
+        #expect(VideoExportSettings.remembered(in: defaults) == VideoExportSettings())
+    }
+
+    /// Design §17.1: the sheet names MP4's gaps only while Format is MP4 and
+    /// Include keeps keywords, camera and date.
+    @Test func onlyMP4AtTheFullerLevelsLosesMetadata() {
+        let mp4 = VideoExportSettings(format: .mp4)
+        let mov = VideoExportSettings(format: .mov)
+        #expect(mp4.losesMetadata(at: .all) && mp4.losesMetadata(at: .noLocation))
+        #expect(!mp4.losesMetadata(at: .copyright) && !mp4.losesMetadata(at: .none))
+        #expect(ExportSettings.Metadata.allCases.allSatisfy { !mov.losesMetadata(at: $0) })
+    }
+
     @Test func settingsDecodeWithDefaults() throws {
         #expect(try VideoExportSettings.decode(from: "{}") == VideoExportSettings())
+        #expect(try VideoExportSettings.decode(from: "{}").format == .mov)
         #expect(try VideoExportSettings.decode(from: #"{"format":"mkv","codec":"av1","size":"hd720"}"#)
             == VideoExportSettings(size: .hd720))
         let settings = VideoExportSettings(format: .mov, codec: .hevc, size: .uhd2160, quality: .small)

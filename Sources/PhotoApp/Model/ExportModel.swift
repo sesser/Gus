@@ -16,7 +16,6 @@ final class ExportModel {
         static let settings = "export.settings"
         static let destination = "export.destination"
         static let revealsInFinder = "export.revealsInFinder"
-        static let video = "export.video"
     }
 
     /// What the frozen targets are (issue #368, design §8): the sheet's
@@ -46,7 +45,7 @@ final class ExportModel {
     /// their own: export presets are photo settings.
     var video: VideoExportSettings {
         didSet {
-            if let json = try? video.jsonString() { defaults.set(json, forKey: Keys.video) }
+            video.remember(in: defaults)
             editor.videoExtension = video.format.fileExtension
         }
     }
@@ -122,8 +121,7 @@ final class ExportModel {
         destination = defaults.string(forKey: Keys.destination).map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? pictures.appending(path: String(localized: "Exports"), directoryHint: .isDirectory)
         revealsInFinder = defaults.object(forKey: Keys.revealsInFinder) as? Bool ?? true
-        video = defaults.string(forKey: Keys.video).flatMap { try? VideoExportSettings.decode(from: $0) }
-            ?? VideoExportSettings()
+        video = VideoExportSettings.remembered(in: defaults)
         editor.videoExtension = video.format.fileExtension
         editor.onChange = { settings in
             if let json = try? settings.jsonString() { defaults.set(json, forKey: Keys.settings) }
@@ -208,7 +206,7 @@ final class ExportModel {
         panel.canCreateDirectories = true
         panel.directoryURL = destination
         panel.prompt = String(localized: "Choose Folder", comment: "Open panel button")
-        panel.message = String(localized: "Choose the folder exported photos are written to.")
+        panel.message = String(localized: "Choose the folder to export to.", comment: "Export window: folder panel message")
         Self.run(panel, in: window) { [weak self] url in self?.destination = url }
     }
 
@@ -346,7 +344,8 @@ final class ExportModel {
         guard !versionIDs.isEmpty else {
             return .issue(Issue(place: .general, text: String(localized: "There is nothing to export.")))
         }
-        if let text = editor.settingsIssue {
+        // The videos-only sheet has no Watermark section to show it in (review F1).
+        if let text = editor.settingsIssue(exportsPhotos: photoCount > 0) {
             return .issue(Issue(place: .watermark, text: text))
         }
         let items: [ExportItem]
@@ -368,15 +367,25 @@ final class ExportModel {
     /// when there are originals, what happens to the photos whose names are
     /// theirs. The messages with originals say what happens and compare no
     /// buttons (owner, sign-off P1; review.md R1 before that).
-    /// `ExportClashes.originals` picks the case.
-    static func conflictMessage(count: Int, masters: Int) -> String {
+    /// `ExportClashes.originals` picks the case; `content` says photos,
+    /// videos or items (issue #368, design §17.7).
+    static func conflictMessage(count: Int, masters: Int, content: Content) -> String {
         switch ExportClashes(existing: count, masters: masters).originals {
         case .none:
             String(localized: "Keep Both writes the new files under numbered names.",
                    comment: "Export window: existing files alert message")
         case .some(let masters):
-            String(localized: "\(masters) of them are originals in the library. Originals are never replaced, so those photos are written under numbered names.",
-                   comment: "Export window: existing files alert message when some of the files are originals; how many")
+            switch content {
+            case .photos:
+                String(localized: "\(masters) of them are originals in the library. Originals are never replaced, so those photos are written under numbered names.",
+                       comment: "Export window: existing files alert message when some of the files are originals; how many")
+            case .videos:
+                String(localized: "\(masters) of them are originals in the library. Originals are never replaced, so those videos are written under numbered names.",
+                       comment: "Export window: existing files alert message when some of the files are originals, exporting videos; how many")
+            case .items:
+                String(localized: "\(masters) of them are originals in the library. Originals are never replaced, so those items are written under numbered names.",
+                       comment: "Export window: existing files alert message when some of the files are originals, exporting photos and videos; how many")
+            }
         case .theOnlyFile:
             String(localized: "It is an original in the library. Originals are never replaced, so the new file is written under a numbered name.",
                    comment: "Export window: existing files alert message when the one file is an original")

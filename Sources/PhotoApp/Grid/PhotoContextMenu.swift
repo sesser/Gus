@@ -98,15 +98,12 @@ enum PhotoContextMenu {
         addPhotoItems(to: menu, model: model, state: state)
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         // Trim… and, when trimmed, Reset Trim, above Play / Pause (video-editing-export design §5),
-        // dimmed when they can't act: the menu's items keep the state they are given.
-        menu.autoenablesItems = false
-        let trim = ActionMenuItem(VideoText.trimMenu) { model.video.beginTrimming() }
-        trim.isEnabled = model.video.canBeginTrimming
-        menu.addItem(trim)
-        if model.video.trim != nil {
-            let reset = ActionMenuItem(VideoText.resetTrim) { model.video.resetTrim() }
-            reset.isEnabled = model.video.canResetTrim
-            menu.addItem(reset)
+        // left out when they can't act (design §17.6).
+        if model.video.canBeginTrimming {
+            menu.addItem(ActionMenuItem(VideoText.trimMenu) { model.video.beginTrimming() })
+        }
+        if model.video.canResetTrim {
+            menu.addItem(ActionMenuItem(VideoText.resetTrim) { model.video.resetTrim() })
         }
         menu.addItem(ActionMenuItem(state.isVideoPlaying ? String(localized: "Pause") : String(localized: "Play")) {
             model.playback.toggle()

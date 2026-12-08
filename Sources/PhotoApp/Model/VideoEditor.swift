@@ -9,32 +9,25 @@ import PhotoUI
 /// that points snap to, saved one undo step per change on the model's write
 /// chain, and AVKit's trim mode as the window sees it.
 ///
-/// The stored stack is the one source of truth; `trim` is what this build
-/// read from it, kept in step with every write (its own, undo, redo, a
-/// History entry). The video loupe builds its player from `trim`.
+/// The stored stack is the one source of truth; `edits` (PhotoCore's
+/// `VideoEditState`) holds what this build read from it, kept in step with
+/// every write (its own, undo, redo, a History entry). The video loupe builds
+/// its player from `trim`.
 @MainActor
 @Observable
 final class VideoEditor {
     @ObservationIgnored weak var library: LibraryModel?
 
-    enum State: Equatable {
-        /// No video in the loupe.
-        case idle
-        case loading
-        case ready
-        /// The original's volume is not connected.
-        case offline
-        /// The stored edits can't be read by this build: nothing is written,
-        /// the loupe plays the whole original.
-        case unreadable(EditStack.ReadFailure)
-    }
+    typealias State = VideoEditState.Phase
 
     private(set) var versionID: Int64?
-    private(set) var state: State = .idle
+    /// The stack, trim, frame times and read state of the loupe's video.
+    private(set) var edits = VideoEditState()
+    var state: State { edits.phase }
     /// The stored trim; nil for the whole clip.
-    private(set) var trim: VideoTrim?
+    var trim: VideoTrim? { edits.trim }
     /// Where the clip's frames are; nil until read.
-    private(set) var frames: VideoFrameTimes?
+    var frames: VideoFrameTimes? { edits.frames }
     /// AVKit's trim mode is on (design §4): every key and click is AVKit's.
     var isTrimming = false
     /// Bumped to ask the loupe to start trim mode (⌘T, the menu, the inspector).
@@ -50,7 +43,7 @@ final class VideoEditor {
     /// so a view made for the same video before the old one goes keeps it.
     @ObservationIgnored private var session = 0
     /// The stack as last read or saved.
-    @ObservationIgnored private var stack: EditStack?
+    private var stack: EditStack? { edits.stack }
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var url: URL?
 
@@ -67,37 +60,32 @@ final class VideoEditor {
         loading?.cancel()
         versionID = item.versionID
         self.url = url
-        trim = item.videoTrim
-        frames = nil
-        stack = nil
         isTrimming = false
         guard let url, let library else {
-            state = .offline
+            edits.open(trim: item.videoTrim, reading: false)
             trimsWhenReady = nil
             return session
         }
-        state = .loading
+        edits.open(trim: item.videoTrim, reading: true)
         let catalog = library.catalog
         let id = item.versionID
         loading = Task { [weak self] in
             let read = await Self.read(versionID: id, catalog: catalog, url: url)
             guard !Task.isCancelled, let self, versionID == id else { return }
             switch read {
-            case .ready(let stack, let edits, let frames):
-                self.stack = stack
-                trim = edits.trim
-                self.frames = frames
-                state = .ready
+            case .ready(let stack, let frames):
+                // A stack written while this read ran (an Undo pressed as the
+                // video opened) is newer than `stack` and stays (C1).
+                edits.loaded(stack, frames: frames)
                 if trimsWhenReady == id {
                     trimsWhenReady = nil
                     if canBeginTrimming { trimRequest += 1 }
                 }
             case .unreadable(let failure):
-                trim = nil
-                state = .unreadable(failure)
+                edits.loaded(unreadable: failure)
                 trimsWhenReady = nil
             case .failed:
-                state = .offline
+                edits.loadFailed()
                 trimsWhenReady = nil
             }
         }
@@ -110,16 +98,13 @@ final class VideoEditor {
         loading?.cancel()
         self.versionID = nil
         url = nil
-        state = .idle
-        trim = nil
-        frames = nil
-        stack = nil
+        edits.close()
         isTrimming = false
         trimsWhenReady = nil
     }
 
     private enum Read: Sendable {
-        case ready(EditStack, VideoEdits, VideoFrameTimes)
+        case ready(EditStack, VideoFrameTimes)
         case unreadable(EditStack.ReadFailure)
         case failed
     }
@@ -133,25 +118,12 @@ final class VideoEditor {
         } catch {
             return .unreadable(EditStack.ReadFailure(error))
         }
-        guard let edits = VideoEdits.read(stack) else { return .unreadable(Self.failure(of: stack)) }
+        guard VideoEdits.read(stack) != nil else { return .unreadable(VideoEditState.failure(of: stack)) }
         do {
-            return .ready(stack, edits, try await VideoFrameTimes.load(url))
+            return .ready(stack, try await VideoFrameTimes.load(url))
         } catch {
             log.error("Reading a video's frames failed: \(error.localizedDescription, privacy: .public)")
             return .failed
-        }
-    }
-
-    /// Why this build can't read a video stack that decodes: an operation
-    /// it does not know for videos is a newer build's.
-    nonisolated static func failure(of stack: EditStack) -> EditStack.ReadFailure {
-        do {
-            _ = try VideoEdits(stack: stack)
-            return .damaged
-        } catch .unsupported {
-            return .newerVersion(EditStack.currentSchemaVersion)
-        } catch {
-            return .damaged
         }
     }
 
@@ -240,9 +212,9 @@ final class VideoEditor {
     /// is the stored trim (a press that changes nothing makes no step).
     private func save(_ newTrim: VideoTrim?, actionName: String) {
         guard let versionID, let before = stack, newTrim != trim else { return }
-        var edits = VideoEdits.read(before) ?? .none
-        edits.trim = newTrim
-        let after = edits.editStack
+        var changed = VideoEdits.read(before) ?? .none
+        changed.trim = newTrim
+        let after = changed.editStack
         library?.applyVideoStack(after, toVersion: versionID, undoingTo: before, actionName: actionName)
         announce()
     }
@@ -256,19 +228,9 @@ final class VideoEditor {
     }
 
     private func adopt(_ stack: EditStack) {
-        self.stack = stack
-        let read = VideoEdits.read(stack)
-        guard let read else {
-            state = .unreadable(Self.failure(of: stack))
-            trim = nil
-            return
-        }
-        if read.trim != trim {
-            trim = read.trim
-            if isTrimming {
-                isTrimming = false
-                trimInterruption += 1
-            }
+        if edits.adopt(stack), isTrimming {
+            isTrimming = false
+            trimInterruption += 1
         }
     }
 

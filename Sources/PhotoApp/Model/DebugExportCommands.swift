@@ -98,7 +98,8 @@ enum DebugExportCommands {
                           + " originals \(export.conflict?.masters ?? 0), using \(policy.rawValue)")
                     print("debug-script:   alert message: "
                           + ExportModel.conflictMessage(count: export.conflict?.count ?? 0,
-                                                        masters: export.conflict?.masters ?? 0))
+                                                        masters: export.conflict?.masters ?? 0,
+                                                        content: export.content))
                     export.resolveConflict(policy)
                 } else {
                     print("debug-script: export did not start: \(export.issue?.text ?? "")")

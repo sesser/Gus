@@ -908,6 +908,52 @@
         }
       }
     },
+    "%lld of them are originals in the library. Originals are never replaced, so those videos are written under numbered names." : {
+      "comment" : "Export window: existing files alert message when some of the files are originals, exporting videos; how many",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of them is an original in the library. Originals are never replaced, so that video is written under a numbered name."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of them are originals in the library. Originals are never replaced, so those videos are written under numbered names."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of them are originals in the library. Originals are never replaced, so those items are written under numbered names." : {
+      "comment" : "Export window: existing files alert message when some of the files are originals, exporting photos and videos; how many",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of them is an original in the library. Originals are never replaced, so that item is written under a numbered name."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of them are originals in the library. Originals are never replaced, so those items are written under numbered names."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld outside the crop" : {
       "comment" : "Spots caption: how many spots lie outside the crop",
       "localizations" : {
@@ -1820,29 +1866,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld videos were left unchanged."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld videos weren't duplicated." : {
-      "comment" : "Activity, after Duplicate on a selection with videos",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld video wasn't duplicated."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld videos weren't duplicated."
                 }
               }
             }
@@ -7298,13 +7321,13 @@
         }
       }
     },
-    "Choose the folder exported photos are written to." : {
+    "Choose the folder to export to." : {
       "comment" : "Export window: folder panel message",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose the folder exported photos are written to."
+            "value" : "Choose the folder to export to."
           }
         }
       }
@@ -8749,6 +8772,29 @@
         }
       }
     },
+    "Duplicating %lld items…" : {
+      "comment" : "Activity: under the title of a Duplicate of photos and videos that takes a while",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Duplicating %lld item…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Duplicating %lld items…"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Edit Spots" : {
       "comment" : "Adjust ▸ Spots, the Spots heading's toggle, the loupe's context menu and the toolbar item",
       "localizations" : {
@@ -8789,6 +8835,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Each change you make to this photo is listed here."
+          }
+        }
+      }
+    },
+    "Each change you make to this video is listed here." : {
+      "comment" : "History panel: empty list of a video, explanation",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each change you make to this video is listed here."
           }
         }
       }
@@ -9103,13 +9160,13 @@
         }
       }
     },
-    "Export the selected photos" : {
+    "Export the selected photos and videos" : {
       "comment" : "Toolbar Export button tooltip",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Export the selected photos"
+            "value" : "Export the selected photos and videos"
           }
         }
       }
@@ -10124,13 +10181,13 @@
         }
       }
     },
-    "History is unavailable. This version can't read this photo's edits." : {
-      "comment" : "History panel: the stored edits are from a newer version or damaged",
+    "History is unavailable. This version can't read these edits." : {
+      "comment" : "History panel: the photo's or video's stored edits are from a newer version or damaged",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "History is unavailable. This version can't read this photo's edits."
+            "value" : "History is unavailable. This version can't read these edits."
           }
         }
       }
@@ -12303,17 +12360,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No .cube files were found."
-          }
-        }
-      }
-    },
-    "No Adjustments for Videos" : {
-      "comment" : "Adjust tab: a video is in the loupe",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Adjustments for Videos"
           }
         }
       }
@@ -17162,6 +17208,17 @@
         }
       }
     },
+    "The items couldn't be duplicated. The library is unchanged." : {
+      "comment" : "Activity warning, after Duplicate on photos and videos",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The items couldn't be duplicated. The library is unchanged."
+          }
+        }
+      }
+    },
     "The photos couldn't be removed. The library is unchanged." : {
       "comment" : "Activity warning; the error follows on the next line",
       "localizations" : {
@@ -17934,17 +17991,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vibrance"
-          }
-        }
-      }
-    },
-    "Videos have no edit history." : {
-      "comment" : "History panel: a video is in the loupe",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Videos have no edit history."
           }
         }
       }
@@ -23697,13 +23743,13 @@
         }
       }
     },
-    "Videos keep what their file type can hold." : {
-      "comment" : "Export sheet, Metadata section, with videos: an MP4 has no room for some fields",
+    "MP4 files keep no keywords or camera model, and some apps may date them by the export." : {
+      "comment" : "Export sheet, Metadata section, with videos while Format is MP4: what an MP4 loses",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Videos keep what their file type can hold."
+            "value" : "MP4 files keep no keywords or camera model, and some apps may date them by the export."
           }
         }
       }
