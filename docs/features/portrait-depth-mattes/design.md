@@ -1,7 +1,7 @@
 # Camera mattes as masks (Portrait Subject, Skin, Hair, Teeth, Glasses): design
 
 Owner: apple-ui-designer. Date: 2026-12-03; revised 2026-12-07 (see Revisions at the end). Issue: #332 (slug `portrait-depth-mattes`).
-Status: Designed. No rulings recorded yet (section 13 holds them as the engineer returns Design questions).
+Status: Designed. Rulings DQ-2 and DQ-3 recorded in section 13.1 (2026-12-07).
 
 **Inputs.**
 
@@ -36,7 +36,7 @@ group in this app's own wand pull-down; the AI masks' component row) extends wha
 | C2 | **The group is absent, not dimmed, when the photo has no camera data**, and a kind the photo lacks is absent from the group. A photo with none shows no change anywhere, not even a tooltip (R3). This departs from the HIG's "show people when a menu item is unavailable" on purpose (section 3) |
 | C3 | Five kinds, fixed order: **Portrait Subject, Skin, Hair, Teeth, Glasses**. "Portrait Subject", not "Subject", so it can't be mistaken for the Vision Subject (section 1) |
 | C4 | Adding is **immediate**: no Detecting line, no Cancel. The component goes into the stack at once as one undo step and one History entry. A new mask starts with +0.3 EV, the same for all five kinds, so it shows an effect (section 4) |
-| C5 | The component row is the AI row without Update: icon, title, operation, Invert, Remove, and a **state caption** in the sliders' slot: Found says **"From the camera."**; Empty, Not in the photo and Can't be read say that the mask selects nothing (section 5) |
+| C5 | The component row is the AI row without Update: icon, title, operation, Invert, Remove, and a **state caption** in the sliders' slot: Found says **"From the camera."**; Empty, Not in the photo and Can't be read say that the mask selects nothing. **Empty means the matte's highest level is 31 of 255 or less** (section 5, DQ-2) |
 | C6 | A component with no usable result is **skipped**, exactly as AI A5: it contributes nothing whatever its operation or Invert (section 6) |
 | C7 | **There is no Update, no stored result and no refresh** for camera components, so none of the Update Detection items, buttons or Activity rows apply to them (section 7) |
 | C8 | **Offline master:** the Adjust tab is already "Original Offline" and the editor is off, so no new offline state is drawn in the inspector. A master that goes away while the photo is open reads as Can't be read (section 6) |
@@ -186,8 +186,8 @@ Symbols app and otherwise picks the nearest, saying so in `status.md`): Portrait
 
 | State | Caption (exact) | Triangle | When |
 |---|---|---|---|
-| **Found** | "From the camera." | no | The photo has the kind and some of it is set |
-| **Empty** | per kind, below | no | The photo has the kind and none of it is set |
+| **Found** | "From the camera." | no | The photo has the kind and its highest level is **32 or more** (of 255) |
+| **Empty** | per kind, below | no | The photo has the kind and its highest level is **31 or less** (of 255): none of it is set in any way that selects something (DQ-2) |
 | **Not in the photo** | "This photo no longer has the camera data this mask uses. It selects nothing." | yes | The component names a kind the photo's file does not carry now (the file was replaced in place, or the data stripped) |
 | **Can't be read** | "The camera data in this photo could not be read. It selects nothing. Open the photo again to try once more." | yes | The file has it (or had it) but reading failed: damaged data, the volume went away after the photo opened |
 | **Loading** | none (no caption, as AI's loading) | no | While the list for this photo is read |
@@ -253,8 +253,8 @@ Everything about a stored detection result is out for camera components:
   half a second is cheaper than two rules). The tooltips are the existing ones.
 - **No Activity entry** for Empty or Not in the photo (they would repeat on every visit, as AI's Missing).
   **Can't be read** posts one warning per visit to the photo, only when a camera component uses it:
-  "Couldn't read the camera data in IMG_1234.HEIC" with the underlying error text on a second line, as
-  AI A10.
+  "Couldn't read the camera data in IMG_1234.HEIC." on the first line and the reason on a second line, as
+  AI A10. The row's title and the three reasons are fixed in section 13.1 (DQ-3).
 - **No new count, digest or `maskRaster` row** (R5; AC5): the stack holds the kind.
 
 ## 8. Cropping, comparing, review, keyboard, other tools
@@ -322,6 +322,8 @@ No brand value in any string.
 | "Add Portrait Subject Mask", "Add Skin Mask", … and "Add Portrait Subject to Mask", "Add Skin to Mask", … (five each) | Undo action names and History labels |
 | "%@ mask added." | VoiceOver, with the kind's title |
 | "Couldn't read the camera data in %@." | Activity warning, file name via `%@` |
+| "Camera Data “%@”" | Activity row title, the kind's title via `%@` (DQ-3; `ActivityTitle`) |
+| "The original could not be opened." / "The camera data is in a format this version can't read." / "The camera data is damaged." | Activity warning's second line (DQ-3) |
 
 ## 11. Command line names and the user guide
 
@@ -412,9 +414,82 @@ the emptiness read (fallback in section 5), the 256 pt fit.
 (The engineer's Design questions are recorded here as numbered rulings, DQ-2 onward, and cited from
 `status.md`.)
 
-None yet.
+**DQ-2: when a camera matte is Empty. RULED 2026-12-07: a fixed peak threshold, option (b), at 31.**
+
+- **The rule.** A matte is **Empty** when no pixel has a level above **31** (of 255), that is, its highest
+  level is 31 or less. It is **Found** when its highest level is 32 or more. The constant is
+  `CameraMattes.emptyLevel = 31` (today 0): "the highest level that counts as not set". It applies to
+  all five kinds, and to 8-bit levels as stored. Nothing else about the state changes.
+- **One constant, caption and render together.** `CameraMattes` returns `.empty` and drops the pixels,
+  and an Empty component is skipped by the renderer (section 6). So the threshold changes both the
+  caption and the render, by design: a faint matte (levels up to 31) is treated as selecting nothing
+  everywhere, not drawn faintly under a caption that says "From the camera.". The engineer's note that
+  nothing renders differently holds only in the sense that a stack that did not use a camera matte
+  renders as before; no `PreviewCacheKey.currentPipelineVersion` bump is needed, since no existing
+  stack names a camera kind. The visible difference is at the edges of the operations: Invert, Intersect
+  and Subtract of a near-empty matte now leave the mask as it was (section 6), instead of selecting
+  almost everything or almost nothing.
+- **Why 31/32.** The owner's real iPhone 17 Pro Portrait photos give two groups with a wide gap: faint
+  levels with a peak of 7 to 17 where nothing is there, and real mattes at 75 (one borderline glasses
+  case) and 189 to 255. Any value from 18 to 74 separates them; 32 (one eighth of full scale) is about
+  twice the highest noise seen and less than half the weakest real matte. Judgment, from one
+  device's samples.
+- **Why not (a).** It reads faint noise as Found, so a row says "From the camera." and does nothing,
+  which is the confusion the Empty state exists to remove.
+- **Why not (c) (area share).** The two mistakes cost differently. Calling noise Found leaves a
+  harmless true caption on a mask that does little. Calling a real but small selection Empty (thin
+  glasses rims on a distant face, a handful of strong pixels in a small matte) drops it from the render
+  and says "selects nothing" about something that selects something: the worse mistake. A peak rule
+  cannot make that mistake for any matte whose strongest pixel is clearly set; an area rule can, and it
+  has two constants to tune (the level and the share) where the peak rule has one.
+- **Known limit.** One strong stray pixel makes a noise matte Found. The caption is then true ("From the
+  camera.") and the mask is harmless. If a device is found with noise peaks of 32 or more, move the
+  constant, not the rule.
+- **Test (testable as stated).** A matte whose highest level is 31 is Empty and 32 is Found, for each
+  kind; levels at 255 elsewhere are irrelevant; the real-file sample test expects the owner's Teeth and
+  Glasses (peaks 7 to 17) Empty and the one at 75 Found. The empty captions (section 5) and the Empty
+  entries of the menus are unchanged: an Empty kind is still listed in the pull-down (section 3).
+
+**DQ-3: the Activity warning for unreadable camera data. RULED 2026-12-07: the three detail sentences
+stand with one rewording; the row title is not the bare kind.**
+
+- **Context.** The Activity row has a title and a text of two lines (`ActivityLog.post(_:title:)`). The AI
+  masks title the row with the **undo name of the action** the person took ("Add Subject Mask", "Update
+  Detection"), since a detection is the result of a command. Rows with no command and no undo name use
+  `ActivityTitle`: the command and its object in curly quotes (`Look-Up Table “name”` for a missing
+  table, `Export to “folder”`). A camera matte's failure has no command: it is found when the photo
+  opens, so it follows the `ActivityTitle` form, not the AI one.
+- **Row title.** **`Camera Data “Skin”`**, with the kind's title in the quotes ("Portrait Subject",
+  "Skin", "Hair", "Teeth", "Glasses"). Add `ActivityTitle.cameraData(_ kind:)`, one key
+  ("Camera Data “%@”", comment: Activity row title: camera data a mask uses that could not be read), and
+  use it instead of the bare `kind.title`. The bare noun was rejected: a row titled "Skin" in a list that
+  also holds "Add Skin Mask" does not say what happened, and the row's text is under it, so the title
+  should name the object and the text the problem. With several components using unreadable kinds, the
+  first (in the stack's order) names the row, as built (one warning per visit).
+- **First line, unchanged:** "Couldn't read the camera data in IMG_1234.HEIC." (with the period; it
+  follows "Couldn't detect a subject in %@.").
+- **Second line**, one of three fixed sentences (localized; unlike the AI detail, nothing here is the
+  system's text, so nothing is left in English):
+  - "The original could not be opened." Confirmed (volume gone, file moved or unreadable). Also the
+    default when the cause is unknown.
+  - "The camera data is in a format this version can't read." Reworded from "…in a form this app can't
+    read": "format" is the plain word, and "this version" is how History says it ("This version can't
+    read this photo's edits."), where the product name must not appear (Naming rules).
+  - "The camera data is damaged." Confirmed.
+- **Warning, not information.** It is a warning because a mask the person made does not do what it says
+  and nothing in the row alone tells them; the caption says what to do (open the photo again). One row
+  per visit, as built; no VoiceOver announcement beyond the existing medium-priority one from posting,
+  and none from the caption (section 9, unchanged).
+- **Reading the row.** Title "Camera Data “Skin”", then "Couldn't read the camera data in IMG_1234.HEIC."
+  then "The camera data is damaged." Each line stands alone and none repeats another.
 
 ## Revisions
+
+- **2026-12-07: rulings DQ-2 and DQ-3 (engineer's Design questions).** DQ-2: Empty is now "highest
+  level 31 or less" (`CameraMattes.emptyLevel = 31`), not "no pixel above 0"; changed in the summary
+  (C5), the state table (section 5) and section 13.1. DQ-3: the Activity row's title is `Camera Data
+  “<kind>”` and the detail sentences are fixed, one reworded; changed in section 7, the localization
+  table (section 10) and section 13.1. No requirement changes; no other decision changed.
 
 - **2026-12-07: Sky dropped.** The owner ruled that Sky is not one of the camera mattes (PRD revision of
   the same date): iPhone files carry no sky matte (10 Portrait-mode iPhone 17 Pro samples with open sky
