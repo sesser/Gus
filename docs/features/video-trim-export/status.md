@@ -12,11 +12,11 @@ clip with no look plays in HDR and exports SDR; one export at a time; Reset All
 Adjustments leaves video edits alone; video export starts on MOV the first time
 (MP4 stays a choice, the last choice remembered: PRD R17, R25, AC12).
 
-**State: Done** (2026-12-08, review fixes). Every criterion of this slice is
+**State: In progress** (2026-12-08, CI on macOS 26: see "CI on macOS 26:
+MP4 metadata"). Before CI it was Done: every criterion of this slice is
 built and has a test or a scripted check, except the ones that need a person
-(listed under "Person checks"). The review findings are fixed or answered
-(see "Review findings"). Next: code-reviewer's and the designer's second pass,
-then qa-tester.
+(listed under "Person checks"), and the review findings are fixed or
+answered (see "Review findings").
 
 ## Build and tests
 
@@ -47,6 +47,33 @@ configuration), so none was run.
 
 Xcode 26.3 is installed as `/Applications/Xcode_26.3.app` (and
 `/Applications/Xcode-26.3.0.app`); the check ran with the first: clean, see the table.
+
+### CI on macOS 26: MP4 metadata
+
+PR #372 at `2af6794`, job "Build and test (macos-26)" (Xcode 26.3): one test
+failed, `VideoExportTests.metadataFollowsTheFourLevels`, MP4 only (lines
+307 to 310, 321, 324, 325). The iTunes items (`©day` date, `©nam` title,
+`cprt` copyright, `©ART` creator) don't read back; the 3GPP location
+(`udta/loci`) does. It passes on macOS 27.2. (The bundle job never got a
+runner: infrastructure.)
+
+What macOS 27.2 writes for the product's MP4 at "all" (box dump, this Mac):
+`moov/udta` holds the ISO/3GPP boxes `titl`, `perf`, `cprt`, `dscp`, `loci`
+and a `meta` (handler `mdir`) whose `ilst` has `©nam`, `©ART`, `cprt`,
+`©des`, `©day`; AVFoundation reads both sets back (`itsk/…` and `uiso/…`).
+AVFoundation on 27.2 adds the 3GPP copies of the iTunes items itself, and
+turns `mdta` and common identifiers in an MP4 into 3GPP/ISO boxes too
+(`uiso/titl`, `uiso/cprt`, `uiso/dscp`, `uiso/date`).
+
+Open: whether macOS 26 leaves out the `ilst` items when writing or only
+doesn't read them back. A macOS 26 machine isn't available here, so a
+temporary diagnostic test went in (`VideoMetadataDiagnosticTests`, commit
+below): it prints, prefixed `DIAG`, the `moov/udta` box tree and what
+AVFoundation reads back (all items and per metadata format) for the
+product's MP4 at "all" and "copyright", and for MP4s written with the same
+fields given as iTunes identifiers, iTunes with a UTF-8 data type, iTunes key
+space and key, common identifiers, 3GPP identifiers with the ISO date, and
+`mdta` identifiers. Waiting for the CI log. The test is removed with the fix.
 
 ## Probe first (design §15)
 
