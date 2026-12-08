@@ -1,9 +1,9 @@
 import Foundation
 
 /// What the loupe's video editor knows of its video's stored edits
-/// (issue #368; video-editing-export design §3 to §5): the stack as last read
-/// or written, the trim read from it, the clip's frame times, and how far the
-/// read has come.
+/// (issue #368; video-editing-export design §3 to §5, §10): the stack as last
+/// read or written, the trim and look read from it, the clip's frame times,
+/// and how far the read has come.
 ///
 /// The catalog's stack is the source of truth. Opening a video starts one
 /// read (stack, then frame times) off the main actor; a write that lands while
@@ -26,6 +26,8 @@ public struct VideoEditState: Hashable, Sendable {
     public private(set) var phase: Phase = .idle
     /// The stored trim; nil for the whole clip.
     public private(set) var trim: VideoTrim?
+    /// The stored look; nil for none (issue #369).
+    public private(set) var look: VideoLook?
     /// Where the clip's frames are; nil until read.
     public private(set) var frames: VideoFrameTimes?
     /// The stack as last read or written; nil until known.
@@ -37,6 +39,7 @@ public struct VideoEditState: Hashable, Sendable {
     /// `reading` is false when its original can't be reached.
     public mutating func open(trim: VideoTrim?, reading: Bool) {
         self.trim = trim
+        look = nil
         frames = nil
         stack = nil
         phase = reading ? .loading : .offline
@@ -55,6 +58,7 @@ public struct VideoEditState: Hashable, Sendable {
         let newest = self.stack ?? stack
         phase = .ready
         trim = nil
+        look = nil
         adopt(newest)
     }
 
@@ -62,6 +66,7 @@ public struct VideoEditState: Hashable, Sendable {
     public mutating func loaded(unreadable failure: EditStack.ReadFailure) {
         guard phase == .loading else { return }
         trim = nil
+        look = nil
         phase = .unreadable(failure)
     }
 
@@ -72,7 +77,8 @@ public struct VideoEditState: Hashable, Sendable {
     }
 
     /// A stack written for this video (a save, its undo or redo, a History
-    /// entry), while loading or ready. Returns true when the trim changed.
+    /// entry), while loading or ready. Returns true when the trim or the
+    /// look changed.
     @discardableResult
     public mutating func adopt(_ stack: EditStack) -> Bool {
         guard phase == .ready || phase == .loading else { return false }
@@ -80,10 +86,12 @@ public struct VideoEditState: Hashable, Sendable {
         guard let read = VideoEdits.read(stack) else {
             phase = .unreadable(Self.failure(of: stack))
             trim = nil
+            look = nil
             return true
         }
-        guard read.trim != trim else { return false }
+        guard read.trim != trim || read.look != look else { return false }
         trim = read.trim
+        look = read.look
         return true
     }
 

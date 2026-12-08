@@ -120,6 +120,11 @@ public struct EditStack: Codable, Hashable, Sendable {
             } catch .invalid(let reason) {
                 throw DecodingFailure.invalidOperation(reason)
             }
+            do {
+                try VideoLook.validate(operation)
+            } catch .invalid(let reason) {
+                throw DecodingFailure.invalidOperation(reason)
+            }
         }
         return stack
     }

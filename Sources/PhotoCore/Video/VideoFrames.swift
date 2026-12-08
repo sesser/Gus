@@ -11,10 +11,18 @@ public enum VideoFrames {
     /// A representative frame (one second in, or a tenth of the way through a
     /// shorter clip), upright, no larger than `longEdge` pixels. With a trim,
     /// the same rule inside the trimmed range (video-editing-export design §6).
-    public static func poster(of url: URL, longEdge: Int?, trim: VideoTrim? = nil) async throws -> CGImage {
+    ///
+    /// Through `looks`, the frame is the one the loupe plays and export
+    /// writes (issue #369, R14): in SDR, with `look` (nil: none, the SDR
+    /// original). Without, it is the frame as decoded.
+    public static func poster(of url: URL, longEdge: Int?, trim: VideoTrim? = nil,
+                              through looks: VideoLookRenderer? = nil, look: Adjustments? = nil) async throws -> CGImage {
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
+        if let looks {
+            generator.videoComposition = try await looks.composition(for: asset, look: look)
+        }
         if let longEdge {
             generator.maximumSize = CGSize(width: longEdge, height: longEdge)
         }

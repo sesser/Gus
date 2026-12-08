@@ -201,10 +201,25 @@ extension Catalog {
     /// (a measured exposure, a raw's camera frame).
     public func changeEditStacks(ofVersions ids: [Int64], historyLabel: String,
                                  _ transform: (Int64, Adjustments) -> Adjustments) async throws -> EditStackChange {
-        let stored = try await editStacks(forVersions: ids)
+        try await changeEditStacks(ofVersions: ids, historyLabel: historyLabel, stacks: { id, stack in
+            transform(id, Adjustments(stack: stack)).editStack
+        })
+    }
+
+    /// As above, on the stored stacks themselves, for changes that read a
+    /// stack other than as a photo's adjustments (a video's look, issue
+    /// #369). A version `transform` gives nil is left as it is: not written,
+    /// and in neither `before` nor `after`.
+    public func changeEditStacks(ofVersions ids: [Int64], historyLabel: String,
+                                 stacks transform: (Int64, EditStack) -> EditStack?) async throws -> EditStackChange {
+        var stored = try await editStacks(forVersions: ids)
         var after: [Int64: EditStack] = [:]
         for (id, stack) in stored.stacks {
-            after[id] = transform(id, Adjustments(stack: stack)).editStack
+            if let changed = transform(id, stack) {
+                after[id] = changed
+            } else {
+                stored.stacks[id] = nil
+            }
         }
         try await setEditStacks(after, historyLabel: historyLabel)
         return EditStackChange(before: stored.stacks, after: after, unreadable: stored.unreadable)

@@ -156,6 +156,9 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
     /// A video's trim (`VideoTrim`, issue #368); nil for a photo, a video
     /// without one, or a video whose stack this build can't read.
     public var videoTrim: VideoTrim? = nil
+    /// A video with a look (`VideoLook`, issue #369); false for a photo, a
+    /// video without one, or a video whose stack this build can't read.
+    public var videoHasLook = false
     /// A video whose stack holds any edit, readable or not (the grid's
     /// edited mark, video-editing-export design §6).
     public var videoIsEdited = false
@@ -176,10 +179,13 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
     public mutating func setVideoEdits(_ stack: EditStack?) {
         guard let stack else {
             videoTrim = nil
+            videoHasLook = false
             videoIsEdited = true
             return
         }
-        videoTrim = VideoEdits.read(stack)?.trim
+        let edits = VideoEdits.read(stack)
+        videoTrim = edits?.trim
+        videoHasLook = edits?.look != nil
         videoIsEdited = !stack.operations.isEmpty
     }
 

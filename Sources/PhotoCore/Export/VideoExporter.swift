@@ -10,8 +10,11 @@ import VideoToolbox
 /// The picture goes through an `AVVideoComposition` with Rec. 709 color
 /// properties: AVFoundation converts an HDR source (HLG, PQ, an iPhone's
 /// Dolby Vision on HLG) to SDR there, with its own tone mapping (status.md,
-/// "HDR to SDR"). The composition takes the source's frame timing
-/// (`sourceTrackIDForFrameTiming`), so a variable frame rate stays as it is.
+/// "HDR to SDR"). A video with a look takes the loupe's composition
+/// (`VideoLookRenderer`, issue #369), which converts the same way and then
+/// renders the look on each frame. The composition takes the source's frame
+/// timing (`sourceTrackIDForFrameTiming`), so a variable frame rate stays as
+/// it is.
 /// The sound is every enabled audio track mixed, as QuickTime Player plays
 /// it, re-encoded as AAC.
 ///
@@ -31,7 +34,14 @@ public struct VideoExporter: Sendable {
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "export")
 
-    public init() {}
+    /// Renders looks; its look-up tables are the library's.
+    public let looks: VideoLookRenderer
+
+    /// - Parameter lookTables: Where a look's table is read (the library's
+    ///   store); without one a look renders without its table, as a photo's does.
+    public init(lookTables: LookTableStore? = nil) {
+        looks = VideoLookRenderer(lookTables: lookTables)
+    }
 
     /// Writes `source` with `edits` to `url` (replacing what is there only
     /// when `replacing`). `progress` gets 0 … 1 through the range, from the
@@ -47,7 +57,11 @@ public struct VideoExporter: Sendable {
         guard range.duration > .zero else { throw Failure.emptyRange }
         try Task.checkCancellation()
 
-        let composition = try await Self.composition(for: asset, track: videoTrack)
+        let composition = if let look = edits.look {
+            try await looks.composition(for: asset, look: look.adjustments)
+        } else {
+            try await Self.composition(for: asset, track: videoTrack)
+        }
         let frameRate = try await videoTrack.load(.nominalFrameRate)
         let outputSize = settings.outputSize(for: composition.renderSize)
         var audioTracks: [AVAssetTrack] = []
