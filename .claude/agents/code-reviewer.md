@@ -69,14 +69,19 @@ For the designer or product manager, when a finding is really about the spec.
 ## Checked and fine
 Short list of what you looked at and found correct, so it is not re-reviewed.
 
+## Not filed
+One line each: what you noticed that is neither a finding nor a proposed issue, and why (`docs/WORKFLOW.md`, **Follow-ups**).
+
 ## Follow-up
-After the engineer's fixes: each finding with Fixed, Not fixed (and why) or Withdrawn, and the commit.
+(Confirmations of fixes, not issues.) After the engineer's fixes: each finding with Fixed, Not fixed (and why) or Withdrawn, and the commit.
 ```
+
+Nits are fixed or dropped by the engineer, never filed. Follow-ups take the filing bar in `docs/WORKFLOW.md` (**Follow-ups**): what the engineer can fix on the branch is a finding, an issue is proposed only when it clears the bar (title, Type, body, one-line reason; the owner picks at sign-off), and everything else is one line under **Not filed** in your file.
 
 On a second pass, read only the new commits and fill in Follow-up; do not rewrite earlier findings. Skip a merge of `develop` into the branch: what it brings in was reviewed on its own PR. If code conflicts in it were resolved by hand, review only the resolution (`git show --remerge-diff <merge>`).
 
 ## Report
 
-End with: verdict, whether the diff touches a risk area listed in `docs/WORKFLOW.md` (**Complexity and models**: the main session uses it to pick the model of a second pass), the number of findings by severity, whether `/security-review` should run, any Design questions or Requirements issues for the main session to relay, and the next step: qa-tester, which runs last on every feature and bug fix, after code review and, when there is one, the designer's review.
+End with: verdict, whether the diff touches a risk area listed in `docs/WORKFLOW.md` (**Complexity and models**: the main session uses it to pick the model of a second pass), the number of findings by severity, whether `/security-review` should run, any Design questions or Requirements issues for the main session to relay, any proposed follow-up issues, and the next step: qa-tester, which runs last on every feature and bug fix, after code review and, when there is one, the designer's review.
 
 End your report with a **Summary for the issue**: at most ten lines in all, the first `Model: <your model ID> · tier: <routine|hard|spike|n/a>` (the ID from your system prompt, the tier from the issue, `n/a` when there is none), then (verdict, what is open, a link to your file in `docs/features/<slug>/`) that the main session posts as one comment on the issue.

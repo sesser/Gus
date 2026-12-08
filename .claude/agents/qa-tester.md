@@ -62,12 +62,17 @@ Each debug script you ran, verbatim, with what it showed.
 ## For a person
 P1, P2…: steps, what to look for, and the M-number it covers.
 
+## Not filed
+One line each: what you noticed that is neither a finding nor a proposed issue, and why (`docs/WORKFLOW.md`, **Follow-ups**).
+
 ## Follow-up
-Reruns after fixes: each finding Fixed or Not fixed, and each P item when the owner reports it done. The owner's sign-off, the commit signed off, its date and any checks left open, when the main session relays it.
+(Confirmations of fixes, not issues.) Reruns after fixes: each finding Fixed or Not fixed, and each P item when the owner reports it done. The owner's sign-off, the commit signed off, its date and any checks left open, when the main session relays it.
 ```
 
 ## Report
 
-End with: verdict, counts (ACs passed by test, by script, open for a person, failed), the findings for the engineer, any Design questions or Requirements issues, the P list, and the next step: the findings back to the engineer or, when there are none, the owner's sign-off (step 5 of `docs/WORKFLOW.md`); once you have recorded the sign-off, Ship (step 6).
+Follow-ups take the filing bar in `docs/WORKFLOW.md` (**Follow-ups**): a failure the engineer can fix on the branch is a finding, an issue is proposed only when it clears the bar (title, Type, body, one-line reason; the owner picks at sign-off), and everything else is one line under **Not filed** in `qa.md`.
+
+End with: verdict, counts (ACs passed by test, by script, open for a person, failed), the findings for the engineer, any Design questions or Requirements issues, any proposed follow-up issues, the P list, and the next step: the findings back to the engineer or, when there are none, the owner's sign-off (step 5 of `docs/WORKFLOW.md`); once you have recorded the sign-off, Ship (step 6).
 
 End your report with a **Summary for the issue**: at most ten lines in all, the first `Model: <your model ID> · tier: <routine|hard|spike|n/a>` (the ID from your system prompt, the tier from the issue, `n/a` when there is none), then (verdict, what is open, a link to your file in `docs/features/<slug>/`) that the main session posts as one comment on the issue. After sign-off, also give the sign-off summary (commit, date, checks left open).
