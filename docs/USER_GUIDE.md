@@ -760,14 +760,18 @@ recorded: iPhone Portrait photos mark the person or subject, skin, hair,
 teeth and glasses (photographers call these mattes). When the photo in the
 loupe has any, the wand button's menu (and **Adjust ▸ New Mask**) adds a
 **From the Camera** group with the ones it has: **Portrait Subject, Skin,
-Hair, Teeth, Glasses**. Other photos, raws and exports show no such group.
+Hair, Teeth, Glasses**; the same button in the **Add to Mask** row adds one
+to the selected mask. Other photos, raws and exports show no such group.
 These work like Subject and the other masks from the photo: they combine,
 invert and follow the crop. A new one starts at +0.3 EV. They are read from
 the original when the photo shows, nothing is detected, so there is nothing
 to Update, and the row says **From the camera.** If the camera marked
 nothing, or only a faint trace, the row says so and the mask selects
 nothing; if the photo no longer has the
-data, or the original can't be read, the row says that. They are a little
+data, or the original can't be read, the row says that. When a camera mask's
+data can't be read (the file is damaged, or its disk was disconnected while
+the photo was open), Activity also shows a warning naming the photo, once
+each time you open it. They are a little
 soft at the edges at the camera's resolution, so the photo's own edges
 guide them (the same refinement as the other masks). Like all masks they
 are left out of Copy and Paste Adjustments and of presets; the two files of

@@ -209,6 +209,17 @@ struct CameraMatteTests {
         #expect(CameraMattes.lookup([:], orientation: 1) == .unreadable(.damaged))
     }
 
+    @Test("A stride larger than the bytes, or one whose product overflows, can't be read and doesn't trap (code review C2)",
+          arguments: [Int.max, 1 << 62, (Int.max / 2) + 1, 9])
+    func strideOverflow(rowBytes: Int) {
+        let description: [String: Any] = ["Width": 4, "Height": 3, "BytesPerRow": rowBytes,
+                                          "PixelFormat": CameraMattes.grayPixelFormat]
+        let info: [CFString: Any] = [kCGImageAuxiliaryDataInfoDataDescription: description,
+                                     kCGImageAuxiliaryDataInfoData: Data(repeating: 200, count: 16)]
+        // 9 fits the bytes (9 <= 16) but its last row doesn't (9 × 2 + 4 > 16).
+        #expect(CameraMattes.lookup(info, orientation: 1) == .unreadable(.damaged))
+    }
+
     @Test("The matte is turned as Core Image turns the photo for each EXIF orientation", arguments: 1...8)
     func orientation(_ orientation: Int) {
         // Asymmetric, so every turn and mirror gives a different array.
@@ -273,4 +284,80 @@ struct CameraMatteTests {
             #expect(store.heldBytes == 2 * 40 * 30)
         }
     }
+
+    @Test("The store keeps at most its entry capacity, Empty and Not in the photo included (code review C3)")
+    func storeEntryCapacity() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let store = CameraMatteStore(entryCapacity: 7)
+            var urls: [URL] = []
+            for index in 0..<3 {
+                // No mattes: all five kinds Not in the photo, no pixels, five keys each.
+                let url = root.appending(path: "plain\(index).heic")
+                try CameraMatteImages.write(to: url, width: 64, height: 48, seed: UInt64(index + 1), mattes: [:])
+                urls.append(url)
+                #expect(store.survey(url).values.allSatisfy { $0 == .absent })
+                #expect(store.heldEntries <= 7)
+            }
+            #expect(store.heldEntries == 7)
+            #expect(store.heldBytes == 0)
+            // The most recent photo's five are the ones kept: read back from memory
+            // (a cancelled survey reads nothing, so only kept entries come back).
+            #expect(store.survey(urls[2], isCancelled: { true }).count == 5)
+            #expect(store.survey(urls[0], isCancelled: { true }).isEmpty, "the oldest photo's entries were dropped")
+        }
+    }
+
+    @Test("A cancelled survey reads nothing, or keeps nothing it read (code review C4)")
+    func storeCancelled() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let url = root.appending(path: "portrait.heic")
+            try CameraMatteImages.write(to: url, width: 160, height: 120,
+                                        mattes: [.skin: .region(CGRect(x: 0, y: 0, width: 0.5, height: 1), width: 40, height: 30)])
+            let store = CameraMatteStore()
+            // Cancelled before the read: nothing read, nothing kept.
+            #expect(store.survey(url, isCancelled: { true }).isEmpty)
+            #expect(store.heldEntries == 0)
+            // Cancelled while reading: what was read is returned (the caller drops it), nothing is kept.
+            let asked = AskCount()
+            let cancelledAfterTheRead: () -> Bool = {
+                asked.count += 1
+                return asked.count > 1
+            }
+            let read = store.survey(url, isCancelled: cancelledAfterTheRead)
+            #expect(asked.count == 2)
+            #expect(read[.skin]?.state == .found)
+            #expect(store.heldEntries == 0 && store.heldBytes == 0)
+            // Not cancelled: kept.
+            _ = store.survey(url)
+            #expect(store.heldEntries == 5 && store.heldBytes == 40 * 30)
+        }
+    }
+
+    @Test("A master that goes away with its mattes in memory can't be read; back, it reads from memory (code review C1)")
+    func storeFileGoesAway() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let url = root.appending(path: "portrait.heic")
+            let away = root.appending(path: "elsewhere.heic")
+            try CameraMatteImages.write(to: url, width: 160, height: 120,
+                                        mattes: [.skin: .region(CGRect(x: 0, y: 0, width: 0.5, height: 1), width: 40, height: 30)])
+            let store = CameraMatteStore()
+            let opened = store.survey(url)
+            #expect(opened[.skin]?.state == .found)
+            // The volume goes away: every kind reads Can't be read (the editor's
+            // second survey), even with the mattes still in memory.
+            try FileManager.default.moveItem(at: url, to: away)
+            let gone = store.survey(url)
+            #expect(gone.count == CameraMatteKind.allCases.count)
+            #expect(gone.values.allSatisfy { $0 == .unreadable(.fileUnreadable) })
+            // It comes back (same size and date): the same mattes, from memory,
+            // since a survey that may not read still finds them.
+            try FileManager.default.moveItem(at: away, to: url)
+            #expect(store.survey(url, isCancelled: { true }) == opened)
+        }
+    }
+}
+
+/// How many times a survey asked whether it was cancelled.
+private final class AskCount {
+    var count = 0
 }

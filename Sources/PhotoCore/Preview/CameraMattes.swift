@@ -81,9 +81,13 @@ public enum CameraMattes {
         func integer(_ key: String) -> Int? { (description[key] as? NSNumber)?.intValue }
         guard let format = integer("PixelFormat") else { return .unreadable(.damaged) }
         guard format == grayPixelFormat else { return .unreadable(.unsupportedFormat(format)) }
+        // Sizes are checked before any arithmetic on them: a description's
+        // stride is not trusted, and Swift traps on overflow (code review C2).
         guard let width = integer("Width"), let height = integer("Height"), let rowBytes = integer("BytesPerRow"),
-              width > 0, height > 0, width <= maximumSide, height <= maximumSide, rowBytes >= width,
-              data.count >= rowBytes * (height - 1) + width else { return .unreadable(.damaged) }
+              width > 0, height > 0, width <= maximumSide, height <= maximumSide,
+              rowBytes >= width, rowBytes <= data.count else { return .unreadable(.damaged) }
+        let (lastRow, overflows) = rowBytes.multipliedReportingOverflow(by: height - 1)
+        guard !overflows, lastRow <= data.count - width else { return .unreadable(.damaged) }
         var levels = [UInt8](repeating: 0, count: width * height)
         var isSet = false
         data.withUnsafeBytes { raw in
@@ -179,8 +183,10 @@ public enum CameraMatteFailure: Error, Sendable, Equatable {
 
 /// Camera mattes as renderers read them (issue #332): read from the master
 /// on first use, then kept in memory, at most `byteCapacity` bytes of
-/// pixels, the least recently used dropped first. Keyed by the file's path,
-/// size and modification date, so a file replaced in place is read again.
+/// pixels and `entryCapacity` entries (Empty and Not in the photo hold no
+/// pixels, but each is a key), the least recently used dropped first. Keyed
+/// by the file's path, size and modification date, so a file replaced in
+/// place is read again.
 ///
 /// `lookup` reads the file when the matte is not in memory, so it blocks:
 /// renderers call it off the main actor while they build a graph, as
@@ -192,8 +198,13 @@ public final class CameraMatteStore: Sendable {
 
     /// About twenty iPhone mattes (3 MB each), four photos' worth.
     public static let defaultByteCapacity = 64 << 20
+    /// About a hundred photos' five kinds. Bounds the memory of Empty and Not
+    /// in the photo entries, which count no bytes, and the scan of `order`
+    /// done under the lock (code review C3).
+    public static let defaultEntryCapacity = 512
 
     public let byteCapacity: Int
+    public let entryCapacity: Int
 
     struct Key: Hashable {
         var path: String
@@ -210,8 +221,9 @@ public final class CameraMatteStore: Sendable {
     }
     private let cache = Mutex(Cache())
 
-    public init(byteCapacity: Int = defaultByteCapacity) {
+    public init(byteCapacity: Int = defaultByteCapacity, entryCapacity: Int = defaultEntryCapacity) {
         self.byteCapacity = byteCapacity
+        self.entryCapacity = max(1, entryCapacity)
     }
 
     /// The matte of `kind` in `url`. Reads the file when it is not in memory.
@@ -221,8 +233,14 @@ public final class CameraMatteStore: Sendable {
 
     /// Every kind of `url` (the editor's list when a photo opens, design §3),
     /// reading the file once for those not in memory.
-    public func survey(_ url: URL, kinds: [CameraMatteKind] = CameraMatteKind.allCases)
-        -> [CameraMatteKind: CameraMatteLookup] {
+    ///
+    /// `isCancelled` is asked before the file is read and again before what
+    /// was read is kept: a survey for a photo the person has already left
+    /// reads nothing, or keeps nothing, so it can't evict the mattes of the
+    /// photo on screen (code review C4). What it returns then is incomplete
+    /// and only for a caller that drops it.
+    public func survey(_ url: URL, kinds: [CameraMatteKind] = CameraMatteKind.allCases,
+                       isCancelled: () -> Bool = { false }) -> [CameraMatteKind: CameraMatteLookup] {
         guard let stamp = Self.stamp(url) else {
             return Dictionary(uniqueKeysWithValues: kinds.map { ($0, .unreadable(.fileUnreadable)) })
         }
@@ -234,11 +252,13 @@ public final class CameraMatteStore: Sendable {
             if let cached = cached(key(kind)) { out[kind] = cached }
         }
         let missing = kinds.filter { out[$0] == nil }
-        guard !missing.isEmpty else { return out }
-        for (kind, lookup) in CameraMattes.survey(url, kinds: missing) {
+        guard !missing.isEmpty, !isCancelled() else { return out }
+        let read = CameraMattes.survey(url, kinds: missing)
+        let keeps = !isCancelled()
+        for (kind, lookup) in read {
             out[kind] = lookup
             if case .unreadable = lookup { continue }
-            insert(lookup, for: key(kind))
+            if keeps { insert(lookup, for: key(kind)) }
         }
         return out
     }
@@ -250,6 +270,9 @@ public final class CameraMatteStore: Sendable {
 
     /// Bytes of pixels held now (tests).
     var heldBytes: Int { cache.withLock { $0.bytes } }
+
+    /// Entries held now, pixels or not (tests).
+    var heldEntries: Int { cache.withLock { $0.entries.count } }
 
     private func cached(_ key: Key) -> CameraMatteLookup? {
         cache.withLock { cache in
@@ -272,7 +295,7 @@ public final class CameraMatteStore: Sendable {
                 cache.order.append(key)
             }
             cache.bytes += size
-            while cache.bytes > byteCapacity, !cache.order.isEmpty {
+            while cache.bytes > byteCapacity || cache.order.count > entryCapacity, !cache.order.isEmpty {
                 let dropped = cache.order.removeFirst()
                 if let entry = cache.entries.removeValue(forKey: dropped) { cache.bytes -= Self.bytes(entry) }
             }

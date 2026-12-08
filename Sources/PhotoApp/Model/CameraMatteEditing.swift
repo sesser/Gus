@@ -204,16 +204,34 @@ extension AdjustmentEditor {
     /// Reads the open photo's camera mattes off the main actor (design §3):
     /// every kind's state, from the same store the renderer reads, so the
     /// first render finds them in memory.
+    ///
+    /// Leaving the photo cancels the read too, not only its result: the
+    /// detached read is cancelled with this task, and the store reads and
+    /// keeps nothing for it once cancelled (code review C4).
     func surveyCameraMattes(_ url: URL, versionID: Int64) {
         cameraMatteTask?.cancel()
         cameraMatteTask = Task { [weak self] in
-            let lookups = await Task.detached(priority: .userInitiated) {
-                CameraMatteStore.shared.survey(url)
-            }.value
+            let read = Task.detached(priority: .userInitiated) {
+                CameraMatteStore.shared.survey(url, isCancelled: { Task.isCancelled })
+            }
+            let lookups = await withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }
             guard let self, !Task.isCancelled, item?.versionID == versionID else { return }
             cameraMatteSurvey = CameraMatteSurvey(lookups)
             reportUnreadableCameraMattes()
         }
+    }
+
+    /// Volumes came or went while a photo is open (design §6, C8; code
+    /// review C1). The editor stays ready when the master's volume goes away
+    /// (its decoded image is still in memory), but the renderer reads the
+    /// mattes through the store, which checks the file first: the list is
+    /// read again so the rows say what renders, Can't be read with its
+    /// Activity warning when the file is gone, and as before when it comes
+    /// back. The survey on screen stays until the new one lands (no Loading
+    /// flash); the warning is still once per visit.
+    func volumesChanged() {
+        guard state == .ready || state == .loading, let item, let sourceURL else { return }
+        surveyCameraMattes(sourceURL, versionID: item.versionID)
     }
 
     /// Posts one Activity warning per visit when a component uses a kind the

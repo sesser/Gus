@@ -1209,6 +1209,8 @@ final class LibraryModel {
             if online != onlineVolumeIDs {
                 onlineVolumeIDs = online
                 notifyObservers { $0.libraryAvailabilityChanged() }
+                // An open photo's camera masks say whether its file can still be read (portrait-depth-mattes §6).
+                editor.volumesChanged()
                 Task { await refreshProjectFolders() }
                 refreshStaleMetadata()
                 if started {

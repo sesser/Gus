@@ -10,7 +10,9 @@ Feature, branch `feature/portrait-depth-mattes`, cut from `develop` at
 **State: Done** (2026-12-07). Every acceptance criterion is built and has a
 test or a scripted check; the checks only a person can make are listed under
 Manual checks. The designer's rulings on DQ-2 and DQ-3 (design §13.1,
-2026-12-07) are built; no question is open.
+2026-12-07) are built; no question is open. The first code review's C1 to
+C4 and the design review's F1 are fixed (Review findings, below); F2 waits
+for the owner's manual check M1.
 
 ## Commits
 
@@ -20,7 +22,8 @@ Manual checks. The designer's rulings on DQ-2 and DQ-3 (design §13.1,
 | `8ba53d4` | PhotoApp: the From the Camera group in the Detect pull-down and Adjust ▸ New Mask, captions, the Activity warning, the debug-script commands; the String Catalog; the user guide. |
 | `16ae7bc` | `photobench mattes` (synthetic Portrait photos for scripted checks) and `CameraMatteSampleTests` (real files, env-gated). |
 | `4cd5670` | `status.md`; the AC5 assertion in `CameraMatteCommandTests` (stack unchanged with the master offline). |
-| (this commit) | Rulings DQ-2 and DQ-3: `CameraMattes.emptyLevel = 31`; `ActivityTitle.cameraData(_:)` and the reworded detail; String Catalog; user guide sentence; `CameraMatteTests.emptyThreshold`, `CameraMatteSampleTests.emptyThreshold`. |
+| `bdee597` | Rulings DQ-2 and DQ-3: `CameraMattes.emptyLevel = 31`; `ActivityTitle.cameraData(_:)` and the reworded detail; String Catalog; user guide sentence; `CameraMatteTests.emptyThreshold`, `CameraMatteSampleTests.emptyThreshold`. |
+| (this commit) | Review findings C1 to C4 (code review, first pass) and F1 (design review): see "Review findings" below. |
 
 ## Owner rulings recorded here (2026-12-07)
 
@@ -64,6 +67,20 @@ Manual checks. The designer's rulings on DQ-2 and DQ-3 (design §13.1,
   variables both tests are skipped.
 - No pipeline-version bump, no golden changed, no migration (none needed:
   existing stacks render byte-identically, `CameraMatteRenderingTests.existingStacksUnchanged`).
+
+Results after the review fixes C1 to C4 and F1 (2026-12-07, the review-fix commit):
+
+- `swift build`: clean, no warnings.
+- `swift test` (full): **1,817 tests in 244 suites passed** (118.0 s),
+  exit 0; goldens unchanged.
+- CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`:
+  **Build complete, exit 0** (14.6 s, incremental), no warnings.
+- Real samples: `CAMERA_MATTE_SAMPLES=<IMG_0613 … IMG_0627, the 10 Portrait HEICs> CAMERA_MATTE_NONE=<IMG_0593 … IMG_0605, the 6 HEICs without Portrait, and the 2 PXL Portrait JPEGs> swift test --filter "CameraMatte|LocalizationTests|DetectionMaskModelTests"`:
+  43 tests in 6 suites passed; `--filter CameraMatteSampleTests` alone shows
+  its 3 tests ran (not skipped). SHA-256 of all 18 files the same before and
+  after.
+- Scripted check of C1 (Debug-script checks, below): passes with the fix,
+  shows the bug without it.
 
 Results after the DQ-2 and DQ-3 rulings (2026-12-07, the rulings commit):
 
@@ -173,6 +190,7 @@ from `swift run -c release photobench mattes --output <photos>` then
 | `menupick` / `menuhover` on the Detect pull-down | "From the Camera" header, "Subject", "Skin", "Hair" found; "Teeth" and "Glasses" not on `portrait-some`; picking Hair adds a Hair mask |
 | `print inspectorwidth` | `fits` |
 | Snapshot of `portrait-turned` with the Portrait Subject overlay | overlay on the upright figure (hair, face, glasses, body), background clear |
+| **C1: the master's volume goes away with the photo open, then comes back** (review fix). The photos on a FAT32 disk image (`hdiutil create -fs "MS-DOS FAT32"`, attached), imported by reference; script `wait 3; focus portrait-all; loupe; wait 4; adjust mask camera skin; print activity; wait 14; print masks; print activity; wait 14; print masks; print activity; quit`, with `hdiutil detach -force` from the shell 14 s after launch and `hdiutil attach` 12 s later | **With the fix:** after the add, Skin `found`, "From the camera.", no Activity warning. After the eject: all five kinds `unreadable`, offered `[]`, the Skin row "The camera data in this photo could not be read. It selects nothing. Open the photo again to try once more.", Activity `warning true unseen 1`, last row `[Camera Data “Skin”] Couldn't read the camera data in portrait-all.heic.` / "The original could not be opened.". After the remount: all five back (Teeth `empty`), "From the camera.", still one warning (`unseen 1`). **Without the fix** (the `volumesChanged()` call removed, same script on a fresh library): after the eject the row still says `found` / "From the camera." and Activity has no warning, as the review describes. The timing comes from the shell's waits (a few seconds' margin either side); it is a scripted check, not a unit test. |
 | `menuitems From the Camera` / `menuitems Skin` (menu bar) | **Not checkable here**: with no key window the menu context is nil, so the camera items are not in Adjust ▸ New Mask (the AI items show, disabled). Needs an activated launch, which needs the owner's OK; left as manual check M1 |
 
 ## Manual checks (for the reviewers and the owner)
@@ -187,12 +205,51 @@ from `swift run -c release photobench mattes --output <photos>` then
 - **M4** The overlay flash on a real Portrait photo; Skin and Hair edges at
   full size.
 - **M5** Skin, Hair and Portrait Subject combined with Intersect and Subtract.
-- **M6** The volume going away with the photo open (the "Original Offline"
-  pane; no stack rewrite).
+- **M6** The volume going away with the photo open (corrected after code
+  review C1; the earlier text expected the "Original Offline" pane, which is
+  not what happens). With a Portrait photo open in the loupe and a camera
+  mask on it, eject the master's volume: the Adjust tab stays (the editor
+  is still ready), every camera mask row reads "The camera data in this
+  photo could not be read. It selects nothing. Open the photo again to try
+  once more.", the From the Camera group leaves the menus, Activity gets one
+  `Camera Data “<kind>”` warning ("Couldn't read the camera data in
+  <file>." / "The original could not be opened."), and the stack is not
+  rewritten (no new History entry). Remount it: the rows read "From the
+  camera." again and the mask edits, with no second warning. "Original
+  Offline" is what a photo opened while its volume is away shows. The
+  scripted half of this ran (see Debug-script checks, C1); what is left for
+  a person is the look of it and the mask editing again after the remount.
 - **M7** The Activity warning for unreadable camera data: title
   `Camera Data “<kind>”`, then "Couldn't read the camera data in <file>." and
-  the reason (DQ-3); only a damaged real file produces it, the override does
-  not.
+  the reason (DQ-3); a damaged real file or a volume going away while the
+  photo is open (M6) produces it, the override does not.
+
+## Review findings
+
+First code review (`code-review.md`, C1 to C4) and design review
+(`review.md`, F1, F2), fixed 2026-12-07.
+
+| # | What changed | Test |
+|---|---|---|
+| C1 (Should fix) | Design §6 and C8 built as written: `LibraryModel.refreshVolumes` calls `AdjustmentEditor.volumesChanged()` whenever the set of online volumes changes (mount, unmount, rename notifications). With a photo open (editor ready or loading), it reads the photo's camera mattes again through `CameraMatteStore.shared`, whose `stat` fails while the file is gone: every kind reads Can't be read, the rows' captions say so, the From the Camera group leaves the menus, and `reportUnreadableCameraMattes` posts the `Camera Data “<kind>”` warning once per visit (only when a component uses the kind). When the volume comes back the next survey finds the mattes again (from memory), the rows go back to what renders, and no second warning is posted. The survey on screen stays until the new one lands, so nothing flashes to Loading. The in-memory matte is not served while the file is gone (no design question raised: §6 is clear). Not built: a re-survey when a render's lookup fails (the reviewer's other suggestion). The volume list is the app's offline signal everywhere else (`isOffline`, `sourceURL`), and a render-side signal would need a callback from the off-main renderer into the editor for every frame; a file deleted or moved by another app while open is not covered (see Follow-ups in the report). | `CameraMatteTests.storeFileGoesAway` (the store contract the editor relies on: a master that goes away with its mattes in memory reads `unreadable(.fileUnreadable)` for every kind; back with the same size and date, the same mattes come from memory). The editor's wiring is the scripted C1 check above, which fails without the call. PhotoApp has no test target. |
+| C2 (Nit) | `CameraMattes.lookup` bounds `BytesPerRow` by the data's length before any arithmetic and computes the last row's offset with `multipliedReportingOverflow`; an overflow or a short buffer is `.unreadable(.damaged)`. | `CameraMatteTests.strideOverflow` (`Int.max`, 2^62, `Int.max / 2 + 1`, and 9 against 16 bytes). Without the fix the test process traps (exits on signal 5). |
+| C3 (Nit) | `CameraMatteStore` has an entry cap as well as the byte cap: `entryCapacity`, default 512 (about a hundred photos' five kinds), evicting least recently used first. Empty and Not in the photo entries are still kept (they save reopening a file each render), but bounded, and so is the linear scan of `order` under the lock. | `CameraMatteTests.storeEntryCapacity` (cap 7, three photos with no mattes: 7 entries held, the newest photo's five kept, the oldest's gone). Fails without the cap. |
+| C4 (Nit) | `surveyCameraMattes` cancels its detached read with its own task (`withTaskCancellationHandler`), and `CameraMatteStore.survey(_:kinds:isCancelled:)` asks before reading the file and again before keeping what it read: a survey for a photo already left reads nothing, or keeps nothing, so it can't evict the mattes of the photo on screen. Renderers don't pass `isCancelled` and are unchanged. | `CameraMatteTests.storeCancelled` (cancelled before the read: nothing read or kept; cancelled during it: the result returned, nothing kept; not cancelled: kept). Fails without the check before keeping. |
+| F1 (design review) | `docs/USER_GUIDE.md`, "Masks from the camera": the same button in the **Add to Mask** row adds a camera kind to the selected mask; and a camera mask whose data can't be read (a damaged file, or its disk disconnected while the photo is open) posts one Activity warning per visit. | Guide text; the designer's M10. |
+| F2 (design review) | **Not changed**, as ruled: waits for the owner's manual check M1 (whether the menu bar draws the `Divider()` and the titled `Section` as two separators, or no header). | M1 |
+
+**Determinism of the new tests (structural argument).** Each uses its own
+`CameraMatteStore` and files in its own temporary folder, with no shared
+store, no timing, no task or pool ordering; `storeCancelled`'s cancellation
+is a counted closure, not a task. The scripted C1 check is timed by the
+shell's waits and is a check, not a test.
+
+**Manual checks corrected.** M6 above now expects what design §6 says and
+what the scripted C1 check shows (Can't be read with a warning, then back on
+remount), not the "Original Offline" pane. The designer's M7 in `review.md`
+("the Adjust tab shows Original Offline with no mask rows" for a volume
+taken away with the photo open) has the same wrong expectation for that
+case; its last sentence is the right one. That file is the designer's.
 
 ## Design questions (closed)
 
