@@ -53,7 +53,8 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 
 ## Now (maximum three)
 
-Nothing is in Now. Move one item up from Next to start it.
+1. [#100](https://github.com/sesser/Gus/issues/100) `video-editing-export`: Videos can be catalogued and played but not trimmed, edited or exported
+   Jumps Next: the owner picked it (2026-12-08).
 
 ## Next
 
@@ -62,7 +63,6 @@ Order set by the owner (2026-12-07).
 1. [#90](https://github.com/sesser/Gus/issues/90) `stacks`: No hand-made or burst stacks
 1. [#91](https://github.com/sesser/Gus/issues/91) `hierarchical-keywords`: Keywords are flat
 1. [#97](https://github.com/sesser/Gus/issues/97) `second-backup-destination`: Card imports copy to one place only
-1. [#100](https://github.com/sesser/Gus/issues/100) `video-editing-export`: Videos can be catalogued and played but not trimmed, edited, exported or published
 1. [#105](https://github.com/sesser/Gus/issues/105) `people-recognition`: No way to find photos of a person
 
 ## Later
