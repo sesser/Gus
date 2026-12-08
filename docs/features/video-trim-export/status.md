@@ -12,11 +12,12 @@ clip with no look plays in HDR and exports SDR; one export at a time; Reset All
 Adjustments leaves video edits alone; video export starts on MOV the first time
 (MP4 stays a choice, the last choice remembered: PRD R17, R25, AC12).
 
-**State: In progress** (2026-12-08, CI on macOS 26: see "CI on macOS 26:
-MP4 metadata"). Before CI it was Done: every criterion of this slice is
-built and has a test or a scripted check, except the ones that need a person
-(listed under "Person checks"), and the review findings are fixed or
-answered (see "Review findings").
+**State: Done** (2026-12-08, CI fix for macOS 26: see "CI on macOS 26: MP4
+metadata"; the next macOS 26 CI run confirms it). Every criterion of this
+slice is built and has a test or a scripted check, except the ones that need
+a person (listed under "Person checks"), and the review findings are fixed or
+answered (see "Review findings"). Next: code-reviewer on the CI fix, then
+qa-tester's re-check of AC12 (MP4 metadata).
 
 ## Build and tests
 
@@ -32,9 +33,12 @@ answered (see "Review findings").
 | F8 (`56841d9`) | `swift build --build-tests` | clean |
 | F8 (`56841d9`) | `swift test` | 2014 tests in 259 suites passed (one known issue, from before), 122 s |
 | F8 (`56841d9`) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, exit 0, no errors or warnings |
-| Latest (QA Q1) | `swift build --build-tests` | clean, no new warnings |
-| Latest (QA Q1) | `swift test` | 2015 tests in 259 suites passed (one known issue, from before), 126 s |
-| Latest (QA Q1) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, exit 0, no errors or warnings |
+| QA Q1 | `swift build --build-tests` | clean, no new warnings |
+| QA Q1 | `swift test` | 2015 tests in 259 suites passed (one known issue, from before), 126 s |
+| QA Q1 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, exit 0, no errors or warnings |
+| CI fix (macOS 26 MP4 date) | `swift build --build-tests` | clean, no new warnings |
+| CI fix (macOS 26 MP4 date) | `swift test` | 2015 tests in 259 suites passed (one known issue, from before), 118 s |
+| CI fix (macOS 26 MP4 date) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, exit 0; only the `SmartAlbumTests.swift:165` warning from before |
 
 Two warnings show in test code when those files recompile, both from before
 this branch: `SmartAlbumTests.swift:165` (unused result of `insertMasters`) and
@@ -65,15 +69,51 @@ AVFoundation on 27.2 adds the 3GPP copies of the iTunes items itself, and
 turns `mdta` and common identifiers in an MP4 into 3GPP/ISO boxes too
 (`uiso/titl`, `uiso/cprt`, `uiso/dscp`, `uiso/date`).
 
-Open: whether macOS 26 leaves out the `ilst` items when writing or only
-doesn't read them back. A macOS 26 machine isn't available here, so a
-temporary diagnostic test went in (`VideoMetadataDiagnosticTests`, commit
-below): it prints, prefixed `DIAG`, the `moov/udta` box tree and what
-AVFoundation reads back (all items and per metadata format) for the
-product's MP4 at "all" and "copyright", and for MP4s written with the same
-fields given as iTunes identifiers, iTunes with a UTF-8 data type, iTunes key
-space and key, common identifiers, 3GPP identifiers with the ISO date, and
-`mdta` identifiers. Waiting for the CI log. The test is removed with the fix.
+**Diagnosis** (temporary test `VideoMetadataDiagnosticTests`, `65612d0`,
+CI log of that commit; removed with the fix): macOS 26.7.2 **does not write**
+the iTunes list. The product's MP4 there has no `meta`/`ilst` box at all;
+`moov/udta` holds only `dscp`, `perf`, `cprt`, `loci`, `titl` (AVFoundation's
+3GPP twins of the iTunes items, plus our location), and AVFoundation reads
+back exactly those (`org.mp4ra` only). The same with a UTF-8 data type or
+iTunes key space and key. Common and `mdta` identifiers become ISO/3GPP
+boxes (`titl`, `cprt`, `dscp`, `date`), and the ISO user-data date
+(`uiso/date`) is written and read back on macOS 26 as on 27.
+
+So on macOS 26 an exported MP4 held, before the fix: title, caption,
+creator (as 3GPP performer), copyright and location (at "all"), but **no
+capture date** (`©day` lived only in the missing `ilst`) and no software.
+The test failed only because it read the iTunes keys.
+
+**Fix** (`ExportVideoMetadata`): an MP4 also gets the capture date as the
+ISO user-data date `udta/date`, beside `©day`. AVFoundation reads that box
+as the file's creation date (`AVURLAsset.creationDate`, checked on 27.2 with
+`+02:00`, `+0200`, fractional and `Z` forms), so this app's import
+(`VideoMetadataReader`) now dates a re-imported MP4 by its capture, on both
+systems; only apps that read the movie header alone still see the export
+time. On 27.2 explicit 3GPP title, copyright, author and caption items would
+sit beside AVFoundation's own twins as duplicate boxes, so the fix adds
+none: the twins AVFoundation writes from the iTunes items are what macOS 26
+keeps. Software has no 3GPP or ISO field: on macOS 26 an MP4 keeps none.
+
+After the fix, a macOS 26 MP4 at "all" holds `titl`, `dscp`, `perf`,
+`cprt`, `loci` and `date` (expected from the diagnostic; CI will confirm);
+on 27.2 it holds those and the `ilst` (`©nam`, `©des`, `©ART`, `cprt`,
+`©day`, `©too`).
+
+**Test** (`metadataFollowsTheFourLevels`): an MP4 is now checked by the
+3GPP/ISO fields both systems write (title, caption, creator, copyright,
+date, location) and by `AVURLAsset.creationDate` (both formats); when the
+file has an iTunes list (macOS 27), its five items must all be there and
+agree. Not gated on the system. Without the fix (MP4 date as `©day` only)
+it fails on 27.2 too (date and `creationDate`, at "all" and "no location"):
+checked by reverting the line locally.
+
+Guide: the MP4 sentence no longer lists software, and no longer says this
+app dates a re-imported MP4 by the export. The sheet's caption ("some apps
+may date them by the export") stays true and is unchanged.
+`docs/SCOPE.md` (the product manager's) still says a re-imported MP4 export
+has the export's date and that `VideoMetadataReader` reads no MP4 date item:
+the date part changes with this fix (the location part stands).
 
 ## Probe first (design §15)
 
@@ -278,6 +318,10 @@ exported by `VideoExporter` at each level, then read with
 | MP4 | Copyright only | export time | export time |
 | MOV | All metadata | 2024-05-01 08:00 UTC, the capture date | export time |
 | MOV | Copyright only | export time (no date written at that level) | export time |
+
+*(Superseded for MP4 by the macOS 26 fix above: an MP4 now carries the ISO
+user-data date, which `creationDate` reads, so it re-imports with its capture
+date. The table and paragraph below are the state before that fix.)*
 
 So for an MP4 AVFoundation's common `creationDate` falls back to the movie
 header: the `©day` item the export writes is not used for it. This app's own

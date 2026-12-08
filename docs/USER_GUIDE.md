@@ -1510,11 +1510,10 @@ library window sets:
   the library. Ratings and labels are never included. A MOV video keeps the
   capture date, camera make and model, software, location, title, description,
   keywords, creator and copyright. An MP4 video keeps the capture date (in its
-  metadata), software, location, title, description, creator and copyright,
-  but no keywords or camera make and model, and some apps (this one among
-  them, if you import the file again) date it by the export instead; the sheet
-  says so while **Format** is MP4 and **Include** is All metadata or All except
-  location.
+  metadata), location, title, description, creator and copyright, but no
+  keywords or camera make and model, and apps that read only the file's own
+  header date it by the export instead; the sheet says so while **Format** is
+  MP4 and **Include** is All metadata or All except location.
 - **Watermark**: a PNG (transparent areas stay see-through), placed in one of
   nine positions with a margin, size and opacity, with a preview of the first photo
   while a watermark is on. Photos only.

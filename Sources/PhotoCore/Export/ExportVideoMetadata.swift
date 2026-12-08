@@ -12,18 +12,29 @@ import Foundation
 /// - `none`: nothing.
 ///
 /// A MOV file takes QuickTime metadata (`mdta` keys), as an iPhone writes
-/// it. An MP4 file has no room for those (AVFoundation drops them there): it
-/// takes the iTunes keys for the title, caption, creator, copyright and date
-/// (`©day`) and the ISO 6709 location as user data. Keywords, camera make and
-/// model have no MP4 field AVFoundation keeps and are left out, and the
-/// movie header's own creation time is the export's (AVFoundation has no way
-/// to set it). Ratings, flags and color labels are never written.
+/// it. An MP4 file has no room for those: it takes the iTunes keys for the
+/// title, caption, creator, copyright, software and date (`©day`), the ISO
+/// user-data date (`udta/date`, which AVFoundation reads as the file's
+/// creation date) and the ISO 6709 location as user data. AVFoundation writes
+/// the iTunes keys' 3GPP twins into the user data itself (`titl`, `dscp`,
+/// `perf`, `cprt`). On macOS 26 it writes only those twins and no iTunes
+/// list (`ilst`) at all (issue #368, CI): the user-data date is what keeps
+/// the capture date there, and the software is lost (no 3GPP field).
+/// Keywords, camera make and model have no MP4 field AVFoundation keeps and
+/// are left out, and the movie header's own creation time is the export's
+/// (AVFoundation has no way to set it). Ratings, flags and color labels are
+/// never written.
 public enum ExportVideoMetadata {
     /// Fields an exported video can hold, before they are given a file type's keys.
     enum Field: CaseIterable {
         case creationDate, make, model, software, location, title, caption, keywords, creator, copyright
 
-        func identifier(for format: VideoExportSettings.Format) -> AVMetadataIdentifier? {
+        func identifiers(for format: VideoExportSettings.Format) -> [AVMetadataIdentifier] {
+            if self == .creationDate, format == .mp4 { return [.iTunesMetadataReleaseDate, .isoUserDataDate] }
+            return identifier(for: format).map { [$0] } ?? []
+        }
+
+        private func identifier(for format: VideoExportSettings.Format) -> AVMetadataIdentifier? {
             switch (self, format) {
             case (.creationDate, .mov): .quickTimeMetadataCreationDate
             case (.make, .mov): .quickTimeMetadataMake
@@ -35,7 +46,7 @@ public enum ExportVideoMetadata {
             case (.keywords, .mov): .quickTimeMetadataKeywords
             case (.creator, .mov): .quickTimeMetadataAuthor
             case (.copyright, .mov): .quickTimeMetadataCopyright
-            case (.creationDate, .mp4): .iTunesMetadataReleaseDate
+            case (.creationDate, .mp4): nil // both of `identifiers(for:)`
             case (.make, .mp4), (.model, .mp4): nil
             case (.software, .mp4): .iTunesMetadataEncodingTool
             case (.location, .mp4): .quickTimeUserDataLocationISO6709
@@ -64,17 +75,18 @@ public enum ExportVideoMetadata {
                              level: ExportSettings.Metadata, format: VideoExportSettings.Format) async -> [AVMetadataItem] {
         var items: [AVMetadataItem] = []
         func add(_ field: Field, _ value: (any NSCopying & NSObjectProtocol)?) {
-            guard let value, let identifier = field.identifier(for: format),
-                  !items.contains(where: { $0.identifier == identifier }) else { return }
+            guard let value else { return }
             if let text = value as? String, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
-            let item = AVMutableMetadataItem()
-            item.identifier = identifier
-            item.value = value
-            // 3GPP fields are written only with a language.
-            if identifier.rawValue.hasPrefix("udta/") {
-                item.extendedLanguageTag = "und"
+            for identifier in field.identifiers(for: format) where !items.contains(where: { $0.identifier == identifier }) {
+                let item = AVMutableMetadataItem()
+                item.identifier = identifier
+                item.value = value
+                // 3GPP fields are written only with a language.
+                if identifier.rawValue.hasPrefix("udta/") {
+                    item.extendedLanguageTag = "und"
+                }
+                items.append(item)
             }
-            items.append(item)
         }
         func text(_ value: String?) -> NSString? {
             guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }

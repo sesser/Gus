@@ -22,10 +22,14 @@ struct VideoExportTests {
         var bitsPerComponent: Int?
         var firstFrame: CGImage?
         var metadata: [AVMetadataItem]
+        /// AVFoundation's creation date for the file, what import dates it by.
+        var creationDate: Date?
 
         static func read(_ url: URL) async throws -> Probe {
             let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-            let (duration, tracks, metadata) = try await asset.load(.duration, .tracks, .metadata)
+            let (duration, tracks, metadata, creation) = try await asset.load(.duration, .tracks, .metadata,
+                                                                              .creationDate)
+            let creationDate = try await creation?.load(.dateValue)
             let video = try #require(tracks.first { $0.mediaType == .video })
             let (size, transform, range, formats) = try await video.load(.naturalSize, .preferredTransform, .timeRange,
                                                                           .formatDescriptions)
@@ -49,7 +53,7 @@ struct VideoExportTests {
                          transfer: extensions[kCMFormatDescriptionExtension_TransferFunction as String] as? String,
                          primaries: extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String,
                          bitsPerComponent: extensions[kCMFormatDescriptionExtension_BitsPerComponent as String] as? Int,
-                         firstFrame: first, metadata: metadata)
+                         firstFrame: first, metadata: metadata, creationDate: creationDate)
         }
 
         func string(_ identifier: AVMetadataIdentifier) async -> String? {
@@ -275,7 +279,10 @@ struct VideoExportTests {
     }
 
     /// R25, AC12: the four levels, in both file types, each in the fields
-    /// its type has (`ExportVideoMetadata`).
+    /// its type has (`ExportVideoMetadata`). An MP4 is checked by its
+    /// 3GPP and ISO user data, which AVFoundation writes on every macOS; its
+    /// iTunes list, which macOS 26 doesn't write (issue #368, CI), must agree
+    /// with them and be whole whenever it is there.
     @Test func metadataFollowsTheFourLevels() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let source = root.appending(path: "meta.mov")
@@ -294,23 +301,35 @@ struct VideoExportTests {
                                                           to: "\(level.rawValue).\(format.fileExtension)"))
                 }
                 let isMOV = format == .mov
-                let dateKey: AVMetadataIdentifier = isMOV ? .quickTimeMetadataCreationDate : .iTunesMetadataReleaseDate
+                let dateKey: AVMetadataIdentifier = isMOV ? .quickTimeMetadataCreationDate : .isoUserDataDate
                 // MP4: written as the ISO 6709 user data item, kept by AVFoundation as the 3GPP location.
                 let locationKey: AVMetadataIdentifier = isMOV ? .quickTimeMetadataLocationISO6709
                                                               : .identifier3GPUserDataLocation
-                let titleKey: AVMetadataIdentifier = isMOV ? .quickTimeMetadataTitle : .iTunesMetadataSongName
-                let copyrightKey: AVMetadataIdentifier = isMOV ? .quickTimeMetadataCopyright : .iTunesMetadataCopyright
-                let creatorKey: AVMetadataIdentifier = isMOV ? .quickTimeMetadataAuthor : .iTunesMetadataArtist
+                // MP4: the 3GPP twins AVFoundation writes for the iTunes title, copyright, creator and caption.
+                let titleKey: AVMetadataIdentifier = isMOV ? .quickTimeMetadataTitle : .identifier3GPUserDataTitle
+                let copyrightKey: AVMetadataIdentifier = isMOV ? .quickTimeMetadataCopyright
+                                                               : .identifier3GPUserDataCopyright
+                let creatorKey: AVMetadataIdentifier = isMOV ? .quickTimeMetadataAuthor : .identifier3GPUserDataPerformer
+                let captionKey: AVMetadataIdentifier = isMOV ? .quickTimeMetadataDescription
+                                                             : .identifier3GPUserDataDescription
 
                 let all = try await probe(.all)
                 #expect(await all.string(locationKey) == place, "\(format)")
                 #expect(date(await all.string(dateKey)) == captured, "\(format)")
-                #expect(await all.string(titleKey) == "Morning")
-                #expect(await all.string(copyrightKey) == "© 2024 R. S.")
-                #expect(await all.string(creatorKey) == "R. S.")
+                #expect(all.creationDate == captured, "\(format): import dates it by the capture")
+                #expect(await all.string(titleKey) == "Morning", "\(format)")
+                #expect(await all.string(copyrightKey) == "© 2024 R. S.", "\(format)")
+                #expect(await all.string(creatorKey) == "R. S.", "\(format)")
+                #expect(await all.string(captionKey) == "Fetch", "\(format)")
                 if isMOV {
                     #expect(await all.string(.quickTimeMetadataModel) == "iPhone 16 Pro")
                     #expect(await all.string(.quickTimeMetadataKeywords) == "beach, dog")
+                } else if all.metadata.contains(where: { $0.keySpace == .iTunes }) {
+                    #expect(date(await all.string(.iTunesMetadataReleaseDate)) == captured)
+                    #expect(await all.string(.iTunesMetadataSongName) == "Morning")
+                    #expect(await all.string(.iTunesMetadataCopyright) == "© 2024 R. S.")
+                    #expect(await all.string(.iTunesMetadataArtist) == "R. S.")
+                    #expect(await all.string(.iTunesMetadataDescription) == "Fetch")
                 }
                 // Ratings and labels are never written.
                 #expect(!all.metadata.contains { ($0.identifier?.rawValue ?? "").lowercased().contains("rat") })
@@ -319,11 +338,14 @@ struct VideoExportTests {
                 #expect(await noLocation.string(locationKey) == nil)
                 #expect(!noLocation.metadata.contains { ($0.commonKey == .commonKeyLocation) })
                 #expect(date(await noLocation.string(dateKey)) == captured)
+                #expect(noLocation.creationDate == captured, "\(format)")
 
                 let copyright = try await probe(.copyright)
                 #expect(await copyright.string(copyrightKey) == "© 2024 R. S.")
                 #expect(await copyright.string(creatorKey) == "R. S.")
                 #expect(await copyright.string(dateKey) == nil)
+                #expect(await copyright.string(.iTunesMetadataReleaseDate) == nil)
+                #expect(await copyright.string(captionKey) == nil)
                 #expect(await copyright.string(titleKey) == nil)
                 #expect(await copyright.string(locationKey) == nil)
 
