@@ -114,3 +114,25 @@ cases above (C1's render-side trigger, C5), with the traces, slug `portrait-dept
 
 Second-pass verdict: C1 to C4 are fixed and the new code is correct under Swift 6 concurrency; C5 is a Nit that can
 go with the follow-up. Ready for QA.
+
+### Merge resolution (8eaab7e)
+
+Third pass, 2026-12-07, limited to the hand-resolved conflicts of `8eaab7e` (develop `43e73c4` into the branch;
+`git show --remerge-diff 8eaab7e`). Build and tests: the main session's full run after the merge (1,978 tests in
+255 suites, 1 known issue) stands; here `swift test --filter "CameraMatte|AdjustmentsTests|DecoderExposure"`
+98 tests in 12 suites passed. **No findings.**
+
+- `EditStackRenderer.swift`: `RenderContext` keeps both `decoderExposure` (#346) and `cameraMattes` (#332), both
+  stored in the init; `cameraMattes` comes last, so every labelled call on either side still compiles in order.
+  Every construction checked on the merged tree: the system RAW decode sets `decoderExposure` and leaves
+  `cameraMattes` nil (raws select no camera matte, as documented); LibRaw sets neither; the three ImageIO decodes
+  and `decodeHDR` set `cameraMattes: url` (exposure 0 is right there). `LiveRenderSession` (`source(of:)`,
+  drafts), `LiveRegionRenderer`, `SharpeningMapRefiner`, `MaskDetector`, `FringePicker` and
+  `ColorAlignmentMeasurement` copy `decoded.context` whole, so nothing auto-merged drops either field.
+  `AdjustmentEditor.renderContextKind` (swatches) carries develop's `decoderExposure` and never had `cameraMattes`
+  on the branch either. `applyLocal`'s `RenderContext(scale:isRaw: false)` drops both, unchanged from both
+  sides and correct: `globalSteps` draws no masks, and a mask's own Exposure is a delta the decoder never applied.
+- `docs/USER_GUIDE.md`: every line the branch added since the merge base is present in the merged guide (checked
+  line by line). The camera paragraph ends "Masks from the photo" (before "Editing at 100%", outside any book
+  marker, as before); the `photocli` paragraph follows the `mask add --shape subject` text in Scripting (inside
+  that chapter's existing not-in-book block). The rest of the conflict is develop's restructured guide taken whole.
