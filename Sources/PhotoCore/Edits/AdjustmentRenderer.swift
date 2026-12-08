@@ -19,6 +19,10 @@ public struct AdjustmentRenderer: EditStackRenderer {
     /// Encoding for tone curves and the grading cube: Rec. 2020 primaries with the
     /// sRGB transfer curve, so curve points are spaced the way tones are seen.
     static let perceptualSpace = CGColorSpace(name: CGColorSpace.itur_2020_sRGBGamma)!
+    /// Exposure left after the decoder's below this is none: the decoder's
+    /// is the stack's value as a `Float`, off by its rounding (2⁻²⁴ relative,
+    /// under 10⁻⁶ EV across the slider's range).
+    static let exposureTolerance = 1e-6
 
     public let lookTables: LookTableStore?
     /// Stored detection results of mask components (issue #88); without a
@@ -144,10 +148,12 @@ public struct AdjustmentRenderer: EditStackRenderer {
         if !context.balancedByDecoder {
             image = Self.relativeWhiteBalance(image, adjustments.whiteBalance)
         }
-        if adjustments.exposure.ev != 0 {
+        // What the decoder did not apply: all of it but a system raw's Exposure below 0 (issue #346).
+        let exposure = adjustments.exposure.ev - context.decoderExposure
+        if abs(exposure) > Self.exposureTolerance {
             let filter = CIFilter.exposureAdjust()
             filter.inputImage = image
-            filter.ev = Float(adjustments.exposure.ev)
+            filter.ev = Float(exposure)
             image = filter.outputImage ?? image
         }
         let tone = adjustments.tone
@@ -1037,6 +1043,17 @@ extension Adjustments {
         effective.rawDecodeSettings
     }
 
+    /// Exposure below 0 on a raw the system decoder reads is the decoder's,
+    /// applied before its tone curve (issue #346, owner ruling DQ1: E1). A
+    /// gain after the decode cannot bring back what the decoder's shoulder
+    /// rolled off, and the decoder's extended range, which the rule was
+    /// before, renders the highlights up to about three times brighter, so
+    /// Exposure −0.05 brightened them. Positive values stay a gain after the
+    /// decode, as on every other file.
+    static func decoderExposure(_ ev: Double) -> Float? {
+        ev < 0 ? Float(ev) : nil
+    }
+
     private var rawDecodeSettings: RAWDecodeSettings {
         var settings = RAWDecodeSettings()
         // The crop's rectangle and the masks are in the frame of the whole sensor.
@@ -1050,10 +1067,12 @@ extension Adjustments {
         }
         // No boost amount: a stored Look never renders, every photo has the
         // decoder's default (issue #219, R2).
-        // Keep what the sensor recorded above white, for recovery to bring back.
-        if tone.highlights < 0 || exposure.ev < 0 {
+        // Keep what the sensor recorded above white, for recovery to bring
+        // back. Its brighter shoulder still shows as Highlights leaves 0 (#354).
+        if tone.highlights < 0 {
             settings.extendedDynamicRange = 1
         }
+        settings.exposure = Self.decoderExposure(exposure.ev)
         settings.decoderVersion = decode.decoderVersion
         settings.machineLearning = noiseReduction.machineLearning || decode.legacyMachineLearningVersion != nil
         settings.luminanceNoiseReduction = noiseReduction.luminance.map { Float($0 / 100) }

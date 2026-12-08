@@ -357,15 +357,16 @@ struct RAWEdgeSmearTests {
         #expect(after == alone)
     }
 
-    /// Auto Exposure and Auto White Balance measure a small draft decode.
-    @Test("Auto Exposure and Auto White Balance do not depend on the raw measured before")
+    /// Auto Tone and Auto White Balance measure a small draft decode.
+    @Test("Auto Tone and Auto White Balance do not depend on the raw measured before")
     func measurements() throws {
         let (first, second) = Self.samples
         func measured(_ source: URL, _ generator: PreviewGenerator) throws -> [Double] {
             let auto = AutoAdjuster(generator: generator)
             let balance = try auto.whiteBalance(source: source, adjustments: Adjustments())
-            return [try auto.exposure(source: source, adjustments: Adjustments()), balance.temperature ?? 0,
-                    balance.tint ?? 0]
+            let tone = try #require(try auto.tone(source: source, adjustments: Adjustments()))
+            return [tone.exposure, tone.highlights, tone.shadows, tone.whites, tone.blacks,
+                    balance.temperature ?? 0, balance.tint ?? 0]
         }
         let alone = try measured(second, Self.generator("alone"))
         let generator = Self.generator("shared")

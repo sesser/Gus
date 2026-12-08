@@ -66,8 +66,42 @@ import PhotoUI
 ///     publish window hideapp | unhideapp  the app hidden as ⌘H does (`NSApp.hide`: every window ordered out,
 ///                                         so isVisible is false) and shown again without activating it
 ///                                         (`unhideWithoutActivation`; `unhide` would activate the app)
+///
+/// Apple Photos (issue #299, design §11). A scripted launch never has the real
+/// Photos library (R14): `publish photos fake` gives it an in-memory one, and
+/// Open System Settings… only records the address it would open.
+///
+///     publish photos fake [<state>]       the fake Photos library as a destination; state notasked (the
+///                                         default), authorized, denied or restricted
+///     publish photos access <state>       the fake's access state from now on, as System Settings changes it
+///     publish photos request allow|deny|hold
+///                                         how the fake answers the next permission request (hold: until answered)
+///     publish photos answer allow|deny    answers a held request, as the person at the prompt
+///     publish photos fail <cause> [<n>]   the next n adds (1) fail: denied, restricted, offline, switched,
+///                                         space, invalid, interrupted, other
+///     publish photos hold                 the next add is held, as Photos still working on it
+///     publish photos release [<cause>]    ends the held add: accepted, or failing with the cause
+///     publish photos noid                 the next add is accepted with no identifier (code review C2)
+///     publish photos waithold             until an add is held
+///     publish photos stopathandover       stops the run as the next add is handed to Photos
+///     publish photos activate | checkagain
+///                                         posts the app-became-active notification the sheet reads access
+///                                         on, or the denied block's Check Again (then the state and the
+///                                         "Still …" line it shows)
+///     publish photos settings             Open System Settings… then the address asked for
+///     publish photos copy                 Copy Command, then the pasteboard's text; what the general pasteboard
+///                                         held before is written back after the read
+///     publish photos print                the fake's calls: status reads, requests, each add with its name,
+///                                         creation date, size and identifier
+///     publish destination photos          chooses Apple Photos in the Destination pop-up
+///     publish quit                        the quit alert's text, as ⌘Q would show it now (it asks nothing)
 @MainActor
 enum DebugPublishCommands {
+    /// The fake Photos library a scripted launch publishes to.
+    private static var fakePhotoLibrary: FakePhotoLibrary?
+    /// What Open System Settings… asked for in this launch.
+    private static var settingsOpened: [String] = []
+
     static func run(_ words: [String], model: LibraryModel) async {
         let publish = model.publish
         let rest = Array(words.dropFirst())
@@ -189,8 +223,7 @@ enum DebugPublishCommands {
         case "start":
             let started = await publish.confirm()
             if let question = publish.question {
-                print("debug-script: publish asks '\(PublishText.questionTitle(question.published, server: publish.service?.name ?? ""))' "
-                      + "'\(PublishText.questionMessage(published: question.published, total: question.total))'")
+                printQuestion(question)
             } else {
                 print("debug-script: publish start \(started ? "started" : "refused") issue '\(publish.startIssue ?? "-")'")
             }
@@ -278,6 +311,27 @@ enum DebugPublishCommands {
             printOpening(model)
         case "window":
             await windowCommand(rest.first, model: model)
+        case "photos":
+            await photosCommand(rest, model: model)
+        case "destination":
+            if rest.first == "photos" {
+                await publish.choosePhotoLibrary()
+                await settle(publish)
+            }
+            printSheet(model)
+        case "quit":
+            let confirmation = QuitConfirmation.needed(app: .library, trigger: .quit,
+                                                       isCopying: model.cardImport.isImporting,
+                                                       isAddingFolders: model.isImporting,
+                                                       isExporting: model.export.isExporting,
+                                                       isMerging: model.merge.isMerging,
+                                                       isPublishing: publish.isPublishing && !publish.isEnding)
+            if let confirmation {
+                let text = AppDelegate.quitText(for: confirmation, library: model)
+                print("debug-script: publish quit '\(text.title)' '\(text.message)' keep '\(text.keep)'")
+            } else {
+                print("debug-script: publish quit none")
+            }
         case "job":
             let job = ActivityToolbarItem.jobs(model).first { $0.id == "publish" }
             print("debug-script: publish job '\(job?.title ?? "-")' '\(job?.detail ?? "-")' "
@@ -304,15 +358,20 @@ enum DebugPublishCommands {
         let publish = model.publish
         var lines: [String] = []
         lines.append("sheet \(model.showsPublishSheet ? "open" : "closed") page \(publish.page) "
-                     + "title '\(PublishText.title(publish.versionIDs.count))' videos \(publish.skippedVideos) "
+                     + "title '\(PublishHeaderTitle.text(for: publish))' button '\(PublishText.title(publish.versionIDs.count))' "
+                     + "videos \(publish.skippedVideos) "
                      + "offline \(publish.offlinePhotos) hdr \(publish.hdrPhotos) "
                      + "hdrSettingLine '\(PublishText.hdrSettingLine(publish.editor.settings) ?? "-")'")
         let service = publish.service
-        lines.append("server '\(service?.name ?? "-")' address '\(service?.address ?? "-")' "
-                     + "notEncrypted \(service?.serverAddress?.scheme == .http) servers \(publish.servers.map(\.name)) "
-                     + "removedLine '\(publish.chosenServerRemoved ? PublishText.chosenServerRemoved : "-")' "
-                     + "changedLine '\(publish.connectionChangedLine ? PublishText.connectionChanged : "-")' "
-                     + "question \(publish.question.map { "up \($0.service.address)" } ?? "-")")
+        let serverNames: [String] = publish.servers.map(\.name)
+        let removedLine: String = publish.chosenServerRemoved ? PublishText.chosenServerRemoved : "-"
+        let changedLine: String = publish.connectionChangedLine ? PublishText.connectionChanged : "-"
+        let questionState: String = publish.question.map { "up \($0.service?.address ?? PhotoLibraryPublishing.address)" } ?? "-"
+        let serverLine: String = "server '\(service?.name ?? "-")' address '\(service?.address ?? "-")' "
+            + "notEncrypted \(service?.serverAddress?.scheme == .http) servers \(serverNames) "
+            + "removedLine '\(removedLine)' changedLine '\(changedLine)' question \(questionState)"
+        lines.append(serverLine)
+        lines += destinationLines(publish)
         switch publish.check {
         case .idle: lines.append("check idle checks \(publish.debugChecksStarted)")
         case .checking: lines.append("check checking checks \(publish.debugChecksStarted)")
@@ -348,14 +407,182 @@ enum DebugPublishCommands {
         lines.append("stacking \(publish.stacking) mapRow \(mapRow ? "shown" : "hidden") folders \(publish.folderMap.count) "
                      + "noOriginalYet \(mapRow && publish.folderMap.isEmpty && publish.noneLinked) "
                      + "checkOriginals \(publish.canCheckOriginals ? "enabled" : "dimmed")")
+        // As the sheet draws it: Album, Show in, Share Link and Stacking are
+        // hidden with Apple Photos chosen (issue #299, design §3.2).
+        if publish.photoLibraryChosen { lines.append("sections hidden album show sharelink stacking") }
+        let level = publish.editor.settings.metadata
+        let filesCaption = publish.photoLibraryChosen ? PublishText.photoLibraryFilesCaption(level) : PublishText.filesCaption(level)
         lines.append("settings '\(PublishText.settingsSummary(publish.editor.settings))' issue '\(publish.settingsIssue ?? "-")' "
                      + "page issue '\(publish.editor.watermarkIssue ?? publish.settingsIssue ?? "-")' "
                      + "description '\(publish.description)' sent \(publish.descriptionIsSent) "
-                     + "caption '\(PublishText.filesCaption(publish.editor.settings.metadata))'")
+                     + "caption '\(filesCaption)'")
+        let bar = publish.isConfirming ? (publish.isWaitingForPermission ? PublishText.waitingForPermission : "Checking…") : "-"
         lines.append("publish \(publish.canPublish ? "enabled" : "dimmed") confirming \(publish.isConfirming) "
-                     + "loading \(publish.isLoading) originals \(publish.originals) startIssue '\(publish.startIssue ?? "-")'")
+                     + "loading \(publish.isLoading) originals \(publish.originals) startIssue '\(publish.startIssue ?? "-")' "
+                     + "bar '\(bar)'")
         for line in lines { print("debug-script: publish " + line) }
-        printLinkSection(publish)
+        if !publish.photoLibraryChosen { printLinkSection(publish) }
+    }
+
+    /// The Destination pop-up and, for Apple Photos, what is under it (design §3.1, §3.3).
+    private static func destinationLines(_ publish: PublishModel) -> [String] {
+        let choice = publish.destinationChoice
+        var items: [String] = []
+        if publish.photoLibrary != nil {
+            items.append((choice == .photoLibrary ? "✓" : "") + PublishText.applePhotos)
+            if !publish.servers.isEmpty { items.append("---") }
+        }
+        for service in publish.servers {
+            items.append((service.id.map { choice == .server($0) } == true ? "✓" : "") + service.name)
+        }
+        items += ["---", "Add Server…"]
+        if let service = publish.service { items.append("Edit “\(service.name)”…") }
+        let title = publish.photoLibraryChosen ? PublishText.applePhotos : publish.service?.name ?? "None"
+        var lines = ["destination '\(title)' items [\(items.joined(separator: ", "))]"]
+        guard publish.photoLibraryChosen else { return lines }
+        lines.append("photos caption '\(PublishText.photoLibraryCaption)'")
+        lines.append("photos icloud '\(PublishText.iCloudNote)'")
+        let access = publish.photoAccess.map { "\($0)" } ?? "-"
+        switch publish.photoAccess {
+        case .notDetermined?:
+            lines.append("photos access \(access) line '\(PublishText.permissionNotAsked)'")
+        case .denied?:
+            lines.append("photos access \(access) block '\(PublishText.accessDeniedTitle)' '\(PublishText.accessDeniedDetail)' "
+                         + "buttons [Check Again, \(PublishText.openSystemSettings)] disclosure '\(PublishText.staleGrantLabel)' "
+                         + "still '\(publish.photoAccessStillLine ?? "-")'")
+            lines.append("photos disclosure '\(PublishText.staleGrantText)' command '\(publish.resetCommand)' "
+                         + "button '\(PublishText.copyCommand)'")
+        case .restricted?:
+            lines.append("photos access \(access) block '\(PublishText.accessRestrictedTitle)' '\(PublishText.accessRestrictedDetail)' "
+                         + "buttons [Check Again, \(PublishText.openSystemSettings)] still '\(publish.photoAccessStillLine ?? "-")'")
+        case .authorized?, nil:
+            lines.append("photos access \(access)")
+        }
+        if let fake = fakePhotoLibrary {
+            lines.append("photos fake statusReads \(fake.statusReads) requests \(fake.requests) adds \(fake.adds.count)")
+        }
+        return lines
+    }
+
+    private static func printQuestion(_ question: PublishModel.Question) {
+        let title = question.service.map { PublishText.questionTitle(question.published, server: $0.name) }
+            ?? PublishText.photoLibraryQuestionTitle(question.published)
+        let message = question.isPhotoLibrary
+            ? PublishText.photoLibraryQuestionMessage(published: question.published, total: question.total)
+            : PublishText.questionMessage(published: question.published, total: question.total)
+        print("debug-script: publish asks '\(title)' '\(message)'")
+    }
+
+    // MARK: Apple Photos (issue #299, design §11)
+
+    private static func photosAccess(_ word: String?) -> PhotoLibraryAccess {
+        switch word {
+        case "authorized", "allow": .authorized
+        case "denied", "deny": .denied
+        case "restricted": .restricted
+        default: .notDetermined
+        }
+    }
+
+    private static func photosFailure(_ word: String?) -> PhotoLibraryFailure {
+        switch word {
+        case "denied": .accessDenied
+        case "restricted": .accessRestricted
+        case "offline": .libraryOffline
+        case "switched": .librarySwitched
+        case "space": .notEnoughSpace
+        case "invalid": .invalidFile("The file couldn’t be opened.")
+        case "interrupted": .interrupted
+        default: .other("The operation couldn’t be completed.")
+        }
+    }
+
+    private static func photosCommand(_ words: [String], model: LibraryModel) async {
+        let publish = model.publish
+        let argument = words.dropFirst().first
+        if words.first == "fake" {
+            let fake = FakePhotoLibrary(access: photosAccess(argument))
+            fakePhotoLibrary = fake
+            publish.photoLibrary = fake
+            // Never System Settings from a script (R14, D7).
+            publish.openSettings = { url in
+                settingsOpened.append(url.absoluteString)
+                return true
+            }
+            return print("debug-script: publish photos fake \(fake.access)")
+        }
+        guard let fake = fakePhotoLibrary else { return print("debug-script: publish photos: no fake (publish photos fake)") }
+        switch words.first {
+        case "access":
+            fake.access = photosAccess(argument)
+        case "request":
+            fake.setRequestAnswer(argument == "hold" ? nil : photosAccess(argument))
+        case "answer":
+            fake.answerRequest(photosAccess(argument))
+            // The request's answer reaches the sheet, then records are read.
+            for _ in 0..<200 where publish.isConfirming { try? await Task.sleep(for: .milliseconds(25)) }
+            if let question = publish.question { printQuestion(question) }
+            print("debug-script: publish photos answered \(publish.isPublishing ? "started" : "not started") "
+                  + "sheet \(model.showsPublishSheet ? "open" : "closed")")
+        case "fail":
+            let count = words.dropFirst(2).first.flatMap(Int.init) ?? 1
+            fake.enqueue(Array(repeating: .fail(photosFailure(argument)), count: max(count, 1)))
+        case "hold":
+            fake.enqueue([.hold])
+        case "noid":
+            fake.enqueue([.acceptWithoutIdentifier])
+        case "waithold":
+            await fake.waitForHeldAdd()
+        case "release":
+            fake.releaseHeld(failing: argument.map(photosFailure))
+            try? await Task.sleep(for: .milliseconds(100))
+        case "stopathandover":
+            publish.debugOnHandedOver = { Task { @MainActor in model.publish.cancel() } }
+        case "activate":
+            // The notification the sheet observes, as coming back from System Settings (M6).
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            try? await Task.sleep(for: .milliseconds(100))
+        case "checkagain":
+            publish.checkPhotoAccessAgain()
+            print("debug-script: publish photos checkagain access \(publish.photoAccess.map { "\($0)" } ?? "-") "
+                  + "still '\(publish.photoAccessStillLine ?? "-")'")
+        case "settings":
+            publish.openPhotoSettings()
+            print("debug-script: publish photos settings opened \(settingsOpened)")
+            return
+        case "copy":
+            // What was on the pasteboard is put back after the read.
+            let pasteboard = NSPasteboard.general
+            let saved = (pasteboard.pasteboardItems ?? []).map { item in
+                item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
+            }
+            publish.copyResetCommand()
+            let copied = pasteboard.string(forType: .string)
+            print("debug-script: publish photos pasteboard '\(copied ?? "-")' newline \(copied?.hasSuffix("\n") ?? false) "
+                  + "types \(pasteboard.types?.map(\.rawValue) ?? []) announcement '\(PublishText.commandCopied)'")
+            pasteboard.clearContents()
+            pasteboard.writeObjects(saved.map { entries in
+                let item = NSPasteboardItem()
+                for (type, data) in entries { item.setData(data, forType: type) }
+                return item
+            })
+            return
+        case "print":
+            break
+        default:
+            return print("debug-script: unknown publish photos command")
+        }
+        printPhotos(fake)
+    }
+
+    private static func printPhotos(_ fake: FakePhotoLibrary) {
+        print("debug-script: publish photos access \(fake.access) statusReads \(fake.statusReads) requests \(fake.requests) "
+              + "requestHeld \(fake.isRequestHeld) holding \(fake.isHolding) adds \(fake.adds.count)")
+        for add in fake.adds {
+            let date = add.request.creationDate.map { $0.formatted(.iso8601) } ?? "-"
+            print("debug-script: publish photos add '\(add.request.fileName)' date \(date) bytes \(add.data.count) "
+                  + "id \(add.identifier ?? "-")")
+        }
     }
 
     private static func printOriginals(_ publish: PublishModel) {
@@ -395,6 +622,14 @@ enum DebugPublishCommands {
                 .formatted(.iso8601.time(includingFractionalSeconds: true))
         }
         print("debug-script: publish results runs [\(listed.joined(separator: ", "))]")
+        // The Run pop-up's labels: time, then the run's destination (issue #299, design §6.1).
+        let labels = publish.endedRuns.reversed().map { candidate in
+            "\((candidate.endedAt ?? candidate.startedAt).formatted(date: .omitted, time: .shortened)), \(candidate.service.name)"
+        }
+        print("debug-script: publish results title '\(PublishText.jobTitle(for: run))' labels [\(labels.joined(separator: " | "))]")
+        if case .stopped(.photoLibrary(let stop))? = run.ending, let line = PublishText.photoLibraryStopLine(stop) {
+            print("debug-script: publish results header line '\(line)'")
+        }
         let album = run.album.name ?? ""
         for item in run.items {
             var notes: [String] = []
@@ -414,8 +649,9 @@ enum DebugPublishCommands {
         let refusal = publish.retryRefusal(run).map(PublishText.retryRefusal)
         let retry = if publish.retrySentByLaterRuns(run) { "absent caption '\(PublishText.retryAlreadySent)'" }
             else if publish.offersRetry(run) { refusal == nil ? "enabled" : "dimmed '\(refusal!)'" } else { "absent" }
+        let leavesOut = run.retryLeavesOutUnreached ? "true caption '\(PublishText.retryLeavesOut(run))'" : "false"
         print("debug-script: publish results retry \(retry) "
-              + "leavesOut \(run.retryLeavesOutUnreached) album \(run.album)")
+              + "leavesOut \(leavesOut) album \(run.album)")
         printResultsLinks(publish)
     }
 

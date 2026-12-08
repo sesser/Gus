@@ -150,7 +150,7 @@ extension LibraryModel {
     /// its saved values and its file's state: the change then registers its
     /// undo step before this returns, so ⌘Z right after ⌘V undoes it (code
     /// review C3). A selection is read off the main actor on a task of its own
-    /// (`lensQuestionTask`), which never touches another batch (Auto Exposure,
+    /// (`lensQuestionTask`), which never touches another batch (Auto Tone,
     /// a measuring paste; code review C10): the saved stacks, then, only for
     /// photos with masks or spots whose Distortion uses Auto, their files, four
     /// at a time, with an Activity row under the command's title (design DQ-5).

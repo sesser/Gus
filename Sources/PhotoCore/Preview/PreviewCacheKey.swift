@@ -51,8 +51,11 @@ public struct PreviewCacheKey: Hashable, Sendable, CustomStringConvertible {
     /// (Neutral, Flat) no longer renders, remove-profile-group, issue #219;
     /// such a stack is kept, so its render hash is unchanged and its cached
     /// previews would show the old look; a plain bump, every preview is made
-    /// again).
-    public static let currentPipelineVersion = 13
+    /// again; 14: Exposure below 0 on a raw the system decoder reads is the
+    /// decoder's, before its tone curve, and no longer turns on its extended
+    /// range, raw-negative-exposure-brightens-highlights, issue #346; a plain
+    /// bump, every preview is made again).
+    public static let currentPipelineVersion = 14
 
     public let contentHash: String
     public let editStackHash: String

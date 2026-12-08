@@ -41,7 +41,9 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
    user turns it on, #297), plus one keyless read of the server's public
    configuration for the link's address. It never sends a request that reads,
    updates or deletes a share link, or that updates or deletes anything on the
-   server.
+   server. Publishing to Apple Photos (#299) stays on the Mac: it only adds
+   to the System Photo Library (add-only access) and never reads, changes or
+   deletes anything in it.
 4. **Native first.** System components and Apple's HIG before custom chrome;
    macOS 15 stays supported.
 5. **Keyboard-first culling**, with every command also in a menu.
@@ -51,18 +53,16 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 
 ## Now (maximum three)
 
-Empty: the owner picks the next item from Next.
+Nothing is in Now. Move one item up from Next to start it.
 
 ## Next
 
 Order set by the owner (2026-11-30).
 
 1. [#298](https://github.com/sesser/Gus/issues/298) `publish-filters`: No way to find what was published, or changed since
-1. [#299](https://github.com/sesser/Gus/issues/299) `publish-apple-photos`: Getting edited photos into Apple Photos means exporting and importing by hand (spike first)
 1. [#85](https://github.com/sesser/Gus/issues/85) `dng-export`: No DNG output
 1. [#90](https://github.com/sesser/Gus/issues/90) `stacks`: No hand-made or burst stacks
 1. [#151](https://github.com/sesser/Gus/issues/151) `panorama-merge`: No way to merge overlapping photos into a panorama
-1. [#107](https://github.com/sesser/Gus/issues/107) `in-app-help`: The app has no help
 
 ## Later
 

@@ -592,8 +592,8 @@ struct LibRawFallbackPipelineTests {
                 #expect(kelvin == kelvin.rounded() && tint == tint.rounded())
                 #expect(balance.relativeTemperature == 0 && balance.relativeTint == 0)
                 #expect(balance.kelvinDisplayPreset == .auto)
-                // Exposure measures the rendered image, whichever decoder made it.
-                #expect((-4...4).contains(try adjuster.exposure(source: url, adjustments: .none)))
+                // Auto Tone measures the rendered image, whichever decoder made it (it finds tones to measure: AC9 compares the values).
+                #expect(try adjuster.tone(source: url, adjustments: .none) != nil, "\(url.lastPathComponent)")
             }
             // A grey picture (stripes of two greys) from a camera with sRGB's primaries whose
             // as-shot neutral is off: every photosite holds the same value in the three colors, so
@@ -664,7 +664,8 @@ struct LibRawFallbackPipelineTests {
                 values.decode.storedLook = "flat"
                 values.noiseReduction = NoiseReduction(luminance: 60, color: 40)
                 _ = try await session.render(values)
-                // Exposure below 0 asks a raw for extended range, a mask or crop for the whole sensor.
+                // Exposure and Highlights below 0 ask a raw for the decoder's exposure and extended
+                // range, a mask or crop for the whole sensor.
                 values.exposure.ev = -1
                 values.tone.highlights = -50
                 values.crop = Crop(rect: CropRect(x: 0, y: 0, width: 0.9, height: 0.9))

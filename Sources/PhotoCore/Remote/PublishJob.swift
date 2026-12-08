@@ -699,25 +699,17 @@ struct ItemContext: Sendable {
         try? FileManager.default.createDirectory(at: itemFolder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: itemFolder) }
         let settings = choices.settings
-        let context = exportItem.templateContext(sequence: sequence, exportDate: runDate)
-        let fileName = ExportNaming.fileName(for: context, settings: settings)
-        let file = itemFolder.appending(path: Self.safeFileName(fileName), directoryHint: .notDirectory)
-        let values = PublishJob.values(exportItem.values, description: description)
-        do {
-            let stack = try exportItem.details.version.decodedEditStack()
-            // Always SDR, whatever Include HDR says (issue #286, R14).
-            try job.renderer.export(source: exportItem.sourceURL, stack: stack, values: values, settings: settings,
-                                    to: file, replacing: false, hdr: false)
-        } catch ExportRenderer.Failure.missingWatermark {
-            await state.update(order) { $0.upload = .failed(.missingWatermark) }
+        let file: URL
+        let fileName: String
+        let values: SidecarValues
+        switch PublishRendering.render(exportItem, settings: settings, description: description, sequence: sequence,
+                                       runDate: runDate, renderer: job.renderer, in: itemFolder) {
+        case .rendered(let rendered):
+            (file, fileName, values) = (rendered.file, rendered.fileName, rendered.values)
+        case .failed(let failure):
+            await state.update(order) { $0.upload = .failed(failure) }
             return nil
-        } catch PreviewGenerator.Failure.undecodable {
-            await state.update(order) { $0.upload = .failed(.unreadable) }
-            return nil
-        } catch is CancellationError {
-            return nil
-        } catch {
-            await state.update(order) { $0.upload = .failed(.render(error.localizedDescription)) }
+        case .cancelled:
             return nil
         }
         if Task.isCancelled { return nil }
@@ -856,5 +848,49 @@ struct ItemContext: Sendable {
     static func safeFileName(_ name: String) -> String {
         let cleaned = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
         return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "photo.jpg" : cleaned
+    }
+}
+
+/// One photo rendered as its export would be (issue #28 R3, issue #299 R2),
+/// for either destination: the naming setting's name, the library's values
+/// with the run's description, always SDR.
+enum PublishRendering {
+    struct Rendered: Sendable {
+        /// The rendered file, in the run's own temporary folder (R13, R24).
+        let file: URL
+        /// The naming setting's name, as the destination is told it.
+        let fileName: String
+        /// The values written into the file.
+        let values: SidecarValues
+    }
+
+    enum Outcome: Sendable {
+        case rendered(Rendered)
+        case failed(PublishItemFailure)
+        /// The run ended while it rendered: nothing to report.
+        case cancelled
+    }
+
+    static func render(_ exportItem: ExportItem, settings: ExportSettings, description: String?, sequence: Int,
+                       runDate: Date, renderer: ExportRenderer, in folder: URL) -> Outcome {
+        let context = exportItem.templateContext(sequence: sequence, exportDate: runDate)
+        let fileName = ExportNaming.fileName(for: context, settings: settings)
+        let file = folder.appending(path: ItemContext.safeFileName(fileName), directoryHint: .notDirectory)
+        let values = PublishJob.values(exportItem.values, description: description)
+        do {
+            let stack = try exportItem.details.version.decodedEditStack()
+            // Always SDR, whatever Include HDR says (issue #286, R14).
+            try renderer.export(source: exportItem.sourceURL, stack: stack, values: values, settings: settings,
+                                to: file, replacing: false, hdr: false)
+        } catch ExportRenderer.Failure.missingWatermark {
+            return .failed(.missingWatermark)
+        } catch PreviewGenerator.Failure.undecodable {
+            return .failed(.unreadable)
+        } catch is CancellationError {
+            return .cancelled
+        } catch {
+            return .failed(.render(error.localizedDescription))
+        }
+        return .rendered(Rendered(file: file, fileName: fileName, values: values))
     }
 }

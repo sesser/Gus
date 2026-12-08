@@ -25,10 +25,10 @@ struct ImporterApplication: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             ImportCommands(includesLibraryItems: false)
-            // About ‹name› in the app menu, in place of the system's panel,
-            // and in Help, in place of SwiftUI's "‹app› Help" (there is no
-            // help content yet). The Help menu's search field stays.
+            // About ‹name› in the app menu, in place of the system's panel; the Help menu's
+            // items (‹name› Help, About) are in `HelpCommands`, and its search field stays.
             AboutCommands(appName: AppBranding.importerDisplayName)
+            HelpCommands(appName: AppBranding.importerDisplayName)
         }
 
         // The window's title and header name this app; its dedication and

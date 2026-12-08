@@ -82,8 +82,12 @@ BAYER_SAMPLES=a.RW2:b.CR2 swift test --filter DemosaicTruthTests
 The build does not depend on Xcode: everything goes through SwiftPM, and tests
 use Swift Testing (not XCTest). `Scripts/build-app.sh` assembles the `.app`
 bundle (Info.plist from `Branding.xcconfig`, String Catalog compiled by the
-`catalog-strings` tool, ad-hoc signature); `importer` builds the standalone
-importer and `all` builds both.
+`catalog-strings` tool, ad-hoc signature, or the keychain identity
+`SIGNING_IDENTITY` names, which keeps the Photos grant across rebuilds; a
+named identity that isn't there fails the build, and each app's Help Book
+built from `docs/USER_GUIDE.md` by the `help-book` tool and indexed with
+`/usr/bin/hiutil`); `importer` builds the standalone importer and `all`
+builds both.
 
 Debug builds compile `PhotoCore` and `PhotoFixtures` optimized (`Package.swift`: `-O`, with assertions and the debug-only bounds checks kept by `-assert-config Debug`), because unoptimized per-pixel Swift made `swift test` take about 12 minutes instead of about 77 s.
 
@@ -219,7 +223,9 @@ compatible and never put `#` comment lines inside pasted command snippets.
   and watermarks for exports), `Suggestions/` (Vision), `Video/`, `Remote/`
   (server connections for Immich import: address rules, key store,
   certificate trust, the allowlisted HTTP session, the client, the importer,
-  browse rules). Everything testable lives here.
+  browse rules), `PhotoLibrary/` (publishing to Apple Photos: the
+  destination protocol, access states and failures, the launch rule, the
+  publish job). Everything testable lives here.
 - `Sources/CLibRaw` — LibRaw 0.22.3, vendored (LGPL 2.1, `THIRD_PARTY_NOTICES.md`):
   upstream's `src`, `internal` and `include/libraw`, built by `Package.swift` and
   called only from `Preview/LibRawDecoder.swift`, for raws the system's RAW
@@ -252,10 +258,15 @@ compatible and never put `#` comment lines inside pasted command snippets.
   (PhotoCore only, no AppKit or SwiftUI).
 - `Sources/PhotoFixtures` — synthetic JPEG/HEIC and Bayer DNG writers, the
   `TestScene`s for goldens and references (tests, benchmarks), and
-  `FakeImmichServer`; PhotoApp links it too so the debug script can start the
-  fake server.
+  `FakeImmichServer` and `FakePhotoLibrary`; PhotoApp links it too so the
+  debug script can start the fake server and publish to the fake library.
 - `Sources/PhotoBench` — synthetic library generator and headless profiling.
 - `Sources/StringCatalogCompiler` — `.xcstrings` to `.strings`/`.stringsdict`.
+- `Sources/HelpBook` and `Sources/HelpBookCompiler` — `docs/USER_GUIDE.md` to
+  the two Help Books (the library app's and the importer's), run as the
+  `help-book` tool by `Scripts/build-app.sh`. The Help menu item is
+  `HelpCommands` (`Sources/PhotoUI/Help/`); `HelpBookDeclaration`
+  (`Sources/PhotoCore/Help/`) reads the bundle's book keys.
 - `Sources/AppIconCompiler` — `Support/AppIcon.png` to an `.iconset` (masked to the
   macOS icon shape); `build-app.sh` turns it into `AppIcon.icns` with `iconutil`.
 - `Tests/PhotoCoreTests` — Swift Testing suites; `Goldens/` (16-bit PNGs read
@@ -470,6 +481,27 @@ compatible and never put `#` comment lines inside pasted command snippets.
   Network framework). Tests use `FakeImmichServer` and `InMemoryKeyStore`. A
   test launch always uses the in-memory store. No package was added:
   Foundation and the Security framework.
+- **Apple Photos.** Publishing to Apple Photos only adds: it never reads,
+  changes or deletes anything in the Photos library (no fetch, no change
+  request on an existing asset). It asks for add-only access
+  (`PHAccessLevel.addOnly`), and only when the person presses Publish; a
+  status read never prompts. `Sources/PhotoApp/Model/SystemPhotoLibrary.swift`
+  is the one file that imports `Photos`; everything else goes through
+  `PhotoLibraryDestination` in PhotoCore `PhotoLibrary/`. Only a bundled
+  launch without `--debug-script` or `--benchmark-scroll` may use the real
+  library (`PhotoLibraryPublishing.usesSystemLibrary`, checked again before
+  every call, failing closed); tests and scripted launches use
+  `FakePhotoLibrary`. Records go in `remotePublication` (provider
+  `applePhotos`, address `photos:system-library`). It is not network code and
+  adds no package.
+- **Help Books.** `docs/USER_GUIDE.md` is the one source of both books; no
+  generated page is committed. The build reads its structure: `##` chapters,
+  `###` topics, links between topics as `[text](#slug)`, and line-level
+  `<!-- book: library-only | importer-only | not-in-book -->` … `<!-- /book -->`
+  markers (`Sources/HelpBook/Guide.swift`, `GuideMarkers.swift`). `‹app name›`
+  in the guide is filled with each book's own name; other `‹…›` placeholders
+  stay literal. A guide the build can't turn into a book fails it, naming the
+  line, so a change to the guide is a code change (`docs/WORKFLOW.md`).
 - **Dependencies**: GRDB, and LibRaw 0.22.3 vendored in `Sources/CLibRaw` (LGPL 2.1;
   `THIRD_PARTY_NOTICES.md`; never edit the vendored tree), which decodes only raws
   the system's RAW decoder gives no image for (`LibRawDecoder`, the fallback in

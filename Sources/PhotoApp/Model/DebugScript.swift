@@ -49,12 +49,20 @@ import PhotoUI
 ///            (the About window and its license windows, in both apps; see AboutDebugCommands)
 ///     playpause             (View ▸ Play / Pause's action on the video loupe)
 ///     deselectall           (Edit ▸ Deselect All's action in the grid)
-///     toolbar [add <text>]  (lists the toolbar's items; add inserts an allowed item whose identifier contains text)
+///     toolbar [add <text>|visible on|off]  (lists the toolbar's items; add inserts an allowed item whose identifier
+///                           contains text; visible is View ▸ Hide Toolbar's effect, which puts Activity out of reach)
 ///     stop                  (File ▸ Stop's action in the library window: the newest running job)
-///     activity open|close|snapshot <file.png>|click <x> <y>   (the toolbar Activity item's click, only while
-///                           the item is shown; its popover closing, as a click outside it does; a picture of the
-///                           open popover; a click in it, in its window's points from the top left. print activity
-///                           shows `popover`, what the model holds, and whether a popover is `on screen`)
+///     activity open|close|toggle|window|clear|post [warning] <text>|snapshot <file.png>|click <x> <y>|badge <file.png>
+///                           (the toolbar Activity item's click, and its popover closing, as a click outside it does;
+///                           toggle is Window ▸ Activity's action, choosing the anchor as the command does; window
+///                           opens on the fallback anchor in the content even with the item on screen; clear is the
+///                           popover's Clear; post adds a message titled Debug; a picture of the open popover; a
+///                           click in it, in its window's points from the top left; badge draws the item's resting
+///                           label in each state, light and dark, to <file>-light.png and -dark.png.
+///                           print activity shows the item's state (rest, job, unread N, warning N), `popover`
+///                           and its `anchor` (item, window), what the model holds, whether a popover is `on
+///                           screen` and where, whether the item is on screen, the message count and the newest
+///                           message; print menustate shows showActivity, Window ▸ Activity's enabled state)
 ///     windowshot <title text> <file.png>   (snapshots another visible window, e.g. Settings)
 ///     sidebarsection [albums|dates|keywords|projects show|hide|expand|collapse]   (prints the hidden sidebar
 ///                           sections; expand and collapse fold a section as its header does)
@@ -77,8 +85,10 @@ import PhotoUI
 ///                           `pixels` also lists every cell drawn)
 ///     print fringe          (slots, their menu, picking, the last sample, the cursor, captions, the fringe
 ///                           map, color alignment)
-///     print sharpenmap      (asked for, on screen with its badge and legend, refining, can show, the
-///                           overlay and Show Original, the inspector, the scroll position of the Adjust tab)
+///     print sharpenmap      (asked for, on screen with its badge and legend, refining, can show, frames
+///                           drawn from the kept full-resolution input and whether they went over budget,
+///                           the frame's values and source (full resolution or estimate), the overlay and
+///                           Show Original, the inspector, the scroll position of the Adjust tab)
 ///     hdr on|off            (the View menu's Show HDR; snapshots show HDR clipped at white)
 ///     hdr display <h>|sdr|system (#282: what the loupe takes the screen to allow now, as a settled
 ///                           reading; `sdr` a screen without extended range; `flat` the screen's
@@ -735,13 +745,41 @@ enum DebugScript {
             await AboutDebugCommands.run(rest, appName: AppBranding.displayName)
         case "activity":
             switch rest.first {
-            case "open" where !ActivityToolbarItem.isVisible(model):
-                // Nothing to click: a popover asked for with its item hidden never opens.
-                print("debug-script: the Activity item is not shown")
             case "open", "close":
-                // The Activity item's click, and its popover closing.
-                model.setActivityPopoverShown(rest.first == "open")
+                // The Activity item's click, and its popover closing. The item is always in the toolbar.
+                model.setActivityPopoverShown(rest.first == "open", anchor: .item)
                 try? await Task.sleep(for: .milliseconds(500))
+            case "window":
+                // Opens on the fallback spot in the content even with the item on screen
+                // (activity-item-persistent design §8, case 3). One popover at a time: an
+                // open one closes first.
+                model.setActivityPopoverShown(false)
+                try? await Task.sleep(for: .milliseconds(300))
+                model.setActivityPopoverShown(true, anchor: .window)
+                try? await Task.sleep(for: .milliseconds(500))
+            case "toggle":
+                // Window ▸ Activity's action (⌘0): the anchor is chosen as the menu command does.
+                model.toggleActivityPopover()
+                try? await Task.sleep(for: .milliseconds(500))
+            case "clear":
+                // The popover's Clear.
+                model.clearActivity()
+                try? await Task.sleep(for: .milliseconds(300))
+            case "post" where rest.count >= 2:
+                // `activity post [warning] <text>`: a message as an action's report posts it.
+                // Not a change to photos, so no undo group (`changing`).
+                let warning = rest[1] == "warning"
+                let text = rest.dropFirst(warning ? 2 : 1).joined(separator: " ")
+                if text.isEmpty {
+                    print("debug-script: activity post needs a text after warning")
+                } else {
+                    model.postActivity(text, action: "Debug", warning: warning)
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+            case "badge" where rest.count == 2:
+                // The item's resting label in each state, drawn on its own (the toolbar's
+                // glass is blank in a snapshot): `activity badge <path>`, one PNG per appearance.
+                ActivityBadgeSheet.write(to: URL(fileURLWithPath: (rest[1] as NSString).expandingTildeInPath))
             case "snapshot" where rest.count == 2:
                 if let popover = popoverWindow {
                     WindowSnapshot.write(popover, to: URL(fileURLWithPath: (rest[1] as NSString).expandingTildeInPath))
@@ -767,6 +805,14 @@ enum DebugScript {
             // `toolbar` lists the items; `toolbar add <text>` inserts the first
             // allowed item whose identifier contains text (palette items).
             guard let toolbar = window?.toolbar else { return }
+            if rest.first == "visible" {
+                // `toolbar visible on|off`: View ▸ Hide Toolbar's effect (a scripted launch
+                // has no key window for the menu), to put Activity out of reach.
+                toolbar.isVisible = rest.dropFirst().first != "off"
+                try? await Task.sleep(for: .milliseconds(500))
+                print("debug-script: toolbar visible \(toolbar.isVisible)")
+                return
+            }
             if rest.first == "add", let text = rest.dropFirst().first,
                let allowed = toolbar.delegate?.toolbarAllowedItemIdentifiers?(toolbar),
                let identifier = allowed.first(where: { $0.rawValue.contains(text) }) {
@@ -1495,8 +1541,25 @@ enum DebugScript {
                 .joined(separator: "; ")
             // `popover`: what the model holds; `on screen`: AppKit has a popover's window up.
             let onScreen = popoverWindow != nil
-            print("debug-script: activity visible \(ActivityToolbarItem.isVisible(model)) jobs [\(jobs)] unseen \(model.activity.unseenCount)"
-                  + " warning \(model.activity.unseenHasWarning) popover \(model.activity.isPopoverShown) on screen \(onScreen)"
+            // The popover's top left in the library window's points from its top left, and its size.
+            var placed = ""
+            if let popover = popoverWindow, let library = window {
+                placed = " at \(Int(popover.frame.minX - library.frame.minX)),\(Int(library.frame.maxY - popover.frame.maxY))"
+                    + " size \(Int(popover.frame.width))x\(Int(popover.frame.height))"
+                    + " window \(Int(library.frame.width))x\(Int(library.frame.height))"
+            }
+            let running = !ActivityToolbarItem.jobs(model).isEmpty
+            let badge = model.activity.badge(jobsRunning: running)
+            let itemState = switch badge {
+            case .count(let count): "unread \(count)"
+            case .warning(let count): "warning \(count)"
+            case .none: running ? "job" : "rest"
+            }
+            print("debug-script: activity item \(itemState) jobs [\(jobs)] unseen \(model.activity.unseenCount)"
+                  + " warning \(model.activity.unseenHasWarning) popover \(model.activity.isPopoverShown)"
+                  + " anchor \(model.activity.anchor == .item ? "item" : "window") on screen \(onScreen)\(placed)"
+                  + " itemOnScreen \(ActivityAnchorProbe.itemIsOnScreen(in: window)) messages \(model.activity.messages.count)"
+                  + " help '\(ActivityText.unread(badge) ?? "-")'"
                   + " last \(model.activity.messages.last.map { "[\($0.title ?? "-")] \($0.text)" } ?? "-")")
         case "grid":
             if let scroll = window.flatMap({ descendant(of: PhotoCollectionView.self, in: $0.contentView) })?.enclosingScrollView {
@@ -1585,11 +1648,13 @@ enum DebugScript {
             let details = InspectorExpansion.shared.isExpanded(LibraryModel.detailsExpansionKey, family: .adjust, default: true)
             print("debug-script: sharpenmap asked \(editor.showsSharpeningMap) onScreen \(shown != nil)"
                   + " badge '\(badge)' refining \(editor.isRefiningSharpeningMap) canShow \(model.canShowSharpeningMap)"
-                  + " fullResolution \(editor.holdsFullResolutionMap)")
+                  + " fullResolution \(editor.holdsFullResolutionMap)"
+                  + " keptFrames \(editor.debugKeptMapFrames) overBudget \(editor.keptMapFramesOverBudget)")
             let frame = editor.frame.map { frame in
                 "\(frame.content == .sharpeningMap ? "map" : "photo") of "
                     + (frame.adjustments == editor.adjustments ? "applied values" : "other values")
                     + " masking \(Int(frame.adjustments.sharpen.masking))"
+                    + (frame.content == .sharpeningMap ? (frame.isFullResolutionMap ? " full resolution" : " estimate") : "")
             } ?? "none"
             print("debug-script: sharpenmap frame \(frame)")
             print("debug-script: sharpenmap overlay \(editor.showsMaskOverlay) original \(editor.showsOriginal)"
@@ -1613,7 +1678,7 @@ enum DebugScript {
                   + " history \(state.canShowHistory)"
                   + " sidebarKeys \(state.sidebarHasKeyboard) showInFinder \(state.canShowInFinder)"
                   + " showTargetsInFinder \(state.canShowTargetsInFinder) canRemove \(state.canRemoveFromLibrary)"
-                  + " canDuplicate \(state.canDuplicate)"
+                  + " canDuplicate \(state.canDuplicate) showActivity \(state.canShowActivity)"
                   + " sidebarItem \(state.sidebarItem.map { ($0.isProject ? "project " : "") + $0.name } ?? "none")"
                   + " rename \(state.sidebarItem?.renameRoute.map { "\($0)" } ?? "none")")
         case "empty":

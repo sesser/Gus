@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds an app with SwiftPM and assembles an ad-hoc signed .app bundle in build/.
+# Builds an app with SwiftPM and assembles a signed .app bundle in build/ (ad hoc
+# unless SIGNING_IDENTITY names an identity).
 # Every brand-dependent value comes from Branding.xcconfig, the same way an Xcode
 # project would use it, so this script never names the product.
 #
@@ -7,12 +8,30 @@
 #   Scripts/build-app.sh importer              the standalone importer
 #   Scripts/build-app.sh all                   both
 #   CONFIGURATION=debug Scripts/build-app.sh   builds a debug bundle
+#   SIGNING_IDENTITY="Apple Development: …" Scripts/build-app.sh
+#                                              signs with that keychain identity (its name, or
+#                                              part of it, or its SHA-1) instead of ad hoc
+#
+# A bundle signed with a stable identity keeps its privacy grants (Photos) across
+# rebuilds; an ad-hoc one is a new client to macOS each time its code changes.
 
 set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 CONFIGURATION=${CONFIGURATION:-release}
 KIND=${1:-library}
+SIGNING_IDENTITY=${SIGNING_IDENTITY:-}
+
+# A named identity that isn't there fails the build; it never falls back to ad hoc.
+# Only the numbered identity lines count ('  1) <hash> "<name>"'), less their
+# number, never the "N valid identities found" summary.
+if [ -n "$SIGNING_IDENTITY" ] &&
+    ! security find-identity -v -p codesigning | sed -n -E 's/^[[:space:]]*[0-9]+\)[[:space:]]+//p' |
+        grep -F -q -- "$SIGNING_IDENTITY"; then
+    echo "error: SIGNING_IDENTITY names a code-signing identity that isn't available: $SIGNING_IDENTITY" >&2
+    echo "       (security find-identity -v -p codesigning lists the valid ones; unset SIGNING_IDENTITY to sign ad hoc)" >&2
+    exit 1
+fi
 
 case $KIND in
     all)
@@ -23,11 +42,13 @@ case $KIND in
     library)
         PREFIX=
         SWIFT_PRODUCT=PhotoApp
+        BOOK_AUDIENCE=library
         INFO_TEMPLATE="$ROOT/Support/Info.plist"
         ;;
     importer)
         PREFIX=IMPORTER_
         SWIFT_PRODUCT=PhotoImporter
+        BOOK_AUDIENCE=importer
         INFO_TEMPLATE="$ROOT/Support/Importer-Info.plist"
         ;;
     *)
@@ -77,6 +98,7 @@ swift_build() {
 
 swift_build --product "$SWIFT_PRODUCT"
 swift_build --product catalog-strings
+swift_build --product help-book
 swift_build --product app-icon
 BIN=$(swift_build --show-bin-path)
 
@@ -125,12 +147,32 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 "$BIN/catalog-strings" "$ROOT/Sources/PhotoUI/Resources/Localizable.xcstrings" "$APP/Contents/Resources"
 
+# The Help Book: docs/USER_GUIDE.md, cut to this app's topics, as pages in Resources/Help.help
+# with a search index (hiutil). Info.plist names it (CFBundleHelpBookFolder, and
+# CFBundleHelpBookName, which is the book's own bundle identifier). A guide that cannot be made
+# into a book (a link to a topic that isn't there, a marker left open, no hiutil) fails the build.
+"$BIN/help-book" "$ROOT/docs/USER_GUIDE.md" "$BOOK_AUDIENCE" \
+    --name "$PRODUCT_DISPLAY_NAME" \
+    --identifier "$PRODUCT_BUNDLE_IDENTIFIER.help" \
+    --version "$MARKETING_VERSION" --build "$CURRENT_PROJECT_VERSION" \
+    "$APP/Contents/Resources"
+
 ICONSET="$ROOT/build/$SWIFT_PRODUCT.iconset"
 "$BIN/app-icon" "$ROOT/Support/AppIcon.png" "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 
-codesign --force --sign - --timestamp=none "$APP"
+# SwiftPM checks packages out read-only (GRDB's PrivacyInfo.xcprivacy is 0444) and cp -R keeps
+# the mode. A file its owner cannot write also blocks `xattr -dr com.apple.quarantine`
+# on the app without sudo. Done before signing, with everything else in the bundle in place:
+# the signature seals file contents, not their write permission.
+chmod -R u+w "$APP"
+
+if [ -n "$SIGNING_IDENTITY" ]; then
+    codesign --force --sign "$SIGNING_IDENTITY" --timestamp=none "$APP"
+else
+    codesign --force --sign - --timestamp=none "$APP"
+fi
 # Finder and the Dock cache icons by bundle; a fresh date makes them look again.
 touch "$APP"
 echo "$APP"

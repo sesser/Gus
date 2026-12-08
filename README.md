@@ -44,6 +44,9 @@ I built this with Claude. AI did the work, I did the orchestration.
   Finder (⇧⌘R), and remove photos or a whole project from the library
   (⌘⌫ and Remove Project from Library). Removing changes the catalog only:
   your files and sidecars are never touched, and a removal can't be undone
+- Built-in help in both apps: Help ▸ Gus Help (Help ▸ Gus Importer Help in the
+  importer) opens the user guide in Help Viewer, one page per topic, and Help ▸
+  Search finds its topics. It works offline and is English only
 - An About window (app menu or Help, in both apps) with the version, the
   projects Gus stands on and what each gave it, a link to each, and Gus's own
   copyright and license. The full license texts open from it once the app
@@ -74,8 +77,10 @@ I built this with Claude. AI did the work, I did the orchestration.
 - At 100% and above, the photo's real pixels while you drag a slider, so
   fine detail can be judged without letting go
 - Crop, rotate and straighten
-- White balance, exposure (with Auto), tone, clarity, vibrance and
-  saturation, a tone curve, a color mixer and color grading
+- White balance, exposure, tone, clarity, vibrance and
+  saturation, Auto Tone (one press sets Exposure, Highlights, Shadows,
+  Whites and Blacks while holding the highlights, on one photo or a
+  selection), a tone curve, a color mixer and color grading
 - Black and white with film filters: turn the group on and pick Yellow,
   Orange, Red, Green or Blue (or mix the five sliders) to say how colors turn
   into grays, as a colored filter on the lens did. It applies to the whole
@@ -202,6 +207,18 @@ I built this with Claude. AI did the work, I did the orchestration.
   password. Each run makes a new link, and Gus never stores the link or the
   password, never changes or removes a link (do that in Immich), and says when
   a link works only on your local network
+- Publish to Apple Photos (the same File ▸ Publish…): choose Apple Photos as
+  the destination and the selected photos are added to your Photos library as
+  new photos, rendered as Export would write them (always standard range, no
+  videos). macOS asks for permission the first time you publish, and Gus asks
+  only to add: it never reads, changes or deletes anything already in Photos,
+  and makes no albums. Publishing a photo again asks whether to skip it or add
+  a new copy, going by Gus's own records of what it published (it can't tell
+  whether you have since deleted the photo in Photos). Stop waits up to 10
+  seconds for the photo being added; one whose answer comes later may land in
+  Photos with no record, and a later publish adds it again. With Copyright and
+  contact only, or None, Gus sets the photo's date in Photos from its capture
+  date. If iCloud Photos is on, published photos go to iCloud
 - ExifTool is used for metadata when it's installed, ImageIO otherwise
 
 **Command line**
@@ -232,7 +249,8 @@ them on their originals, and, only when you turn it on, create a share link
 address). It never reads, changes or removes a share link, and never sends a
 request that updates or deletes anything on the server, though creating a stack makes Immich replace the stack
 the original was in, and photos of that stack sitting in Immich's trash can
-drop out of it. A server must use `https://`; plain `http://` is allowed only
+drop out of it. Publishing to Apple Photos stays on the Mac: it sends nothing over a
+network, and only the library app (not the importer or `photocli`) can reach Photos. A server must use `https://`; plain `http://` is allowed only
 on your local network and only after Gus tells you the key and photos cross
 the network unencrypted and you confirm. A certificate macOS doesn't trust is
 never accepted silently: you see its fingerprint and may trust that one
@@ -252,11 +270,12 @@ camera's tone curve for JPEG merges, sky and named-object masks, DCP camera prof
 burst stacks, black and white for part of a photo (through a mask), mapping of Lightroom black and white settings on import,
 hierarchical keywords, importing straight from a camera over USB, a second
 backup destination on import, importing from or publishing to servers other
-than Immich, publishing to Apple Photos (#299), finding what you've published or changed since (#298), publishing
+than Immich, albums in Apple Photos or replacing a photo there, finding what you've published or changed since (#298), publishing
 videos or HDR (#312), publishing from `photocli`, importing videos or Immich's
 own edits, HDR export as HEIC (#313) or TIFF, HDR export of HLG, PQ and
 floating-point DNG photos (#314), and a control for how strong a gain-map
-photo's HDR is (#288). Metadata is never written into original files; it goes to
+photo's HDR is (#288), help in other languages, and help buttons that open a
+topic from a window (#341). Metadata is never written into original files; it goes to
 XMP sidecars.
 
 ## Requirements
@@ -289,7 +308,11 @@ open build/*.app
 
 `Scripts/build-app.sh` builds a release `.app` in `build/` and signs it ad
 hoc. `Scripts/build-app.sh importer` builds the standalone importer, `all`
-builds both, and `CONFIGURATION=debug` gives a debug build.
+builds both, and `CONFIGURATION=debug` gives a debug build. To sign with a
+code-signing identity from your keychain instead, set `SIGNING_IDENTITY` to its
+name (`SIGNING_IDENTITY="<name>" Scripts/build-app.sh`); the build fails if that
+identity isn't there. An ad hoc rebuild can lose the permission macOS gave the
+app for Photos; a stable identity keeps it.
 
 To build and run the tests without making a bundle:
 
@@ -300,6 +323,12 @@ swift build
 ```bash
 swift test
 ```
+
+The build also turns `docs/USER_GUIDE.md` into each bundle's Help Book
+(`Help.help` in `Contents/Resources`) and needs `/usr/bin/hiutil`, which macOS
+provides; it fails with a message if the guide can't be turned into a book. A
+change to the guide changes what ships. After a rebuild that keeps the same
+version, Help Viewer may keep showing the old pages until its cache is cleared.
 
 `swift run photocli help` lists the command-line tool's commands. GRDB is
 the only package dependency. LibRaw 0.22.3 is vendored in `Sources/CLibRaw`
@@ -320,15 +349,16 @@ macOS raw decoder can't.
 
 | Path | Contents |
 |---|---|
-| `Sources/PhotoCore` | Catalog (GRDB), import, metadata, edits, masks and rendering, camera color (`CameraColor/`), presets, previews, sidecars, export, server connections for Immich import and publishing (`Remote/`) |
-| `Sources/PhotoUI` | UI shared by both apps: the import window, the About window, grid pieces, palette, String Catalog |
+| `Sources/PhotoCore` | Catalog (GRDB), import, metadata, edits, masks and rendering, camera color (`CameraColor/`), presets, previews, sidecars, export, server connections for Immich import and publishing (`Remote/`), publishing to Apple Photos (`PhotoLibrary/`), the Help Book declaration (`Help/`) |
+| `Sources/PhotoUI` | UI shared by both apps: the import window, the About window, the Help menu item (`Help/`), grid pieces, palette, String Catalog |
 | `Sources/PhotoApp` | The library app: window and toolbar, grid, loupe, inspector, sidebar, sheets |
 | `Sources/PhotoImporter` | The standalone importer |
 | `Sources/PhotoCLI` | `photocli` |
 | `Sources/CLibRaw` | LibRaw's source, vendored and built by `Package.swift`; never edited |
-| `Sources/PhotoFixtures` | Synthetic JPEG, HEIC and DNG files and a fake Immich server, for tests and benchmarks (the library app also links it, so its debug script can start the fake server) |
+| `Sources/PhotoFixtures` | Synthetic JPEG, HEIC and DNG files and a fake Immich server and a fake Photos library, for tests and benchmarks (the library app also links it, so its debug script can start the fakes) |
 | `Sources/PhotoBench` | Synthetic library generator (`--brackets` makes HDR merge series), test scene files and profiling, `photobench merge` included (`photobench`) |
 | `Sources/StringCatalogCompiler` | Compiles the String Catalog for the build script |
+| `Sources/HelpBook`, `Sources/HelpBookCompiler` | Turn `docs/USER_GUIDE.md` into the two Help Books (`help-book`, run by the build script) |
 | `Sources/AppIconCompiler` | Turns `Support/AppIcon.png` into the app icon |
 | `Tests/PhotoCoreTests` | Tests, golden images and CPU reference implementations |
 | `Branding.xcconfig` | Product name and identifiers (see [RENAMING.md](RENAMING.md)) |

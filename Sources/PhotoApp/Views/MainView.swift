@@ -125,6 +125,11 @@ struct BrowserView: View {
                              arrowEdge: .top) { request in
                         KeywordEntryPanel(model: model, request: request)
                     }
+                // Window ▸ Activity with the item out of reach (overflow, hidden
+                // toolbar): the same spot, opening downward (activity-item-persistent design §8).
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .activityPopover(model: model, anchor: .window)
                 Spacer()
             }
             .allowsHitTesting(false)

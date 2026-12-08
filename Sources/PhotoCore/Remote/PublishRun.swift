@@ -49,6 +49,8 @@ public enum PublishItemFailure: Hashable, Sendable {
     case stackRefused(message: String?)
     case stack(PublishCause)
     case record(String)
+    /// Apple Photos refused the add, or met a stop (issue #299, R12, design §6.2).
+    case photoLibrary(PhotoLibraryFailure)
 }
 
 /// Why an already-there photo had nothing else done (R19, design §10.1).
@@ -243,6 +245,10 @@ public struct PublishRun: Sendable, Identifiable {
     }
 
     public var counts: PublishCounts { PublishCounts(self) }
+
+    /// The run went to Apple Photos (issue #299), not a server: `service` is
+    /// `PhotoLibraryPublishing.service(named:)`.
+    public var isPhotoLibrary: Bool { service.provider == .applePhotos }
 
     /// The photos a retry covers (R23): failed or unfinished ones, and the
     /// ones not reached when the latest ending was a fault. Photos already

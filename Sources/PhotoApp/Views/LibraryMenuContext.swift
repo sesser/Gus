@@ -176,6 +176,10 @@ struct LibraryMenuState: Equatable {
     var hasShareLink: Bool
     /// A stopped publish waits for answers (File ▸ Stop Publishing dimmed).
     var publishIsEnding: Bool
+    /// Window ▸ Activity (⌘0): no sheet, alert or preset manager over the window
+    /// and not reviewing (activity-item-persistent design §7). Not tied to the log:
+    /// it is on with nothing in it.
+    var canShowActivity: Bool
 
     /// The project, album, smart album or keyword selected in the sidebar,
     /// for File ▸ Rename, Delete, Edit Smart Album and Remove Project from
@@ -317,6 +321,7 @@ struct LibraryMenuState: Equatable {
         hasPublishResults = !model.publish.endedRuns.isEmpty
         hasShareLink = model.publish.newestShareLink != nil
         publishIsEnding = model.publish.isEnding
+        canShowActivity = !model.otherModalIsUp && !model.showsPresetSheet && !model.isReviewing
     }
 
     /// Items with a bare key: only while the grid, loupe or video loupe has

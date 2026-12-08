@@ -28,10 +28,10 @@ struct PhotoApplication: App {
         .commands {
             LibraryCommands()
             ImportCommands(includesLibraryItems: true, includesOptionsItem: false, includesSharedItems: false)
-            // About ‹name› in the app menu, in place of the system's panel,
-            // and in Help, in place of SwiftUI's "‹app› Help" (there is no
-            // help content yet). The Help menu's search field stays.
+            // About ‹name› in the app menu, in place of the system's panel; the Help menu's
+            // items (‹name› Help, About) are in `HelpCommands`, and its search field stays.
             AboutCommands(appName: AppBranding.displayName)
+            HelpCommands(appName: AppBranding.displayName)
         }
 
         Window(String(localized: "Import"), id: "import") {
@@ -99,6 +99,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    /// The quit alert's text; an Apple Photos publish has its own message
+    /// (issue #299, design §5). The debug script prints it (D12).
+    @MainActor static func quitText(for confirmation: QuitConfirmation, library: LibraryModel) -> QuitGuard.Text {
+        var text = QuitGuard.text(for: confirmation)
+        if case .publishing = confirmation, library.publish.jobIsPhotoLibrary {
+            text.message = PublishText.photoLibraryQuitMessage
+        }
+        return text
+    }
+
     /// ⌘Q while an import, an export or a merge runs asks first (section 8, "Quitting
     /// while copying"); closing the Import window keeps copying.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -126,7 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The window ⌘Q came from, a visible one if none is key; the
             // library window (or the sheet on it) rather than the About or
             // a license window, brought forward by `ask`.
-            let stop = await QuitGuard.ask(QuitGuard.text(for: confirmation), in: QuitGuard.confirmationWindow)
+            let stop = await QuitGuard.ask(Self.quitText(for: confirmation, library: library),
+                                           in: QuitGuard.confirmationWindow)
             guard stop else { return }
             // Nothing more is said: the app quits before the jobs report.
             library.cardImport.cancelImport()

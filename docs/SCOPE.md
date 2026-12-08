@@ -52,9 +52,52 @@ session in `AdjustmentEditor` shown by `CropOverlayView` over the loupe and
 saved on Done. Rotate outside a session commits at once (`Crop.turned`: a
 raw without a crop takes its camera frame as the rectangle, since any crop
 decodes the whole sensor). Crop is not an `Adjustments.Group`: presets never
-carry it. Grid batch commands (paste, presets, Auto Exposure, Reset All,
+carry it. Grid batch commands (paste, presets, Auto Tone, Reset All,
 Rotate) go through `BatchEdit` (videos, offline masters when read) and
 `changeAdjustments`, one undo step.
+
+**Auto Tone** (#344, shipped 2026-12-04; `docs/features/auto-tone/`; was Auto
+Exposure, which set Exposure alone from the average brightness). One press sets
+Exposure, Highlights, Shadows, Whites and Blacks as ordinary slider values (no
+new operation, no pipeline version change); it never touches Contrast or
+anything outside the Light group, and may overwrite those five values set by
+hand (undo restores them). It is the wand button in the Adjust tab's Light group
+(tooltip and accessibility label "Auto Tone") and Adjust > Auto Tone, the
+toolbar item and the grid's context menu item, which measure each selected
+photo on its own with one undo step "Auto Tone" for the selection. The scene is
+measured on the 256 px copy with the five Light values ignored (so a second
+press gives the same values). Luminance sets the key: near-black pixels do not
+count, and the key moves half way to mid grey, so a dark scene stays dark.
+Highlight protection uses the brightest of R, G, B per pixel (0.98 or more is
+near white) and ignores pixels already clipped. Shadows lifts the 10th-percentile
+tone half way to two stops under mid grey, and is 0 when the lift is 0.05 stops
+or less. Blacks is only ever 0 or below, and 0 where it would move the median
+tone by under 0.05 EV (high-key photos). Before returning, the values are
+checked with a real render of the 256 px copy through the photo's whole stack
+(masks, Saturation, Vibrance, look-up tables and the rest): Exposure,
+Highlights and Whites are pulled back until nothing is newly clipped (0.5
+percentage points tolerance). Known limits:
+- The check is made on the 256 px copy, so tiny specular highlights may still
+  clip at full resolution (ruling 15).
+- "Before Auto" is the photo with the five Light values at 0: a sky the person
+  pulled under white by hand with a negative Exposure counts as already clipped
+  and may be blown again (ruling 16).
+- A nearly black or nearly blown photo, and one where even the strongest
+  pull-back still clips, is left unchanged with no undo step (R14, ruling 17);
+  in the grid it does not join the selection's undo step.
+- A slider drag stores Exposure as `n × 0.05` (2.3000000000000003), a slightly
+  different value from what Auto or typing stores, so the render hashes differ
+  (#347).
+- Auto's model still treats Exposure as a 1:1 gain, but on a raw the system
+  decoder reads a negative Exposure is applied by the decoder and darkens about
+  1.4 stops per -1 EV (#346, shipped 2026-12-06), so its values may differ from
+  what the check expects (#355). Each back-off candidate with a different
+  negative Exposure is one more decode on such a raw, and a negative Highlights
+  still costs the extended decode; the rule that such a raw's highlights render
+  brighter just below 0 than at 0 now holds for Highlights only (#354).
+- The debug script's `click` on a photo-changing button crashes (#345; use
+  `adjust auto tone`).
+- Auto White Balance is a separate measurement, unchanged.
 
 Info tab metadata: title, description, alt text, extended description,
 copyright, usage terms and the creator's contact details (IPTC Core and
@@ -101,7 +144,21 @@ Sharpening map (`docs/features/sharpen-mask-preview/`, PR #37): the loupe
 shows where Sharpening's Masking lets sharpening through, as a live estimate
 while values change and at full resolution once input pauses
 (`Edits/SharpeningMap.swift`). A view only: never saved, never in previews
-or exports.
+or exports. Sharpening map scale (#72, bug fix, branch
+`bug/sharpen-masking-scale`, `docs/features/sharpen-masking-scale/`, shipped
+2026-12-06): the estimate comes from a reduced decode, which understates
+Masking's sharpened noise at every zoom (Masking measures noise per rendered
+pixel and downsampling averages noise away by a photo-dependent amount). So
+while the map is shown and only Sharpening's controls have changed since the
+last full-resolution refinement, frames during a drag are drawn from the
+full-resolution image the refiner keeps, at fit and zoomed (about 0.033 s at
+fit and 0.045 s zoomed at 24 MP), and the map no longer changes on release.
+The estimate still shows before the first refinement, while other controls
+change, and after three full-size frames in a row go over the 0.1 s budget
+at the zoom shown; it stays until the zoom, the photo or the map's showing
+changes. No rendering change (pipeline version 14, exports unchanged). Known
+limit: the photo itself below 100% still understates Masking's sharpened
+noise (#357).
 
 Machine learning noise reduction for raws (`docs/features/ml-denoise/`, PR
 #39): `noiseReduction.machineLearning` in the Noise Reduction group decodes
@@ -155,7 +212,11 @@ Magnifier (`Edits/PixelMagnifier.swift`, `PixelMagnifierTool`;
 pixels while picking, the pixel a click takes and its values, at a level kept
 as a preference. A view only, built for other tools; only the fringe eyedropper
 uses it so far. If the Lens kernels can't compile, the corrections are skipped
-with no message (RI-CR1, a known limitation).
+with no message (RI-CR1, a known limitation). Exception to "tone changes don't
+affect a pick" (DQ-5, #346): Exposure below 0 on a raw the system decoder reads
+is applied by the decoder, like White Balance, so a pick can go stale after a
+large change there and the Fringe Map shows it. Color Alignment's automatic
+measurement and Auto White Balance ignore the decoder's exposure.
 
 Sharp live frames at 100% (`docs/features/viewport-render-1to1/`, PR #49,
 and the bug fix `docs/features/viewport-render-qa-findings/`): at 100% and
@@ -164,7 +225,8 @@ decode at the photo's own scale, matching the render after letting go,
 for every live change (sliders, curve, wheels, mask handles, brush, hover
 previews, Show Original, mask overlay). RAW decode settings are soft while
 moving and sharp on a pause; a drag may start soft, or go soft briefly while
-a mid-drag decode change (Exposure or Highlights crossing 0) decodes. Never
+a mid-drag decode change (Highlights crossing 0, or any Exposure value below 0
+on a raw the system decoder reads) decodes. Never
 blank; the histogram stays whole-photo. The full-resolution copy is held
 only at covered zooms, with no memory cap. Below 100% nothing changed; no
 rendering changed.
@@ -207,18 +269,61 @@ there) in `docs/features/raw-edge-smear/qa.md`. Color Alignment values
 measured automatically before the fix may be slightly wrong until measured
 again.
 
+Negative Exposure on raws (`docs/features/raw-negative-exposure-brightens-highlights/`,
+bug fix, issue #346, shipped 2026-12-06, branch
+`bug/raw-negative-exposure-brightens-highlights`): on a raw the system decoder
+reads, Exposure below 0 was applied after the decoder switched extended range
+on, so a small negative value made highlights brighter. Now the decoder applies
+it, before its tone curve, and extended range stays off: the photo darkens from
+the first step and highlight detail comes back gradually. Midtones darken about
+1.4 stops per -1 EV (1 stop per EV above 0). Each value below 0 re-decodes, like
+a White Balance drag, so a drag may go soft briefly. Positive Exposure, raws
+decoded by LibRaw, JPEG and HEIC are unchanged. `PreviewCacheKey.currentPipelineVersion`
+is 14, so cached previews of photos with negative Exposure are made again.
+Known limits: at -0.5 to -2 EV, 0.01 to 0.12 % of near-black pixels rise by up
+to 12/255 levels (the decoder's curve; no highlight or midtone pixel rises;
+accepted at sign-off). Highlights below 0 still uses extended range and still
+renders brighter than at 0 (#354, open). Auto Tone's model is not adjusted for
+the decoder's exposure (#355, open). Color Fringes: see DQ-5 in that entry.
+No checks left open.
+
 Activity popover (`docs/features/activity-popover/`, bug fix, issue #56,
 branch `bug/activity-popover-anchor`): clicking the toolbar's Activity item
 with nothing running and unread messages made the item vanish and the
-messages count as read, so its popover never opened. Now the item stays while
-its popover is open and the messages are read when it closes, not when it
-opens; while a job runs nothing changed. The rule is `ActivityLog.showsItem`
-and `setPopoverShown` in PhotoCore (`Browser/ActivityLog.swift`; the app's
-`ActivityToolbarItem` binds to `isPopoverShown`). The debug script gained
+messages count as read, so its popover never opened. The fix kept the item
+while its popover was open; its "item hides once read" rule and the `showsItem`
+rule are superseded by the next entry (#327). The debug script gained
 `activity open|close|snapshot|click`. No rendering changed. Shipped, checks
 pending: P7 and P8 (overflow menu and window close; VoiceOver), P9 (second
 click with a real mouse while a job runs) and P10 (macOS 15 and 26) in
 `docs/features/activity-popover/qa.md`.
+
+Activity item that stays (`docs/features/activity-item-persistent/`, issue
+#327, shipped 2026-12-03): the toolbar's Activity item is always there, with
+a list symbol (not the old "i" in a circle), and no longer disappears when the
+log is empty or its messages are read. While a job runs it shows progress and
+title as before (Jobs, Stop, the 5-second delay and ordering unchanged). Unread
+messages show a badge: the count (a capsule with digits) or, when any unread
+message is a warning, a triangle with "!"; shape, not color, tells them
+apart, and the help text and accessibility value give the count, never a
+message. Opening the popover marks messages read (this supersedes #56's "read
+when it closes") and keeps them; a message posted under an open popover is read
+at once. Messages leave only through the new Clear row (all at once, running
+jobs untouched) or the 20-message limit; a repeat moves to the end and counts
+once as unread. A publish run's message keeps its Show Results… for as long as
+it is in the log. Window ▸ Activity (⌘0, after Zoom) toggles the same popover;
+it is dimmed under a sheet and in review mode, and if the toolbar is hidden the
+popover anchors at the top of the browser column. The log is memory only: it
+starts empty at each launch and nothing is written to disk. Known limits: the
+drawn badge and menu states are looks for a person (the toolbar's glass is
+blank in a snapshot); ⌘0 with the popover itself as the key window may do
+nothing (Escape or a click outside closes it); the popover list's first height
+is measured after it appears and may step once. Code: PhotoCore
+`Browser/ActivityLog.swift` (`badge`, `clear`, `togglePopover`); PhotoApp
+`ActivityToolbarItem`, `ActivityAnchorProbe`. The debug script's `activity`
+commands gained `toggle`, `window`, `clear`, `post`, `badge`, and `print
+activity` reports the item state; `toolbar visible on|off` and `print menustate`
+check the rest. No rendering changed.
 
 Library operations (`docs/features/library-ops/`, issue #61): rename a
 project in place (sidebar, File ▸ Rename, row menu; one undo step; catalog
@@ -1471,9 +1576,138 @@ checks for a person, P1 to P8, were not recorded one by one,
 `docs/features/publish-results-on-link/qa.md`). VoiceOver and macOS 26 are
 covered by CI only; nothing checks macOS 15.
 
+Publish to Apple Photos (`docs/features/publish-apple-photos/`, issue #299,
+branch `feature/publish-apple-photos`; PRD in the issue; spike #333): the same
+File ▸ Publish… sheet has a **Destination** pop-up (it was Server): Apple Photos
+first, then the saved Immich servers, Add Server…. A run goes to one destination;
+the library app only, not the standalone importer or `photocli`. The header names
+the destination ("Publish ‹n› Photos to Apple Photos" or to “‹name›”, for Immich
+too); the "No saved server" state is gone because Apple Photos is always a
+choice. Targets and rendering are Export's, as for Immich (`ExportSettings`
+unchanged, always SDR, the naming setting's file name, videos left out and
+counted, a RAW+JPEG pair once from its RAW, each virtual copy on its own, an
+offline original failing that photo only). Each file is added to the System Photo
+Library as a new photo, one at a time in grid order. Access is add-only
+(`.addOnly`): nothing already in Photos is read, changed or deleted, no album is
+made or filled, there is no Replace, and the app sets no title, caption,
+keywords, rating, flag, label, favorite or location; metadata reaches Photos only
+through the rendered file at the chosen level (the Files caption says what the
+file carries). The permission is asked at the first Publish to Apple Photos, never
+at launch or on opening the sheet. Not asked, denied, restricted and authorized
+are handled: denied and restricted stop the run before anything is rendered, name
+the state and offer Open System Settings…, Check Again (**Still turned off.** or
+**Still restricted.** when nothing changed) and, in a disclosure, a `tccutil
+reset Photos <bundle id>` line with Copy Command for a stale grant; Publish is
+dimmed while access is off, and the sheet notices access turned on in System
+Settings without a button. A Skip or New Copy answer re-reads access and starts
+nothing if it is off, and the job reads it again before rendering. Dates: at All
+and All except location the file's own date is used and none is set; at
+Copyright and contact only and None the asset's creation date is set from the
+capture date, the exact moment when the capture's time-zone offset is known,
+else #28's rule (the wall-clock time labelled UTC), so a photo with no offset
+may show shifted by the Mac's time zone in Photos (checked by the owner, P4).
+Records: every added photo is recorded the moment Photos accepts it, in
+`remotePublication` with provider `applePhotos`, the fixed address
+`photos:system-library`, no service and the asset's local identifier (an add
+Photos accepted with no identifier is recorded as `unidentified:<uuid>` and
+counts as added); no migration, and every reader of the table filters by
+provider and address, so the Import window's marks and a server's address
+handling never see these. They go with a photo removed from the library; nothing
+else deletes a row. Photos already published (any with an Apple Photos record,
+edited since or not, since the render digest holds export settings and the
+pipeline version and Photos has no duplicate check) are asked about once, Skip
+(default) or New Copy; the wording says "published before", never "in Photos",
+because a deleted photo and a restored or switched library look the same to the
+app. Immich's records and Apple Photos' are separate. Photos' errors: access
+off, restricted, the library offline and a switched System Photo Library stop
+the run; no space and an invalid file fail that photo; an interrupted add is
+retried a bounded number of times, then fails the photo. The run is one
+background Activity job (**Publish to Apple Photos**; one publish at a time
+across destinations, Stop, File ▸ Stop Publishing, the quit question, not on the
+undo stack), Publish Results… lists every failed and unfinished photo, and Retry
+Failed repeats only unfinished ones with the run's choices, checking access
+first. Remembered per destination: file settings or preset and the last
+destination (`publish.lastServer` takes `photo-library`, and
+`publish.photoLibrary.choices`, in preferences, saved when a run starts); the
+Skip or New Copy answer is asked every run. Rendered files go in the per-launch
+temporary folder (as for Immich) and are removed when the run ends; no original
+or sidecar is passed to Photos. `Support/Info.plist` has
+`NSPhotoLibraryAddUsageDescription` (plain English, no product name) and no
+read-write key; the importer's has neither. `Scripts/build-app.sh` signs with the
+keychain identity named by `SIGNING_IDENTITY` when set (failing before building
+if the keychain doesn't list it) and ad hoc otherwise. Code: PhotoCore
+`PhotoLibrary/` (`PhotoLibraryDestination`, `PhotoLibraryPublishJob`,
+`PhotoLibraryPublishing`; `PublishRendering` lifted out of `PublishJob`
+unchanged, which is otherwise untouched, and shares the run model and records);
+PhotoApp `SystemPhotoLibrary.swift` (the only file that imports `Photos`,
+constructed only by a normal bundled launch of the library app; every call
+re-checks the launch rule and fails closed, so `swift test`, `photocli` and
+`--debug-script` launches never reach PhotoKit and use `FakePhotoLibrary`),
+`PublishModel`, `Views/PublishSheet.swift`, `PhotoLibraryDestinationRows`,
+`PublishText`; tests in the suites "Apple Photos publishing rules", "… runs" and
+"… boundaries" (24 tests). Debug script: `publish photos …`, `publish
+destination photos`, `publish quit`. No catalog migration, no
+`PreviewCacheKey.currentPipelineVersion` bump (13), no golden moved, no package;
+Photos is a local framework, so no network code and the Immich allowlist is not
+involved. Known and left, all by the owner's ruling: add-only access means no
+albums and no Replace (albums need full access and are not planned); PhotoKit
+cannot cancel an add in progress, so Stop waits at most 10 s for the add in hand
+and an answer after that is not recorded and may leave a photo in Photos with
+no record, which a later publish does not ask about and so adds a second copy
+(the user guide says so); the macOS 27 caption and keywords calls are not used
+until CI builds with Xcode 27 (no code CI cannot compile); an ad hoc signed
+rebuild may lose the Photos grant or read as denied until the stale grant is
+cleared, unless `SIGNING_IDENTITY` is set; whether a recorded identifier still
+resolves is unverified and nothing here depends on it; a deleted, restored or
+switched Photos library is not noticed; Photos is not known to refuse a
+duplicate file, so New Copy makes a second photo; quitting while Stopping asks
+nothing (as for Immich); an Immich publish stopped during a photo's catalog read
+reports it removed from the library (older, in `PublishJob`, see the follow-up
+issue). Shipped; the owner signed off 2026-12-04 at f9b6586 and ran every
+person check, P1 to P14 (the permission prompt, denied and stale-grant routes,
+pixels and names in Photos, dates and metadata at each level, a second copy, 16-bit
+TIFF, iCloud, a shell launch, a real signing identity and the sheet's looks), all
+passed, no check left open (`docs/features/publish-apple-photos/qa.md`).
+VoiceOver and macOS 26 are covered by CI only; nothing checks macOS 15.
+
+In-app help (`docs/features/in-app-help/`, issue #107, branch
+`feature/in-app-help`): Help ▸ ‹name› Help opens the user guide as an Apple Help
+Book in Help Viewer, in both apps, and Help ▸ Search finds its topics; the item
+comes first, then a separator and About (`HelpCommands` in `PhotoUI/Help/`,
+`HelpBookDeclaration` in PhotoCore, the Help menu still the system's). The book
+is made from `docs/USER_GUIDE.md` by `Scripts/build-app.sh` (`Sources/HelpBook`,
+the `help-book` tool, indexed with `/usr/bin/hiutil`; no package added) and is
+not committed. The guide's `##` chapters and `###` topics make the pages and a
+contents page; `<!-- book: … -->` markers (library, importer, not in the book)
+give the library app the whole guide, the importer three topics (import and
+"About the importer"), and neither the `photocli`, `swift run`, Development
+options and Scripting text. Cross references are links, no page links outside
+the book, and the build fails naming a broken link or a missing file. The app
+name is filled from the build values (the guide's `‹app name›` token; the owner
+found it unfilled at sign-off, fixed). The book is offline and loads nothing
+remote. A change to `docs/USER_GUIDE.md` is a code change: it changes what
+ships (CI counts it so). Known limits: English only; Help Viewer caches a book
+by identifier and version, so a rebuild or update that keeps the version can
+show stale pages until `helpd` and Help Viewer are quit and the cached book's
+folder under `~/Library/Group Containers/group.com.apple.helpviewer.content/Library/Caches/`
+is deleted (`hiutil -P` does not clear it; no fix asked); no contextual help
+buttons that open a topic from a window (#341); the guide has no topic for the
+Adjust tab's basic controls (#340); the long Immich topics (importing from, and
+publishing to, a server) stay single pages (`design.md` §14). Two nits left
+unfixed by the owner's choice: a link error cites the paragraph's first line
+rather than the link's (Q1), and the `build` doc comment's Throws list omits
+the token error (C7). Shipped; the owner signed off 2026-12-04 at 54ae57a and
+ran every person check (the book opening from both apps, search, links, light
+and dark, offline, the importer's book), none left open
+(`docs/features/in-app-help/qa.md`).
+
 ## Not yet
 
-Not yet: publishing to Apple Photos (#299) or to servers other than Immich,
+Not yet: help in other languages, contextual help buttons (#341), a guide
+topic for the Adjust tab's basics (#340), albums in Apple Photos (full access), replacing a photo there, finding
+out whether a published photo is still in Photos, Apple Photos' caption and
+keywords from the macOS 27 calls (waiting for CI on Xcode 27), publishing to
+servers other than Immich,
 reading, listing, changing or removing share links, a custom link name,
 description or visitor uploads, keeping a share link after quitting, Published to and Changed since published filters
 (#298), named publish destinations, several servers or destinations in one run,

@@ -74,7 +74,6 @@ struct LibraryToolbar: CustomizableToolbarContent {
         ToolbarItem(id: "size") { SizeControl(model: model) }
         ToolbarItem(id: "activity", placement: .status) { ActivityToolbarItem(model: model) }
             .customizationBehavior(.disabled)
-            .hidden(!ActivityToolbarItem.isVisible(model))
     }
 
     /// Separates the groups on macOS 26; the earlier design groups by itself.
@@ -154,7 +153,7 @@ struct LibraryToolbar: CustomizableToolbarContent {
             .disabled(!state.canEditLoupePhoto || state.isCropping)
         }
         ToolbarItem(id: "auto", showsByDefault: false) {
-            Button { model.autoExposure() } label: { Label("Auto Exposure", systemImage: "wand.and.stars") }
+            Button { model.autoTone() } label: { Label("Auto Tone", systemImage: "wand.and.sparkles") }
                 .disabled(state.mode == .grid ? !state.targetsIncludePhoto : !state.canEditLoupePhoto || state.isCropping)
         }
         ToolbarItem(id: "copyAdjustments", showsByDefault: false) {

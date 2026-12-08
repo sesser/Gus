@@ -6,14 +6,22 @@ import SwiftUI
 
 /// File ▸ Publish… (issue #28): the sheet's frozen targets and choices, the
 /// server check, Check Originals, the folder map and File Settings pages, the
-/// Skip or New Copy question, and the runs behind it with Retry Failed.
+/// Skip or New Copy question, and the runs behind it with Retry Failed. Apple
+/// Photos (issue #299) is a destination beside the saved servers: its access
+/// state in place of a server check, and its own job.
 @MainActor
 @Observable
 final class PublishModel: ServerSheetHost {
     @ObservationIgnored weak var library: LibraryModel?
     @ObservationIgnored private let defaults: UserDefaults
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "publish")
+    /// The destination last published to: a server's uuid, or
+    /// `PhotoLibraryPublishing.destinationID` (issue #299, design §3.1).
     static let lastServerKey = "publish.lastServer"
+    /// Apple Photos' remembered render settings and preset (issue #299, R19):
+    /// app-wide, as Export's settings are, since the System Photo Library is
+    /// the user's, not the library's.
+    static let photoLibraryChoicesKey = "publish.photoLibrary.choices"
 
     enum Page: Equatable { case main, settings, folderMap }
 
@@ -43,16 +51,33 @@ final class PublishModel: ServerSheetHost {
     typealias OriginalsResult = OriginalsTally
 
     /// The Skip / New Copy question (design §8), with the server, client and
-    /// check it was asked for, so the answer starts that run (review F1).
+    /// check it was asked for, so the answer starts that run (review F1); or
+    /// with Apple Photos (issue #299, design §4).
     struct Question: Identifiable {
+        enum Target {
+            case server(service: RemoteServiceRecord, client: ImmichClient, info: PublishServerInfo)
+            case photoLibrary(any PhotoLibraryDestination)
+        }
+
         let id = UUID()
         let published: Int
         let total: Int
         let items: [PublishItem]
         let alreadyPublished: Set<Int64>
-        let service: RemoteServiceRecord
-        let client: ImmichClient
-        let info: PublishServerInfo
+        let target: Target
+
+        /// The server it was asked for; nil for Apple Photos.
+        var service: RemoteServiceRecord? {
+            if case .server(let service, _, _) = target { service } else { nil }
+        }
+
+        var isPhotoLibrary: Bool { service == nil }
+    }
+
+    /// What the Destination pop-up can choose (design §3.1).
+    enum DestinationChoice: Hashable {
+        case photoLibrary
+        case server(Int64)
     }
 
     // MARK: The sheet
@@ -139,6 +164,31 @@ final class PublishModel: ServerSheetHost {
     @ObservationIgnored private var checkRecovery = PublishCheckRecovery()
     @ObservationIgnored private var albumsTask: Task<Void, Never>?
 
+    // MARK: Apple Photos (issue #299, design §3)
+
+    /// The Photos library this launch may publish to: the real one for the
+    /// library app's normal launch, none for a scripted or test launch until
+    /// the debug script gives it the fake (R14, design §2). Nil keeps Apple
+    /// Photos out of the pop-up.
+    var photoLibrary: (any PhotoLibraryDestination)?
+    /// Apple Photos is the chosen destination (no server is then).
+    private(set) var photoLibraryChosen = false
+    /// Its add-only access as last read without prompting (design §3.3), or
+    /// as the request made at Publish answered it; nil before any read.
+    private(set) var photoAccess: PhotoLibraryAccess? {
+        didSet { if photoAccess != oldValue { photoAccessUnchanged = false } }
+    }
+    /// Check Again found the same blocked state (design review F3): its line
+    /// shows until the state changes or the sheet opens again.
+    private(set) var photoAccessUnchanged = false
+    /// Publish was pressed and the system's permission request is up (design §3.5).
+    private(set) var isWaitingForPermission = false
+    /// Opens System Settings at a URL (Open System Settings…, design §3.3):
+    /// false when it could not. The debug script records it instead (D7).
+    @ObservationIgnored var openSettings: @MainActor (URL) -> Bool = PublishModel.openInWorkspace
+    /// Debug script and tests: told as each add is handed to Photos.
+    @ObservationIgnored var debugOnHandedOver: (@Sendable () -> Void)?
+
     // MARK: The Server sheet in place of this one (design §4)
 
     var serverSheet: ServerSheetModel?
@@ -152,6 +202,8 @@ final class PublishModel: ServerSheetHost {
     private(set) var progress: PublishProgress?
     private(set) var started: Date?
     private(set) var jobName = ""
+    /// The running publish goes to Apple Photos (its title, detail and quit text).
+    private(set) var jobIsPhotoLibrary = false
     @ObservationIgnored private var task: Task<Void, Never>?
     /// One publish at a time, held from a run's start (a retry's check
     /// included) until it has ended (R21, code review C2).
@@ -186,9 +238,19 @@ final class PublishModel: ServerSheetHost {
     /// before the run has ended (design §9, review F2).
     var isEnding: Bool { slot.isStopping || progress?.phase == .ending }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         photoLibrary: (any PhotoLibraryDestination)? = PublishModel.photoLibraryForLaunch()) {
         self.defaults = defaults
+        self.photoLibrary = photoLibrary
         editor = ExportSettingsEditor(settings: ExportSettings())
+    }
+
+    /// The real Photos library for the library app's normal launch, nothing
+    /// for any other (R14): `swift run`, `--debug-script`, `--benchmark-scroll`.
+    static func photoLibraryForLaunch(bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+                                      options: LaunchOptions = .current) -> (any PhotoLibraryDestination)? {
+        PhotoLibraryPublishing.usesSystemLibrary(bundleIdentifier: bundleIdentifier, options: options)
+            ? SystemPhotoLibrary() : nil
     }
 
     var service: RemoteServiceRecord? { servers.first { $0.id == serviceID } }
@@ -219,6 +281,10 @@ final class PublishModel: ServerSheetHost {
         startIssue = nil
         chosenServerRemoved = false
         connectionChangedLine = false
+        photoLibraryChosen = false
+        photoAccess = nil
+        photoAccessUnchanged = false
+        isWaitingForPermission = false
         // Nothing from the last opening counts until this one has checked
         // its server (review F9).
         check = .checking
@@ -234,10 +300,15 @@ final class PublishModel: ServerSheetHost {
             await loadServers()
             guard session == opened else { return }
             isLoading = false
-            // The server last published to, else the first by name (design §3.3).
+            // The destination last published to, else the first server by
+            // name, else Apple Photos (design §3.1).
             let remembered = defaults.string(forKey: Self.lastServerKey)
-            if let chosen = servers.first(where: { $0.uuid == remembered }) ?? servers.first {
+            if remembered == PhotoLibraryPublishing.destinationID, photoLibrary != nil {
+                await choosePhotoLibrary()
+            } else if let chosen = servers.first(where: { $0.uuid == remembered }) ?? servers.first {
                 await choose(chosen)
+            } else if photoLibrary != nil {
+                await choosePhotoLibrary()
             } else {
                 serviceID = nil
                 check = .idle
@@ -307,8 +378,9 @@ final class PublishModel: ServerSheetHost {
             focusedMapping = nil
             page = .main
         }
-        // With no saved server left, the No saved server state says it all.
-        chosenServerRemoved = !servers.isEmpty
+        // Apple Photos is always a choice, so the line shows with no saved
+        // server left too (issue #299, design §3.1); nothing is chosen by itself.
+        chosenServerRemoved = true
     }
 
     /// Chooses a server and runs the check. Its remembered choices are
@@ -320,6 +392,8 @@ final class PublishModel: ServerSheetHost {
         guard let library, let id = service.id else { return }
         let opened = session
         serviceID = id
+        photoLibraryChosen = false
+        photoAccess = nil
         chosenServerRemoved = false
         if !keepingLine { connectionChangedLine = false }
         // Dimmed until this server's check passes (review F9).
@@ -356,6 +430,125 @@ final class PublishModel: ServerSheetHost {
         noneLinked = !sources.values.contains { !$0.linkedAssetIDs.isEmpty }
         names = Dictionary(details.map { ($0.versionID, $0.reportName) }, uniquingKeysWith: { first, _ in first })
         runCheck()
+    }
+
+    /// Chooses Apple Photos (issue #299, design §3.1): no server is chosen,
+    /// Create share link goes off, the hidden Immich choices stay as they
+    /// were, and Files takes Apple Photos' remembered settings. Its access is
+    /// read, never requested (AP3).
+    func choosePhotoLibrary() async {
+        guard let library, photoLibrary != nil else { return }
+        let opened = session
+        checkTask?.cancel()
+        albumsTask?.cancel()
+        resetOriginals()
+        serviceID = nil
+        photoLibraryChosen = true
+        chosenServerRemoved = false
+        connectionChangedLine = false
+        startIssue = nil
+        check = .idle
+        client = nil
+        albums = []
+        albumsState = .notLoaded
+        folderMap = []
+        sources = [:]
+        noneLinked = true
+        savedChoices = nil
+        shareLink.isOn = false
+        photoAccessUnchanged = false
+        let choices = rememberedPhotoLibraryChoices() ?? .firstRun(exportSettings: library.export.settings)
+        editor.settings = choices.settings
+        presetID = choices.presetID
+        readPhotoAccess()
+        let details = (try? await ExportJob(catalog: library.catalog, renderer: ExportRenderer(), copyNaming: PhotoName.naming)
+            .items(for: versionIDs)) ?? []
+        guard session == opened, photoLibraryChosen else { return }
+        names = Dictionary(details.map { ($0.versionID, $0.reportName) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Reads Apple Photos' access without prompting (design §3.3): on
+    /// choosing it, on Check Again, and when the app becomes active.
+    func readPhotoAccess() {
+        guard photoLibraryChosen, let photoLibrary else { return }
+        photoAccess = photoLibrary.accessStatus()
+    }
+
+    /// Check Again (design §3.3): reads access, and when it is still off,
+    /// says so beside the buttons and announces it, so the press shows it was
+    /// heard (design review F3). Coming back to the app says nothing.
+    func checkPhotoAccessAgain() {
+        let before = photoAccess
+        readPhotoAccess()
+        guard photoLibraryChosen, photoAccess == before, let line = PublishText.photoAccessStill(photoAccess) else { return }
+        photoAccessUnchanged = true
+        AccessibilityText.announce(line, priority: .medium)
+    }
+
+    /// The line Check Again left, while the state it found lasts (F3).
+    var photoAccessStillLine: String? {
+        photoAccessUnchanged ? PublishText.photoAccessStill(photoAccess) : nil
+    }
+
+    /// The app became active while the sheet is up: a setting changed in
+    /// System Settings shows without a button (design §3.3, M6).
+    func applicationBecameActive() {
+        guard library?.showsPublishSheet == true, !isConfirming else { return }
+        readPhotoAccess()
+    }
+
+    /// Open System Settings…: Privacy & Security ▸ Photos, else System
+    /// Settings itself, with no error shown (design §3.3, AP6).
+    func openPhotoSettings() {
+        if !openSettings(PhotoLibraryPublishing.privacySettingsURL) {
+            _ = openSettings(URL(fileURLWithPath: "/System/Applications/System Settings.app", isDirectory: true))
+        }
+    }
+
+    /// The default opener: the workspace for the library app's normal
+    /// launch; a scripted launch never opens System Settings (R14).
+    private static func openInWorkspace(_ url: URL) -> Bool {
+        guard PhotoLibraryPublishing.usesSystemLibrary(bundleIdentifier: Bundle.main.bundleIdentifier, options: .current)
+        else { return true }
+        return NSWorkspace.shared.open(url)
+    }
+
+    /// The line that clears a stale grant for this very bundle (design §3.3, AP5).
+    var resetCommand: String {
+        PhotoLibraryPublishing.resetCommand(bundleIdentifier: Bundle.main.bundleIdentifier ?? AppBranding.bundleIdentifier)
+    }
+
+    /// Copy Command: the command alone, no trailing newline (design §3.3).
+    func copyResetCommand() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(resetCommand, forType: .string)
+        AccessibilityText.announce(PublishText.commandCopied, priority: .medium)
+    }
+
+    /// Apple Photos' render settings and preset from its last run (R19). A
+    /// preset is kept only while it is in this library with those settings:
+    /// the value is app-wide and preset ids are each library's own.
+    private func rememberedPhotoLibraryChoices() -> PublishChoices? {
+        guard let text = defaults.string(forKey: Self.photoLibraryChoicesKey),
+              var choices = try? JSONDecoder().decode(PublishChoices.self, from: Data(text.utf8)) else { return nil }
+        if let id = choices.presetID, presets.first(where: { $0.id == id })?.settings != choices.settings {
+            choices.presetID = nil
+        }
+        return choices
+    }
+
+    private func rememberPhotoLibraryChoices(_ choices: PublishChoices) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(choices) else { return }
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: Self.photoLibraryChoicesKey)
+    }
+
+    /// The Destination pop-up's current choice.
+    var destinationChoice: DestinationChoice? {
+        if photoLibraryChosen { return .photoLibrary }
+        return serviceID.map { .server($0) }
     }
 
     /// The check of design §3.3: contacts only the chosen server.
@@ -468,11 +661,20 @@ final class PublishModel: ServerSheetHost {
     /// opening or server left (review F9), nor for a server removed in the
     /// meantime (code review C10). Every input is observed (review F19).
     var canPublish: Bool {
+        if photoLibraryChosen { return canPublishToPhotoLibrary }
         guard !isLoading, service != nil, client != nil, serverInfo != nil, missing.isEmpty, !isPublishing,
               !isConfirming, !versionIDs.isEmpty else { return false }
         if isNewAlbum, newAlbumName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         // A typed share link password must be confirmed (design §4.2).
         return !rememberedAlbumGone && settingsIssue == nil && shareLink.passwordIssue == nil
+    }
+
+    /// Publish N Photos for Apple Photos (design §3.5): dimmed while access
+    /// is denied or restricted; nothing about albums, stacking or share links.
+    private var canPublishToPhotoLibrary: Bool {
+        guard !isLoading, photoLibrary != nil, !isPublishing, !isConfirming, !versionIDs.isEmpty else { return false }
+        if photoAccess == .denied || photoAccess == .restricted { return false }
+        return settingsIssue == nil
     }
 
     /// What the Share Link section's exposure text says (design §2.2).
@@ -731,6 +933,7 @@ final class PublishModel: ServerSheetHost {
     /// address or trusted certificate other than the saved ones (review
     /// D-15).
     private func requestPublish() async -> Bool {
+        if photoLibraryChosen { return await requestPhotoLibraryPublish() }
         guard canPublish, let library, let service else { return false }
         let opened = session
         // Publishing while a check runs cancels it (design §7).
@@ -781,17 +984,58 @@ final class PublishModel: ServerSheetHost {
         let published = Set(records.keys)
         if !published.isEmpty {
             question = Question(published: published.count, total: items.count, items: items, alreadyPublished: published,
-                                service: service, client: client, info: info)
+                                target: .server(service: service, client: client, info: info))
             return false
         }
         return start(items: items, skipped: 0, service: service, client: client, info: info)
+    }
+
+    /// Publish N Photos to Apple Photos (design §3.5): access first (the
+    /// system's request only if never answered), then the records and the
+    /// Skip or New Copy question. Denied or restricted leaves the sheet up
+    /// with its block; nothing is rendered, recorded or sent.
+    private func requestPhotoLibraryPublish() async -> Bool {
+        guard canPublish, let library, let destination = photoLibrary else { return false }
+        let opened = session
+        confirmingSession = opened
+        startIssue = nil
+        defer {
+            if confirmingSession == opened { confirmingSession = nil }
+            if session == opened { isWaitingForPermission = false }
+        }
+        var access = destination.accessStatus()
+        if access == .notDetermined {
+            isWaitingForPermission = true
+            access = await destination.requestAccess()
+        }
+        guard !Task.isCancelled, session == opened, photoLibraryChosen else { return false }
+        isWaitingForPermission = false
+        photoAccess = access
+        guard access == .authorized else { return false }
+        let published: Set<Int64>
+        do {
+            published = try await PhotoLibraryPublishing.publishedBefore(versionIDs, catalog: library.catalog)
+        } catch {
+            if session == opened { startIssue = error.localizedDescription }
+            return false
+        }
+        guard !Task.isCancelled, session == opened, photoLibraryChosen else { return false }
+        let items = versionIDs.map { PublishItem(versionID: $0, name: names[$0] ?? "", album: false, stacking: false) }
+        if !published.isEmpty {
+            question = Question(published: published.count, total: items.count, items: items, alreadyPublished: published,
+                                target: .photoLibrary(destination))
+            return false
+        }
+        return startPhotoLibrary(items: items, skipped: 0, destination: destination)
     }
 
     /// Skip (true) or New Copy (false) for the question's photos. The run
     /// starts only if the server is still saved with the address and trusted
     /// certificate the question was asked for (review D-15); until that is
     /// read, the answer counts as a Publish being confirmed, so a change or
-    /// removal arriving then gives it up.
+    /// removal arriving then gives it up. For Apple Photos, access is read
+    /// again first, never asked for: turned off while the question was up,
+    /// nothing starts and the sheet shows the block (R5, code review C1).
     func answer(skip: Bool) {
         guard let question, let library else { return }
         self.question = nil
@@ -800,12 +1044,23 @@ final class PublishModel: ServerSheetHost {
         confirmingSession = opened
         let task = Task { () -> Bool in
             defer { if confirmingSession == opened { confirmingSession = nil } }
-            guard await stillSaved(question.service, opened: opened), !Task.isCancelled, session == opened else {
-                return false
-            }
             let items = skip ? question.items.filter { !question.alreadyPublished.contains($0.versionID) } : question.items
-            return start(items: items, skipped: skip ? question.published : 0, service: question.service,
-                         client: question.client, info: question.info)
+            let skipped = skip ? question.published : 0
+            switch question.target {
+            case .photoLibrary(let destination):
+                guard !Task.isCancelled, session == opened, photoLibraryChosen else { return false }
+                // A status read; not answered (reset meanwhile) waits for the
+                // next Publish, which asks.
+                let access = destination.accessStatus()
+                photoAccess = access
+                guard access == .authorized else { return false }
+                return startPhotoLibrary(items: items, skipped: skipped, destination: destination)
+            case .server(let service, let client, let info):
+                guard await stillSaved(service, opened: opened), !Task.isCancelled, session == opened else {
+                    return false
+                }
+                return start(items: items, skipped: skipped, service: service, client: client, info: info)
+            }
         }
         confirmTask = task
         Task {
@@ -870,6 +1125,58 @@ final class PublishModel: ServerSheetHost {
         return true
     }
 
+    /// Starts an Apple Photos run (issue #299); false, with the reason in the
+    /// sheet, when another publish holds the slot.
+    private func startPhotoLibrary(items: [PublishItem], skipped: Int, destination: any PhotoLibraryDestination) -> Bool {
+        let choices = PublishChoices(settings: editor.settings, presetID: presetID, stacking: false)
+        let run = PublishRun(service: PhotoLibraryPublishing.service(named: PublishText.applePhotos), choices: choices,
+                             description: description, items: items, skipped: skipped, videos: skippedVideos)
+        guard claim(run) else {
+            startIssue = PublishText.retryRefusal(.running)
+            return false
+        }
+        // Remembered when a run starts, never on Cancel (design §3.6).
+        rememberPhotoLibraryChoices(choices)
+        defaults.set(PhotoLibraryPublishing.destinationID, forKey: Self.lastServerKey)
+        runs.append(run)
+        task = Task { await executePhotoLibrary(run, destination: destination) }
+        return true
+    }
+
+    private func photoLibraryJob(_ destination: any PhotoLibraryDestination) -> PhotoLibraryPublishJob? {
+        guard let library else { return nil }
+        var job = PhotoLibraryPublishJob(catalog: library.catalog,
+                                         renderer: ExportRenderer(generator: library.previews.generator,
+                                                                  watermarks: editor.watermarks),
+                                         destination: destination, endingBound: endingBound, copyNaming: PhotoName.naming)
+        job.onHandedOver = debugOnHandedOver
+        return job
+    }
+
+    private func executePhotoLibrary(_ run: PublishRun, destination: any PhotoLibraryDestination) async {
+        guard let job = photoLibraryJob(destination) else {
+            // Not reached: the library owns this model for the app's life.
+            var ended = run
+            ended.ending = .stopped(.stopped)
+            ended.endedAt = Date()
+            return finish(ended)
+        }
+        finish(await job.run(run, progress: report(for: run.id)))
+    }
+
+    /// Retry Failed of an Apple Photos run: its access check is the job's
+    /// first phase (design §5, §6.3). A Stop before it started on a photo is
+    /// not an ending, as for a server's retry (review D-10).
+    private func retryPhotoLibraryRun(_ run: PublishRun, destination: any PhotoLibraryDestination) async {
+        guard let job = photoLibraryJob(destination) else { return release(run.id) }
+        let outcome = await job.retry(run, progress: report(for: run.id))
+        if let ended = outcome.ended(stopAsked: slot.isStopping) {
+            finish(ended)
+        } else {
+            release(run.id)
+        }
+    }
+
     private func job(client: any RemotePublishDestination, accountID: String?, folderMap: [PublishFolderMapping]) -> PublishJob? {
         guard let library else { return nil }
         var job = PublishJob(catalog: library.catalog,
@@ -889,8 +1196,9 @@ final class PublishModel: ServerSheetHost {
     private func claim(_ run: PublishRun, phase: PublishProgress.Phase = .rendering, total: Int? = nil) -> Bool {
         guard slot.claim(run.id) else { return false }
         jobName = run.service.name
+        jobIsPhotoLibrary = run.isPhotoLibrary
         started = Date()
-        runningServerUUID = run.service.uuid
+        runningServerUUID = run.isPhotoLibrary ? nil : run.service.uuid
         progress = PublishProgress(done: 0, total: total ?? run.items.count, current: 0, phase: phase)
         return true
     }
@@ -945,7 +1253,7 @@ final class PublishModel: ServerSheetHost {
         }
         let counts = run.counts
         let lines = PublishText.activityLines(run)
-        library?.report(lines.joined(separator: "\n"), action: PublishText.jobTitle(run.service.name),
+        library?.report(lines.joined(separator: "\n"), action: PublishText.jobTitle(for: run),
                         warning: counts.isWarning(ending: run.ending) || run.linkWarns, announcing: lines.first ?? "",
                         actionID: PublishText.resultsActionID(run.id))
         library?.cardImport.libraryMarksChanged()
@@ -961,6 +1269,7 @@ final class PublishModel: ServerSheetHost {
         started = nil
         task = nil
         runningServerUUID = nil
+        jobIsPhotoLibrary = false
         slot.release(id)
     }
 
@@ -1049,6 +1358,8 @@ final class PublishModel: ServerSheetHost {
         if isPublishing { return .running }
         // A retry's ending would replace the run before its link lands (R16-6).
         if linkCreations.isMaking(run.id) { return .makingLink }
+        // Apple Photos has no server to be removed or moved (design §6.3).
+        if run.isPhotoLibrary { return nil }
         guard let current = servers.first(where: { $0.uuid == run.service.uuid }) else { return .serverRemoved }
         return current.address == run.service.address ? nil : .addressChanged
     }
@@ -1071,6 +1382,13 @@ final class PublishModel: ServerSheetHost {
             let later = (try? await library.catalog.laterPublications(of: run)) ?? []
             laterPublished[run.id] = later
             isRetryPending = false
+            if run.isPhotoLibrary {
+                guard run.offersRetry(laterPublished: later), retryRefusal(run) == nil, let destination = photoLibrary,
+                      claim(run, phase: .checking, total: run.retryVersionIDs(laterPublished: later).count) else { return }
+                library.showsPublishResults = false
+                task = Task { await retryPhotoLibraryRun(run, destination: destination) }
+                return
+            }
             guard run.offersRetry(laterPublished: later), retryRefusal(run) == nil,
                   let service = servers.first(where: { $0.uuid == run.service.uuid }),
                   claim(run, phase: .checking, total: run.retryVersionIDs(laterPublished: later).count) else { return }

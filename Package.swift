@@ -37,6 +37,7 @@ let package = Package(
         .executable(name: "photobench", targets: ["PhotoBench"]),
         .executable(name: "photocli", targets: ["PhotoCLI"]),
         .executable(name: "catalog-strings", targets: ["StringCatalogCompiler"]),
+        .executable(name: "help-book", targets: ["HelpBookCompiler"]),
         .executable(name: "app-icon", targets: ["AppIconCompiler"]),
     ],
     dependencies: [
@@ -116,9 +117,19 @@ let package = Package(
         .executableTarget(
             name: "AppIconCompiler"
         ),
+        // Turns docs/USER_GUIDE.md into the Help Book in each app bundle (issue #107): a small
+        // Markdown reader for the guide's own subset, no package. Scripts/build-app.sh runs
+        // the `help-book` tool; the tests build the same books through the library.
+        .target(
+            name: "HelpBook"
+        ),
+        .executableTarget(
+            name: "HelpBookCompiler",
+            dependencies: ["HelpBook"]
+        ),
         .testTarget(
             name: "PhotoCoreTests",
-            dependencies: ["PhotoCore", "PhotoFixtures"],
+            dependencies: ["PhotoCore", "PhotoFixtures", "HelpBook"],
             // Golden images and fixtures are read from the source tree, not bundled.
             exclude: ["Goldens", "Fixtures"]
         ),

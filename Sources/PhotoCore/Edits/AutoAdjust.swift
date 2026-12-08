@@ -152,7 +152,7 @@ public struct RawDefaults: Sendable, Hashable {
     }
 }
 
-/// Measures an image to suggest exposure and white balance. Results are plain
+/// Measures an image to suggest its tone and white balance. Results are plain
 /// numbers written into the adjustments, so renders stay reproducible.
 public struct AutoAdjuster: Sendable {
     /// Long edge of the reduced copy that is measured.
@@ -164,31 +164,106 @@ public struct AutoAdjuster: Sendable {
         self.generator = generator
     }
 
-    // MARK: Exposure
+    // MARK: Tone
 
-    /// Stops that bring the image's average brightness near mid grey without
-    /// pushing its brightest half percent past white. Measured with every other
-    /// adjustment as it is.
-    public func exposure(source: URL, adjustments: Adjustments) throws -> Double {
-        var measured = adjustments
-        measured.exposure = Exposure()
-        let image = try generator.image(source: source, stack: measured.editStack, longEdge: Self.measureSize, draft: true)
-        guard let pixels = PixelSample(image, engine: generator.engine) else { return 0 }
-        return Self.exposure(for: pixels.luminances())
+    /// Exposure, Highlights, Shadows, Whites and Blacks for the photo
+    /// (`AutoTone.measure`), measured on a 256 px render with the values it
+    /// sets at their defaults and every other adjustment as it is, then
+    /// checked with real renders of the same size (`AutoTone.verified`, R15).
+    /// Every render is over the decode the loupe and export give its stack
+    /// (`PreviewGenerator.SharedDecode`: of a raw the system reads, one for
+    /// the measurement, one more when the values keep the range above white,
+    /// and one for each Exposure below 0 the check renders, which the decoder
+    /// applies; one decode of any other file). Both the
+    /// Adjust tab's button and the grid's batch command call this, so the two
+    /// give the same values for the same photo. Nil when there is too little to
+    /// measure (R14) or when no values pass the check (ruling 17): the caller
+    /// then changes nothing. Cancellable: it checks between renders and throws
+    /// `CancellationError`.
+    public func tone(source: URL, adjustments: Adjustments) throws -> AutoTone? {
+        try Self.tone(adjustments: adjustments, engine: generator.engine,
+                      source: generator.sharedDecode(source: source, longEdge: Self.measureSize, draft: true))
     }
 
-    static func exposure(for luminances: [Double]) -> Double {
-        let values = luminances.filter { $0.isFinite && $0 >= 0 }.sorted()
-        guard !values.isEmpty else { return 0 }
-        // Geometric mean, ignoring pure black so it cannot pull the mean to zero.
-        let logs = values.map { log2(max($0, 1e-4)) }
-        let meanLog = logs.reduce(0, +) / Double(logs.count)
-        let toMidGrey = log2(0.18) - meanLog
-        let bright = values[min(values.count - 1, Int(Double(values.count) * 0.995))]
-        let toClip = bright > 0 ? log2(0.98 / bright) : toMidGrey
-        // Highlights may hold exposure back, but by one stop at most.
-        let ev = max(min(toMidGrey, toClip), toMidGrey - 1)
-        return (min(max(ev, -4), 4) * 20).rounded() / 20
+    /// What Auto Tone renders: a file's decodes (`PreviewGenerator.SharedDecode`), or a test's image.
+    protocol ToneSource {
+        /// `stack` rendered over the decode `decodedAs` gets.
+        func image(_ stack: EditStack, decodedAs: EditStack?) throws -> CIImage
+        /// Whether the two stacks get the same decode.
+        func decodesAlike(_ first: EditStack, _ second: EditStack) throws -> Bool
+    }
+
+    /// One image under every stack (a test's image through the renderer): every stack decodes alike.
+    struct RenderedSource: ToneSource {
+        let render: (EditStack) throws -> CIImage
+
+        func image(_ stack: EditStack, decodedAs: EditStack?) throws -> CIImage { try render(stack) }
+        func decodesAlike(_ first: EditStack, _ second: EditStack) -> Bool { true }
+    }
+
+    /// `tone` over any way of rendering a stack (a test's image through the renderer, one decode
+    /// for every stack). `verifying: false` gives the model's own values and `smoothing: false`
+    /// the model without the renderer's smoothed luminance (tests that show what each step is for).
+    static func tone(adjustments: Adjustments, engine: RenderEngine, verifying: Bool = true, smoothing: Bool = true,
+                     render: (EditStack) throws -> CIImage) throws -> AutoTone? {
+        try withoutActuallyEscaping(render) { render in
+            try tone(adjustments: adjustments, engine: engine, verifying: verifying, smoothing: smoothing,
+                     source: RenderedSource(render: render))
+        }
+    }
+
+    static func tone(adjustments: Adjustments, engine: RenderEngine, verifying: Bool = true, smoothing: Bool = true,
+                     source: some ToneSource) throws -> AutoTone? {
+        try Task.checkCancellation()
+        let neutralized = AutoTone.neutralized(adjustments).editStack
+        let finish = AutoTone.Finish(adjustments)
+        let measuring = try source.image(neutralized, decodedAs: nil)
+        guard let pixels = PixelSample(measuring, engine: engine) else { return nil }
+        /// The model over a measuring render: `image` read back as `sample`, with what was clipped before Auto.
+        func propose(_ image: CIImage, _ sample: PixelSample, clipped: [Bool]?) -> AutoTone? {
+            let smoothed = smoothing
+                ? AdjustmentRenderer.smoothedLuminance(image, extent: image.extent).flatMap { PixelSample($0, engine: engine) }
+                : nil
+            return AutoTone.measure(pixels: sample.samples(smoothed: smoothed, clipped: clipped), finish: finish)
+        }
+        guard var proposed = propose(measuring, pixels, clipped: nil) else { return nil }
+
+        // The baseline's decode is the one measured. When the proposed values are rendered from another
+        // (a raw the system decodes with the range above white kept, for Highlights below 0: brighter
+        // in the highlights), the model measures again from that one, so it predicts the picture its
+        // values give. What was clipped before Auto is still the baseline decode's (R2). The decode
+        // measured has no Exposure of its own: the system decoder applies Exposure below 0 (issue
+        // #346), and the model's Exposure is its own, a gain over the picture at 0. The check below
+        // renders each stack over its own decode, the decoder's Exposure included.
+        let baseline = AutoTone.baseline(adjustments)
+        var proposedValues = baseline
+        proposed.apply(to: &proposedValues)
+        var measuredDecode = proposedValues
+        measuredDecode.exposure.ev = 0
+        if try !source.decodesAlike(neutralized, measuredDecode.editStack) {
+            try Task.checkCancellation()
+            let extended = try source.image(neutralized, decodedAs: measuredDecode.editStack)
+            guard let sample = PixelSample(extended, engine: engine), sample.rgba.count == pixels.rgba.count
+            else { throw Failure.renderFailed }
+            guard let again = propose(extended, sample, clipped: pixels.clipped()) else { return nil }
+            proposed = again
+        }
+        guard verifying else { return proposed }
+
+        // The picture before Auto: the same render when the photo has no Contrast or curve of its own.
+        let before = baseline == AutoTone.neutralized(adjustments)
+            ? pixels : PixelSample(try source.image(baseline.editStack, decodedAs: nil), engine: engine)
+        guard let before else { throw Failure.renderFailed }
+        let clippedBefore = before.clipped()
+        return try AutoTone.verified(proposed, allowed: AutoTone.allowedNewlyClipped(in: clippedBefore.count)) { tone in
+            try Task.checkCancellation()
+            var values = baseline
+            tone.apply(to: &values)
+            guard let after = PixelSample(try source.image(values.editStack, decodedAs: nil), engine: engine),
+                  after.rgba.count == before.rgba.count
+            else { throw Failure.renderFailed }
+            return zip(after.clipped(), clippedBefore).reduce(0) { $0 + ($1.0 && !$1.1 ? 1 : 0) }
+        }
     }
 
     // MARK: White balance
@@ -197,6 +272,22 @@ public struct AutoAdjuster: Sendable {
         /// A raw LibRaw decodes whose color data cannot be used: there is no
         /// white balance to measure, and nothing is stored for it.
         case whiteBalanceUnavailable
+        /// A render Auto Tone's check needs gave no pixels: nothing is changed.
+        case renderFailed
+    }
+
+    /// The settings a raw the system decoder reads is decoded with to measure
+    /// its white balance: the stack's, without its white balance (the search
+    /// sets it) and without the decoder's exposure. A grey-world average is a
+    /// color of the scene, so darkening the picture must not change it, and
+    /// lowering Exposure must not push more pixels under "very dark"
+    /// (chromatic-aberration design §19 DQ-5, issue #346).
+    static func whiteBalanceDecodeSettings(_ adjustments: Adjustments) -> RAWDecodeSettings {
+        var settings = adjustments.decodeSettings
+        settings.temperature = nil
+        settings.tint = nil
+        settings.exposure = nil
+        return settings
     }
 
     /// A white balance that renders the image's average color neutral (grey world,
@@ -207,10 +298,7 @@ public struct AutoAdjuster: Sendable {
         let engine = generator.engine
         if SupportedFormats.isRaw(pathExtension: source.pathExtension), let raw = CIRAWFilter(imageURL: source),
            SystemRAWDecoder.givesImageUntouched(raw) {
-            var settings = adjustments.decodeSettings
-            settings.temperature = nil
-            settings.tint = nil
-            settings.apply(to: raw)
+            Self.whiteBalanceDecodeSettings(adjustments).apply(to: raw)
             let native = raw.nativeSize
             if native.width > 0 {
                 raw.scaleFactor = Float(min(1, Double(Self.measureSize) / max(native.width, native.height)))
@@ -301,6 +389,11 @@ public struct AutoAdjuster: Sendable {
 struct PixelSample {
     let rgba: [Float]
 
+    /// Pixels given directly, four values each (tests).
+    init(rgba: [Float]) {
+        self.rgba = rgba
+    }
+
     init?(_ image: CIImage, engine: RenderEngine) {
         let extent = image.extent.integral
         guard extent.width > 0, extent.height > 0, !extent.isInfinite else { return nil }
@@ -332,6 +425,31 @@ struct PixelSample {
         }
     }
 
+    /// Luminance and brightest channel of every pixel (Auto Tone's measurement). `smoothed` is the
+    /// readback of `AdjustmentRenderer.smoothedLuminance` of the same image (the luminance guide to
+    /// the power `LocalToneCurve.encodingPower`, read back as grey): the luminance the renderer's
+    /// local gain reads. Without it, or of another size, each pixel's own luminance stands in.
+    ///
+    /// `clipped`, one flag per pixel, says which were clipped before Auto, when that is another
+    /// render's (`AutoTone.Sample.clipped`); by default each pixel's own brightest channel says it.
+    func samples(smoothed: PixelSample? = nil, clipped: [Bool]? = nil) -> [AutoTone.Sample] {
+        let guide = smoothed.flatMap { $0.rgba.count == rgba.count ? $0.rgba : nil }
+        let mask = clipped.flatMap { $0.count * 4 == rgba.count ? $0 : nil }
+        return stride(from: 0, to: rgba.count, by: 4).map { offset in
+            let red = Double(rgba[offset]), green = Double(rgba[offset + 1]), blue = Double(rgba[offset + 2])
+            let local = guide.map { pow(max(Double($0[offset]), 0), 1 / LocalToneCurve.encodingPower) }
+            return AutoTone.Sample(luminance: 0.2627 * red + 0.6780 * green + 0.0593 * blue,
+                                   peak: max(red, green, blue), local: local, clipped: mask?[offset / 4])
+        }
+    }
+
+    /// Which pixels have a channel at or above `AutoTone.clipLine`.
+    func clipped() -> [Bool] {
+        stride(from: 0, to: rgba.count, by: 4).map {
+            Double(max(rgba[$0], rgba[$0 + 1], rgba[$0 + 2])) >= AutoTone.clipLine
+        }
+    }
+
     /// Mean color of the pixels that are neither nearly black nor clipped.
     func neutralAverage() -> SIMD3<Double>? {
         var sum = SIMD3<Double>(0, 0, 0)
@@ -346,3 +464,5 @@ struct PixelSample {
         return count > 0 ? sum / Double(count) : nil
     }
 }
+
+extension PreviewGenerator.SharedDecode: AutoAdjuster.ToneSource {}

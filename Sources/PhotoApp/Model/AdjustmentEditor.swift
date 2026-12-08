@@ -54,9 +54,13 @@ final class AdjustmentEditor {
     /// other files, nothing for a raw whose color data LibRaw cannot use
     /// (`WhiteBalanceControls`, issue #170).
     private(set) var whiteBalanceControls = WhiteBalanceControls.relative
-    /// The decode as the renderer sees it, for renders made without one (swatches).
+    /// The decode as the renderer sees it, for renders made without one
+    /// (swatches): a raw the system decoder reads has its Exposure below 0
+    /// from the decode, so a swatch never applies it a second time (design
+    /// §19 DQ-5).
     var renderContextKind: RenderContext {
-        RenderContext(isRaw: isRaw, balancedByDecoder: isRaw || usesFallbackDecoder)
+        RenderContext(isRaw: isRaw, balancedByDecoder: isRaw || usesFallbackDecoder,
+                      decoderExposure: isRaw ? Double(adjustments.decodeSettings.exposure ?? 0) : 0)
     }
     /// The photo's file is known to hold no color (`SourceColorModel`): the
     /// Black & White heading says its filters change nothing (design §6).
@@ -87,7 +91,7 @@ final class AdjustmentEditor {
     private(set) var hdrHistogram: HDRHistogram?
     /// The values `hdrHistogram` was counted for.
     @ObservationIgnored private var hdrHistogramValues: Adjustments?
-    /// Auto exposure or white balance is measuring.
+    /// Auto Tone or white balance is measuring.
     private(set) var isMeasuring = false
     /// The loupe should show `frame` rather than its cached renditions.
     private(set) var showsLive = false
@@ -421,6 +425,8 @@ final class AdjustmentEditor {
     /// The last measurement of this photo failed (its original could not be read).
     private(set) var alignmentMeasureFailed = false
     @ObservationIgnored private var alignmentTask: Task<Void, Never>?
+    /// Auto Tone or Auto White Balance, measuring (`measure`): cancelled with the photo.
+    @ObservationIgnored private var autoMeasureTask: Task<Void, Never>?
     /// Measures a hovered preset's automatic alignment on this photo.
     @ObservationIgnored private var hoverAlignmentTask: Task<Void, Never>?
     /// What the sharpening map on screen says (badge, legend, VoiceOver);
@@ -431,9 +437,25 @@ final class AdjustmentEditor {
     private(set) var isRefiningSharpeningMap = false
     /// The loupe is zoomed in: the refined map renders at full size, not the fit size.
     @ObservationIgnored var loupeIsZoomed = false {
-        didSet { if loupeIsZoomed != oldValue, refinementWanted != nil { scheduleMapRefinement() } }
+        didSet {
+            guard loupeIsZoomed != oldValue else { return }
+            // Another size: map frames from the kept input get another try (issue #72).
+            keptMapFrames.reset()
+            if refinementWanted != nil { scheduleMapRefinement() }
+        }
     }
     @ObservationIgnored private var mapRefiner: SharpeningMapRefiner?
+    /// Map frames drawn from the refiner's kept input at this zoom: after a
+    /// run of them over the live frames' budget, the estimate again until
+    /// the zoom or the photo changes, or the map is shown anew (issue #72,
+    /// designer review F1).
+    @ObservationIgnored private var keptMapFrames = SharpeningMapLiveFrame.KeptFrames()
+    /// Map frames are estimates again because kept-input ones were too slow (for the debug script).
+    var keptMapFramesOverBudget: Bool { !keptMapFrames.usesKeptInput }
+    /// The size a refinement of the map renders at now: the session's frame size at fit, whole zoomed in.
+    private var mapLongEdge: Int? { loupeIsZoomed ? nil : session?.longEdge }
+    /// Map frames drawn from the kept full-resolution input (for the debug script).
+    @ObservationIgnored private(set) var debugKeptMapFrames = 0
     /// The full-resolution map's input is held (for the debug script).
     var holdsFullResolutionMap: Bool { mapRefiner != nil }
     @ObservationIgnored private var mapRefineTask: Task<Void, Never>?
@@ -663,6 +685,7 @@ final class AdjustmentEditor {
         let restore = sharpeningMap.end()
         stopMapRefinement()
         mapRefiner = nil
+        keptMapFrames.reset()
         shownSharpeningMap = nil
         loadTask?.cancel()
         loadTask = nil
@@ -730,6 +753,9 @@ final class AdjustmentEditor {
         alignmentTask?.cancel()
         alignmentTask = nil
         isMeasuringAlignment = false
+        autoMeasureTask?.cancel()
+        autoMeasureTask = nil
+        isMeasuring = false
         alignmentMeasureFailed = false
         offlineAsksMachineLearning = false
         arrivedWithFailedFallback = false
@@ -937,6 +963,7 @@ final class AdjustmentEditor {
     private func leaveSharpeningMap() {
         stopMapRefinement()
         mapRefiner = nil
+        keptMapFrames.reset()
         mapKind = .sharpeningMap
     }
 
@@ -1669,10 +1696,23 @@ final class AdjustmentEditor {
                         seedPreviewIfRendered()
                         continue
                     }
-                    let rendered = try await session.render(next.values, interactive: next.interactive,
-                                                            allowsDrafts: allowsDrafts, overlayMask: overlay,
-                                                            content: content, hdrHeadroom: headroom,
-                                                            cancellation: next.cancellation)
+                    // The size a kept-input map frame is asked for: a zoom change while it renders makes it stale.
+                    let askedMapLongEdge = mapLongEdge
+                    let rendered = if content == .sharpeningMap {
+                        // While the refiner keeps the full-resolution input for these values (only
+                        // Sharpening changed since), the map is drawn from it, at the refinement's size:
+                        // what the release shows (issue #72, owner ruling 2a). Otherwise the estimate.
+                        try await SharpeningMapLiveFrame.render(next.values, session: session, refiner: mapRefiner,
+                                                                longEdge: askedMapLongEdge,
+                                                                usesKeptInput: keptMapFrames.usesKeptInput,
+                                                                interactive: next.interactive, allowsDrafts: allowsDrafts,
+                                                                cancellation: next.cancellation)
+                    } else {
+                        try await session.render(next.values, interactive: next.interactive,
+                                                 allowsDrafts: allowsDrafts, overlayMask: overlay,
+                                                 content: content, hdrHeadroom: headroom,
+                                                 cancellation: next.cancellation)
+                    }
                     guard !Task.isCancelled, session === self.session else { break }
                     // A frame rendered before the map was hidden or switched: the right one follows.
                     if rendered.content != currentContent { continue }
@@ -1701,7 +1741,15 @@ final class AdjustmentEditor {
                               values: rendered.adjustments, decode: decodeNote)
                     }
                     seedPreviewIfRendered()
-                    if rendered.content.isMap {
+                    let mapLanding = rendered.content == .sharpeningMap
+                        ? keptMapFrames.land(rendered, askedLongEdge: askedMapLongEdge, currentLongEdge: mapLongEdge)
+                        : .estimate
+                    if mapLanding == .fullResolution {
+                        debugKeptMapFrames += 1
+                        // Already what a refinement would render for these values at this zoom.
+                        stopMapRefinement()
+                    } else if rendered.content.isMap {
+                        // An estimate, or a kept-input frame of the zoom before (code review C2).
                         // The map's refinement is the full-resolution one, not a full-size frame.
                         if pendingRender == nil { scheduleMapRefinement() }
                     } else if fringeSlotIsReplaced(pickingFringeSlot), loupeIsZoomed {
@@ -2114,8 +2162,13 @@ final class AdjustmentEditor {
         change(LensText.toleranceTitle, phase: phase) { $0.colorFringes[slot: slot]?.tolerance = value }
     }
 
-    /// The swatches follow the values: the stored colors through the
-    /// adjustments after the fringe step (design §14 OQ2, point 3).
+    /// The swatches show the color each slot matches, as a pixel of the
+    /// decode: the stored color through the adjustments after the fringe step
+    /// (design §14 OQ2, point 3). They follow those adjustments, but not the
+    /// decode's own settings (a raw's White Balance, and Exposure below 0 on a
+    /// raw the system decoder reads): the slot matches the color as picked
+    /// from the decode, so after a later change to those the fringe on screen
+    /// differs from its swatch, the cue to pick again (design §19 DQ-5).
     private func refreshFringeSwatches() {
         swatchTask?.cancel()
         guard state == .ready, let library else { return }
@@ -2215,10 +2268,12 @@ final class AdjustmentEditor {
 
     // MARK: Auto
 
-    func autoExposure() {
-        measure(String(localized: "Auto Exposure", comment: "Undo action name")) { adjuster, url, values in
-            let ev = try adjuster.exposure(source: url, adjustments: values)
-            return { $0.exposure.ev = ev }
+    func autoTone() {
+        measure(String(localized: "Auto Tone", comment: "Undo action name")) { adjuster, url, values in
+            // Nothing to measure (almost all black or clipped, R14) or no values that pass the
+            // check (ruling 17): no change, no undo step.
+            guard let tone = try adjuster.tone(source: url, adjustments: values) else { return nil }
+            return { tone.apply(to: &$0) }
         }
     }
 
@@ -2230,14 +2285,20 @@ final class AdjustmentEditor {
     }
 
     private func measure(_ actionName: String,
-                         _ work: @escaping @Sendable (AutoAdjuster, URL, Adjustments) throws -> @Sendable (inout Adjustments) -> Void) {
+                         _ work: @escaping @Sendable (AutoAdjuster, URL, Adjustments) throws -> (@Sendable (inout Adjustments) -> Void)?) {
         guard state == .ready, !isMeasuring, let library, let url = sourceURL, let versionID = item?.versionID else { return }
         isMeasuring = true
         let adjuster = AutoAdjuster(generator: library.previews.interactiveGenerator)
         let values = adjustments
-        Task {
-            let result = await Task.detached(priority: .userInitiated) { try? work(adjuster, url, values) }.value
+        autoMeasureTask = Task {
+            // The measurement checks for cancellation between its renders (Auto Tone verifies with
+            // several); a detached task does not inherit the cancel, so it is passed on.
+            let measuring = Task.detached(priority: .userInitiated) { try? work(adjuster, url, values) }
+            let result = await withTaskCancellationHandler { await measuring.value } onCancel: { measuring.cancel() }
+            // Cancelled with the photo: the state belongs to whatever is open now.
+            guard !Task.isCancelled else { return }
             isMeasuring = false
+            autoMeasureTask = nil
             guard let result, item?.versionID == versionID else { return }
             change(actionName, phase: .committed, result)
         }

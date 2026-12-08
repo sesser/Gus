@@ -736,10 +736,10 @@ final class LibraryModel {
     }
     /// Bumped when a background job passes its delay, to show it.
     private(set) var activityTick = 0
-    /// Batch Auto Exposure measuring the grid's selection.
+    /// Batch Auto Tone measuring the grid's selection.
     private(set) var batchAutoProgress: (done: Int, total: Int)?
     /// The command a batch measurement runs for (Paste Adjustments, Apply
-    /// Preset …, measuring color alignment); nil for Auto Exposure.
+    /// Preset …, measuring color alignment); nil for Auto Tone.
     private(set) var batchAutoTitle: String?
     /// `batchAutoTitle` fitted to the toolbar (a long preset name shortened in the middle).
     private(set) var batchAutoToolbarTitle: String?
@@ -765,10 +765,22 @@ final class LibraryModel {
         }
     }
 
-    /// The Activity popover opened or closed; closing it marks the messages
-    /// read (`ActivityLog.setPopoverShown`).
-    func setActivityPopoverShown(_ shown: Bool) {
-        activity.setPopoverShown(shown)
+    /// The Activity popover opened (on `anchor`) or closed; opening it marks the
+    /// messages read (`ActivityLog.setPopoverShown`).
+    func setActivityPopoverShown(_ shown: Bool, anchor: ActivityLog.Anchor = .item) {
+        activity.setPopoverShown(shown, anchor: anchor)
+    }
+
+    /// Window ▸ Activity (⌘0): closes the popover when it is open, otherwise opens
+    /// it on the item, or on the fallback spot when the item is not on screen
+    /// (narrow window, hidden toolbar; design §8).
+    func toggleActivityPopover() {
+        activity.togglePopover(opening: ActivityAnchorProbe.itemIsOnScreen(in: window) ? .item : .window)
+    }
+
+    /// The popover's Clear: every message goes, running jobs are left alone.
+    func clearActivity() {
+        activity.clear()
     }
 
     func setBatchAutoProgress(_ progress: (done: Int, total: Int)?, title: String? = nil, toolbarTitle: String? = nil) {
