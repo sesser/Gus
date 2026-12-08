@@ -57,23 +57,23 @@ Nothing is in Now. Move one item up from Next to start it.
 
 ## Next
 
-Order set by the owner (2026-11-30).
+Order set by the owner (2026-12-07).
 
-1. [#298](https://github.com/sesser/Gus/issues/298) `publish-filters`: No way to find what was published, or changed since
-1. [#85](https://github.com/sesser/Gus/issues/85) `dng-export`: No DNG output
 1. [#90](https://github.com/sesser/Gus/issues/90) `stacks`: No hand-made or burst stacks
-1. [#151](https://github.com/sesser/Gus/issues/151) `panorama-merge`: No way to merge overlapping photos into a panorama
-
-## Later
-
-Roughly ordered by dependency, then by how often a photographer would hit the gap.
-
-1. [#220](https://github.com/sesser/Gus/issues/220) `ai-sky-mask`: No sky mask beside Subject, People and Background (spike first; needs a bundled Core ML model, a new dependency); builds on the shipped AI masks
-1. [#29](https://github.com/sesser/Gus/issues/29) `publishing-plugins`: Destinations beyond the built-ins need app changes
 1. [#91](https://github.com/sesser/Gus/issues/91) `hierarchical-keywords`: Keywords are flat
 1. [#97](https://github.com/sesser/Gus/issues/97) `second-backup-destination`: Card imports copy to one place only
 1. [#100](https://github.com/sesser/Gus/issues/100) `video-editing-export`: Videos can be catalogued and played but not trimmed, edited, exported or published
 1. [#105](https://github.com/sesser/Gus/issues/105) `people-recognition`: No way to find photos of a person
+
+## Later
+
+The rest, in their earlier order (owner, 2026-12-07).
+
+1. [#298](https://github.com/sesser/Gus/issues/298) `publish-filters`: No way to find what was published, or changed since
+1. [#85](https://github.com/sesser/Gus/issues/85) `dng-export`: No DNG output
+1. [#151](https://github.com/sesser/Gus/issues/151) `panorama-merge`: No way to merge overlapping photos into a panorama
+1. [#220](https://github.com/sesser/Gus/issues/220) `ai-sky-mask`: No sky mask beside Subject, People and Background (spike first; needs a bundled Core ML model, a new dependency); builds on the shipped AI masks
+1. [#29](https://github.com/sesser/Gus/issues/29) `publishing-plugins`: Destinations beyond the built-ins need app changes
 
 ## Dropped
 
