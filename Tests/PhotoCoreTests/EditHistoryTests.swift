@@ -394,12 +394,11 @@ struct EditHistoryTests {
 
     // MARK: Panel states (R12, D6)
 
-    @Test("The panel is absent in the grid and in review, and says why for a video, offline or unreadable photo")
+    @Test("The panel is absent in the grid and in review, and says why for an offline or unreadable photo or video")
     func panelStates() {
         typealias State = EditHistoryPanelState
         #expect(State.make(isLoupe: false, isReviewing: false, source: .ready, entryCount: 3) == .absent)
         #expect(State.make(isLoupe: true, isReviewing: true, source: .ready, entryCount: 3) == .absent)
-        #expect(State.make(isLoupe: true, isReviewing: false, source: .video, entryCount: nil) == .unavailable(.video))
         #expect(State.make(isLoupe: true, isReviewing: false, source: .offline, entryCount: nil) == .unavailable(.offline))
         #expect(State.make(isLoupe: true, isReviewing: false, source: .unreadable, entryCount: 4) == .unavailable(.unreadable))
         #expect(State.make(isLoupe: true, isReviewing: false, source: .notReady, entryCount: nil) == .loading)
@@ -411,7 +410,7 @@ struct EditHistoryTests {
                 == .unavailable(.failed))
         // Only a list with rows can take the keyboard.
         #expect(State.entries(3).canTakeKeyboard)
-        for other in [State.absent, .loading, .empty, .unavailable(.video), .unavailable(.failed)] {
+        for other in [State.absent, .loading, .empty, .unavailable(.offline), .unavailable(.failed)] {
             #expect(!other.canTakeKeyboard)
         }
     }
@@ -421,7 +420,7 @@ struct EditHistoryTests {
         #expect(EditHistoryPanelState.entries(2).allowsRevert(isCropping: false))
         #expect(!EditHistoryPanelState.entries(2).allowsRevert(isCropping: true))
         #expect(!EditHistoryPanelState.empty.allowsRevert(isCropping: false))
-        #expect(!EditHistoryPanelState.unavailable(.video).allowsRevert(isCropping: false))
+        #expect(!EditHistoryPanelState.unavailable(.unreadable).allowsRevert(isCropping: false))
     }
 
     // MARK: Time text (design §5)

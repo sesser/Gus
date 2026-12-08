@@ -206,7 +206,9 @@ public final class PreviewService: Sendable {
             let encoded: [PreviewTier: Data]
             var machineLearning = MachineLearningNoiseReduction.Outcome.notRequested
             if FileKind(pathExtension: source.pathExtension) == .video {
-                let poster = try await VideoFrames.poster(of: source, longEdge: tiers.map(\.longEdge).max())
+                // A frame from inside the trimmed range (video-editing-export design §6).
+                let poster = try await VideoFrames.poster(of: source, longEdge: tiers.map(\.longEdge).max(),
+                                                          trim: VideoEdits.read(stack)?.trim)
                 encoded = try generator.jpegData(decoded: poster, stack: stack, tiers: tiers)
             } else {
                 (encoded, machineLearning) = try generator.encodedRendering(source: source, stack: stack, tiers: tiers)
@@ -240,7 +242,8 @@ public final class PreviewService: Sendable {
             let stack = try await Self.stack(loadStack, versionID: versionID, for: request.key)
             try Task.checkCancellation()
             if FileKind(pathExtension: source.pathExtension) == .video {
-                return DecodedImage(cgImage: try await VideoFrames.poster(of: source, longEdge: nil))
+                return DecodedImage(cgImage: try await VideoFrames.poster(of: source, longEdge: nil,
+                                                                          trim: VideoEdits.read(stack)?.trim))
             }
             let image = try generator.cgImage(source: source, stack: stack, colorSpace: colorSpace)
             return DecodedImage(cgImage: image)

@@ -20,13 +20,24 @@ extension LibraryModel {
     /// What the History panel shows for the focused photo (design §6).
     var historyPanelState: EditHistoryPanelState {
         let focus = focusedItem?.versionID
-        // The video loupe does not hand its video to the editor, so the item says it.
-        let source: EditHistoryPanelState.Source = if focusedItem?.isVideo == true {
-            .video
+        // A video's state is the video editor's (issue #368): its trims have history too.
+        let source: EditHistoryPanelState.Source = if let item = focusedItem, item.isVideo {
+            if isOffline(item) {
+                .offline
+            } else if video.versionID == focus {
+                switch video.state {
+                case .ready: .ready
+                case .offline: .offline
+                case .unreadable: .unreadable
+                case .idle, .loading: .notReady
+                }
+            } else {
+                .notReady
+            }
         } else if let focus, editor.item?.versionID == focus {
             switch editor.state {
             case .ready: .ready
-            case .video: .video
+            case .video: .notReady
             case .offline: .offline
             case .unreadable: .unreadable
             case .idle, .loading: .notReady
@@ -89,6 +100,10 @@ extension LibraryModel {
     /// the list). One undo step named "Revert to “…”", one new entry.
     func revertHistory(to entry: EditHistoryEntry) {
         guard mode == .loupe, history.entries.first?.id != entry.id, let versionID = history.versionID else { return }
-        editor.revert(toHistoryEntry: entry, ofVersion: versionID)
+        if item(versionID: versionID)?.isVideo == true {
+            video.revert(toHistoryEntry: entry, ofVersion: versionID)
+        } else {
+            editor.revert(toHistoryEntry: entry, ofVersion: versionID)
+        }
     }
 }

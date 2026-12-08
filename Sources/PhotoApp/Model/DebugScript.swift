@@ -48,6 +48,7 @@ import PhotoUI
 ///            | license <project>|app [print|close|find|snapshot <file.png>] | snapshot <file.png>
 ///            (the About window and its license windows, in both apps; see AboutDebugCommands)
 ///     playpause             (View ▸ Play / Pause's action on the video loupe)
+///     video print|seek|play|in|out|reset|trim|handles|press|replace   (trimming; see DebugVideoCommands)
 ///     deselectall           (Edit ▸ Deselect All's action in the grid)
 ///     toolbar [add <text>|visible on|off]  (lists the toolbar's items; add inserts an allowed item whose identifier
 ///                           contains text; visible is View ▸ Hide Toolbar's effect, which puts Activity out of reach)
@@ -230,6 +231,7 @@ enum DebugScript {
                     || (endsRename.contains(String(words.first ?? "")) && model.sidebarRename != nil)
                     || (words.first == "accessibility" && words.count >= 4)
                     || (words.first == "history" && words.dropFirst().first == "revert")
+                    || DebugVideoCommands.changesVideo(words.map(String.init))
                     || DebugLensCorrectionCommands.changesPhoto(words.map(String.init), editor: model.editor)
                 if grouped { undoManager.beginUndoGrouping() }
                 await run(command, model: model)
@@ -587,6 +589,8 @@ enum DebugScript {
             await DebugHistoryCommands.run(rest, model: model, window: window)
         case "export":
             await DebugExportCommands.run(rest, model: model)
+        case "video":
+            await DebugVideoCommands.run(rest, model: model)
         case "lut", "lutimport", "luts", "lutwindow":
             await DebugLookTableCommands.run(verb, rest, model: model)
         case "copyadjust":

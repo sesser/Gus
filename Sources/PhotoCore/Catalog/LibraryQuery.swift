@@ -153,6 +153,35 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
     /// for the HDR version in the loupe. The catalog's copy of the stack's
     /// value (`version.hdr`).
     public var hdr = false
+    /// A video's trim (`VideoTrim`, issue #368); nil for a photo, a video
+    /// without one, or a video whose stack this build can't read.
+    public var videoTrim: VideoTrim? = nil
+    /// A video whose stack holds any edit, readable or not (the grid's
+    /// edited mark, video-editing-export design §6).
+    public var videoIsEdited = false
+
+    /// The length the grid and VoiceOver show: a video's trimmed length.
+    public var shownDuration: Double? {
+        guard let duration else { return nil }
+        return videoTrim?.duration(ofClipLasting: duration) ?? duration
+    }
+
+    /// Reads a video's edits from its stored stack (the item queries, and
+    /// the window after it saves one).
+    public mutating func setVideoEdits(fromStackJSON json: String) {
+        setVideoEdits(try? EditStack.decode(from: json))
+    }
+
+    /// As above, from a stack; nil: one that doesn't decode (edited, unreadable).
+    public mutating func setVideoEdits(_ stack: EditStack?) {
+        guard let stack else {
+            videoTrim = nil
+            videoIsEdited = true
+            return
+        }
+        videoTrim = VideoEdits.read(stack)?.trim
+        videoIsEdited = !stack.operations.isEmpty
+    }
 
     /// Which of its master's copies this is, from 1 ("copy", "copy 2"…); nil
     /// for an original (`CopyNaming`).
@@ -281,7 +310,7 @@ extension Catalog {
             SELECT version.id, version.imageId, image.volumeId, version.rating, version.flag,
                    version.colorLabel, image.contentHash, version.editStackHash, image.relativePath,
                    image.pixelWidth, image.pixelHeight, image.orientation, image.duration,
-                   version.versionNumber, version.isDefault, version.hdr
+                   version.versionNumber, version.isDefault, version.hdr, \(Self.videoStackColumn)
             FROM version
             JOIN image ON image.id = version.imageId
             \(whereClause)
@@ -350,7 +379,7 @@ extension Catalog {
                     SELECT version.id, version.imageId, image.volumeId, version.rating, version.flag,
                            version.colorLabel, image.contentHash, version.editStackHash, image.relativePath,
                            image.pixelWidth, image.pixelHeight, image.orientation, image.duration,
-                           version.versionNumber, version.isDefault, version.hdr
+                           version.versionNumber, version.isDefault, version.hdr, \(Self.videoStackColumn)
                     FROM version
                     JOIN image ON image.id = version.imageId
                     WHERE version.id IN (\(databaseQuestionMarks(count: chunk.count)))
@@ -361,7 +390,11 @@ extension Catalog {
         }
     }
 
-    /// Decodes the sixteen columns of the item queries.
+    /// A video's edit stack (only videos have a duration), for its trim;
+    /// nothing for photos, whose stacks can be large and are not needed here.
+    static let videoStackColumn = "CASE WHEN image.duration IS NOT NULL THEN version.editStack END"
+
+    /// Decodes the seventeen columns of the item queries.
     static func item(from row: Row) -> CatalogItem {
         var item = CatalogItem(
             versionID: row[0], imageID: row[1], volumeID: row[2],
@@ -375,6 +408,9 @@ extension Catalog {
         item.versionNumber = row[13]
         item.isCopy = !(row[14] as Bool)
         item.hdr = row[15]
+        if let json = row[16] as String? {
+            item.setVideoEdits(fromStackJSON: json)
+        }
         return item
     }
 

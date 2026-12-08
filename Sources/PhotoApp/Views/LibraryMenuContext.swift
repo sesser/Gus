@@ -103,6 +103,17 @@ struct LibraryMenuState: Equatable {
     var sharpeningMapNotApplied: Bool
     /// The loupe shows a video.
     var showsLoupeVideo: Bool
+    /// AVKit's trim mode is on in the video loupe (video-editing-export
+    /// design §4): bare keys, Duplicate, Export…, Publish… and Remove from
+    /// Library… are dimmed, so no key reaches the menu bar mid-trim.
+    var isTrimming: Bool
+    /// Adjust ▸ Video ▸ Trim… (⌘T): the loupe's video can trim, or in the
+    /// grid the focused video is online (it opens in the loupe and trims).
+    var canTrim: Bool
+    /// Set In Point, Set Out Point (I, O): the loupe's video can change its points.
+    var canSetTrimPoints: Bool
+    /// Reset Trim: the loupe's video has a trim it can reset.
+    var canResetTrim: Bool
     /// The video loupe's player is playing (View ▸ Play / Pause's title).
     var isVideoPlaying: Bool
     var showsOriginal: Bool
@@ -238,6 +249,12 @@ struct LibraryMenuState: Equatable {
         showsLoupePhoto = model.mode == .loupe && model.focusedItem?.isVideo == false
         showsLoupeVideo = model.mode == .loupe && model.focusedItem?.isVideo == true
         isVideoPlaying = model.playback.isPlaying
+        isTrimming = showsLoupeVideo && model.video.isTrimming
+        canTrim = model.mode == .grid
+            ? model.focusedItem.map { $0.isVideo && !model.isOffline($0) } ?? false && !model.isReviewing
+            : showsLoupeVideo && model.video.canBeginTrimming
+        canSetTrimPoints = showsLoupeVideo && model.video.canSetPoints
+        canResetTrim = showsLoupeVideo && model.video.canResetTrim
         canEditLoupePhoto = showsLoupePhoto && model.editor.state == .ready
         isCropping = model.editor.cropSession != nil
         canResetCrop = canEditLoupePhoto && model.editor.canResetCrop
@@ -304,7 +321,9 @@ struct LibraryMenuState: Equatable {
         }
         isExporting = model.export.isExporting
         stoppableJob = model.newestStoppableJob
-        canExport = ExportTargets.canExport(model.actionTargets.lazy.map { model.items[$0] }, isExporting: isExporting)
+        // Photos or videos (issue #368, design §7); never mid-trim.
+        canExport = ExportTargets.canExport(model.actionTargets.lazy.map { model.items[$0] }, isExporting: isExporting,
+                                            includingVideos: true) && !isTrimming
         isCheckingDisk = model.isCheckingDisk
         hiddenSidebarSections = model.hiddenSidebarSections
         canShowTargetsInFinder = model.canShowTargetsInFinder
@@ -312,12 +331,12 @@ struct LibraryMenuState: Equatable {
             ? model.selectedProject.map { model.canShowProjectInFinder($0.id) } ?? false
             : canShowTargetsInFinder
         canRemoveFromLibrary = model.canRemoveFromLibrary
-        canDuplicate = model.canDuplicateTargets
+        canDuplicate = model.canDuplicateTargets && !isTrimming
         canMerge = model.canMerge
         isMerging = model.merge.isMerging
         canPublish = ExportTargets.canExport(model.actionTargets.lazy.map { model.items[$0] },
                                              isExporting: model.publish.isPublishing)
-            && !model.otherModalIsUp
+            && !model.otherModalIsUp && !isTrimming
         hasPublishResults = !model.publish.endedRuns.isEmpty
         hasShareLink = model.publish.newestShareLink != nil
         publishIsEnding = model.publish.isEnding
@@ -326,7 +345,7 @@ struct LibraryMenuState: Equatable {
 
     /// Items with a bare key: only while the grid, loupe or video loupe has
     /// the keyboard, so a letter typed anywhere else never culls.
-    var bareKeysActive: Bool { isWindowKey && browserHasKeyboard }
+    var bareKeysActive: Bool { isWindowKey && browserHasKeyboard && !isTrimming }
     /// Culling items (bare keys) with photos to act on.
     var canCull: Bool { bareKeysActive && hasTargets }
 }

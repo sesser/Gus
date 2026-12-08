@@ -93,6 +93,7 @@ final class PhotoCellView: NSView {
     private var unavailable = false
     private var kindSize = CGSize.zero
     private var shownBadgeText: String?
+    private var shownBadgeSymbol: String?
 
     /// File name and type badge above the star strip, when the cell is wide enough.
     var showsInfo = true {
@@ -247,9 +248,12 @@ final class PhotoCellView: NSView {
             nameLayer.string = name
         }
         let badgeText = FileKindText.badge(for: item)
-        if badgeText != shownBadgeText {
+        // An edited video's badge ends with the edited mark (video-editing-export design §6).
+        let badgeSymbol = item.isVideo && item.videoIsEdited ? "slider.horizontal.3" : nil
+        if badgeText != shownBadgeText || badgeSymbol != shownBadgeSymbol {
             shownBadgeText = badgeText
-            let badge = Badges.image(badgeText, appearance: effectiveAppearance)
+            shownBadgeSymbol = badgeSymbol
+            let badge = Badges.image(badgeText, symbol: badgeSymbol, appearance: effectiveAppearance)
             kindLayer.contents = badge?.image
             kindSize = badge?.size ?? .zero
             positionInfo()
@@ -266,7 +270,11 @@ final class PhotoCellView: NSView {
             flagLayer.isHidden = true
         }
         // The label's name too, not only its color.
-        toolTip = item.colorLabel == .none ? nil : PhotoAccessibility.text(.colorLabel(item.colorLabel))
+        // What is edited on a video, and the label's name.
+        let tips = [PhotoAccessibility.videoEdits(of: item),
+                    item.colorLabel == .none ? nil : PhotoAccessibility.text(.colorLabel(item.colorLabel))]
+            .compactMap(\.self)
+        toolTip = tips.isEmpty ? nil : tips.joined(separator: ", ")
         if let label = Palette.color(for: item.colorLabel) {
             labelLayer.backgroundColor = color(label).cgColor
             labelLayer.isHidden = false

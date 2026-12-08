@@ -82,6 +82,26 @@ public enum ExportTargets {
         return (ids, videos)
     }
 
+    /// What File ▸ Export… writes (issue #368, design §7): the photos as
+    /// `resolve` gives them and the videos, in the order of `items`, with
+    /// how many of each. Publish keeps `resolve`: it stays photo-only.
+    public static func resolveIncludingVideos(_ items: [CatalogItem]) -> (versionIDs: [Int64], photos: Int, videos: Int) {
+        var seen = Set<Int64>()
+        var ids: [Int64] = []
+        var photos = 0
+        var videos = 0
+        for item in items {
+            var id = item.versionID
+            if !item.isVideo, let partner = item.partnerVersionID, item.fileKind != .raw, item.partnerKind == .raw {
+                id = partner
+            }
+            guard seen.insert(id).inserted else { continue }
+            ids.append(id)
+            if item.isVideo { videos += 1 } else { photos += 1 }
+        }
+        return (ids, photos, videos)
+    }
+
     /// How many of the photos `resolve` exports have their HDR choice on
     /// (issues #282 and #286): the Export sheet's header line counts them and
     /// says which are written in HDR (`HDRExportNotice`). A pair item
@@ -98,12 +118,15 @@ public enum ExportTargets {
         return count
     }
 
-    /// File ▸ Export…, the toolbar's Export and the context menu's Export…:
-    /// only when the targets include a photo (videos are never exported) and
-    /// no export runs (design.md I1). Pass a lazy sequence: the first photo
+    /// Whether an export can start for `targets`: no export runs
+    /// (design.md I1) and they include a photo, or with `includingVideos`
+    /// (File ▸ Export…, issue #368) a photo or a video. Publish passes
+    /// false: it stays photo-only. Pass a lazy sequence: the first match
     /// ends the search, so a large selection costs nothing.
-    public static func canExport<Items: Sequence>(_ targets: Items, isExporting: Bool) -> Bool
+    public static func canExport<Items: Sequence>(_ targets: Items, isExporting: Bool,
+                                                  includingVideos: Bool = false) -> Bool
     where Items.Element == CatalogItem {
-        !isExporting && targets.contains { !$0.isVideo }
+        guard !isExporting else { return false }
+        return includingVideos ? targets.contains { _ in true } : targets.contains { !$0.isVideo }
     }
 }

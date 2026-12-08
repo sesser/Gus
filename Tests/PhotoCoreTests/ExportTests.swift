@@ -345,7 +345,7 @@ struct ExportJobTests {
             settings.sharpening = .standard
             settings.metadata = .noLocation
             settings.ppi = 240
-            let reported = Mutex<[Int]>([])
+            let reported = Mutex<[Double]>([])
             let summary = await library.job.run(
                 ExportRequest(versionIDs: ExportTargets.resolve(try await library.items()).versionIDs,
                               settings: settings, destination: library.output)) { done, _ in

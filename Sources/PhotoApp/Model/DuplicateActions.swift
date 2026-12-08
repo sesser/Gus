@@ -40,19 +40,15 @@ extension LibraryModel {
 
     /// Makes a copy of each target photo as one undo step. The copies appear
     /// after their originals once they are written, selected, the focused
-    /// photo's copy focused (the loupe moves to it). Videos among the targets
-    /// are left out and counted in Activity. A failure changes nothing, and
+    /// photo's copy focused (the loupe moves to it). Videos are copied with
+    /// their trims (issue #368). A failure changes nothing, and
     /// leaves no undo step: the step is registered once the copies are
     /// written, as a paste that measures first registers its own.
     func duplicateTargets() {
         guard canDuplicateTargets else { return }
         let targets = actionTargets.map { items[$0] }
-        let resolved = DuplicateTargets.resolve(targets)
-        let ids = resolved.versionIDs
+        let ids = DuplicateTargets.resolve(targets)
         guard !ids.isEmpty else { return }
-        if resolved.skippedVideos > 0 {
-            report(DuplicateText.videosSkipped(resolved.skippedVideos), action: DuplicateText.title)
-        }
         let selectionBefore = targets.map(\.versionID)
         let focusBefore = focusedItem?.versionID
         let announcement = ids.count == 1
@@ -167,10 +163,6 @@ extension LibraryModel {
 enum DuplicateText {
     static var title: String {
         String(localized: "Duplicate", comment: "File menu and photo context menus: makes a copy of each selected photo in the library (no file is copied). Also its undo action name and its Activity row title")
-    }
-
-    static func videosSkipped(_ count: Int) -> String {
-        String(localized: "\(count) videos weren't duplicated.", comment: "Activity, after Duplicate on a selection with videos")
     }
 
     static func duplicating(_ count: Int) -> String {

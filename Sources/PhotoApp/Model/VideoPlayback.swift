@@ -38,8 +38,17 @@ final class VideoPlayback {
         isPlaying = false
     }
 
+    /// Play at the end starts again from the start of what the player holds:
+    /// a trimmed video's in point (video-editing-export design §3).
     func toggle() {
         guard let player else { return }
-        if player.timeControlStatus == .playing { player.pause() } else { player.play() }
+        if player.timeControlStatus == .playing {
+            player.pause()
+            return
+        }
+        if let item = player.currentItem, item.duration.isNumeric, player.currentTime() >= item.duration {
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
+        }
+        player.play()
     }
 }

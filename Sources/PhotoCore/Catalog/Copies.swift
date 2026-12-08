@@ -55,31 +55,18 @@ public struct CopyNaming: Sendable {
     }
 }
 
-/// What File ▸ Duplicate acts on (design §4.1).
+/// What File ▸ Duplicate acts on (design §4.1). Videos are duplicated with
+/// their edits since video trimming (issue #368, PRD R12): the copy can hold
+/// a different trim.
 public enum DuplicateTargets {
-    /// Whether videos are duplicated. Proposed default P1 of the PRD, pending
-    /// the owner: a video has no adjustments, so its copy could differ only in
-    /// culling, keywords and albums. Nothing else decides this.
-    public static let includesVideos = false
-
-    /// The versions to duplicate among `targets`, in their order, and how many
-    /// videos were left out.
-    public static func resolve(_ targets: some Sequence<CatalogItem>) -> (versionIDs: [Int64], skippedVideos: Int) {
-        var ids: [Int64] = []
-        var videos = 0
-        for item in targets {
-            if item.isVideo && !includesVideos {
-                videos += 1
-            } else {
-                ids.append(item.versionID)
-            }
-        }
-        return (ids, videos)
+    /// The versions to duplicate among `targets`, in their order.
+    public static func resolve(_ targets: some Sequence<CatalogItem>) -> [Int64] {
+        targets.map(\.versionID)
     }
 
     /// Duplicate has something to act on.
     public static func canDuplicate(_ targets: some Sequence<CatalogItem>) -> Bool {
-        targets.contains { includesVideos || !$0.isVideo }
+        targets.contains { _ in true }
     }
 }
 

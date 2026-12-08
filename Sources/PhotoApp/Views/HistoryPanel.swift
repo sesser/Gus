@@ -100,7 +100,7 @@ struct HistoryPanel: View {
         switch state {
         case .entries:
             HistoryTable(entries: model.history.entries, time: model.history.time,
-                         isEnabled: state.allowsRevert(isCropping: model.editor.cropSession != nil),
+                         isEnabled: state.allowsRevert(isCropping: model.editor.cropSession != nil || model.video.isTrimming),
                          isCollapsed: !model.showsHistory,
                          wantsKeyboard: model.historyWantsKeyboard,
                          tookKeyboard: { model.historyWantsKeyboard = false },
@@ -130,7 +130,6 @@ struct HistoryPanel: View {
 
     static func reason(_ reason: EditHistoryPanelState.Reason) -> String {
         switch reason {
-        case .video: String(localized: "Videos have no edit history.")
         case .offline: String(localized: "History is unavailable while the original is offline.")
         case .unreadable: String(localized: "History is unavailable. This version can't read this photo's edits.")
         case .failed: String(localized: "History is unavailable. It can't be read from the library.")

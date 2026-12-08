@@ -35,6 +35,11 @@ final class ExportSettingsEditor {
     private(set) var exampleContext: TemplateContext?
     /// The chosen watermark file wasn't a PNG.
     var watermarkIssue: String?
+    /// A video's file extension in the example when the first item is a
+    /// video (Export's Video section, issue #368); nil where videos aren't exported.
+    @ObservationIgnored var videoExtension: String? {
+        didSet { if oldValue != videoExtension { updateExample() } }
+    }
     @ObservationIgnored private var firstVersionID: Int64?
     @ObservationIgnored private var exampleTask: Task<Void, Never>?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
@@ -84,13 +89,15 @@ final class ExportSettingsEditor {
         }
         let job = ExportJob(catalog: library.catalog, renderer: ExportRenderer(), copyNaming: PhotoName.naming)
         let settings = self.settings
+        let videoExtension = self.videoExtension
         // The newest settings win: an older lookup finishing late is dropped.
         exampleTask?.cancel()
         exampleTask = Task {
             guard let item = try? await job.items(for: [first]).first, !Task.isCancelled else { return }
             let context = item.templateContext(sequence: 1, exportDate: Date())
             exampleContext = context
-            example = ExportNaming.fileName(for: context, settings: settings)
+            example = ExportNaming.fileName(for: context, settings: settings,
+                                            fileExtension: item.isVideo ? videoExtension : nil)
         }
     }
 

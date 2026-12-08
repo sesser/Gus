@@ -583,6 +583,26 @@ struct LibraryCommands: Commands {
         }
     }
 
+    /// Adjust ▸ Video ▸ (video-editing-export design §2): after Reset Crop /
+    /// Rotate, as trim is to time what Crop is to the frame. The title stays
+    /// enabled; items that can't act are dimmed. I and O are bare keys the
+    /// video loupe's event monitor handles.
+    private var videoMenu: some View {
+        Menu(VideoText.videoMenu) {
+            Button(VideoText.trimMenu) { model?.trimVideo() }
+                .keyboardShortcut("t", modifiers: .command)
+                .disabled(!can { $0.canTrim && !$0.isTrimming })
+            Button(VideoText.setInPoint) { model?.video.setInPoint() }
+                .keyboardShortcut("i", modifiers: [])
+                .disabled(!canByKey { $0.canSetTrimPoints })
+            Button(VideoText.setOutPoint) { model?.video.setOutPoint() }
+                .keyboardShortcut("o", modifiers: [])
+                .disabled(!canByKey { $0.canSetTrimPoints })
+            Button(VideoText.resetTrim) { model?.video.resetTrim() }
+                .disabled(!can { $0.canResetTrim })
+        }
+    }
+
     /// Left, Right, Up, Down on ⌥ (the spot) or ⌥⌘ (its source) arrows.
     @ViewBuilder
     private func nudgeItems(source: Bool) -> some View {
@@ -671,6 +691,7 @@ struct LibraryCommands: Commands {
             Button("Rotate Right") { model?.rotate(clockwise: true) }
                 .keyboardShortcut("]", modifiers: .command)
                 .disabled(!can { $0.mode == .grid ? $0.targetsIncludePhoto : $0.canEditLoupePhoto })
+            videoMenu
             spotsMenu
             Menu("New Mask") {
                 ForEach(MaskShapeKind.allCases, id: \.self) { kind in
