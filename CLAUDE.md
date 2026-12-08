@@ -4,7 +4,10 @@ Guidance for working in this repository: a native macOS photo DAM and RAW editor
 The product name is a placeholder (see Naming rules); refer to it as "the app".
 
 ## Workflow
-See @docs/WORKFLOW.md
+
+`docs/WORKFLOW.md` is not loaded automatically. Read it before filing or
+editing an issue, starting a feature, bug fix or spike, spawning a project
+agent, or changing the roadmap. Questions and quick edits don't need it.
 
 ## Clean-room constraint
 
@@ -17,67 +20,18 @@ versions, fast culling) is a common genre; the design and code are our own.
 
 ```bash
 swift build
-```
-
-```bash
 swift test
-```
-
-```bash
 swift test --filter BrandingTests
-```
-
-```bash
 Scripts/build-app.sh
-```
-
-```bash
 Scripts/build-app.sh importer
-```
-
-```bash
 swift run -c release photobench help
-```
-
-```bash
 swift run -c release photobench scenes --output DIR
-```
-
-```bash
 swift run photocli help
 ```
 
-```bash
-UPDATE_GOLDENS=1 swift test --filter GoldenTests
-```
-
-```bash
-LARGE_RENDER_TESTS=1 swift test --filter "LargeRenderTests|LargeBrushTests"
-```
-
-```bash
-CAMERA_RAW_SAMPLE=path/to/file.RW2 swift test --filter CameraRAWMaskTests
-```
-
-```bash
-RAW_EDGE_SAMPLES=wide.RW2:longer.RW2 swift test --filter RAWEdgeSmearTests
-```
-
-```bash
-RAF_SAMPLE=path/to/file.RAF swift test --filter LibRawFallbackTests
-```
-
-```bash
-RAW_CONTEXT_SOAK=12000 swift test --filter RAWContextSoakTests
-```
-
-```bash
-XTRANS_SAMPLES=a.RAF:b.RAF swift test --filter DemosaicXTransSampleTests
-```
-
-```bash
-BAYER_SAMPLES=a.RW2:b.CR2 swift test --filter DemosaicTruthTests
-```
+`UPDATE_GOLDENS=1 swift test --filter GoldenTests` rewrites goldens (see
+Checking image code). The opt-in tests that need large renders or real camera
+files, and their environment variables, are in `.claude/rules/testing.md`.
 
 The build does not depend on Xcode: everything goes through SwiftPM, and tests
 use Swift Testing (not XCTest). `Scripts/build-app.sh` assembles the `.app`
@@ -100,41 +54,10 @@ Build) gives clang only `--sysroot`, so a plain `swift build` executable
 records its minimum (15.0) as its SDK version (`vtool -show-build`). Use the
 bundle, not `swift run`, to look at the UI.
 
-To check UI changes without screen recording permission, run the bundle's
-executable with `--library-root <folder> --debug-script "wait 2; snapshot /tmp/a.png; quit"`
-(see `Sources/PhotoApp/Model/DebugScript.swift` for every command: keywords,
-albums, sidecars, the import window, folder drops…). In the current design
-`snapshot` leaves the glass panes (sidebar, inspector, toolbar items) blank:
-it renders the window's layers, which cannot draw them. The content area
-comes out right; check the panes with `buttons`, `hit` and `print`.
-`accessibility <role>` lists what the grid and loupe tell VoiceOver and runs
-their actions; SwiftUI builds its accessibility tree only for an attached
-assistive app, so SwiftUI elements (the import tiles) are not found this way.
-The script turns off `groupsByEvent` and opens an undo group only around
-commands that change photos (`changing` in `DebugScript`): a new command that
-changes photos without one makes `registerUndo` raise an Objective-C
-exception, which unwinds through Swift and crashes later. A command whose
-change is saved after an await (a measuring paste) must wait inside its undo
-group (`waitForBatchMeasuring`). App
-launch options must always take a value: AppKit treats a stray argument as a
-document and then does not open the main window. A process started from a shell is not the active app, so it has
-no key window: scripted keys go straight to the window, and local event
-monitors (the video loupe's) never see them. To test those, launch with
-`open -W -n --stdout <log> build/*.app --args --library-root <folder> …`,
-which activates the app. Every launch passes `--library-root`: without it
-the app opens the real library, whatever its bundle identifier (that only
-separates preferences). macOS may refuse to activate it while you use
-another app (`print responder` then shows `key nil`); bring the running
-process forward by its ID (`pgrep -n -x <executable>`, then System Events:
-`set frontmost of (first process whose unix id is <pid>) to true`). Never
-run `open` on the bundle again for this: if the scripted copy has already
-quit, that starts a new one on the real library. Menu state needs a key window:
-`menuitems <text>` prints items as AppKit sees them (after the update an
-opening menu gets), `menupress <title>` runs one. `menukey` turns grouping
-undo by event on while its posted keys are handled.
-A FAT32 disk image (`hdiutil create -fs "MS-DOS FAT32" …`, then `hdiutil
-attach`) stands in for a camera card. `docs/PROFILING.md` has the benchmark
-commands.
+UI checks run the bundle's executable with `--library-root <folder>
+--debug-script "…"`, never without `--library-root` (that opens the real
+library). The how-to and its pitfalls are in `.claude/rules/ui-checks.md`; read
+it before any scripted launch.
 
 `photocli` renders, queries and edits a library without the app (every
 command prints one JSON object; see `docs/archive/PHASE5_PLAN.md`, and
@@ -155,23 +78,16 @@ nothing and needs no lock).
   `UPDATE_GOLDENS=1` always asks first, since it rewrites goldens (see
   Checking image code), and `xcodebuild` is denied. Put personal additions in
   `.claude/settings.local.json`, which is not committed.
-- `.claude/agents/` holds five project subagents. Product decides what to
-  build, design decides how it looks, engineering builds it, and code review
-  and QA check it before the pull request.
+- `.claude/agents/` holds five project subagents (product-manager,
+  apple-ui-designer, swift-macos-engineer, code-reviewer, qa-tester); their
+  descriptions say when to use each, and `docs/WORKFLOW.md` says how they
+  work together and who owns which file.
+- `.claude/rules/` holds rules that load only when matching files are
+  touched: `network.md` (Immich), `apple-photos.md`, `ui-checks.md` (scripted
+  launches) and `testing.md` (opt-in suites).
 
-| Agent | Use it for | Tools |
-| --- | --- | --- |
-| `product-manager` | Turning an idea into requirements: a PRD with testable acceptance criteria and non-goals in `docs/features/<slug>/prd.md`. Keeps `docs/roadmap.md` (the order of the significant end-user features only; every feature and bug is a GitHub issue first, and bugs and smaller work stay issues only, see `docs/WORKFLOW.md`). As the last commit on the feature branch, after the owner's sign-off and before the pull request (Ship mode), marks the feature shipped and updates `README.md` and `docs/SCOPE.md`. Does not design UI or write code. | Read, Write, Edit, Grep, Glob, WebSearch, WebFetch. Never builds. |
-| `apple-ui-designer` | Designing or reviewing windows, toolbars, sidebars, menus, inspectors and sheets against the HIG; deciding where a command lives (menu bar, toolbar, context menu, shortcut). Writes `docs/features/<slug>/design.md` and, after implementation, `review.md`. | Read, search, web, edit docs. Never builds. |
-| `swift-macos-engineer` | Implementing against the PRD and design, bug fixes, refactors and tests. Keeps `docs/features/<slug>/status.md` and `docs/USER_GUIDE.md`. Builds and tests after each step. | Full: read, edit, shell, web. |
-| `code-reviewer` | Reviewing a branch before its pull request for correctness, concurrency and this file's rules. Writes `docs/features/<slug>/code-review.md`; says when `/security-review` should also run. Never edits code. | Read, search, shell (git, build, test), edit its own file. |
-| `qa-tester` | Mapping each acceptance criterion to a test or a debug-script check, running them against a copy of the bundle, and listing what only a person can check. Writes `docs/features/<slug>/qa.md`. Never edits code. | Read, search, shell, edit its own file. |
-
-How to work with them, who owns which file, and how questions go back to
-their owner: see `docs/WORKFLOW.md`. Work done before that workflow was
-recorded in `docs/UI_REDESIGN.md` and the phase plans
-(`docs/archive/PHASE1_PLAN.md` … `docs/archive/PHASE6_PLAN.md`); they stay
-the historical record of those decisions.
+Work done before that workflow is recorded in `docs/UI_REDESIGN.md` and
+`docs/archive/PHASE1_PLAN.md` … `PHASE6_PLAN.md`.
 
 This file's rules win over anything in an agent's prompt: GRDB is the only
 package dependency (LibRaw is vendored source: see Dependencies), goldens are updated only on purpose, brand values stay in
@@ -410,90 +326,14 @@ compatible and never put `#` comment lines inside pasted command snippets.
   with the library app; never fork them. Without a catalog (`CardImportModel.library`
   nil) it copies only, writes preset metadata into new sidecars (never into
   existing ones), and does not mark duplicates.
-- **Network.** The app contacts one kind of host: an Immich server the user
-  adds, and only the library app does it (the standalone importer, About and
-  `photocli` have no path to it). All of it is PhotoCore `Remote/`: import
-  reads behind `RemotePhotoSource` and never writes; publishing goes behind
-  `RemotePublishDestination`. The key lives only in the Keychain
-  (`KeychainKeyStore`, service `<bundle id>.servers`, account the
-  connection's uuid), never in the catalog, preferences, logs, Activity or
-  debug output. Only the allowlisted requests are ever built
-  (`RemoteRequestAllowlist`, matched against the whole path), checked before
-  a request exists: GET, the one search POST, and, for publishing only, five
-  writes (`RemoteRequestAllowlist.writes`: upload an asset, create an album,
-  add assets to an album, create a stack, create a shared link), and one more
-  read, the server's public configuration (`GET /server/config`, sent without
-  the key, only for a share link's address; deprecated since Immich 3.2.0 and
-  kept because its replacement has no external domain). An id a server gave
-  goes into a path only if it is 1 to 64 ASCII letters, digits and hyphens
-  (`RemoteAsset.isServerID`). No request updates or deletes anything on the
-  server; adding another write needs the owner's approval. A shared link is
-  never read, changed or removed: there is no `GET`, `PATCH` or `DELETE` on
-  `/shared-links`. A share link is made only when the person turns it on for
-  a run, or with Create Link… in the results, and its create is sent once: a
-  lost answer is never sent again (`ShareLinkMaker`). The link's key and
-  address, and the password typed for it, live only in memory
-  (`ShareLinkAddress` and `ShareLinkPassword` print without them) and are
-  never written to the catalog, preferences, the Keychain, logs, Activity or
-  debug output; the password goes only in the create body, and the answer's
-  copy of it is not read. Creating a stack
-  makes the server replace the stack it joins, so it names the original's
-  current primary and runs one at a time per original (`StackSequencer`); an
-  album create is never sent again before the album it may have made is
-  looked for (`AlbumCoordinator`). One publish runs at a time
-  (`PublishSlot`). An upload sends only the rendered temporary file and the
-  values publishing names (`PublishUploadBody`: date, name, visibility),
-  never an original or a sidecar; it streams from disk, and a stopped run
-  cancels it at once unless it was fully sent, then waits at most 10 s for
-  its answer (`RemoteUploadEnding`). Rendered files and upload bodies go
-  under the system's temporary folder, in a folder of this launch's inside
-  one base folder every copy of the app shares, named from the fixed
-  `AppBranding.bundleIdentifier` (`PublishTemporaryFolders`:
-  `<AppBranding.bundleIdentifier>.publish/<launch>`, each launch's held by a
-  lock for the life of its process, the base the user's alone, mode 0700);
-  each run removes its own when it ends, and a launch removes only the
-  folders of launches that have ended (their lock is free) and day-old
-  folders with no lock file, never following a symbolic link and nothing at
-  all unless the base is the user's own real folder. A launch that can't lock
-  a folder there works in one of its own beside the base. The key goes
-  only as `x-api-key` and only to the connection's host. Every read of a
-  saved key and every save of a key with its row go through the account's
-  `RemoteKeyGate`, so the key is always read with the row saved with it
-  (`RemoteSavedKey`: publishing's check, the import window's check and the
-  Server sheet's with its key field empty), and a key is given only while
-  the row still has the address and trusted certificate the caller holds
-  (publishing, the import window) or opened on (the Server sheet, whose check
-  then goes to the address its form shows), so a key saved for a new address
-  never reaches the previous one. The gate is per process and pairs the key
-  with that process's catalog only: nothing keeps a second copy of the app
-  off a library (the library lock only keeps `photocli`'s writes off a
-  library the app has open), and copies of a library name the same Keychain
-  item. A Server sheet behind the saved server writes nothing
-  (`Catalog.saveRemoteService(_:checkedWith:opened:keys:)`).
-  Response bodies and downloads are capped (an error's body at 64 KiB, read only for the
-  server's message). Redirects are never followed, and there are no cookies,
-  cache or credential storage. Transport policy: `https://` by default;
-  plain `http://` only to a local-network host after the user confirms the
-  notice. An untrusted certificate is never accepted silently; the user may
-  trust one fingerprint per connection, a changed one fails, and nothing
-  turns checking off. Nothing else may use `URLSession`:
-  `RemoteHTTPSession.swift` is the one HTTP path (the fake server uses the
-  Network framework). Tests use `FakeImmichServer` and `InMemoryKeyStore`. A
-  test launch always uses the in-memory store. No package was added:
-  Foundation and the Security framework.
-- **Apple Photos.** Publishing to Apple Photos only adds: it never reads,
-  changes or deletes anything in the Photos library (no fetch, no change
-  request on an existing asset). It asks for add-only access
-  (`PHAccessLevel.addOnly`), and only when the person presses Publish; a
-  status read never prompts. `Sources/PhotoApp/Model/SystemPhotoLibrary.swift`
-  is the one file that imports `Photos`; everything else goes through
-  `PhotoLibraryDestination` in PhotoCore `PhotoLibrary/`. Only a bundled
-  launch without `--debug-script` or `--benchmark-scroll` may use the real
-  library (`PhotoLibraryPublishing.usesSystemLibrary`, checked again before
-  every call, failing closed); tests and scripted launches use
-  `FakePhotoLibrary`. Records go in `remotePublication` (provider
-  `applePhotos`, address `photos:system-library`). It is not network code and
-  adds no package.
+- **Network.** Only the library app contacts one kind of host, an Immich
+  server the user adds, through PhotoCore `Remote/` and `RemoteHTTPSession`
+  only (no other `URLSession`). Only allowlisted requests; nothing on the
+  server is updated or deleted; the API key lives only in the Keychain and
+  never in logs or output. The full rules are in `.claude/rules/network.md`.
+- **Apple Photos.** Add-only: never read, change or delete anything in the
+  Photos library. `SystemPhotoLibrary.swift` is the one file importing
+  `Photos`. The full rules are in `.claude/rules/apple-photos.md`.
 - **Help Books.** `docs/USER_GUIDE.md` is the one source of both books; no
   generated page is committed. The build reads its structure: `##` chapters,
   `###` topics, links between topics as `[text](#slug)`, and line-level
