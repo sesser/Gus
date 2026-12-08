@@ -2,12 +2,11 @@ Issue: #374 · Complexity: Spike
 
 # Spike: convert HDR video to SDR the same way everywhere
 
-Status: Done (2026-12-08), with one check only the owner's eye can make (see
-"By eye"). If that check picks the brighter conversion, the choice of
-conversion reopens; the mechanism below stands either way.
+Status: Done (2026-12-08). Nothing open: the owner made the by-eye check the
+same day and the recommended conversion stands (see "By eye").
 
 Owner: swift-macos-engineer. Branch `docs/spike-hdr-video-sdr`. Time box: 40
-tool calls; 33 used on experiments, 36 in all. Measured on an M4 Pro, macOS
+tool calls; 33 used on experiments, 35 in all. Measured on an M4 Pro, macOS
 27.2.1, Swift 6.4.2, on the owner's nine iPhone clips in
 `~/gus-video-qa/shoot/iphone` (all HEVC Main 10, HLG, Dolby Vision profile
 8.4; 1080p and 4K, 24 to 120 fps, four of them rotated), read only.
@@ -36,10 +35,10 @@ Dolby Vision included?
    the conversion slice 1's export already uses for every frame after its
    first (within 2 levels of 255), so shipped exports keep their look and
    lose only the bright first frame.
-3. **Not settled by measurement.** Whether that conversion or AVFoundation's
-   brighter one (today's first frame) looks right beside QuickTime Player.
-   The owner can judge it with files that already exist (see "By eye"). No
-   way was found to reproduce the brighter one for every frame.
+3. **Settled by eye, not by measurement.** Beside QuickTime Player the owner
+   found that conversion closer to the original than AVFoundation's brighter
+   one (today's first frame); see "By eye". No way was found to reproduce the
+   brighter one for every frame.
 
 ## What was tried
 
@@ -245,8 +244,8 @@ untagged in the MKV.
    alone.
 4. **Dolby Vision:** the clips' base layer is HLG and decodes as HLG; the
    per-frame Dolby Vision data rides on each frame but the transfer does
-   not use it. Whether QuickTime Player's picture on an SDR display uses it
-   is exactly the by-eye check.
+   not use it. Whether QuickTime Player uses it was not determined; by eye,
+   the conversion without it was the closer match to the original ("By eye").
 5. **What changes in slice 1's shipped export output:** frame 0 of an HDR
    export gets 20 to 30 levels darker and matches the rest (fixes #373).
    Later frames change by at most 2 levels (mean 0.4). SDR exports do not
@@ -263,9 +262,8 @@ untagged in the MKV.
 ## Recommendation
 
 Build the compositor and use it for every HDR source (look or no look) and
-for every look, with the VideoToolbox transfer for HDR frames, unless the
-by-eye check says the brighter conversion is the right one. An SDR source
-with no look stays on slice 1's composition: it has no jump, and its
+for every look, with the VideoToolbox transfer for HDR frames (confirmed by
+eye). An SDR source with no look stays on slice 1's composition: it has no jump, and its
 shipped output then does not change by even a level.
 
 - `VideoLookRenderer.composition(for:look:)` returns the composition with
@@ -328,10 +326,15 @@ changes, rendering off the main actor, an `@unchecked Sendable` type).
 
 ## By eye
 
-Measurement cannot say which conversion looks right beside QuickTime
+**Result (owner, 2026-12-08):** with IMG_0629, IMG_0634 and IMG_0633 beside
+their shipped exports in QuickTime Player, the later frames (conversion
+**V**) match the original better than the first frame (**A**). The
+recommended VideoToolbox conversion stands, and no second spike is needed.
+
+Measurement could not say which conversion looks right beside QuickTime
 Player; the screen's picture of the original is the system's, not a file.
-The owner's shipped exports already hold both conversions, so no new build
-is needed:
+The owner's shipped exports already held both conversions, so no new build
+was needed. How the check was set up:
 
 1. In QuickTime Player open the original
    `~/gus-video-qa/shoot/iphone/IMG_0629.MOV` and the shipped export
@@ -341,21 +344,15 @@ is needed:
    frame and all after it are conversion **V**, the recommendation (darker,
    more contrast and saturation, bright areas clip sooner). Step the
    original the same way.
-3. Say which of the two the original looks like: the brightness of the
+3. Judge which of the two the original looks like: the brightness of the
    grass and leaves, the dog's white fur, how deep the shadows are. Repeat
    with `IMG_0634` (indoor: A is flatter and more neutral, V darker and
    warmer in the corners) and `IMG_0633` (the darkest clip).
 
-If V looks right, or neither is objectionable, the recommendation stands.
-If A looks right and V looks wrong (dull, too dark), say so: the mechanism
-stays, but matching A needs a second spike (a fitted tone curve in a Core
-Image kernel, checked against A on these clips; roughly 25 to 30 tool
-calls), because nothing public reproduced it.
-
 Strips with A on the left and V on the right for all nine clips, and three
 exports through the compositor (no bright first frame), were written to the
-session scratchpad; the report names them. They are conveniences: the check
-above needs only the files in `~/gus-video-qa`.
+session scratchpad; the report names them. They were conveniences: the check
+above needed only the files in `~/gus-video-qa`.
 
 ## The experiment's compositor
 
