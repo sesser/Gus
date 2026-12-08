@@ -71,7 +71,7 @@ For anything beyond a trivial change, write a short plan first (in your response
    - What to check visually in the bundled app, since you can't see it.
    - **Design questions** for the design agent and **Requirements issues** for the product manager, if any.
    - Anything you deliberately did not do, and why.
-   - Name follow-ups you did not fix as proposed issues (title, Type `Bug` or `Feature`, body) for the main session to file; do not edit the roadmap.
+   - Follow-ups take the filing bar in `docs/WORKFLOW.md` (**Follow-ups**). Fix small findings outside the risk areas on the branch rather than leaving them. Propose an issue (title, Type `Bug` or `Feature`, body, one-line reason) only for what clears the bar; the owner picks at sign-off. List everything else under **Not filed** in `status.md`. Do not edit the roadmap.
    - When `status.md` reaches Done, say so and name the next step: for a feature, code-reviewer and the designer, then qa-tester; for a bug fix, code-reviewer and, only if the UI changed, the designer, then qa-tester.
 
 ## Spike mode

@@ -118,7 +118,7 @@ End every run with:
 
 - **Mode and result:** one or two sentences.
 - **Files written or changed.**
-- **Issues for the main session:** to file (title, Type, labels, body), to relabel or retype, to close.
+- **Issues for the main session:** to file (title, Type, labels, body), to relabel or retype, to close. A follow-up named in Ship mode or when reconciling is proposed only when it clears the filing bar in `docs/WORKFLOW.md` (**Follow-ups**), with a one-line reason; the owner picks.
 - **Assumptions** you made.
 - **Questions** still open, with proposed defaults.
 - **Next step:** usually "send to apple-ui-designer"; after Ship mode, "commit to the branch, then push and open the pull request", plus the checks still pending and who does them.
