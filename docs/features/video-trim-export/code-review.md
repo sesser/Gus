@@ -124,4 +124,44 @@ None for the designer or product manager. Design question 1 in `status.md`
 
 ## Follow-up
 
-(After the engineer's fixes.)
+Second pass, 2026-12-08: commit ef5863e (baed14d..ef5863e; cc274a3 holds only
+the two review files). Build and tests: `swift build` clean; `swift test` 2014
+tests in 259 suites passed (1 known issue, from before this branch), 127 s.
+
+| # | Result | Commit | Notes |
+|---|---|---|---|
+| C1 | Fixed | ef5863e | The read state moved to PhotoCore's `VideoEditState`. `loaded(_:frames:)` keeps a stack adopted while loading (`self.stack ?? stack`), and `catalogChanged` still adopts during `.loading`. Traced the reported case (Undo lands while A loads): `adopt(identity)` sets trim nil, and the read's older trimmed stack is dropped. Also traced the orders where the read takes its stack after the write lands: either the stacks are the same, or `catalogChanged` for that write runs after `loaded` and adopts it, because every landed write is followed by its `catalogChanged` on the `persist` chain. A stack adopted while loading that this build can't read leaves the phase `.unreadable`, and the late `loaded` is ignored, which is right. `aWriteWhileLoadingOutlivesTheRead` fails under the old rule (the read's stack wins): `trim` would be `trimmed` and `stack` would be `trimmedStack`. It is deterministic by construction (pure value type, no time or I/O). The loupe's `follow()` compares `trim` with `shownTrim`, so the wider observation (the stack is no longer `@ObservationIgnored`) rebuilds no player. |
+| C2 | Fixed | ef5863e | "Export the selected photos and videos", with its catalog key renamed. |
+| C3 | Withdrawn | n/a | Design ruling 17.9 (written after this review, and §17 wins over §4) keeps Trim… enabled in the grid for unreadable edits: the loupe opens and says why. |
+
+I also checked the rest of ef5863e (design review F1 to F7, the Nit, the owner's
+MOV ruling) and found nothing to file:
+
+- **F1.** `answer` checks the watermark only when `photoCount > 0`. A mixed
+  export still stops on a missing watermark, as photos do, and the job fails
+  the photo as `.missingWatermark` and writes the video. The test fails if
+  `requiredWatermark` ignores `exportsPhotos`. The app's own `photoCount > 0`
+  call is not tested; it is one expression. Publish still uses the old
+  `settingsIssue` (photos only), so it is unchanged.
+- **F3.** No item in the video loupe menu sets `isEnabled` by hand, so with
+  `autoenablesItems` back to its default, every `ActionMenuItem` is enabled
+  through its own target, as before this branch.
+- **F4, F5, F2.** Each new string has a catalog entry, and the plural ones have
+  `one` forms. The orphaned keys that were deleted have no remaining use in
+  `Sources/`, and `LocalizationTests` passes.
+- **F6.** The caption shows only with videos, Format MP4 and Include All
+  metadata or All except location (`losesMetadata(at:)`, tested for all four
+  levels and both formats).
+- **MOV first.** The default is MOV everywhere: the property, the initializer,
+  missing or unknown keys when decoding, and `ExportRequest`'s default
+  parameter. That parameter only matters for `photocli export`, which doesn't
+  export videos. The remembered choice keeps its key (`export.video`, generic),
+  so a choice saved before this commit still loads. Each test that changed an
+  output name now has a container that matches its format: the exporter picks
+  the file type from `settings.format`, not the extension. The H.264 case is
+  written as an explicit MP4, so both containers stay covered. The new tests
+  are deterministic by construction: a per-test `UserDefaults` suite removed in
+  `defer`, and pure values.
+- Not filed: design.md §8 and §16 still say MP4 is the first-time format
+  (status.md Design question 5). That file is the designer's to update; the
+  code follows the owner's ruling.
