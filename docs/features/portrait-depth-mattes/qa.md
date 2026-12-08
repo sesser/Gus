@@ -274,4 +274,17 @@ Mask clause and the Activity warning sentence all match. Its Help Book rendering
 
 ## Follow-up
 
-(Empty. Reruns after fixes and the owner's sign-off are recorded here.)
+No findings were raised, so there are no reruns.
+
+**Owner's sign-off, 2026-12-07.** The owner signed off ("Sign off. Looks good") on commit `4208404` (the QA commit,
+HEAD of `feature/portrait-depth-mattes`). They ran a copy of the bundle (bundle identifier `me.sesser.gus.signoff332`)
+on a scratch library at `~/gus-qa/library` holding the synthetic `photobench mattes` photos plus copies of their 18
+sample photos. No checks were named as left open.
+
+- P1 (menu-bar header) passed by that sign-off: no doubled separator and the header renders, so design review F2
+  needs no change.
+- The owner did not say which of P2 to P6 they ran; they named none as open.
+- P7 (a real turned Portrait photo) has no sample, so it is a **known limit**, not an open check: orientation is
+  covered only by the synthetic tests for all eight orientations (AC4) and Apple's `applyingExifOrientation`
+  convention.
+- Other known limits (code review C1, render side, and C5) are tracked in #363.
