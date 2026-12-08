@@ -4,6 +4,9 @@ paths:
   - "Sources/PhotoUI/**"
   - "Sources/PhotoImporter/**"
   - "Scripts/**"
+  - "Sources/PhotoCore/Launch/**"
+  - "Sources/PhotoCore/Commands/**"
+  - "Sources/PhotoBench/**"
   - "docs/features/*/qa.md"
 ---
 

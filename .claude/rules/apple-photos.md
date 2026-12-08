@@ -4,6 +4,11 @@ paths:
   - "Sources/PhotoApp/Model/SystemPhotoLibrary.swift"
   - "Sources/PhotoFixtures/FakePhotoLibrary.swift"
   - "Tests/**/*PhotoLibrary*"
+  - "Sources/PhotoApp/**/*PhotoLibrary*"
+  - "Sources/PhotoApp/**/*Publish*"
+  - "Sources/PhotoApp/PhotoApplication.swift"
+  - "Sources/PhotoCore/Remote/PublishRun.swift"
+  - "Sources/PhotoCore/Remote/ImmichPublishing.swift"
 ---
 
 # Apple Photos rules

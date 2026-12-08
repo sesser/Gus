@@ -7,7 +7,9 @@ The product name is a placeholder (see Naming rules); refer to it as "the app".
 
 `docs/WORKFLOW.md` is not loaded automatically. Read it before filing or
 editing an issue, starting a feature, bug fix or spike, spawning a project
-agent, or changing the roadmap. Questions and quick edits don't need it.
+agent, changing the roadmap, posting a stage summary on an issue, running
+sign-off or Ship, opening a pull request, or starting a docs or process
+change. Questions and quick edits don't need it.
 
 ## Clean-room constraint
 
@@ -57,7 +59,8 @@ bundle, not `swift run`, to look at the UI.
 UI checks run the bundle's executable with `--library-root <folder>
 --debug-script "…"`, never without `--library-root` (that opens the real
 library). The how-to and its pitfalls are in `.claude/rules/ui-checks.md`; read
-it before any scripted launch.
+it before any scripted launch. `docs/PROFILING.md` has the benchmark
+commands.
 
 `photocli` renders, queries and edits a library without the app (every
 command prints one JSON object; see `docs/archive/PHASE5_PLAN.md`, and
@@ -329,11 +332,16 @@ compatible and never put `#` comment lines inside pasted command snippets.
 - **Network.** Only the library app contacts one kind of host, an Immich
   server the user adds, through PhotoCore `Remote/` and `RemoteHTTPSession`
   only (no other `URLSession`). Only allowlisted requests; nothing on the
-  server is updated or deleted; the API key lives only in the Keychain and
-  never in logs or output. The full rules are in `.claude/rules/network.md`.
+  server is updated or deleted, and adding a request or write to the
+  allowlist needs the owner's approval; the API key lives only in the
+  Keychain and never in logs or output. `https://` by default (plain `http://`
+  only to a local-network host after the user confirms); certificates are
+  never trusted silently. The full rules are in `.claude/rules/network.md`.
 - **Apple Photos.** Add-only: never read, change or delete anything in the
   Photos library. `SystemPhotoLibrary.swift` is the one file importing
-  `Photos`. The full rules are in `.claude/rules/apple-photos.md`.
+  `Photos`. Access is asked for only when the person presses Publish. Tests
+  and scripted launches use `FakePhotoLibrary`, never the real library. The
+  full rules are in `.claude/rules/apple-photos.md`.
 - **Help Books.** `docs/USER_GUIDE.md` is the one source of both books; no
   generated page is committed. The build reads its structure: `##` chapters,
   `###` topics, links between topics as `[text](#slug)`, and line-level

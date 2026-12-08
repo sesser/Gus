@@ -3,10 +3,15 @@ paths:
   - "Sources/PhotoCore/Remote/**"
   - "Sources/PhotoUI/Import/**"
   - "Sources/PhotoFixtures/FakeImmichServer.swift"
-  - "Sources/PhotoCore/Catalog/RemoteServices.swift"
+  - "Sources/PhotoCore/Catalog/Remote*"
+  - "Sources/PhotoApp/**/*Publish*"
+  - "Sources/PhotoApp/**/*ShareLink*"
+  - "Sources/PhotoApp/Model/DebugServer*"
   - "Tests/**/*Remote*"
   - "Tests/**/*Immich*"
   - "Tests/**/*Publish*"
+  - "Tests/**/*ShareLink*"
+  - "Tests/**/*Server*"
 ---
 
 # Network rules (Immich)
