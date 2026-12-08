@@ -430,10 +430,13 @@ the emptiness read (fallback in section 5), the 256 pt fit.
   and Subtract of a near-empty matte now leave the mask as it was (section 6), instead of selecting
   almost everything or almost nothing.
 - **Why 31/32.** The owner's real iPhone 17 Pro Portrait photos give two groups with a wide gap: faint
-  levels with a peak of 7 to 17 where nothing is there, and real mattes at 75 (one borderline glasses
-  case) and 189 to 255. Any value from 18 to 74 separates them; 32 (one eighth of full scale) is about
-  twice the highest noise seen and less than half the weakest real matte. Judgment, from one
-  device's samples.
+  levels with a peak of 3 to 25 where nothing is there (re-measured 2026-12-07; first read as 7 to 17),
+  and real mattes from 70 up: the weakest are IMG_0624's teeth at 70 and IMG_0615's glasses at 75, the
+  rest at 189 to 255 (not re-measured). Any value from 26 to 69 separates them; 32 (one eighth of full
+  scale) is 6 levels above the highest noise seen (25) and less than half the weakest real matte (70).
+  It sits on the noise side of the gap on purpose: the worse mistake is calling a real matte Empty (see
+  "Why not (c)"), so the margin that matters more is the one above the weakest real matte (38 levels).
+  Judgment, from one device's samples.
 - **Why not (a).** It reads faint noise as Found, so a row says "From the camera." and does nothing,
   which is the confusion the Empty state exists to remove.
 - **Why not (c) (area share).** The two mistakes cost differently. Calling noise Found leaves a
@@ -447,7 +450,8 @@ the emptiness read (fallback in section 5), the 256 pt fit.
   constant, not the rule.
 - **Test (testable as stated).** A matte whose highest level is 31 is Empty and 32 is Found, for each
   kind; levels at 255 elsewhere are irrelevant; the real-file sample test expects the owner's Teeth and
-  Glasses (peaks 7 to 17) Empty and the one at 75 Found. The empty captions (section 5) and the Empty
+  Glasses that show nothing (peaks 3 to 25) Empty and the weakest real ones (teeth at 70, glasses at 75)
+  Found. The empty captions (section 5) and the Empty
   entries of the menus are unchanged: an Empty kind is still listed in the pull-down (section 3).
 
 **DQ-3: the Activity warning for unreadable camera data. RULED 2026-12-07: the three detail sentences
@@ -484,6 +488,13 @@ stand with one rewording; the row title is not the bare kind.**
   then "The camera data is damaged." Each line stands alone and none repeats another.
 
 ## Revisions
+
+- **2026-12-07 (later): DQ-2 figures corrected; the ruling stands.** The engineer re-measured the owner's
+  ten Portrait samples from the bytes (`status.md`, DQ-2): where nothing is visible Teeth and Glasses peak
+  at 3 to 25 (not 7 to 17), and the weakest real mattes are 70 (IMG_0624 teeth) and 75 (IMG_0615
+  glasses). The threshold 31 still separates them (26 to 69 would), but the margin above the highest
+  noise is 6 levels, not "about twice". Section 13.1's "Why 31/32" and "Test" bullets now give the
+  measured figures. Rule, constant, captions and render behavior unchanged.
 
 - **2026-12-07: rulings DQ-2 and DQ-3 (engineer's Design questions).** DQ-2: Empty is now "highest
   level 31 or less" (`CameraMattes.emptyLevel = 31`), not "no pixel above 0"; changed in the summary
