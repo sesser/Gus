@@ -50,6 +50,9 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 6. **Few dependencies, checkable output.** GRDB as the only package, plus
    the vendored LibRaw (LGPL 2.1, owner ruling 2026-11-13, #161); renders pinned by
    goldens and CPU references; everything scriptable through `photocli`.
+7. **Photo first** (owner, 2026-12-08, #100). Video features are a convenience
+   for finishing short clips, not a video editor; serious video work and log
+   grading belong in other tools.
 
 ## Now (maximum three)
 
