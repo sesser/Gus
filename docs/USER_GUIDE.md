@@ -755,6 +755,24 @@ a time. Saved results nothing refers to any more (after Update, Undo or
 removing photos, once the History no longer has them) are removed from the
 library the next time it opens.
 
+**Masks from the camera.** Some photos carry data the camera itself
+recorded: iPhone Portrait photos mark the person or subject, skin, hair,
+teeth and glasses (photographers call these mattes). When the photo in the
+loupe has any, the wand button's menu (and **Adjust ▸ New Mask**) adds a
+**From the Camera** group with the ones it has: **Portrait Subject, Skin,
+Hair, Teeth, Glasses**. Other photos, raws and exports show no such group.
+These work like Subject and the other masks from the photo: they combine,
+invert and follow the crop. A new one starts at +0.3 EV. They are read from
+the original when the photo shows, nothing is detected, so there is nothing
+to Update, and the row says **From the camera.** If the camera marked
+nothing the row says so and selects nothing; if the photo no longer has the
+data, or the original can't be read, the row says that. They are a little
+soft at the edges at the camera's resolution, so the photo's own edges
+guide them (the same refinement as the other masks). Like all masks they
+are left out of Copy and Paste Adjustments and of presets; the two files of
+a RAW+JPEG pair each have their own, and only the HEIC or JPEG has the
+camera's data.
+
 **Editing at 100%**: at 100% and closer (`Z`, or **View ▸ Zoom to 100%**),
 the loupe shows the photo's own pixels while you change a value, so you can
 judge fine detail without letting go. A heavy edit updates less often but keeps
@@ -1630,6 +1648,12 @@ in the original on this Mac and stores the result in the library; with
 size) and stores nothing. A detection that fails is still added, with no
 result, and `detection` says why. `mask list` gives each such component's
 `state` (`found`, `empty`, `failed` or `missing`) and `instances`.
+`mask add --shape cameraPortrait`, `cameraSkin`, `cameraHair`, `cameraTeeth`
+or `cameraGlasses` uses the data the camera recorded in the original (see
+Masks from the camera) and stores only the kind; on a photo without that
+data it changes nothing and says which kinds the photo has. `mask list`
+gives each camera component's `state` (`found`, `empty`, `absent` or
+`unreadable`), read from the original.
 `render` and `export` draw a version's spots; spots are made and
 changed in the app only. `noiseReduction.machineLearning=true` turns on machine learning noise
 reduction; `render` and `export` report in their JSON whether it was applied,

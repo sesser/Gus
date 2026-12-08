@@ -89,6 +89,17 @@
         }
       }
     },
+    "%@ mask added." : {
+      "comment" : "VoiceOver; the camera data kind's title",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ mask added."
+          }
+        }
+      }
+    },
     "%@ MP · %@ × %@" : {
       "comment" : "Info tab Size row: megapixels, then width × height in pixels",
       "localizations" : {
@@ -2159,6 +2170,50 @@
         }
       }
     },
+    "Add Glasses Mask" : {
+      "comment" : "Undo action name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Glasses Mask"
+          }
+        }
+      }
+    },
+    "Add Glasses to Mask" : {
+      "comment" : "Undo action name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Glasses to Mask"
+          }
+        }
+      }
+    },
+    "Add Hair Mask" : {
+      "comment" : "Undo action name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Hair Mask"
+          }
+        }
+      }
+    },
+    "Add Hair to Mask" : {
+      "comment" : "Undo action name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Hair to Mask"
+          }
+        }
+      }
+    },
     "Add Keyword" : {
       "comment" : "Undo action name",
       "localizations" : {
@@ -2225,6 +2280,28 @@
         }
       }
     },
+    "Add Portrait Subject Mask" : {
+      "comment" : "Undo action name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Portrait Subject Mask"
+          }
+        }
+      }
+    },
+    "Add Portrait Subject to Mask" : {
+      "comment" : "Undo action name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Portrait Subject to Mask"
+          }
+        }
+      }
+    },
     "Add Rule" : {
       "comment" : "Smart album editor button",
       "localizations" : {
@@ -2254,6 +2331,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add Server…"
+          }
+        }
+      }
+    },
+    "Add Skin Mask" : {
+      "comment" : "Undo action name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Skin Mask"
+          }
+        }
+      }
+    },
+    "Add Skin to Mask" : {
+      "comment" : "Undo action name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Skin to Mask"
           }
         }
       }
@@ -2380,6 +2479,28 @@
         }
       }
     },
+    "Add Teeth Mask" : {
+      "comment" : "Undo action name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Teeth Mask"
+          }
+        }
+      }
+    },
+    "Add Teeth to Mask" : {
+      "comment" : "Undo action name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Teeth to Mask"
+          }
+        }
+      }
+    },
     "Add the %lld selected photos" : {
       "comment" : "New album sheet toggle",
       "localizations" : {
@@ -2465,6 +2586,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add to all selected photos"
+          }
+        }
+      }
+    },
+    "Add to this mask from the photo or from the camera's data" : {
+      "comment" : "Tooltip of the Add to Mask row's detection pull-down, on a photo with camera data",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to this mask from the photo or from the camera's data"
           }
         }
       }
@@ -3724,6 +3856,17 @@
         }
       }
     },
+    "Couldn't read the camera data in %@." : {
+      "comment" : "Activity warning; the file's name follows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't read the camera data in %@."
+          }
+        }
+      }
+    },
     "Date Range" : {
       "comment" : "Import window toolbar: a server's capture date range",
       "localizations" : {
@@ -4099,6 +4242,39 @@
         }
       }
     },
+    "From the Camera" : {
+      "comment" : "Section header: the group of mask choices the camera recorded in the photo's file",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the Camera"
+          }
+        }
+      }
+    },
+    "From the camera." : {
+      "comment" : "Camera mask caption: the camera's data is used",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the camera."
+          }
+        }
+      }
+    },
+    "Glasses" : {
+      "comment" : "Camera data kind",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glasses"
+          }
+        }
+      }
+    },
     "Green Filter" : {
       "comment" : "Adjust ▸ Black & White menu item; choose one filter alone",
       "localizations" : {
@@ -4139,6 +4315,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Green filter: lighter leaves and grass, darker reds and skin."
+          }
+        }
+      }
+    },
+    "Hair" : {
+      "comment" : "Camera data kind",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hair"
           }
         }
       }
@@ -4642,6 +4829,17 @@
         }
       }
     },
+    "New mask from the photo or from the camera's data" : {
+      "comment" : "Tooltip of the New Mask row's detection pull-down, on a photo with camera data",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New mask from the photo or from the camera's data"
+          }
+        }
+      }
+    },
     "New mask from the photo: Subject, People or Background" : {
       "comment" : "Tooltip of the New Mask row's detection pull-down",
       "localizations" : {
@@ -5013,6 +5211,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Photos with HDR on are written with a gain map, so they show in HDR where it's supported and in SDR elsewhere."
+          }
+        }
+      }
+    },
+    "Portrait Subject" : {
+      "comment" : "Camera data kind",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Portrait Subject"
           }
         }
       }
@@ -5435,6 +5644,17 @@
         }
       }
     },
+    "Skin" : {
+      "comment" : "Camera data kind",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skin"
+          }
+        }
+      }
+    },
     "Spots were not pasted onto %lld photos: their size, or the size of the photo they were copied from, could not be read." : {
       "comment" : "Activity, after Paste Adjustments with Spots: photos whose original, or the original of the photo the spots were copied from, could not be read kept their own spots",
       "localizations" : {
@@ -5548,6 +5768,17 @@
         }
       }
     },
+    "Teeth" : {
+      "comment" : "Camera data kind",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teeth"
+          }
+        }
+      }
+    },
     "The API key for “%@” is missing a permission" : {
       "comment" : "Server import alert title",
       "localizations" : {
@@ -5555,6 +5786,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The API key for “%@” is missing a permission"
+          }
+        }
+      }
+    },
+    "The camera data in this photo could not be read. It selects nothing. Open the photo again to try once more." : {
+      "comment" : "Camera mask caption: the data could not be read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera data in this photo could not be read. It selects nothing. Open the photo again to try once more."
+          }
+        }
+      }
+    },
+    "The camera data is damaged." : {
+      "comment" : "Activity warning's detail: the camera data's bytes don't hold together",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera data is damaged."
+          }
+        }
+      }
+    },
+    "The camera data is in a form this app can't read." : {
+      "comment" : "Activity warning's detail: the camera data's pixel format is unknown",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera data is in a form this app can't read."
+          }
+        }
+      }
+    },
+    "The camera found no glasses in this photo. It selects nothing." : {
+      "comment" : "Camera mask caption: Glasses is empty",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera found no glasses in this photo. It selects nothing."
+          }
+        }
+      }
+    },
+    "The camera found no hair in this photo. It selects nothing." : {
+      "comment" : "Camera mask caption: Hair is empty",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera found no hair in this photo. It selects nothing."
+          }
+        }
+      }
+    },
+    "The camera found no skin in this photo. It selects nothing." : {
+      "comment" : "Camera mask caption: Skin is empty",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera found no skin in this photo. It selects nothing."
+          }
+        }
+      }
+    },
+    "The camera found no subject in this photo. It selects nothing." : {
+      "comment" : "Camera mask caption: Portrait Subject is empty",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera found no subject in this photo. It selects nothing."
+          }
+        }
+      }
+    },
+    "The camera found no teeth in this photo. It selects nothing." : {
+      "comment" : "Camera mask caption: Teeth is empty",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera found no teeth in this photo. It selects nothing."
           }
         }
       }
@@ -5643,6 +5962,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The mask Vision gave could not be read."
+          }
+        }
+      }
+    },
+    "The original could not be opened." : {
+      "comment" : "Activity warning's detail: the camera data's file could not be opened",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The original could not be opened."
           }
         }
       }
@@ -5885,6 +6215,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This photo has no color, so the filters change nothing."
+          }
+        }
+      }
+    },
+    "This photo no longer has the camera data this mask uses. It selects nothing." : {
+      "comment" : "Camera mask caption: the file no longer carries the data",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This photo no longer has the camera data this mask uses. It selects nothing."
           }
         }
       }

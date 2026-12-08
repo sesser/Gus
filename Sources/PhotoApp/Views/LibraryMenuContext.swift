@@ -50,6 +50,10 @@ struct LibraryMenuState: Equatable {
     /// Adjust ▸ New Mask ▸ Subject, People, Background (ai-masks design §11):
     /// as the shape items, and no detection under way.
     var canDetectMask: Bool
+    /// Adjust ▸ New Mask ▸ From the Camera (portrait-depth-mattes design §8):
+    /// the kinds the loupe's photo has, in order; empty in the grid and for
+    /// photos without camera data, so the group is absent.
+    var cameraMatteKinds: [CameraMatteKind]
     /// Adjust ▸ Update Detection: the selected mask has a detection component
     /// and nothing blocks editing or another detection (design §7).
     var canUpdateDetection: Bool
@@ -235,6 +239,7 @@ struct LibraryMenuState: Equatable {
         canResetCrop = canEditLoupePhoto && model.editor.canResetCrop
         canAddMask = canEditLoupePhoto && !isCropping && MaskLimits.canAddMask(to: model.editor.adjustments.local)
         canDetectMask = canEditLoupePhoto && model.editor.canDetectMask
+        cameraMatteKinds = canEditLoupePhoto ? model.editor.availableCameraMattes : []
         canUpdateDetection = canEditLoupePhoto && model.editor.canUpdateDetection(of: model.editor.selectedMask)
         canSaveAsPreset = model.canSaveAdjustmentPreset
         pairDisplay = PairDisplay(model.actionTargets.lazy.map { model.items[$0] })

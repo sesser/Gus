@@ -72,6 +72,8 @@ final class AdjustmentEditor {
             // Detection results named for the first time (an undo, a revert, a landing) are read for their captions.
             if adjustments.local != oldValue.local {
                 loadDetectionResults()
+                // An undo or revert can bring back a component whose data can't be read (design §7).
+                reportUnreadableCameraMattes()
                 // Any write that changes or removes a component a pending Update covers cancels it (DR-5).
                 cancelUpdateIfCoveredChanged()
             }
@@ -235,6 +237,18 @@ final class AdjustmentEditor {
     @ObservationIgnored var overlayFlashSets = false
     /// What detections run with: Vision, or the debug script's stand-in (`DebugMaskDetector`).
     @ObservationIgnored var maskDetector: any MaskDetecting = VisionMaskDetector()
+
+    // MARK: Camera matte state (portrait-depth-mattes design §3 to §7)
+
+    /// The open photo's camera mattes, read off the main actor when it opens;
+    /// nil until then (Loading), and for a photo not open.
+    var cameraMatteSurvey: CameraMatteSurvey?
+    @ObservationIgnored var cameraMatteTask: Task<Void, Never>?
+    /// This visit to the photo has posted its Can't be read warning (design §7).
+    @ObservationIgnored var cameraMatteWarned = false
+    /// States the debug script forces (design §12, 3): never a setting, kept
+    /// until the script changes them.
+    var cameraMatteOverride: [CameraMatteKind: CameraMatteRowState] = [:]
 
     // MARK: Spots state (healing design §4, §15)
 
@@ -525,6 +539,8 @@ final class AdjustmentEditor {
         }
         state = .loading
         sourceURL = url
+        // The camera's mattes, on their own: the photo is ready without them (design §3).
+        surveyCameraMattes(url, versionID: newItem.versionID)
         // Known once the file's header is read, with the defaults below.
         isRaw = false
         usesFallbackDecoder = false
@@ -639,6 +655,10 @@ final class AdjustmentEditor {
         cancelDetection(announcing: false)
         endOverlayFlash()
         failedUpdates = []
+        cameraMatteTask?.cancel()
+        cameraMatteTask = nil
+        cameraMatteSurvey = nil
+        cameraMatteWarned = false
         // Another photo, or no loupe: the map ends, the overlay's preference stays.
         let restore = sharpeningMap.end()
         stopMapRefinement()
