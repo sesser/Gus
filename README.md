@@ -32,6 +32,10 @@ I built this with Claude. AI did the work, I did the orchestration.
 - Photos on a disconnected drive stay in the library, with their previews,
   until the drive comes back
 - MOV, MP4 and M4V videos, catalogued and played alongside photos
+- Trim the start and end off a video, to the frame, with the system's trim
+  handles (⌘T) or I and O at the playhead. The original is never touched, and
+  Undo, History and Duplicate work for videos too, so one clip can give two
+  excerpts
 - A film strip under the photo in the loupe, to see and click through the
   photos around it
 - Compare two photos side by side in the loupe (S), with zoom and position
@@ -187,6 +191,10 @@ I built this with Claude. AI did the work, I did the orchestration.
   metadata, an optional watermark and saved presets. Export never replaces an
   original that's in your library, even when you choose Replace: the new file
   gets a numbered name instead (`IMG_1-2.jpg`)
+- Export videos, trimmed or not, alone or with photos: MOV or MP4, H.264 or
+  H.265, at the original size, 4K, 1080p or 720p. The output is always standard
+  range, HDR clips included. MOV is the default; an MP4 keeps no keywords or
+  camera model, and some apps (Gus included) date it by the export
 - Export a gain-map photo's HDR edit (macOS 26 or later): turn on Include HDR,
   and each photo with HDR on is written as a JPEG (sRGB or Display P3) that
   shows in HDR in viewers that support gain maps and as the ordinary export
@@ -283,8 +291,10 @@ videos or HDR (#312), publishing from `photocli`, importing videos or Immich's
 own edits, HDR export as HEIC (#313) or TIFF, HDR export of HLG, PQ and
 floating-point DNG photos (#314), and a control for how strong a gain-map
 photo's HDR is (#288), help in other languages, and help buttons that open a
-topic from a window (#341). Metadata is never written into original files; it goes to
-XMP sidecars.
+topic from a window (#341), presets and look-up tables on videos (#369), removing
+or adding a video's sound (#370), and MKV or AV1 video export (#371). Gus is not
+a video editor and isn't meant to become one. Metadata is never written into
+original files; it goes to XMP sidecars.
 
 ## Requirements
 
