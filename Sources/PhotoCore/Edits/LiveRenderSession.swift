@@ -241,7 +241,7 @@ public actor LiveRenderSession {
             }
             if let prefill, index == prefill { return image }
             let step = renderer.applyMask(masks[index], to: image, selection: selection, estimates: estimates,
-                                          maskFrame: source.extent, crop: crop, context: context)
+                                          maskFrame: source.extent, crop: crop, geometry: values, context: context)
             image = step.image
             sharpening += step.sharpening
             try cancellation?.check()

@@ -22,15 +22,21 @@ public struct RenderContext: Sendable, Hashable {
     /// whether Auto applies and with which tables. Nil when the image did not
     /// come from a file (Auto then applies nothing; Manual does).
     public var lens: CameraLensState?
+    /// The file whose camera mattes (`CameraMattes`) camera matte mask
+    /// components select (issue #332): set for ImageIO's decodes of a file,
+    /// nil for raws and for images that did not come from a file, where
+    /// those components select nothing.
+    public var cameraMattes: URL?
 
     /// - Parameter balancedByDecoder: `isRaw` when not given: the system decoder always applies it.
     public init(scale: Double = 1, isRaw: Bool = false, balancedByDecoder: Bool? = nil, cameraFrame: CropRect? = nil,
-                lens: CameraLensState? = nil) {
+                lens: CameraLensState? = nil, cameraMattes: URL? = nil) {
         self.scale = scale
         self.isRaw = isRaw
         self.balancedByDecoder = balancedByDecoder ?? isRaw
         self.cameraFrame = cameraFrame
         self.lens = lens
+        self.cameraMattes = cameraMattes
     }
 }
 

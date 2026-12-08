@@ -99,7 +99,8 @@ struct DetectionMaskModelTests {
         #expect(MaskDetectionKind.background.request == .foreground)
         #expect(MaskDetectionKind.people.request == .person)
         #expect(MaskDetectionKind.allCases.filter(\.isInverted) == [.background])
-        #expect(MaskShape.names.suffix(3) == ["subject", "people", "background"])
+        // After the five shapes, before the camera's kinds (issue #332).
+        #expect(Array(MaskShape.names.dropFirst(5).prefix(3)) == ["subject", "people", "background"])
     }
 
     // MARK: The stored raster
