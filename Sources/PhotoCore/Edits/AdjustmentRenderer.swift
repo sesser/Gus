@@ -28,13 +28,17 @@ public struct AdjustmentRenderer: EditStackRenderer {
     /// Stored detection results of mask components (issue #88); without a
     /// store they select nothing, as a missing result does.
     public let maskRasters: MaskRasterStore?
+    /// Where camera matte components read the photo's mattes (issue #332),
+    /// from the file `RenderContext.cameraMattes` names.
+    public let cameraMattes: CameraMatteStore
     /// Noise reduction for files the RAW decoder does not handle.
     public let denoiser: any Denoiser
 
     public init(lookTables: LookTableStore? = nil, maskRasters: MaskRasterStore? = nil,
-                denoiser: any Denoiser = CoreImageDenoiser()) {
+                cameraMattes: CameraMatteStore = .shared, denoiser: any Denoiser = CoreImageDenoiser()) {
         self.lookTables = lookTables
         self.maskRasters = maskRasters
+        self.cameraMattes = cameraMattes
         self.denoiser = denoiser
     }
 
@@ -68,7 +72,7 @@ public struct AdjustmentRenderer: EditStackRenderer {
         var sharpening: [MaskSharpening] = []
         for mask in masks {
             let step = applyMask(mask, to: image, selection: selection, estimates: estimates, maskFrame: input.extent,
-                                 crop: crop, context: context)
+                                 crop: crop, geometry: adjustments, context: context)
             image = step.image
             sharpening += step.sharpening
         }
@@ -100,13 +104,32 @@ public struct AdjustmentRenderer: EditStackRenderer {
     /// stretched over the decode's extent; `values` are the photo's.
     public static func gainMapGeometry(_ values: Adjustments, _ map: CIImage, context: RenderContext) -> CIImage {
         let adjustments = values.effective
-        var image = map
-        let plan = LensCorrectionPlan(adjustments, lens: context.lens)
-        if let warp = plan.warp, LensKernels.isAvailable {
-            image = applyWarp(image, warp, frame: lensFrame(of: map.extent, context: context)) ?? image
-        }
-        image = spotStep(adjustments, image)
+        let image = spotStep(adjustments, lensGeometry(adjustments, map, context: context))
         return crop(adjustments, context: context).apply(to: image)
+    }
+
+    /// `image`, in the decode's frame, moved as Distortion's warp moves the
+    /// picture (nothing else of the Lens heading moves content). `adjustments`
+    /// are the effective ones.
+    static func lensGeometry(_ adjustments: Adjustments, _ image: CIImage, context: RenderContext) -> CIImage {
+        let plan = LensCorrectionPlan(adjustments, lens: context.lens)
+        guard let warp = plan.warp, LensKernels.isAvailable else { return image }
+        return applyWarp(image, warp, frame: lensFrame(of: image.extent, context: context)) ?? image
+    }
+
+    /// The mask renderer for one mask step: shapes in `maskFrame`, ranges on
+    /// `selection`, detections from `maskRasters`, and camera mattes from the
+    /// file the context names, moved by `geometry`'s Distortion (the effective
+    /// values).
+    func maskRenderer(maskFrame: CGRect, crop: Crop, selection: CIImage, geometry: Adjustments,
+                      context: RenderContext) -> MaskRenderer {
+        let store = cameraMattes, file = context.cameraMattes
+        return MaskRenderer(maskFrame: maskFrame, crop: crop, selection: selection, rasters: maskRasters,
+                            cameraMattes: { kind in
+                                guard let file, case .found(let pixels) = store.lookup(file, kind: kind) else { return nil }
+                                return pixels
+                            },
+                            cameraMatteGeometry: { Self.lensGeometry(geometry, $0, context: context) })
     }
 
     /// The spots over the image after the Lens heading's steps, in the mask
@@ -200,12 +223,14 @@ public struct AdjustmentRenderer: EditStackRenderer {
 
     /// One mask over `image`: its alpha, the image with its local values, and
     /// its local sharpening for `downstream`.
+    /// `geometry`: the effective values, whose Distortion moves camera mattes.
     public func applyMask(_ mask: Mask, to image: CIImage, selection: CIImage, estimates: LocalEstimates,
-                          maskFrame: CGRect, crop: Crop, context: RenderContext)
+                          maskFrame: CGRect, crop: Crop, geometry: Adjustments, context: RenderContext)
         -> (image: CIImage, alpha: CIImage, sharpening: [MaskSharpening]) {
         // Masks are made in the mask frame (the image before the crop) and
         // select ranges on the image as it enters this step, the same for each.
-        let masks = MaskRenderer(maskFrame: maskFrame, crop: crop, selection: selection, rasters: maskRasters)
+        let masks = maskRenderer(maskFrame: maskFrame, crop: crop, selection: selection, geometry: geometry,
+                                 context: context)
         // Nothing contributes (detections with no usable result, issue #88
         // R6, R14): the image as without the mask, exactly.
         guard let alpha = masks.contributingAlpha(mask) else { return (image, masks.constant(0), []) }
@@ -270,7 +295,7 @@ public struct AdjustmentRenderer: EditStackRenderer {
         var image = selection
         for mask in masks {
             image = applyMask(mask, to: image, selection: selection, estimates: estimates, maskFrame: input.extent,
-                              crop: crop, context: context).image
+                              crop: crop, geometry: adjustments, context: context).image
         }
         return beforeSharpening(adjustments, image, context: context)
     }
@@ -319,7 +344,8 @@ public struct AdjustmentRenderer: EditStackRenderer {
         upstream.grain = Grain()
         upstream.crop = crop
         let selection = upstream.isDefault ? crop.apply(to: input) : render(upstream, to: input, context: context)
-        return MaskRenderer(maskFrame: input.extent, crop: crop, selection: selection, rasters: maskRasters).alpha(mask)
+        return maskRenderer(maskFrame: input.extent, crop: crop, selection: selection, geometry: adjustments,
+                            context: context).alpha(mask)
     }
 
     /// One mask's local values over `image`: exposure exactly, as a gain

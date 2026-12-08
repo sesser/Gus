@@ -107,6 +107,13 @@ I built this with Claude. AI did the work, I did the orchestration.
   like any other mask. The result is stored with the photo and is not
   recomputed unless you choose Update Detection. People can pick out
   something that isn't a person
+- Camera masks: on an iPhone Portrait photo (HEIC or JPEG), add a mask from
+  what the camera itself recorded: Portrait Subject, Skin, Hair, Teeth or
+  Glasses (From the Camera in the mask pull-downs). They combine and edit like
+  any other mask and follow crop and straighten. Photos without that data
+  (other cameras, raws) show nothing new. Nothing is stored in the library and
+  nothing is recomputed: Gus reads the data from the original each time, so a
+  mask on a photo whose disk is disconnected selects nothing until it is back
 - Spot healing and cloning: click a dust spot or blemish and Gus fills it
   from a clean patch nearby, chosen for you; drag the source if you want
   another, switch a spot between Heal and Clone, and set its size, feather
@@ -225,7 +232,8 @@ I built this with Claude. AI did the work, I did the orchestration.
 
 `photocli` renders photos, queries a library with smart-album rules, changes
 adjustments, ratings, flags and labels, adds masks (including Subject, People
-and Background), runs exports and merges brackets to HDR (`merge`, with
+and Background, and the camera's Portrait Subject, Skin, Hair, Teeth and
+Glasses), runs exports and merges brackets to HDR (`merge`, with
 `--reference`, `--no-align` and `--no-deghost`). Every command
 prints JSON. It can read a library at any time, but only writes to one the
 app doesn't have open.
@@ -356,7 +364,7 @@ macOS raw decoder can't.
 | `Sources/PhotoCLI` | `photocli` |
 | `Sources/CLibRaw` | LibRaw's source, vendored and built by `Package.swift`; never edited |
 | `Sources/PhotoFixtures` | Synthetic JPEG, HEIC and DNG files and a fake Immich server and a fake Photos library, for tests and benchmarks (the library app also links it, so its debug script can start the fakes) |
-| `Sources/PhotoBench` | Synthetic library generator (`--brackets` makes HDR merge series), test scene files and profiling, `photobench merge` included (`photobench`) |
+| `Sources/PhotoBench` | Synthetic library generator (`--brackets` makes HDR merge series), test scene files and profiling, `photobench merge` and `photobench mattes` (synthetic Portrait photos with camera mattes) included (`photobench`) |
 | `Sources/StringCatalogCompiler` | Compiles the String Catalog for the build script |
 | `Sources/HelpBook`, `Sources/HelpBookCompiler` | Turn `docs/USER_GUIDE.md` into the two Help Books (`help-book`, run by the build script) |
 | `Sources/AppIconCompiler` | Turns `Support/AppIcon.png` into the app icon |

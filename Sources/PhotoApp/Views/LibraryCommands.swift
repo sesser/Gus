@@ -682,6 +682,17 @@ struct LibraryCommands: Commands {
                     Button(kind.title) { model?.editor.addDetectionMask(kind) }
                         .disabled(!can { $0.canDetectMask })
                 }
+                // Recorded by the camera, only for the kinds the photo has, under a
+                // header (portrait-depth-mattes design §2, §8): absent otherwise.
+                if let kinds = menu?.state.cameraMatteKinds, !kinds.isEmpty {
+                    Divider()
+                    Section(CameraMatteText.header) {
+                        ForEach(kinds, id: \.self) { kind in
+                            Button(kind.title) { model?.editor.addCameraMask(kind) }
+                                .disabled(!can { $0.canDetectMask })
+                        }
+                    }
+                }
             }
             .disabled(!can { $0.canAddMask })
             // Before the overlay: the three "look at" toggles stay together (review I2).

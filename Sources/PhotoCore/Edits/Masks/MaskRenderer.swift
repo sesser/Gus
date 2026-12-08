@@ -16,12 +16,24 @@ struct MaskRenderer {
     var selection: CIImage
     /// Where detection components find their stored results; without one they select nothing.
     var rasters: MaskRasterStore?
+    /// The photo's camera matte of a kind when it has one with something set
+    /// (issue #332); without it camera matte components select nothing.
+    var cameraMattes: (CameraMatteKind) -> MaskRaster.Pixels?
+    /// Moves a camera matte, stretched over the mask frame, as the picture's
+    /// content was moved before the crop (Distortion's warp), so it stays on
+    /// what the camera marked. Detection results need none: they were found
+    /// in the frame after Distortion (`MaskDetectionRun.input`).
+    var cameraMatteGeometry: (CIImage) -> CIImage
 
-    init(maskFrame: CGRect, crop: Crop, selection: CIImage, rasters: MaskRasterStore? = nil) {
+    init(maskFrame: CGRect, crop: Crop, selection: CIImage, rasters: MaskRasterStore? = nil,
+         cameraMattes: @escaping (CameraMatteKind) -> MaskRaster.Pixels? = { _ in nil },
+         cameraMatteGeometry: @escaping (CIImage) -> CIImage = { $0 }) {
         self.maskFrame = maskFrame
         self.crop = crop
         self.selection = selection
         self.rasters = rasters
+        self.cameraMattes = cameraMattes
+        self.cameraMatteGeometry = cameraMatteGeometry
     }
 
     var outputExtent: CGRect { selection.extent }
@@ -79,6 +91,7 @@ struct MaskRenderer {
         case .luminanceRange(let range): luminance(range)
         case .colorRange(let range): color(range)
         case .detection(let detection): self.detection(detection)
+        case .cameraMatte(let kind): cameraMatte(kind)
         }
     }
 
@@ -92,13 +105,31 @@ struct MaskRenderer {
     /// design A5: Background with no subject selects nothing, not everything).
     func detection(_ detection: MaskDetection) -> CIImage? {
         guard let digest = detection.raster, case .stored(let entry)? = rasters?.lookup(digest), entry.instances > 0,
-              let stretched = GuidedMaskFilter.stretched(entry.pixels, over: maskFrame) else { return nil }
-        let p = framed(stretched)
-        let radius = GuidedMaskFilter.radius(rasterSize: CGSize(width: entry.pixels.width, height: entry.pixels.height),
+              let alpha = refined(entry.pixels) else { return nil }
+        return detection.kind.isInverted ? Self.inverted(alpha) : alpha
+    }
+
+    /// The photo's camera matte of `kind` as a detection's result is drawn
+    /// (issue #332, R4, R7): stretched over the mask frame (the matte is
+    /// smaller, and was turned as the photo is when read), moved as the
+    /// picture was by Distortion, sent through the crop, then refined by the
+    /// guided filter. Nil, so the component is left out, when the photo has
+    /// no such matte, it is empty or it can't be read (design §6, C6).
+    func cameraMatte(_ kind: CameraMatteKind) -> CIImage? {
+        cameraMattes(kind).flatMap { refined($0, geometry: cameraMatteGeometry) }
+    }
+
+    /// A mask-resolution result over the output frame: stretched over the mask
+    /// frame, moved by `geometry`, through the crop, then brought to the
+    /// render's edges by the guided filter with this step's luminance as the
+    /// guide (issue #88, R7).
+    func refined(_ pixels: MaskRaster.Pixels, geometry: (CIImage) -> CIImage = { $0 }) -> CIImage? {
+        guard let stretched = GuidedMaskFilter.stretched(pixels, over: maskFrame) else { return nil }
+        let p = framed(geometry(stretched))
+        let radius = GuidedMaskFilter.radius(rasterSize: CGSize(width: pixels.width, height: pixels.height),
                                              frameSize: maskFrame.size)
         let q = perceptualLuminance.flatMap { GuidedMaskFilter.filter(p, guide: $0, radius: radius) } ?? p
-        let alpha = q.cropped(to: outputExtent)
-        return detection.kind.isInverted ? Self.inverted(alpha) : alpha
+        return q.cropped(to: outputExtent)
     }
 
     // MARK: Mask frame

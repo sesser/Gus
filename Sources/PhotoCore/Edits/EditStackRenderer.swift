@@ -28,15 +28,22 @@ public struct RenderContext: Sendable, Hashable {
     /// applies only the rest of the stack's Exposure, as a linear gain.
     public var decoderExposure: Double
 
+    /// The file whose camera mattes (`CameraMattes`) camera matte mask
+    /// components select (issue #332): set for ImageIO's decodes of a file,
+    /// nil for raws and for images that did not come from a file, where
+    /// those components select nothing.
+    public var cameraMattes: URL?
+
     /// - Parameter balancedByDecoder: `isRaw` when not given: the system decoder always applies it.
     public init(scale: Double = 1, isRaw: Bool = false, balancedByDecoder: Bool? = nil, cameraFrame: CropRect? = nil,
-                lens: CameraLensState? = nil, decoderExposure: Double = 0) {
+                lens: CameraLensState? = nil, decoderExposure: Double = 0, cameraMattes: URL? = nil) {
         self.scale = scale
         self.isRaw = isRaw
         self.balancedByDecoder = balancedByDecoder ?? isRaw
         self.cameraFrame = cameraFrame
         self.lens = lens
         self.decoderExposure = decoderExposure
+        self.cameraMattes = cameraMattes
     }
 }
 

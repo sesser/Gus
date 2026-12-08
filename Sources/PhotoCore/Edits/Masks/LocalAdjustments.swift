@@ -221,6 +221,9 @@ public enum MaskShape: Hashable, Sendable {
     case colorRange(ColorRange)
     /// Found in the photo by the Mac: Subject, People or Background (issue #88).
     case detection(MaskDetection)
+    /// Recorded in the photo's file by the camera (issue #332): stored by its
+    /// kind alone, read from the master when rendered (`CameraMattes`).
+    case cameraMatte(CameraMatteKind)
 
     /// The stored name: a detection is stored by its kind.
     public var name: String {
@@ -231,11 +234,12 @@ public enum MaskShape: Hashable, Sendable {
         case .luminanceRange: "luminanceRange"
         case .colorRange: "colorRange"
         case .detection(let detection): detection.kind.rawValue
+        case .cameraMatte(let kind): kind.rawValue
         }
     }
 
     public static let names = ["linear", "radial", "brush", "luminanceRange", "colorRange"]
-        + MaskDetectionKind.allCases.map(\.rawValue)
+        + MaskDetectionKind.allCases.map(\.rawValue) + CameraMatteKind.allCases.map(\.rawValue)
 
     var brush: Brush? {
         if case .brush(let brush) = self { return brush }
@@ -252,6 +256,11 @@ public enum MaskShape: Hashable, Sendable {
         return nil
     }
 
+    public var cameraMatte: CameraMatteKind? {
+        if case .cameraMatte(let kind) = self { return kind }
+        return nil
+    }
+
     var parameters: [String: EditParameter] {
         switch self {
         case .linear(let shape): shape.parameters
@@ -260,6 +269,7 @@ public enum MaskShape: Hashable, Sendable {
         case .luminanceRange(let shape): shape.parameters
         case .colorRange(let shape): shape.parameters
         case .detection(let shape): shape.parameters
+        case .cameraMatte: [:]
         }
     }
 
@@ -287,6 +297,12 @@ public enum MaskShape: Hashable, Sendable {
             try reader.checkKeys()
             self = .colorRange(try ColorRange(reader))
         default:
+            if let kind = CameraMatteKind(rawValue: name) {
+                // The kind is all there is: no key of its own.
+                try ObjectReader(values, allowed: common).checkKeys()
+                self = .cameraMatte(kind)
+                return
+            }
             guard let kind = MaskDetectionKind(rawValue: name) else { throw .invalid("mask shape \(name)") }
             let reader = ObjectReader(values, allowed: common.union(MaskDetection.keys))
             try reader.checkKeys()
@@ -311,6 +327,24 @@ public enum MaskDetectionKind: String, CaseIterable, Sendable {
 
     /// The component selects the result's complement.
     public var isInverted: Bool { self == .background }
+}
+
+/// What a camera matte component selects (issue #332, R2): one of the mattes
+/// an iPhone writes into a Portrait photo, in the order the menus list them.
+/// Not a `MaskDetectionKind`: nothing is detected, stored or updated for it
+/// (design §2), and keeping it a separate type keeps it out of that code.
+///
+/// The raw value is the stored shape name, prefixed so that none can meet a
+/// Vision kind's name (design §11). Older builds read these names as unknown
+/// shapes, so they refuse the whole stack and never write over it, as for the
+/// detection kinds (`kindVersion` stays 1).
+public enum CameraMatteKind: String, CaseIterable, Sendable {
+    /// The portrait effects matte: the person or subject Portrait mode separated.
+    case portrait = "cameraPortrait"
+    case skin = "cameraSkin"
+    case hair = "cameraHair"
+    case teeth = "cameraTeeth"
+    case glasses = "cameraGlasses"
 }
 
 /// A mask component found in the photo by the Mac (issue #88, R2 to R7).

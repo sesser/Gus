@@ -448,7 +448,7 @@ extension AdjustmentEditor {
     // MARK: The overlay flash (design §9)
 
     /// Shows a new result on the selected mask for 1.5 s, when the overlay is off.
-    private func flashOverlay(on mask: UUID) {
+    func flashOverlay(on mask: UUID) {
         guard selectedMaskID == mask, !showsMaskOverlay, state == .ready else { return }
         overlayFlashSets = true
         showsMaskOverlay = true

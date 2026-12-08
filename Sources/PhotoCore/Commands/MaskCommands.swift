@@ -17,7 +17,8 @@ enum MaskCommands {
         run: { invocation in
             let (library, _, stack) = try await load(invocation)
             let local = Adjustments(stack: stack).local
-            return ["masks": masksJSON(local, results: try await results(of: local, in: library.catalog))]
+            return ["masks": masksJSON(local, results: try await results(of: local, in: library.catalog),
+                                       camera: try await cameraStates(of: local, invocation))]
         })
 
     static let add = CommandSpec(
@@ -26,14 +27,16 @@ enum MaskCommands {
             Adds a mask with one component, or with --mask a component to an existing mask. --params takes the \
             shape's parameters as a JSON object (see adjustments, local.shapes); --set takes the mask's local values \
             and amount (exposure=0.5, amount=80). subject, people and background are found in the photo on this Mac \
-            (no --params) and stored in the library; with --dry-run the photo is looked at and nothing is stored. Not \
-            undoable.
+            (no --params) and stored in the library; with --dry-run the photo is looked at and nothing is stored. \
+            cameraPortrait, cameraSkin, cameraHair, cameraTeeth and cameraGlasses use the data the camera recorded in \
+            the photo's file (no --params; only on a photo that has it). Not undoable.
             """,
         access: .writeUnlessDryRun,
         parameters: [
             CommandParameter("version", .integer, "The version id.", required: true),
             CommandParameter("shape", .string, """
-                linear, radial, brush, luminanceRange, colorRange, or subject, people or background (found in the photo).
+                linear, radial, brush, luminanceRange, colorRange, subject, people or background (found in the photo), \
+                or cameraPortrait, cameraSkin, cameraHair, cameraTeeth or cameraGlasses (recorded by the camera).
                 """, required: true),
             CommandParameter("params", .json, "The shape's parameters, a JSON object."),
             CommandParameter("operation", .string, "add (default), subtract or intersect."),
@@ -83,7 +86,7 @@ enum MaskCommands {
     /// Applies `change` to the stored mask objects, reads them back strictly,
     /// and saves unless it is a dry run.
     static func change(_ invocation: CommandInvocation, creating: Bool, detected: Detected? = nil,
-                       _ change: (inout [[String: EditParameter]]) throws(CommandError) -> Void) async throws -> JSONValue {
+                       camera: JSONValue? = nil, _ change: (inout [[String: EditParameter]]) throws(CommandError) -> Void) async throws -> JSONValue {
         let (library, id, before) = try await load(invocation)
         var adjustments = Adjustments(stack: before)
         var masks = adjustments.local.masks.map(\.parameters)
@@ -112,13 +115,75 @@ enum MaskCommands {
         }
         var known = try await results(of: local, in: library.catalog)
         if let raster = detected?.raster { known[raster.digest] = raster.instances }
+        let cameraStates = try await cameraStates(of: local, invocation)
         var out: [String: JSONValue] = [
-            "versionID": JSONValue(id), "masks": masksJSON(local, results: known), "editStack": try JSONValue(encoding: after),
+            "versionID": JSONValue(id), "masks": masksJSON(local, results: known, camera: cameraStates),
+            "editStack": try JSONValue(encoding: after),
             "renderHash": .string(after.renderHash), "changed": .bool(changed), "written": .bool(changed && !dryRun),
             "dryRun": .bool(dryRun),
         ]
         if let detected { out["detection"] = detected.json }
+        if let camera { out["camera"] = camera }
         return .object(out)
+    }
+
+    // MARK: Camera mattes (issue #332)
+
+    /// The version's master, which must be there to read its camera data.
+    static func master(_ invocation: CommandInvocation, shape: String) async throws -> URL {
+        let library = try invocation.environment.openLibrary(invocation.arguments)
+        let id = Int64(invocation.arguments.integer("version") ?? 0)
+        guard let details = try await library.catalog.details(forVersion: id) else {
+            throw CommandError(.versionNotFound, "No version \(id)")
+        }
+        let source = details.volume.url(forRelativePath: details.image.relativePath)
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            throw CommandError(.fileNotFound, "--shape \(shape) reads the original; no file at \(source.path)")
+        }
+        return source
+    }
+
+    /// The camera data of `kind` in the version's master for `mask add`
+    /// (R8, AC8): its state, or a clear error when the photo doesn't have it.
+    static func camera(_ kind: CameraMatteKind, _ invocation: CommandInvocation) async throws -> JSONValue {
+        let source = try await master(invocation, shape: kind.rawValue)
+        let survey = CameraMattes.survey(source)
+        let lookup = survey[kind] ?? .absent
+        switch lookup {
+        case .found, .empty:
+            return ["kind": .string(kind.rawValue), "state": .string(lookup.state.rawValue)]
+        case .unreadable(let failure):
+            throw CommandError(.failed, "The camera data in \(source.lastPathComponent) could not be read (\(failure))")
+        case .absent:
+            let has = CameraMatteKind.allCases.filter { survey[$0]?.isOffered == true }.map(\.rawValue)
+            throw CommandError(.invalidValue, "This photo has no camera data for \(cameraNoun(kind)). "
+                               + (has.isEmpty ? "It has none." : "It has: \(has.joined(separator: ", "))."))
+        }
+    }
+
+    /// The kind as a word in a sentence (design §11).
+    static func cameraNoun(_ kind: CameraMatteKind) -> String {
+        switch kind {
+        case .portrait: "the portrait subject"
+        case .skin: "skin"
+        case .hair: "hair"
+        case .teeth: "teeth"
+        case .glasses: "glasses"
+        }
+    }
+
+    /// The state of every camera kind `local` uses, read from the master
+    /// (`found`, `empty`, `absent`, `unreadable`); empty when none is used.
+    /// A master that isn't there reads as unreadable.
+    static func cameraStates(of local: LocalAdjustments, _ invocation: CommandInvocation) async throws
+        -> [CameraMatteKind: CameraMatteState] {
+        let used = Set(local.masks.flatMap(\.components).compactMap(\.shape.cameraMatte))
+        guard !used.isEmpty else { return [:] }
+        let library = try invocation.environment.openLibrary(invocation.arguments)
+        let id = Int64(invocation.arguments.integer("version") ?? 0)
+        guard let details = try await library.catalog.details(forVersion: id) else { return [:] }
+        let source = details.volume.url(forRelativePath: details.image.relativePath)
+        return CameraMattes.survey(source, kinds: CameraMatteKind.allCases.filter(used.contains)).mapValues(\.state)
     }
 
     // MARK: Detection (issue #88)
@@ -192,7 +257,13 @@ enum MaskCommands {
         }
         var component: [String: EditParameter] = ["shape": .string(shape)]
         var detected: Detected?
-        if let kind = MaskDetectionKind(rawValue: shape) {
+        var camera: JSONValue?
+        if let kind = CameraMatteKind(rawValue: shape) {
+            guard arguments.values["params"] == nil else {
+                throw CommandError(.invalidValue, "--shape \(shape) takes no --params: the camera's data decides it")
+            }
+            camera = try await Self.camera(kind, invocation)
+        } else if let kind = MaskDetectionKind(rawValue: shape) {
             guard arguments.values["params"] == nil else {
                 throw CommandError(.invalidValue, "--shape \(shape) takes no --params: the photo decides the result")
             }
@@ -208,7 +279,7 @@ enum MaskCommands {
         if let operation = arguments.string("operation") { component["operation"] = .string(operation) }
         if arguments.flag("invert") { component["invert"] = .bool(true) }
         let settings = try arguments.strings("set").map(parseSetting)
-        return try await change(invocation, creating: true, detected: detected) { masks throws(CommandError) in
+        return try await change(invocation, creating: true, detected: detected, camera: camera) { masks throws(CommandError) in
             if let reference = arguments.string("mask") {
                 let index = try find(reference, in: masks)
                 var components: [EditParameter] = []
@@ -299,12 +370,20 @@ enum MaskCommands {
     /// The masks as stored, each detection component with its state
     /// (`found`, `empty`, `failed`, `missing`) and, with a result, its
     /// instances; `results` holds the instance count of each stored result.
-    static func masksJSON(_ local: LocalAdjustments, results: [String: Int] = [:]) -> JSONValue {
+    /// Each camera component has its state from `camera` (`found`, `empty`,
+    /// `absent`, `unreadable`).
+    static func masksJSON(_ local: LocalAdjustments, results: [String: Int] = [:],
+                          camera: [CameraMatteKind: CameraMatteState] = [:]) -> JSONValue {
         .array(local.masks.enumerated().map { index, mask in
             var object = JSONValue(EditParameter.object(mask.parameters)).objectValue ?? [:]
             object["index"] = JSONValue(index)
             if case .array(var components)? = object["components"] {
                 for (position, component) in mask.components.enumerated() {
+                    if let kind = component.shape.cameraMatte, case .object(var listed) = components[position] {
+                        listed["state"] = .string((camera[kind] ?? .unreadable).rawValue)
+                        components[position] = .object(listed)
+                        continue
+                    }
                     guard let detection = component.shape.detection,
                           case .object(var listed) = components[position] else { continue }
                     if let digest = detection.raster, let instances = results[digest] {
@@ -357,6 +436,9 @@ enum MaskCommands {
                 "subject": .array([["name": "raster", "type": "digest", "default": .null]]),
                 "people": .array([["name": "raster", "type": "digest", "default": .null]]),
                 "background": .array([["name": "raster", "type": "digest", "default": .null]]),
+                // Recorded by the camera (issue #332): the kind is all the stack holds.
+                "cameraPortrait": .array([]), "cameraSkin": .array([]), "cameraHair": .array([]),
+                "cameraTeeth": .array([]), "cameraGlasses": .array([]),
             ],
             "limits": ["masks": JSONValue(MaskLimits.masks), "componentsPerMask": JSONValue(MaskLimits.componentsPerMask),
                        "colorSamples": JSONValue(MaskLimits.colorSamples),

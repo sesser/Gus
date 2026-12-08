@@ -28,10 +28,14 @@ struct MasksSection: View {
                 let maskLimit = MaskLimits.canAddMask(to: editor.adjustments.local) ? nil
                     : String(localized: "A photo can have up to \(MaskLimits.masks) masks.",
                              comment: "Tooltip: New Mask is dimmed at the limit")
+                let cameraKinds = editor.availableCameraMattes
                 ShapeButtons(prompt: String(localized: "New Mask:"), limit: maskLimit,
-                             detection: DetectionButton(help: MaskDetectionText.newMaskHelp,
+                             detection: DetectionButton(help: cameraKinds.isEmpty ? MaskDetectionText.newMaskHelp
+                                                                                  : CameraMatteText.newMaskHelp,
                                                         dimmed: editor.canDetectMask ? nil
-                                                            : maskLimit ?? DetectionButton.dimmedHelp(editor)) {
+                                                            : maskLimit ?? DetectionButton.dimmedHelp(editor),
+                                                        cameraKinds: cameraKinds,
+                                                        cameraAction: { editor.addCameraMask($0) }) {
                                  editor.addDetectionMask($0)
                              }) { editor.addMask($0) }
                 if case .newMask? = editor.pendingDetection?.target {
@@ -79,15 +83,28 @@ private struct ShapeButtons: View {
 
 /// Subject, People and Background in a pull-down (ai-masks design §2): one
 /// control beside the five shapes, dimmed with the reason as its tooltip.
+/// On a photo with camera data, a second group under the header From the
+/// Camera with the kinds it has (portrait-depth-mattes design §2, C1, C2).
 private struct DetectionButton: View {
     let help: String
     /// Why it is dimmed, or nil when it can act.
     var dimmed: String?
+    /// The camera's kinds the photo has, in order; none leaves the menu as it was.
+    var cameraKinds: [CameraMatteKind] = []
+    var cameraAction: (CameraMatteKind) -> Void = { _ in }
     let action: (MaskDetectionKind) -> Void
+
+    var entries: [AppKitMenuButton.Entry] {
+        var entries: [AppKitMenuButton.Entry] = MaskDetectionKind.allCases.map { kind in .item(kind.title) { action(kind) } }
+        guard !cameraKinds.isEmpty else { return entries }
+        entries += [.separator, .header(CameraMatteText.header)]
+        entries += cameraKinds.map { kind in .item(kind.title) { cameraAction(kind) } }
+        return entries
+    }
 
     var body: some View {
         AppKitMenuButton(title: "", symbol: "wand.and.stars",
-                         entries: MaskDetectionKind.allCases.map { kind in .item(kind.title) { action(kind) } },
+                         entries: entries,
                          help: dimmed ?? help, accessibilityLabel: MaskDetectionText.detectLabel, showsArrow: true,
                          isEnabled: dimmed == nil)
             .disabled(dimmed != nil)
@@ -293,10 +310,14 @@ private struct MaskDetail: View {
             let componentLimit = MaskLimits.canAddComponent(to: mask) ? nil
                 : String(localized: "A mask can combine up to \(MaskLimits.componentsPerMask) shapes.",
                          comment: "Tooltip: Add to Mask is dimmed at the limit")
+            let cameraKinds = editor.availableCameraMattes
             ShapeButtons(prompt: String(localized: "Add to Mask:"), limit: componentLimit,
-                         detection: DetectionButton(help: MaskDetectionText.addHelp,
+                         detection: DetectionButton(help: cameraKinds.isEmpty ? MaskDetectionText.addHelp
+                                                                              : CameraMatteText.addHelp,
                                                     dimmed: editor.canDetectComponent ? nil
-                                                        : componentLimit ?? DetectionButton.dimmedHelp(editor)) {
+                                                        : componentLimit ?? DetectionButton.dimmedHelp(editor),
+                                                    cameraKinds: cameraKinds,
+                                                    cameraAction: { editor.addCameraComponent($0) }) {
                              editor.addDetectionComponent($0)
                          }) {
                 editor.addComponent($0, operation: .add)
@@ -425,6 +446,8 @@ private struct ComponentRow: View {
             }
         case .detection:
             DetectionCaption(editor: editor, mask: mask, component: component, index: index)
+        case .cameraMatte(let kind):
+            CameraMatteCaption(state: editor.cameraMatteState(kind), text: editor.cameraCaption(of: component))
         case .brush:
             EmptyView()
         }
@@ -475,6 +498,35 @@ private struct DetectionCaption: View {
                     }
                     .fixedSize()
                 }
+            }
+            // At the title's inset: the row's symbol is 18 points with 4 between.
+            .padding(.leading, 22)
+        }
+    }
+}
+
+/// A camera matte component's state in the slot where shapes have their
+/// sliders (portrait-depth-mattes design §5): the caption, with a triangle
+/// where the state is a problem; nothing while the photo's list is read.
+/// There is no Update: nothing is recomputed (C7).
+private struct CameraMatteCaption: View {
+    let state: CameraMatteRowState
+    let text: String
+
+    var body: some View {
+        if state != .loading {
+            HStack(alignment: .top, spacing: 4) {
+                if state.isProblem {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                Text(text)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
             }
             // At the title's inset: the row's symbol is 18 points with 4 between.
             .padding(.leading, 22)
