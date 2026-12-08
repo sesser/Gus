@@ -84,7 +84,8 @@ The toolbar's Crop stays dimmed for videos. No histogram, as today.
 **Entering:** ⌘T, the menu item, the inspector's Trim… button or the context
 menu. From the grid, Trim… on a focused video opens the loupe and starts
 trimming, as Crop does. Dimmed when `canBeginTrimming` is false, the original
-is offline, the edits are unreadable, or in review.
+is offline, the edits are unreadable (loupe only: in the grid see §17.9), or in
+review.
 
 **In it:** playback pauses; the player shows the **whole clip** with the system
 handles at the current in and out points, and the system's Trim and Cancel
@@ -181,7 +182,7 @@ video"; "videos are skipped" goes from Export (Publish keeps its own).
 
 | Row | Choices | First-time value |
 |---|---|---|
-| Format | MP4, MOV | MP4 |
+| Format | MOV, MP4 | MOV (ruled by the owner, 2026-12-08: §17.1) |
 | Codec | H.264, H.265 (HEVC) | H.264 |
 | Size | Original, 4K (2160p), 1080p, 720p | 1080p |
 | Quality | High, Medium, Small | High |
@@ -322,7 +323,7 @@ Volume".
   (first-time value) or "ffmpeg". With ffmpeg, Format adds MKV and Codec adds
   AV1, listing only what that ffmpeg can write; Codec follows Format so no
   invalid pair can be chosen. Switching to a choice the other encoder lacks
-  falls back to MP4 and H.264.
+  falls back to MOV and H.264, the first-time values (§17.1).
 - **Not found:** no Encoder row (no dimmed control). A caption under the section:
   "Installing ffmpeg adds MKV files and AV1."
 - **Gone since last time:** built-in is selected and a warning line says "ffmpeg
@@ -391,10 +392,10 @@ Ruled by the owner, 2026-12-08 (the PRD's Revisions record them too):
 - **Ruled.** Reset All Adjustments leaves videos alone (§5).
 - **Ruled.** A preset or LUT replaces a video's whole look (§10.1).
 - **Ruled.** LUTs reach a selection only through presets (§10.1).
+- **Ruled.** Video export starts on MOV the first time; MP4 stays a choice and
+  the last choice is remembered (§8, §17.1).
 
-Open:
-
-- The first-time video format, MP4 (§8) or MOV: §17.1.
+Open: none.
 
 ## 17. Rulings
 
@@ -402,12 +403,18 @@ Answers to Design questions are added here, numbered 17.1 onwards. 17.1 to 17.9
 are from the design review of slice 1 (#368, 2026-12-08); where they differ from
 the sections above, they win.
 
-**17.1 MP4 metadata.** In a videos-only or mixed sheet the Metadata caption of
-§8 is replaced by "MP4 files keep no keywords or camera model, and some apps may
-date them by the export.", shown only while Format is MP4 and Include is All
-metadata or All except location. No video caption otherwise. Whether MOV becomes
-the first-time format is **open with the owner** (recommended: yes); until then
-§8's MP4 stands.
+**17.1 MP4 metadata and the first-time format.** The owner ruled on 2026-12-08
+that **video export starts on MOV** the first time, because an MP4 loses
+keywords and camera model and some apps date it by the export. MP4 stays one
+choice away and the last choice is remembered. The Format pop-up lists **MOV,
+then MP4**: the default and the format that keeps everything comes first (HIG,
+Menus: list important or frequently used items first), as Codec and Quality
+already list their defaults first.
+
+In a videos-only or mixed sheet the Metadata caption of §8 is replaced by "MP4
+files keep no keywords or camera model, and some apps may date them by the
+export.", shown only while Format is MP4 and Include is All metadata or All
+except location. No video caption otherwise.
 
 **17.2 The Trimmed badge** takes the Original badge's slot and width level in the
 loupe caption. In slice 2, Original takes the slot while Show Original is on.
@@ -434,4 +441,8 @@ among them). The Choose Folder panel says "Choose the folder to export to."
 does nothing, until a handle moves. Accepted.
 
 **17.9 Trim… from the grid** stays enabled for a video whose edits can't be read:
-it opens the loupe, which says why, and trim mode does not start.
+it opens the loupe, where the Adjust tab says why, and trim mode does not start.
+This is what Crop does from the grid, and it is deliberate: the grid's item does
+not record whether a video's stack is readable. "Edited with no trim" is not a
+test for it, since from slice 2 a video with only a look is exactly that. Confirmed
+at the second review pass (2026-12-08, code review C3): no change.
