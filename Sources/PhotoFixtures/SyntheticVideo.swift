@@ -29,6 +29,11 @@ public enum SyntheticVideo {
         public var indexedFrames: Bool
         /// A sine tone of this frequency on a stereo AAC track; nil: no sound.
         public var toneFrequency: Double?
+        /// Source times in seconds where the tone sounds for `burstLength`,
+        /// with silence between, so a test can find them in an export; nil:
+        /// the tone throughout.
+        public var toneBursts: [Double]?
+        public static let burstLength = 0.05
         /// The track's preferred transform turns the picture a quarter turn,
         /// as a phone held upright records: shown `height` × `width`.
         public var rotated: Bool
@@ -39,7 +44,7 @@ public enum SyntheticVideo {
         public init(width: Int = 320, height: Int = 240, seconds: Double = 2, framesPerSecond: Int = 10, seed: UInt64 = 1,
                     creationDate: String? = nil, make: String? = nil, model: String? = nil, location: String? = nil,
                     frameTimes: [Double]? = nil, indexedFrames: Bool = false, toneFrequency: Double? = nil,
-                    rotated: Bool = false, hdr: Bool = false) {
+                    toneBursts: [Double]? = nil, rotated: Bool = false, hdr: Bool = false) {
             self.width = width
             self.height = height
             self.seconds = seconds
@@ -52,6 +57,7 @@ public enum SyntheticVideo {
             self.frameTimes = frameTimes
             self.indexedFrames = indexedFrames
             self.toneFrequency = toneFrequency
+            self.toneBursts = toneBursts
             self.rotated = rotated
             self.hdr = hdr
         }
@@ -121,7 +127,9 @@ public enum SyntheticVideo {
 
         let timing = options.timing
         let clipEnd = timing.last.map { $0.start + $0.duration } ?? 0
-        var tone = options.toneFrequency.map { ToneWriter(frequency: $0, seconds: Double(clipEnd) / Double(timescale)) }
+        var tone = options.toneFrequency.map {
+            ToneWriter(frequency: $0, seconds: Double(clipEnd) / Double(timescale), bursts: options.toneBursts)
+        }
         // Interleaved by time: the writer holds one input back while the other lags.
         var next = 0
         while next < timing.count || !(tone?.isFinished ?? true) {
@@ -225,16 +233,27 @@ public enum SyntheticVideo {
 
     // MARK: Sound
 
-    /// A stereo sine tone, written in tenths of a second.
+    /// A stereo sine tone, written in tenths of a second; with `bursts`,
+    /// sounding only for `Options.burstLength` from each of those times.
     private struct ToneWriter {
         let frequency: Double
         let total: Int
+        let bursts: [Range<Int>]?
         var written = 0
         static let rate = 48_000
 
-        init(frequency: Double, seconds: Double) {
+        init(frequency: Double, seconds: Double, bursts: [Double]?) {
             self.frequency = frequency
             total = Int(seconds * Double(Self.rate))
+            let length = Int(Options.burstLength * Double(Self.rate))
+            self.bursts = bursts?.map { start in
+                let first = Int((start * Double(Self.rate)).rounded())
+                return first..<(first + length)
+            }
+        }
+
+        func sounds(at frame: Int) -> Bool {
+            bursts?.contains { $0.contains(frame) } ?? true
         }
 
         var isFinished: Bool { written >= total }
@@ -253,7 +272,8 @@ public enum SyntheticVideo {
             let frames = min(Self.rate / 10, total - written)
             var samples = [Int16](repeating: 0, count: frames * 2)
             for frame in 0..<frames {
-                let value = Int16(sin(2 * .pi * frequency * Double(written + frame) / Double(Self.rate)) * 8_000)
+                let value = sounds(at: written + frame)
+                    ? Int16(sin(2 * .pi * frequency * Double(written + frame) / Double(Self.rate)) * 8_000) : 0
                 samples[frame * 2] = value
                 samples[frame * 2 + 1] = value
             }

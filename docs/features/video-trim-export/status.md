@@ -29,9 +29,12 @@ then qa-tester.
 | Review fixes (`ef5863e`) | `swift test` | 2014 tests in 259 suites passed (one known issue, from before), 131 s |
 | Review fixes (`ef5863e`) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | exit 0, no errors; only the `SmartAlbumTests.swift:165` warning below |
 | Review fixes (`ef5863e`) | `Scripts/build-app.sh` | bundle built and signed, help book 54 topics |
-| Latest (F8) | `swift build --build-tests` | clean |
-| Latest (F8) | `swift test` | 2014 tests in 259 suites passed (one known issue, from before), 122 s |
-| Latest (F8) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, exit 0, no errors or warnings |
+| F8 (`56841d9`) | `swift build --build-tests` | clean |
+| F8 (`56841d9`) | `swift test` | 2014 tests in 259 suites passed (one known issue, from before), 122 s |
+| F8 (`56841d9`) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, exit 0, no errors or warnings |
+| Latest (QA Q1) | `swift build --build-tests` | clean, no new warnings |
+| Latest (QA Q1) | `swift test` | 2015 tests in 259 suites passed (one known issue, from before), 126 s |
+| Latest (QA Q1) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, exit 0, no errors or warnings |
 
 Two warnings show in test code when those files recompile, both from before
 this branch: `SmartAlbumTests.swift:165` (unused result of `insertMasters`) and
@@ -109,7 +112,7 @@ Without the color properties the frames pass through as HLG, tagged 2020.
 |---|---|
 | AC1 (R1): the master's bytes and modification date are unchanged, nothing beside it | `VideoExportJobTests.replacingInTheMastersFolderWritesANumberedName` (trimmed export into the master's own folder) |
 | AC2 (R1, R2): points kept after relaunch; Undo; reset; Reset All leaves videos | `VideoTrimTests.theCatalogReadsAVideosTrimWithItsItem`, `aTrimRoundTripsThroughTheStoredStack`, `adjustmentsKeepTheTrimUntouched`; scripted: I, O, Undo, Redo and History revert in the bundle (below). Reset All: batch commands already skip videos (`BatchEdit.select`); the loupe's Reset All is off for a video |
-| AC3 (R2, R21): 3.0 to 7.0 s of a 10 s clip gives 4.0 s from the in-point frame, sound in step, VFR too | `VideoExportTests.aTrimIsExactToTheFrame`, `variableFrameRatesAreKept`; `VideoTrimTests.variableFrameRatesKeepTheirOwnBoundaries`, `avKitHandlesSnapToWholeFrames` |
+| AC3 (R2, R21): 3.0 to 7.0 s of a 10 s clip gives 4.0 s from the in-point frame, sound in step, VFR too | `VideoExportTests.aTrimIsExactToTheFrame`, `variableFrameRatesAreKept`, `soundStaysInStepWithThePicture` (QA Q1: sound bursts found at source time minus in point, with the source's frame on screen there, constant and variable frame rate); `VideoTrimTests.variableFrameRatesKeepTheirOwnBoundaries`, `avKitHandlesSnapToWholeFrames` |
 | AC8 (R16, R24): three videos, one offline, writes two and names the third; stop leaves no partial file; Replace into the master's folder writes a numbered name; one export at a time | `VideoExportJobTests.anOfflineVideoIsNamedAndTheRestAreWritten`, `replacingInTheMastersFolderWritesANumberedName`, `exportIsOfferedForVideosButNotWhileOneRuns`; `VideoExportTests.stoppingLeavesNothing` |
 | AC10 (R20): 2160p source at 1080p is 1920x1080; vertical 1080x1920; 720p at 4K stays 720p | `VideoExportTests.sizesFollowTheShortSide`, `aRotatedSourceExportsUpright` |
 | AC11 (R23): real iPhone HDR clips export as SDR, tagged, look right | `VideoExportTests.hdrSourcesExportAsStandardDynamicRange` (synthetic HLG: 8-bit, 709 tags, ramp order and range); `VideoExportJobTests.hdrClipsAreFoundFromTheirFiles`. The look beside the originals is a person check (PRD) |
@@ -284,6 +287,7 @@ the same day.
 | F7 | User guide gaps | Fixed: History rows dimmed while trim handles show; Reset Trim or Undo to get a video back to the start; Copies "each selected photo or video" |
 | Nit | Orphaned catalog keys | Deleted: "%lld videos weren't duplicated.", "No Adjustments for Videos", "Videos have no edit history.", and the four keys this round replaced |
 | F8 | Format pop-up should list MOV first (second design pass) | Fixed: `VideoExportSection` lists MOV, then MP4 |
+| Q1 (QA) | No test failed when exported sound was out of step | Fixed, tests only. `VideoExportTests.soundStaysInStepWithThePicture`: the source sounds 50 ms bursts of 1 kHz at known times with silence between (new `toneBursts` option of the `SyntheticVideo` fixture in `Sources/PhotoFixtures`; nil keeps the old constant tone, so no other test or the debug script changes). The export's decoded sound must have each burst inside the trim at its source time minus the in point, within half a 30 fps frame (measured: exact to the millisecond), none from outside the trim, and the picture there must be the source's frame at that time. Constant rate (10 s at 10 fps trimmed 3.0 to 7.0 s, MOV and MP4: bursts at 1.0 and 3.5 s, frames 40 and 65) and variable rate (trimmed 0.35 to 1.5 s: 0.25 and 0.85 s, frames 4 and 7). With the exporter's sound shifted one 30 fps frame late (a throwaway patch, reverted) it fails all six timing checks. Deterministic by structure: it decodes files it wrote itself, with no timing, shared state or pool order |
 | Owner | Video export starts on MOV | Done: `VideoExportSettings` defaults (property, initializer, decoding) are MOV; the remembered choice moved to `VideoExportSettings.remembered(in:)` and `remember(in:)` (same defaults key, `export.video`) so it is tested; the guide says MOV is the default. Tests whose output names said `.mp4` with the default format now say `.mov`, and the codec test writes its H.264 file as an explicit MP4 so both containers stay covered |
 
 ## Not filed

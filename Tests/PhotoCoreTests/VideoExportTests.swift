@@ -108,6 +108,97 @@ struct VideoExportTests {
         }
     }
 
+    /// Where each burst of sound starts in `url`'s first audio track, in
+    /// seconds of its timeline: the first millisecond loud after at least
+    /// 20 ms of silence (the fixture's bursts are 50 ms with silence between).
+    static func soundOnsets(_ url: URL) async throws -> [Double] {
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let track = try #require(try await asset.loadTracks(withMediaType: .audio).first)
+        let reader = try AVAssetReader(asset: asset)
+        let rate = 48_000.0
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+            AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+        ])
+        reader.add(output)
+        #expect(reader.startReading())
+        var samples: [Float] = []
+        var start: Double?
+        while let buffer = output.copyNextSampleBuffer() {
+            if start == nil { start = CMSampleBufferGetPresentationTimeStamp(buffer).seconds }
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let length = CMBlockBufferGetDataLength(block)
+            var chunk = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+            chunk.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length,
+                                                                          destination: $0.baseAddress!) }
+            samples += chunk
+        }
+        #expect(reader.status == .completed)
+        let block = Int(rate / 1_000)
+        let loud = stride(from: 0, to: samples.count - block, by: block).map { first in
+            samples[first..<(first + block)].map(abs).max() ?? 0 > 0.05
+        }
+        var onsets: [Double] = []
+        var quiet = 20
+        for (index, isLoud) in loud.enumerated() {
+            if isLoud, quiet >= 20 { onsets.append((start ?? 0) + Double(index * block) / rate) }
+            quiet = isLoud ? 0 : quiet + 1
+        }
+        return onsets
+    }
+
+    /// AC3, R21 (QA Q1): the sound stays in step with the picture. Bursts of
+    /// sound at known source times are found in the export at those times
+    /// minus the in point, the frame shown there is the source's frame at
+    /// that time, and bursts outside the trim are left out; for a constant
+    /// and a variable frame rate.
+    @Test func soundStaysInStepWithThePicture() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            // Half a 30 fps frame: a shift of one frame fails.
+            let tolerance = 1.0 / 60
+            func check(_ output: URL, bursts expected: [Double], frames: [Int], _ label: String) async throws {
+                let onsets = try await Self.soundOnsets(output)
+                #expect(onsets.count == expected.count, "\(label): \(onsets)")
+                for (onset, wanted) in zip(onsets, expected) {
+                    #expect(abs(onset - wanted) <= tolerance, "\(label): a burst at \(onset) s, wanted \(wanted) s")
+                }
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+                for (time, frame) in zip(expected, frames) {
+                    let image = try await generator.image(at: CMTime(seconds: time + 0.01, preferredTimescale: 600)).image
+                    #expect(SyntheticVideo.frameIndex(of: image) == frame, "\(label): the picture at \(time) s")
+                }
+            }
+
+            // Constant: 10 s at 10 fps trimmed to 3.0 … 7.0 s; bursts at 2.0
+            // and 8.0 s fall outside, those at 4.0 and 6.5 s inside.
+            let constant = root.appending(path: "cfr.mov")
+            try await SyntheticVideo.write(to: constant, options: .init(width: 160, height: 120, seconds: 10,
+                                                                        framesPerSecond: 10, indexedFrames: true,
+                                                                        toneFrequency: 1_000,
+                                                                        toneBursts: [2.0, 4.0, 6.5, 8.0]))
+            let trim = VideoTrim(timescale: 600, start: 1_800, end: 4_200)
+            for format in VideoExportSettings.Format.allCases {
+                let output = try await export(constant, trim: trim, settings: .init(format: format, size: .original),
+                                              to: "cfr-out.\(format.fileExtension)")
+                try await check(output, bursts: [1.0, 3.5], frames: [40, 65], "constant, \(format)")
+            }
+
+            // Variable: frames at uneven times, trimmed to 0.35 … 1.5 s;
+            // bursts at 0.2 s (outside), 0.6 s (frame 4, from 0.4 s) and
+            // 1.2 s (frame 7, from 1.0 s).
+            let variable = root.appending(path: "vfr.mov")
+            try await SyntheticVideo.write(to: variable, options: .init(
+                width: 160, height: 120, frameTimes: [0, 0.1, 0.15, 0.35, 0.4, 0.7, 0.75, 1.0, 1.4, 1.5],
+                indexedFrames: true, toneFrequency: 1_000, toneBursts: [0.2, 0.6, 1.2]))
+            let output = try await export(variable, trim: VideoTrim(timescale: 600, start: 210, end: 900),
+                                          to: "vfr-out.mov")
+            try await check(output, bursts: [0.25, 0.85], frames: [4, 7], "variable")
+        }
+    }
+
     /// AC10: the number is the short side, the aspect is kept, nothing is enlarged.
     @Test func sizesFollowTheShortSide() {
         func size(_ choice: VideoExportSettings.Size, _ width: CGFloat, _ height: CGFloat) -> CGSize {
