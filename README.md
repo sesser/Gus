@@ -194,7 +194,9 @@ I built this with Claude. AI did the work, I did the orchestration.
 - Export videos, trimmed or not, alone or with photos: MOV or MP4, H.264 or
   H.265, at the original size, 4K, 1080p or 720p. The output is always standard
   range, HDR clips included. MOV is the default; an MP4 keeps no keywords or
-  camera model, and some apps (Gus included) date it by the export
+  camera model (made on macOS 26, no software name either), some apps date it by
+  the export, and imported back into Gus it keeps its capture date but has no
+  location
 - Export a gain-map photo's HDR edit (macOS 26 or later): turn on Include HDR,
   and each photo with HDR on is written as a JPEG (sRGB or Display P3) that
   shows in HDR in viewers that support gain maps and as the ordinary export

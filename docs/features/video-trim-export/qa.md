@@ -335,3 +335,21 @@ among them. That it fails when the sound is shifted one frame is from
   badly overexposed on screen, though not in screenshots. Turning HDR off in
   System Settings fixed it, and the owner runs with HDR off.
 - P7 was optional and was not reported.
+
+**AC12, MP4 after the macOS 26 CI fix: Pass on macOS 27.2; open on macOS 26**
+(2026-12-08, `ee73256`, a source change made after the sign-off).
+
+- `swift test --filter VideoExportTests` on macOS 27.2.1 (26B131): 12 tests
+  passed. For MP4, `metadataFollowsTheFourLevels` now reads the 3GPP and ISO
+  user data and `AVURLAsset.creationDate` (what `VideoMetadataReader` dates an
+  import by), and the iTunes list when the file has one. That it fails without
+  the fix is from `status.md` and `code-review.md`'s fifth pass, not rerun here.
+- The user guide's Export wording matches the code and the test, and still says
+  MP4's gaps as AC12 asks. The sheet's caption is unchanged and still true. The
+  guide leaves software out of MP4's list: macOS 27 keeps it, macOS 26 does not.
+- No app launch: s4's MP4 results above are from before the fix.
+- **Only the macOS 26 CI run can confirm the behavior there**: that the MP4
+  gets `udta/date` and that it is read as the creation date. `ee73256` was not
+  pushed at this check. If `creationDate` fails there, the guide's "apps that
+  read only the file's own header" and `SCOPE.md`'s "this app dates a
+  re-imported MP4 by its capture time" need rewording.

@@ -198,3 +198,62 @@ issue, #346, from before this branch), 126 s.
   and the measured margin (0 ms of 16.7 ms) leaves room for AAC encoder
   differences between macOS releases. I also ran the test 30 times, and all
   30 passed; that rules out only a flake rate above about 1 in 10.
+
+Fifth pass, 2026-12-08: commits 65612d0 (temporary diagnostic) and ee73256
+(CI fix: macOS 26 writes no iTunes list in an MP4, so the capture date was
+lost), reviewed together as 2af6794..ee73256. Checked and fine, no findings.
+Build and tests on macOS 27.2: `swift build --build-tests` clean; `swift test`
+2015 tests in 259 suites passed (1 known issue, #346, from before this branch),
+119 s. ee73256 is not pushed yet, so no macOS 26 CI run covers it: the last
+two runs are at 2af6794 and 65612d0.
+
+- **The date is left out where it should be.** `.none` returns before
+  anything is added and `.copyright` returns after the creator and copyright,
+  so neither `©day` nor `udta/date` can reach those levels. The test checks
+  `udta/date` and `©day` both nil at "copyright only" and no metadata at all at
+  "none", for both formats. At "all" and "all except location" the MP4 gets the
+  date twice, `©day` and `udta/date`, and the per-identifier duplicate check
+  still keeps the library's values ahead of the original's.
+- **Location is unchanged.** It uses the same identifier
+  (`quickTimeUserDataLocationISO6709`, still tagged `und`, read back as
+  `uiso/loci`) and is still added only at `.all`. The test still checks that
+  "all except location" has neither `loci` nor a common location item.
+  `VideoMetadataReader` still reads location only from the MOV key, as SCOPE
+  says.
+- **The `identifiers(for:)` refactor** keeps every other field as it was: one
+  identifier each, nil-to-empty for make, model and keywords on MP4, the empty
+  string check before any item is made.
+- **What `udta/date` holds** (scratch AVAssetWriter program under the
+  scratchpad, the product's items, macOS 27.2): the box is the bare string
+  (`date 32 2024-05-01T10:00:00+0200`), with the `und` tag ignored, the same
+  shape macOS 26 wrote in the diagnostic. `AVURLAsset.creationDate` gave
+  08:00 UTC for `+02:00`, `+0200`, `Z` and fractional forms. Without the
+  `udta/date` item, the same program read back no `uiso/date`, and
+  `creationDate` was the time of writing. So the new date and `creationDate`
+  checks fail without the fix, as status.md says.
+- **The diagnostic shows macOS 26 reads the date back.** The CI log of
+  65612d0 has `read uiso/date = 2024-05-01T08:00:00Z type …raw-data`, so
+  `stringValue` works there despite the raw data type, and the test's
+  `string(.isoUserDataDate)` should pass. (The copy of that log in the
+  scratchpad lost the start of those three lines; the CI log itself is
+  complete.)
+- **Still open, for CI to settle.** Neither the diagnostic nor this review
+  shows that macOS 26 *maps* `udta/date` to `AVURLAsset.creationDate`, or that
+  it writes the box when the item carries a language tag (the diagnostic's
+  items carried none). The test checks both on MP4 at "all" and at "all except
+  location", with no gate on the system, so the next macOS 26 run settles
+  them. If `creationDate` fails there, the guide's new sentence (only apps
+  that read the header date an MP4 by the export) and status.md's "on both
+  systems" are wrong for macOS 26 and need rewording, not a looser test.
+- **The iTunes branch of the test** runs only when the file has an iTunes
+  list. That is deliberate: on macOS 26 the 3GPP and ISO checks are what
+  remain. On 27.2 the branch runs and checks all five items.
+- **Determinism.** No new timing or shared state: the test still reads only
+  files it wrote.
+- **Docs.** The guide drops software from the MP4 list and the "this app
+  dates it by the export" clause, which is consistent with the fix. The
+  sheet caption ("some apps may date them by the export") is still true.
+  SCOPE.md's MP4 date line is the product manager's file: an uncommitted
+  edit to it was already in the working tree at review time.
+- Not filed: the diagnostic test was added and then removed on the branch,
+  so nothing of it is left to review.

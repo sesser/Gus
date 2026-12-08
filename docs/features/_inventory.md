@@ -344,7 +344,7 @@ Abbreviations: P1–P6 = `docs/archive/PHASE1_PLAN.md` … `PHASE6_PLAN.md`; UIR
 |---|---|---|
 | Catalogued and played | MOV, MP4, M4V; poster frames; duration badge; `AVPlayerView` loupe; culling, keywords, albums, sidecars; View ▸ Play / Pause (Space) | P2 §8; `Import/FileScanner.swift:9`; `ui-redesign/status.md` E8 |
 | Trim | One in and one out point per video, to the frame (⌘T for AVKit's trim handles, I and O at the playhead, Reset Trim); the loupe and review play only that range; thumbnail, duration badge and edited mark follow; undo, History and Duplicate. Stored as the `videoTrim` edit-stack operation, original untouched. Open check: HDR playback of a trimmed clip (#82) | `video-trim-export/` (#368); UG |
-| Export | Videos, edited or not, through Export (⇧⌘E): MOV (default) or MP4, H.264 or H.265, Original to 720p, three qualities, 8-bit SDR, photo export's naming, master protection and metadata levels. MP4 loses keywords and camera model and is dated by the export (re-imported here: export date, no place) | `video-trim-export/` (#368); UG |
+| Export | Videos, edited or not, through Export (⇧⌘E): MOV (default) or MP4, H.264 or H.265, Original to 720p, three qualities, 8-bit SDR, photo export's naming, master protection and metadata levels. MP4 loses keywords and camera model (made on macOS 26, the software field too); apps that read only the movie header show the export time (re-imported here: capture date, no place) | `video-trim-export/` (#368); UG |
 | Not yet | Looks (#369), audio (#370), MKV and AV1 and `photocli` video export (#371). Not a video editor (owner, 2026-12-08) | #100 |
 
 ## Rendering and previews

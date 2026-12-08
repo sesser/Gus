@@ -1773,12 +1773,14 @@ always re-encoded, 8-bit SDR (an HDR source is said so in the sheet), with
 photo export's names, conflict choices, master protection and four metadata
 levels; progress within a video, one export at a time, no partial file after
 Stop or a failure. Known limits: an MP4 keeps no keywords or camera make and
-model, and its movie header is dated by the export, so apps that read the
-header, this app included, show that date; the app reads no location from an
-MP4 it exported either (`VideoMetadataReader` reads neither the MP4's date item
-nor its location item), so a re-imported MP4 export has the export's date and no
-place. A MOV re-imports with both, though its header also holds the export time.
-The owner was offered a follow-up for this and did not take it up. A source whose
+model, and one made on macOS 26 no software field either. Its movie header is
+dated by the export, so apps that read only the header show that date; the MP4
+also carries the capture date in a form macOS 26 and 27 both keep, and this app
+dates a re-imported MP4 by its capture time. The app reads no location from an
+MP4 it exported (`VideoMetadataReader` does not read the MP4's location item),
+so a re-imported MP4 export has no place. A MOV re-imports with both, though its
+header also holds the export time. The owner was offered a follow-up on MP4
+re-import and did not take it up. A source whose
 metadata AVFoundation does not report as QuickTime keys (seen with one ffmpeg
 option) exports without date, location or camera. `photocli export` still leaves
 videos out (R27, #371); Publish stays photo-only. Shipped, checks pending: the
