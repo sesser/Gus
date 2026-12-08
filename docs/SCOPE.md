@@ -1701,6 +1701,56 @@ ran every person check (the book opening from both apps, search, links, light
 and dark, offline, the importer's book), none left open
 (`docs/features/in-app-help/qa.md`).
 
+Camera mattes as masks (`docs/features/portrait-depth-mattes/`, issue #332,
+branch `feature/portrait-depth-mattes`): five new mask component kinds from the
+data an iPhone Portrait photo carries, Portrait Subject, Skin, Hair, Teeth and
+Glasses (`MaskShape.cameraMatte`, `CameraMatteKind`; stored as
+`{"shape":"cameraPortrait"|"cameraSkin"|"cameraHair"|"cameraTeeth"|"cameraGlasses"}`
+and nothing else: no pixels, no `maskRaster` row, no migration, no new package;
+read strictly, `kindVersion` stays 1, so older builds read the new names as
+unknown and never write over the stack). The mattes are read from the master
+with ImageIO's auxiliary data (`CameraMattes`, HEIC and JPEG alike), never
+written to it, through `CameraMatteStore.shared` (in memory only: 64 MB and 512
+entries, least recently used out, keyed by path, size, modification date and
+kind; failures are never kept). Raws never offer them. A From the Camera group
+(in the Detect pull-down of the New Mask and Add to Mask rows, and Adjust ▸ New
+Mask) lists only the kinds the photo has; a photo with none shows nothing new
+and renders byte for byte as before (`idleComponentsRenderAsWithout`,
+`existingStacksUnchanged`; goldens unchanged, `PreviewCacheKey.currentPipelineVersion`
+not bumped, since no stack could name a camera kind before). A matte (about a
+third of the photo's width, stored unrotated) is stretched over the mask frame
+(the oriented decode before the crop), goes through the Lens ▸ Distortion warp
+as the photo does, then the crop, then the AI masks' guided filter. Add,
+subtract, intersect, invert and Amount as any component. A matte is Empty when
+its highest level is 31 or less of 255 (`CameraMattes.emptyLevel`, ruling DQ-2:
+the owner's samples have noise up to 25 where nothing is there and real mattes
+from 70): the mask is added, says the camera found nothing, selects nothing,
+and an Empty component is skipped by the renderer. A photo whose data can't be
+read (damaged, or its volume gone) shows "The camera data in this photo could
+not be read. It selects nothing. Open the photo again to try once more." and
+posts one Activity warning per visit, `Camera Data “<kind>”`; when the volume
+returns the masks work again with no second warning
+(`LibraryModel.refreshVolumes` calls `AdjustmentEditor.volumesChanged()`).
+Loupe, export and `photocli render` agree (`loupeExportAndCommandLineAgree`);
+each file of a RAW+JPEG pair has its own (`pairKeepsItsOwn`). `photocli mask add
+--shape cameraPortrait|cameraSkin|cameraHair|cameraTeeth|cameraGlasses` (refused
+naming what the photo has when it lacks that one; `--params` refused) and `mask
+list` shows each kind's state. `photobench mattes --output DIR [--size WxH]`
+writes synthetic Portrait photos for scripted checks. Debug script: `adjust mask
+camera`, `cameracomponent`, `camerastate`, `print masks`. Tests:
+`CameraMatteTests`, `CameraMatteRenderingTests`, `CameraMatteCommandTests`, and
+the env-gated `CameraMatteSampleTests` (real files: ten Portrait HEICs, six
+non-Portrait HEICs, two Pixel Portrait JPEGs; `CAMERA_MATTE_SAMPLES`,
+`CAMERA_MATTE_NONE`). Known and not covered: no real EXIF-rotated Portrait
+sample exists, so rotation is covered by synthetic files in all eight
+orientations only (P7); a master deleted or moved by another app while the photo
+is open, and a stale in-memory preview after eject and remount, are not caught
+(#363); Google's Dynamic Depth Pixel Portrait JPEGs carry no mattes and offer
+nothing. Not done: a depth-range mask or any use of the depth map, mattes in
+exports, sky (the camera writes no sky matte; #220), mattes from raws, a feather
+or refine control. Shipped; the owner signed off 2026-12-07, no checks left open
+(`docs/features/portrait-depth-mattes/qa.md`).
+
 ## Not yet
 
 Not yet: help in other languages, contextual help buttons (#341), a guide
@@ -1726,7 +1776,8 @@ Adjustments' remembering choices, copying without asking, masks
 (#92) and remapping a crop or spots to another frame size, local Black & White through masks, Lightroom Black & White mapping on
 import, Black & White items for a grid selection, sky and named-object masks,
 picking one instance, people beyond four, a feather or refine control on AI
-masks, AI masks in presets, paste and batches, automatic dust detection, a Remove brush, automatic lens corrections from tables other than
+masks, AI masks in presets, a depth-range mask or any use of a photo's depth
+map, camera mattes in raws, in exports, in presets or in paste, paste and batches, automatic dust detection, a Remove brush, automatic lens corrections from tables other than
 Fujifilm RAF and DNG ones (Sony, Panasonic, Olympus; DNG GainMap), lens profiles
 (no lensfun or `.lcp`), perspective and keystone, DNG export of existing
 photos (the merge writes its own DNG only), a recovered camera response for
