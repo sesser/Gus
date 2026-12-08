@@ -25,10 +25,13 @@ then qa-tester.
 | Baseline, before any change | `swift build --build-tests` | clean, no warnings (21 s) |
 | First build | `swift test` | 2005 tests in 258 suites passed (one known issue, from before), 129 s. An earlier run failed `HeadingResetTests` (it counts heading resets; the Trim section adds one): count updated, and the section's Trim… and Reset buttons now carry `.disabled` too |
 | Review fixes, before | `swift build --build-tests` | clean (from `cc274a3`) |
-| Latest (review fixes) | `swift build --build-tests` | clean, no new warnings |
-| Latest (review fixes) | `swift test` | 2014 tests in 259 suites passed (one known issue, from before), 131 s |
-| Latest (review fixes) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | exit 0, no errors; only the `SmartAlbumTests.swift:165` warning below |
-| Latest (review fixes) | `Scripts/build-app.sh` | bundle built and signed, help book 54 topics |
+| Review fixes (`ef5863e`) | `swift build --build-tests` | clean, no new warnings |
+| Review fixes (`ef5863e`) | `swift test` | 2014 tests in 259 suites passed (one known issue, from before), 131 s |
+| Review fixes (`ef5863e`) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | exit 0, no errors; only the `SmartAlbumTests.swift:165` warning below |
+| Review fixes (`ef5863e`) | `Scripts/build-app.sh` | bundle built and signed, help book 54 topics |
+| Latest (F8) | `swift build --build-tests` | clean |
+| Latest (F8) | `swift test` | 2014 tests in 259 suites passed (one known issue, from before), 122 s |
+| Latest (F8) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, exit 0, no errors or warnings |
 
 Two warnings show in test code when those files recompile, both from before
 this branch: `SmartAlbumTests.swift:165` (unused result of `insertMasters`) and
@@ -215,7 +218,9 @@ by the owner (MOV first). One new item and one answer follow them.
    photo's edits" for a video too. Recommendation: "Edited" as built; the
    History line could say "these edits".
 
-5. **§8 and §16 still say MP4 is the first-time format.** design.md §8's
+5. *(Answered: design.md now records MOV as the first-time format, and review
+   F8 lists MOV first in the Format pop-up, done.)*
+   **§8 and §16 still say MP4 is the first-time format.** design.md §8's
    Video table ("Format | MP4, MOV | MP4") and §16's open item, and §17.1's
    "until then §8's MP4 stands", predate the owner's ruling of 2026-12-08 (MOV
    first, PRD R17 and AC12). The code follows the ruling; the designer's file
@@ -278,6 +283,7 @@ the same day.
 | F6 | Say what MP4 loses | Fixed: the caption is "MP4 files keep no keywords or camera model, and some apps may date them by the export.", shown only with videos, Format MP4 and Include All metadata or All except location (`VideoExportSettings.losesMetadata(at:)`, tested by `onlyMP4AtTheFullerLevelsLosesMetadata`); the guide no longer names AVFoundation or the movie header |
 | F7 | User guide gaps | Fixed: History rows dimmed while trim handles show; Reset Trim or Undo to get a video back to the start; Copies "each selected photo or video" |
 | Nit | Orphaned catalog keys | Deleted: "%lld videos weren't duplicated.", "No Adjustments for Videos", "Videos have no edit history.", and the four keys this round replaced |
+| F8 | Format pop-up should list MOV first (second design pass) | Fixed: `VideoExportSection` lists MOV, then MP4 |
 | Owner | Video export starts on MOV | Done: `VideoExportSettings` defaults (property, initializer, decoding) are MOV; the remembered choice moved to `VideoExportSettings.remembered(in:)` and `remember(in:)` (same defaults key, `export.video`) so it is tested; the guide says MOV is the default. Tests whose output names said `.mp4` with the default format now say `.mov`, and the codec test writes its H.264 file as an explicit MP4 so both containers stay covered |
 
 ## Not filed

@@ -247,9 +247,10 @@ struct VideoExportSection: View {
 
     var body: some View {
         Section(String(localized: "Video", comment: "Export sheet: the section of video settings")) {
+            // MOV first, the first-time value (design §17.1, review F8).
             Picker("Format", selection: $settings.format) {
-                Text(verbatim: "MP4").tag(VideoExportSettings.Format.mp4)
                 Text(verbatim: "MOV").tag(VideoExportSettings.Format.mov)
+                Text(verbatim: "MP4").tag(VideoExportSettings.Format.mp4)
             }
             captioned(codecCaption) {
                 Picker("Codec", selection: $settings.codec) {
