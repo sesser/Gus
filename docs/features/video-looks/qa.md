@@ -3,7 +3,8 @@
 Owner: qa-tester. Date: 2026-12-09. Step 4 of `docs/WORKFLOW.md`.
 Tested: `feature/video-looks` at `99c3c04` (last source change `995a625`; the
 two commits after it touch only `docs/`), on an M4 Pro Mac, macOS 27.2.1, SDK
-27.2, Swift 6.4.2; CI toolchain Xcode 26.3.
+27.2, Swift 6.4.2; CI toolchain Xcode 26.3. Re-checked at `1c33b39` (the
+browser's double-click and pick, `bdb0985` and `5d3c8b4`): see Follow-up.
 Issue #369 (Complexity: Hard). Requirements: PRD #100, R7 to R11, R15, and
 R13 and R14 for looks; criteria AC6, AC7, AC13, AC14, AC15. Design:
 `../video-editing-export/design.md` §10, §17.10 to §17.11, and the rulings in
@@ -16,7 +17,8 @@ scripted run of the bundled app, and the key tests fail when the behavior
 they guard is broken (six mutations, each caught). One minor finding (Q1, a
 misleading Activity line when the only target video can't be changed) goes
 to the engineer; it does not block sign-off. What is left needs eyes on
-screen: P1 to P9.
+screen: P1 to P11 (P10 and P11 from the re-check of the browser fix, which
+passes).
 
 ## Builds and test runs
 
@@ -310,6 +312,14 @@ launch here does not have.
 - **P9.** Review (F) on a video with a look: `\`, View ▸ Show Original and the
   toolbar Original item toggle it (scripted: the menu action works in review,
   run D). (M10)
+- **P10.** (re-check, design §17.13) Open the look-up table browser, pick a
+  table and Apply (or Cancel, or Escape), then open it again, on the same or
+  another item: no tile is highlighted and Apply is dimmed until you click
+  one; Return does nothing then.
+- **P11.** (re-check, the owner's finding) In the browser, click one table,
+  then double-click another: the double-clicked one is applied at once and
+  highlighted, and Apply leaves it as the look; ⌘Z then takes it off. On a
+  video and on a photo.
 
 Not on the owner's list: M6 (Reduce Transparency and Increase Contrast) and
 M7 (Full Keyboard Access in the Look section) stay open as optional checks;
@@ -331,7 +341,79 @@ would read were checked by script (runs B, D, E).
 
 ## Follow-up
 
-(Reruns after fixes and the owner's sign-off go here.)
+### Re-check: the browser's double-click and pick (2026-12-09, `1c33b39`)
+
+What changed: `bdb0985` (the owner's finding: a double-click in the look-up
+table browser applied a table without choosing it, so Apply then applied the
+table clicked before; now it chooses it too, photos and videos) and `5d3c8b4`
+(design §17.13: the pick clears when the sheet closes by any route; code
+review C5: the pick follows library reloads). Read against `status.md`
+("Owner's finding") and design §17.13.
+
+**Result: passes.** The fix does what the owner asked and §17.13 says, for a
+video and a photo. No new finding. Q1 stays open, pending the owner.
+
+| Check | How | Result |
+|---|---|---|
+| Double-click table B after picking A, then Apply: B | Script (run H video, run I photo): `select QA Warm`, then a posted double-click on QA Mono's tile (through the tile's own gesture), then a posted click on Apply | Pass: the double-click applies QA Mono at once and highlights it (`selection 'QA Mono'`); Apply leaves QA Mono (video "LUT: QA Mono"; photo stack `lookTable` QA Mono) |
+| A pick survives Manage and a color space change there | Script: `select QA Warm`, `manage`, `colorspace proPhoto` (photo: `adobeRGB`), `back`, `print`, then Apply | Pass: still QA Warm, now proPhoto (adobeRGB), Apply enabled; the stored stack's table carries `colorSpace proPhoto` (photo: `adobeRGB`), so Apply used the table as reloaded (C5) |
+| A pick survives Import | Script: `importmenu` on a folder with a third table, `importrun` (the page returns to the tables, the library reloads), `print` | Pass: still QA Warm (proPhoto), Apply enabled; Apply then applies it |
+| Cancel or Apply, then reopen: nothing picked, Apply dimmed | Script: after Apply (posted click and the model path), after a posted click on Cancel, after closing the sheet (photo) | Pass every time: `selection '' apply dimmed`; Cancel left the look as it was |
+| A single click then Apply | Script: `select QA Mono` (the tile's own `click`, as `status.md` explains), then a posted click on Apply, with QA Warm as the look | Pass: "LUT: QA Mono". A posted single click on a tile was lost in both runs, while someone used the Mac, as `status.md` reports; the double-click and buttons registered |
+| Remove from a video and a photo | Script: posted click on **Remove Look** (video) and **Remove from Photo** | Pass: video "No Look", no composition; photo stack without its `lookTable`, the rest kept |
+| `LookTableBrowserTests` (`applyAppliesTheTableDoubleClickedLast`, `closingTheSheetLeavesNothingChosen`, `aReloadRefreshesTheChoiceOrDropsIt`, `aBuiltInChoiceSurvivesAReload`, `aRemovedTableIsNoLongerChosen`, `aLightroomExportedTableReadsAsWritten`) | Test | Pass (in the runs below). The engineer showed the reset and refresh tests fail with those methods made empty; the tile's wiring to `doubleClick` is what the scripted double-click goes through |
+
+Tests and builds at `1c33b39`:
+
+| Command | Result |
+|---|---|
+| `Scripts/build-app.sh all` | Both bundles built; Help Books 55 and 3 topics; sdk 27.2 |
+| `swift build --build-tests` | Build complete, exit 0 |
+| `swift test` (full) | 2069 tests in 266 suites passed, 127.0 s, 1 known issue (`RAWDecodeTests`, #346) |
+| `swift test --skip-build --filter "Video\|LookTableBrowser"` (every video suite, the gate's and the browser's: 96 tests in 16 suites), 5 times | 5 of 5 passed, 7.3 to 7.6 s each |
+
+Not observable by script: Undo after a posted click. The script opens an
+undo group only around its own commands, so the double-click's and Remove's
+steps posted as events had none (`print undo` stayed empty). The writes
+themselves are in the catalog's History ("Look-Up Table", "Remove Look").
+⌘Z after a double-click is in P11.
+
+Safety: a new bundle copy (`me.sesser.gus.debugtest369qa2`) on a copy of the
+scratch library, every launch from a shell with `--library-root`, never
+activated; its preferences deleted after. Nothing under the owner's library
+or in `me.sesser.gus.plist` is newer than the start of this re-check. The
+owner's own sign-off copy (`~/gus-looks-qa/Gus.app` on
+`~/gus-hdr373-qa/library`) was running throughout and was not touched.
+
+Run H (video, MVI_00003 with the Mix look; library with QA Mono and QA Warm
+imported in a run before it as collection QA):
+```
+wait 3; sort fileName; focus MVI_00003; loupe; wait 4; video look; lutwindow open; wait 2; lutwindow collection QA;
+wait 2; lutwindow print; lutwindow select QA Warm; lutwindow print; lutwindow doubleclick 98 145; lutwindow print;
+video look; lutwindow click 710 534; wait 1; lutwindow print; video look; print undo; lutwindow open; wait 2;
+lutwindow print; lutwindow select QA Warm; lutwindow manage; lutwindow colorspace proPhoto; lutwindow back;
+lutwindow print; lutwindow importmenu $R/luts2; lutwindow page; lutwindow importrun; lutwindow page; lutwindow print;
+luts; lutwindow apply; video look; lutwindow open; wait 2; lutwindow print; lutwindow select QA Mono; lutwindow print;
+lutwindow click 636 534; wait 1; lutwindow print; video look; lutwindow open; wait 2; lutwindow print;
+lutwindow collection QA; wait 1; lutwindow click 98 145; lutwindow print; lutwindow click 710 534; wait 1; video look;
+lutwindow open; wait 2; lutwindow collection QA; lutwindow select QA Warm; lutwindow click 710 534; wait 1;
+video look; lutwindow open; wait 2; lutwindow click 72 534; wait 1; lutwindow print; video look; print undo; undo;
+wait 1; video look; quit
+```
+Run I (video click then Apply; photo IMG_00002):
+```
+wait 3; sort fileName; focus MVI_00003; loupe; wait 4; video lut QA Warm; video look; lutwindow open; wait 2;
+lutwindow collection QA; wait 1; lutwindow print; lutwindow click 98 145; lutwindow print; lutwindow select QA Mono;
+lutwindow print; lutwindow click 710 534; wait 1; lutwindow print; video look; focus IMG_00002; wait 4;
+print adjustments; lutwindow open; wait 2; lutwindow collection QA; wait 1; lutwindow print; lutwindow select QA Warm;
+lutwindow doubleclick 98 145; lutwindow print; print adjustments; lutwindow click 710 534; wait 1; lutwindow print;
+print adjustments; lutwindow open; wait 2; lutwindow print; lutwindow select QA Warm; lutwindow manage;
+lutwindow colorspace adobeRGB; lutwindow back; lutwindow print; lutwindow click 710 534; wait 1; print adjustments;
+lutwindow open; wait 2; lutwindow print; lutwindow select QA Mono; lutwindow close; lutwindow open; wait 2;
+lutwindow print; lutwindow click 91 534; wait 1; print adjustments; lutwindow close; quit
+```
+Sheet points used: QA Mono's tile 98,145; Apply 710,534; Cancel 636,534;
+Remove Look 72,534; Remove from Photo 91,534 (from `lutwindow snapshot`).
 
 ## Summary for the issue
 
@@ -340,4 +422,5 @@ QA passes: AC6, AC7 (built-in half), AC13, AC14 and AC15 hold by test and by scr
 Six mutations of the key behaviors were each caught by the look suites; 20 more clean runs of the video suites; full `swift test` 2062 passed (1 known issue #346); Xcode 26.3 build and both bundles clean.
 One minor finding for the engineer: Q1, "Videos skipped: …" is said when the only target video's edits can't be changed (nothing written). It doesn't block sign-off.
 Open for the owner: P1 to P9 (4K heavy-look playback, look change while playing, Look section layout, HDR dimming on the built-in display, `\` and ⌘T, the toolbar Original item, context menus, the dimmed Presets switch tooltip, Show Original in review).
+Re-check at `1c33b39` (browser double-click and pick, §17.13, C5) passes for a video and a photo; full `swift test` 2069 passed, video and browser suites 5 of 5, bundles built. Added for the owner: P10 (reopening the browser starts with Apply dimmed) and P11 (a double-click selects what it applies; ⌘Z undoes it).
 Details: docs/features/video-looks/qa.md
