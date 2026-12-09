@@ -9,28 +9,44 @@ AC14, AC15) and
 [`../video-editing-export/design.md`](../video-editing-export/design.md) §1, §2,
 §10, §13, §14, §16 and §17. Slice 1 (`video-trim-export`, #368) is merged.
 
-**State: In progress** (2026-12-09). No longer blocked on HDR: #373 (PR #377,
-merged into this branch at `95b9f7f`) gave the app its own HDR to SDR
-conversion, `VideoFrameCompositor`, and a look on an HDR clip now renders
-inside it (`292bac4`). The PhotoCore foundation is built and tested, AC7
-included for HDR clips (see "What is built"). What remains is the whole app
-layer, not started: the inspector's Look section (name, Choose Look-Up
-Table…, Remove Look, Show Original / Show Adjustments, the HDR caption, the
-skipped-parts caption), Adjust ▸ Apply Preset for videos and Adjust ▸ Video ▸
-Remove Look, the loupe's playback and paused frame through the look
-composition (R13, including a trimmed clip's `AVMutableComposition`), the
-look-up table browser with a video in the loupe, View ▸ Show Original for
-videos, the Activity row for skipped parts, the grid badge words, strings,
-VoiceOver, and `docs/USER_GUIDE.md`.
+**State: Done** (2026-12-09). Every criterion this slice owns (AC6, AC7,
+AC13 for presets on a selection, AC14, AC15) is built and tested, and the app
+layer is in: the inspector's Look section, presets and look-up tables for
+videos, the loupe playing the look, Show Original for videos, Remove Look, the
+grid's words, strings and `docs/USER_GUIDE.md` ("Video looks"). What only a
+person can check is listed under "Manual checks".
 
 ## App layer: stages
 
 | Stage | What | State |
 |---|---|---|
 | 1 | PhotoCore for the UI: `VideoLook.Note` (what a preset left out), `VideoLook.removing(from:)`, `VideoLoupePicture` (source, look, original) and `VideoLookRenderer.composition(for:picture:)`, `VideoLoupeAsset` (the trimmed range the loupe plays, moved from the app), `VideoEditState` Show Original, HDR and the note, `CatalogItem.videoEditParts` (§17.11) | Done, tested (`VideoLoupeLookTests`) |
-| 2 | Inspector Look section, Presets section for videos, look-up table browser for videos | Not started |
-| 3 | Loupe playback through the look composition, live look changes, Show Original and `\` | Not started |
-| 4 | Menus, Apply Preset on videos, Remove Look, grid words, strings, user guide | Not started |
+| 2 | Inspector Look section, Presets section for videos, look-up table browser for videos, Apply Preset on videos (one write with photos), Remove Look on a selection | Done, `57a887b` |
+| 3 | Loupe playback through the look composition (trimmed range too), live look changes on the same item, Show Original and `\`, the Original badge, the menus | Done, `3cc2f0d` |
+| 4 | A look applied in trim mode keeps trim mode, the note announced to VoiceOver, grid words, user guide, `video items` | Done (this commit) |
+
+How the app layer is put together:
+
+- **Model.** `VideoEditor` (the loupe's video) reads `VideoEditState`'s look,
+  HDR flag, Show Original and note; `applyLookTable`, `removeLook` and
+  `toggleOriginal` act on it, each write one undo step through `persist`.
+  Presets and grid Remove Look go through `changeAdjustments(…, videos:)`
+  (`VideoStackChange`: the ids and a stack transform), so photos and videos
+  are one catalog write and one undo step (R11).
+- **Loupe.** The coordinator builds the item's range
+  (`VideoLoupeAsset.range`) and its composition
+  (`VideoLookRenderer.composition(for:picture:)`, the export's) before
+  `replaceCurrentItem`; a new look, undo or Show Original sets
+  `videoComposition` on the same item and re-seeks a paused player, so the
+  time and play state are kept. A look that changes while an item is being
+  built is applied when it lands.
+- **Browser.** `LookTableTarget` (photo editor, video editor or none) gives
+  the browser its preview key, base image, Apply and the applied mark; a
+  video's base is its thumbnail frame without its look (`VideoFrames.poster`,
+  720 px).
+- **Menus.** `LibraryMenuState` gains `canApplyPreset`, `canRemoveLook` and a
+  video-aware `canShowOriginal` / `showsOriginal`, read through focused
+  values as before.
 
 ## Spike question
 
@@ -145,7 +161,7 @@ What the earlier measurements said about the paused loupe and posters of an
 HDR clip (the brighter conversion, 25 levels above the export) no longer
 holds: they are the export's picture now.
 
-## What is built (PhotoCore only, tested)
+## What is built in PhotoCore (tested)
 
 - `VideoLook` (`Sources/PhotoCore/Video/VideoLook.swift`): a look is one
   `videoLook` operation (source, name) and the photo modules it sets, in the
@@ -174,15 +190,19 @@ holds: they are the export's picture now.
   on a mixed selection as one write, so one undo step (R11).
 - `CatalogItem.videoHasLook`; `VideoEditState` follows the look.
 
-## Acceptance criteria (state so far)
+## Acceptance criteria
 
 | Criterion | Check | State |
 |---|---|---|
-| AC6 (R8, R9) | `VideoLookTests.aPresetGivesOnlyItsColorAndToneParts`, `aPresetWithNothingForVideoGivesNoLook`, `everyPartIsAppliedOrNamed`, `whiteBalanceIsTheRelativeKind`, `groupsThePresetDoesNotSetAreLeftOut` | Model tested; Activity row and Look section caption not built |
-| AC7 (R7, R13, R22) | `VideoLookRenderingTests.theExportMatchesTheLoupe` (SDR, within 3 levels, measured 1), `anHDRClipWithALookExportsAsTheLoupeShowsIt` (HDR, frame 0 and 0.5 s within 4 levels; 50 apart before `292bac4`), `theOriginalOfAnHDRClipIsItsSDRExport`, `aLookKeepsFrameTimesAndOrientation`, `aLookReachesTheFramesOfAnEmptyEdit` (SDR and HDR) | PhotoCore passes; the loupe's playback not built |
-| AC13 (R11) | `VideoLookTests.aPresetReachesPhotosAndVideosAsOneChange` (two videos and a photo, one write, one undo write restores all three), `videosAreKeptApartOnlyWhenTheCommandTakesThem` | Model tested; the app command not built |
-| AC14 (R14) | `VideoLookRenderingTests.thePosterShowsTheLook`, `aSmallPosterShowsTheLookOfTheFullOne` (SDR and HDR, long edges 96, 160, 256), `VideoLookTests.theItemKnowsItsLook` | Poster and item tested; badge words not built |
-| AC15 (R10) | `VideoLookTests.aLookReplacesTheWholeLook` | Tested |
+| AC6 (R8, R9) | `VideoLookTests.aPresetGivesOnlyItsColorAndToneParts`, `aPresetWithNothingForVideoGivesNoLook`, `everyPartIsAppliedOrNamed`, `whiteBalanceIsTheRelativeKind`, `groupsThePresetDoesNotSetAreLeftOut`; `VideoLoupeLookTests.aPresetSaysWhatItLeftOut`, `aNoteLastsUntilTheLookChanges`; scripted s1, s3, s5 (Activity row, Look section caption, announcement; nothing written for a preset with nothing for video) | Done |
+| AC7 (R7, R13, R22) | `VideoLookRenderingTests.theExportMatchesTheLoupe` (SDR, within 3 levels, measured 1), `anHDRClipWithALookExportsAsTheLoupeShowsIt` (HDR, within 4 levels), `theOriginalOfAnHDRClipIsItsSDRExport`, `aLookKeepsFrameTimesAndOrientation`, `aLookReachesTheFramesOfAnEmptyEdit` (SDR and HDR), `aTrimmedClipPlaysItsLookAsItExports(hdr:)` (the loupe's trimmed range and composition against the export, SDR and HDR), `aClipWithoutALookPlaysAsDecoded`; scripted s1, s2, s4 (the player item's composition class and transfer, frames through it) | Done; smooth playback on screen is a manual check |
+| AC13 (R11) | `VideoLookTests.aPresetReachesPhotosAndVideosAsOneChange`, `videosAreKeptApartOnlyWhenTheCommandTakesThem`; scripted s3 (two photos and three videos, one Apply Preset, one Undo and Redo restore and reapply all five; grid Remove Look one step) | Done |
+| AC14 (R14) | `VideoLookRenderingTests.thePosterShowsTheLook`, `aSmallPosterShowsTheLookOfTheFullOne`, `VideoLookTests.theItemKnowsItsLook`, `VideoLoupeLookTests.theGridNamesWhatIsEdited`; scripted s3, s4 (tooltip and VoiceOver words) | Done |
+| AC15 (R10) | `VideoLookTests.aLookReplacesTheWholeLook`, `VideoLoupeLookTests.removingALookKeepsTheTrimAndLeavesOthersAlone`; scripted s4 (a LUT replaces a preset's look, the trim kept) | Done |
+
+Also tested in `VideoLoupeLookTests`: `thePictureFollowsTheLookAndShowOriginal`,
+`showOriginalNeedsALookAndEndsWhenItChanges`,
+`leavingTheVideoEndsShowOriginalAndTheNote`, `aLookDoesNotEndTrimMode`.
 
 `VideoEditStateTests.aStackThisBuildCanNotReadTurnsEditingOff` used
 `videoLook` as an operation a later build writes; this build now knows that
@@ -211,6 +231,40 @@ input. Runs: `swift test --filter "VideoLookRenderingTests|HDRVideoTests|VideoLo
 (a cooperative pool of one thread). That bounds a flake rate near 1 in 10
 (about 30 runs), not lower.
 
+## Scripted checks
+
+A copy of the bundle with the identifier `me.sesser.gus.debugtest369`, a
+scratch library made by `photobench generate --jpeg 2 --videos 2
+--video-seconds 6` plus an ffmpeg HLG clip (`HLG_00005`, HEVC 10-bit), every
+launch `--library-root` on it and `--debug-script`, not activated (no `open`).
+
+| Run | What | Result |
+|---|---|---|
+| s1 | A preset with Exposure, Sharpening and Grain on a video in the loupe; Show Original; Undo, Redo | Look "Preset: Mix", note and Activity "Videos skipped: Sharpening, Grain."; the item's composition is Core Image's with Rec. 709; the frame through it is brighter than the look-less one; Show Original swaps in the export's look-less composition (frame equal to the source's), caption "Original", button "Show Adjustments"; Undo gives No Look and a bare item, Redo the look back |
+| s2 | Inspector buttons; the HLG clip with the Warm table; the menus | Presets, Look, Trim in order, help tags as written; on HLG: HDR caption shown, the item's composition is `VideoFrameCompositor` (no color properties), Show Original keeps the compositor; Adjust ▸ Video ▸ Remove Look and View ▸ Show Original disabled without a key window (menu state needs one, as `ui-checks.md` says) |
+| s3 | Grid: select all (2 photos, 3 videos), Apply Preset, Undo, Redo; a preset with only Grain; Remove Look, Undo | One step each way for all five; videos "Look applied" (tooltip and VoiceOver); the Grain preset: Activity "“GrainOnly” has nothing that applies to video.", videos untouched; Remove Look clears all three as one step |
+| s4 | A trimmed video: Cool table, Show Original; the browser | "Trimmed, look applied" in the tooltip, VoiceOver label and loupe value; Show Original keeps duration 3.2 s and the position; the browser previews each table on the video's frame without its look, marks Cool, shows Remove Look |
+| s5 | Trim mode, then a table, Undo, the Grain preset | Trim mode stays on through the look and its undo (it ended before the fix in stage 4); the look shows in trim mode; the note is announced |
+
+What a scripted launch can't show: the glass panes in snapshots (checked with
+`buttons` and `print`), the HDR picture on screen, playback smoothness, and
+VoiceOver itself (only the strings it would read).
+
+## Manual checks
+
+For the owner, in the bundled app:
+
+1. A video with a preset that has Clarity or Dehaze: playback at 4K (frames
+   may drop, the look never does) and a paused frame.
+2. Change the look while the video plays (a preset row, a table in the
+   browser, Undo): the picture changes without a jump in time or a stop.
+3. The Look section's layout: name, captions, the two button rows, between
+   Presets and Trim.
+4. An HDR (HLG) phone clip on an HDR display (the Mac's built-in one, not
+   the Dell with HDR off): the picture dims when a look goes on, and the
+   caption explains it.
+5. Show Original with `\` on a video with the loupe focused.
+
 ## Build and test results
 
 | When | Command | Result |
@@ -225,6 +279,11 @@ input. Runs: `swift test --filter "VideoLookRenderingTests|HDRVideoTests|VideoLo
 | `292bac4` | `swift test` | 2048 tests in 263 suites passed, 134 s, 1 known issue (`RAWDecodeTests`, #346, not this branch) |
 | `292bac4` | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` (`Xcode_26.3.app` is a symlink to `Xcode-26.3.0.app`) | Build complete, exit 0; no warning in a file this branch touches |
 
+| Stages 2 to 4 | `swift build --build-tests` after each stage, each stage's commit built alone | clean, no new warning |
+| Stage 4 | `swift test` | 2058 tests in 264 suites passed, 125 s, 1 known issue (`RAWDecodeTests`, #346, not this branch) |
+| Stage 4 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (52.5 s), exit 0; only the two test warnings from before (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`) |
+| Stage 4 | `Scripts/build-app.sh all` | both bundles built and signed; the library Help Book has 55 topics ("Video looks" new), the importer's 3 |
+
 No linter is configured in the repository.
 
 **The merge's conflicts were resolved by hand** (`Sources/PhotoCore/Export/VideoExporter.swift`,
@@ -237,11 +296,28 @@ bump of its own, and `292bac4` changes no look-less picture.
 
 ## Design questions
 
-None blocking yet; the app layer is not started. Two wordings the design
-leaves to "and so on" will need a ruling when it is: the Auto white balance
-skip ("White Balance (Auto)" is the proposal, beside the design's "White
-Balance (Kelvin)"), and the grid tooltip and VoiceOver word for a video with a
-look (§6 names only "Trimmed").
+The two wordings asked earlier were ruled (§17.10, §17.11) and are built.
+None blocks; these are choices the design left open, built as below, for the
+designer to confirm or change:
+
+1. **Show Original during trim mode** is dimmed (menu, `\`, the button):
+   §10.4 doesn't say, and swapping the composition under AVKit's trim UI was
+   not tried. Applying a preset or table and Remove Look stay enabled in trim
+   mode, and the look shows there (§10.4).
+2. **Undo and History names**: a table on a video is "Look-Up Table" (the
+   photo's name for the same action), removing is "Remove Look", a preset
+   "Apply Preset Name" (as for photos).
+3. **Look section layout**: Choose Look-Up Table… on its own row, then Remove
+   Look and Show Original / Show Adjustments on one row; the header has no
+   reset button. Help tags: "Choose a look-up table as this video's look",
+   "Play and export the video without a look"; Show Original keeps the photo's
+   ("Compare with the original (\)").
+4. **Other strings**: the browser's mark for a video "Applied to this video";
+   the Original badge's help "Showing the video without its look. Press \ to
+   show it again."; the video loupe's VoiceOver value ends "look applied" or
+   "Original"; Activity for unreadable video stacks "N videos were left
+   unchanged: their edits can't be changed in this version."
+5. **Show Original ends on any look change**, as a photo's ends on an edit.
 
 ## Requirements issues
 
@@ -260,6 +336,11 @@ frame) was filed as #373 and is fixed on develop.
 
 ## Not filed
 
+- Grid Remove Look on a selection with offline videos removes their looks
+  too (the catalog write, as for presets under the owner's ruling).
+- The browser's previews of a video are drawn on a 720 px poster frame
+  without the look; a table's preview on the playing frame was not asked for.
+
 - Dehaze takes its airlight from each frame, so a bright object entering
   the frame can shift a dehazed look slightly from frame to frame. It is the
   photo pipeline's math per frame (R7); a fixed airlight for a whole clip
@@ -272,3 +353,12 @@ frame) was filed as #373 and is fixed on develop.
 ## README
 
 Nothing: no new requirement, build command or folder.
+
+## Summary for the issue
+
+Model: claude-opus-5-5 · tier: hard
+Built the app layer of video looks: the Adjust tab's Look section (name, HDR and skipped-parts captions, Choose Look-Up Table…, Remove Look, Show Original), presets on videos (in the loupe and on a mixed grid selection as one undo step, skipped parts in Activity, the section and VoiceOver), the look-up table browser for videos, Adjust ▸ Video ▸ Remove Look, View ▸ Show Original and `\` for videos, and the loupe playing the export's own composition on its player item (trimmed range, HDR compositor, live changes in place).
+Grid tooltip and VoiceOver say "Look applied" / "Trimmed, look applied" (§17.11). User guide: new "Video looks" topic.
+Tests: 2058 passed (1 known issue, #346); CI toolchain build clean; both bundles build. New: `VideoLoupeLookTests` (10 tests, the trimmed loupe against export for SDR and HDR among them).
+Scripted checks s1–s5 (preset, LUT, HLG, grid batch, trim mode) passed; manual checks: 4K playback with a heavy look, live look changes while playing, Look section layout, HDR dimming on an HDR display, `\` with the loupe focused.
+Details: docs/features/video-looks/status.md

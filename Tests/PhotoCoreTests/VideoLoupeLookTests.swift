@@ -105,6 +105,22 @@ struct VideoLoupeLookTests {
         #expect(loading.note == nil, "only for a video that is read")
     }
 
+    /// Design §4 and §10.4: only a trim changed underneath (or edits that
+    /// can't be read) ends trim mode; a look applied during it does not.
+    @Test func aLookDoesNotEndTrimMode() {
+        var state = VideoEditState()
+        state.open(trim: nil, reading: true)
+        state.loaded(VideoEdits(trim: trim).editStack, frames: frames)
+        let applied = state.adoptEndsTrimming(VideoEdits(trim: trim, look: look).editStack)
+        #expect(!applied && state.look == look)
+        let removed = state.adoptEndsTrimming(VideoEdits(trim: trim).editStack)
+        #expect(!removed, "removing it neither")
+        let retrimmed = state.adoptEndsTrimming(VideoEdits(trim: nil, look: look).editStack)
+        #expect(retrimmed, "a trim changed underneath")
+        let later = state.adoptEndsTrimming(EditStack(operations: [EditOperation(kind: "videoAudio", parameters: [:])]))
+        #expect(later)
+    }
+
     // MARK: The grid's words (R14; design §6, §17.4, §17.11)
 
     @Test func theGridNamesWhatIsEdited() {

@@ -388,6 +388,8 @@ final class VideoLoupeCoordinator {
             }
             player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
             if playing { player.play() }
+            // A look that changed while the item was built.
+            if let current = shownPicture, current != picture { showPicture(current) }
         }
     }
 
@@ -459,7 +461,7 @@ final class VideoLoupeCoordinator {
             guard let whole = try? await VideoLoupeAsset.range(of: asset, trim: nil), !Task.isCancelled,
                   let self, item.asset === whole.asset else { return }
             shownRange = whole
-            showPicture(picture)
+            showPicture(self.model?.video.picture ?? picture)
         }
         if let start = trim?.startTime {
             player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero) { _ in }

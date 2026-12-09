@@ -84,7 +84,11 @@ extension LibraryModel {
                             actionName: String) -> (change: VideoStackChange?, note: VideoLook.Note?, ids: [Int64])? {
         guard !videoIDs.isEmpty else { return nil }
         let result = VideoLook.from(preset)
-        if let note = result.note { report(VideoText.note(note), action: actionName) }
+        if let note = result.note {
+            // Activity, and VoiceOver, since nothing on screen may change (design §10.3).
+            report(VideoText.note(note), action: actionName)
+            AccessibilityText.announce(VideoText.note(note), priority: .medium)
+        }
         guard let look = result.look else {
             // Unchanged, so no write: the Look section says so at once.
             let open = (videoIDs: videoIDs, note: result.note)

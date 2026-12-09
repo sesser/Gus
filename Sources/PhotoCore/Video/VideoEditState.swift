@@ -134,6 +134,16 @@ public struct VideoEditState: Hashable, Sendable {
         return true
     }
 
+    /// Adopts `stack` while trim mode is on; true when trim mode must end as
+    /// Cancel: the trim changed under it (Undo, a History entry) or the
+    /// stack can't be read (design §4). A look applied meanwhile shows in
+    /// trim mode (§10.4) and does not end it.
+    public mutating func adoptEndsTrimming(_ stack: EditStack) -> Bool {
+        let trimBefore = trim
+        guard adopt(stack) else { return false }
+        return trim != trimBefore || phase != .ready
+    }
+
     /// Why this build can't read a video stack that decodes: an operation
     /// it does not know for videos is a newer build's.
     public static func failure(of stack: EditStack) -> EditStack.ReadFailure {

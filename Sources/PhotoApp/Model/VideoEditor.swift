@@ -296,8 +296,10 @@ final class VideoEditor {
         adopt(stack)
     }
 
+    /// Only a trim changed underneath ends trim mode (design §4); a look
+    /// applied meanwhile shows in it (§10.4).
     private func adopt(_ stack: EditStack) {
-        if edits.adopt(stack), isTrimming {
+        if edits.adoptEndsTrimming(stack), isTrimming {
             isTrimming = false
             trimInterruption += 1
         }

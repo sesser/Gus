@@ -266,7 +266,7 @@ struct LibraryMenuState: Equatable {
         canResetTrim = showsLoupeVideo && model.video.canResetTrim
         canEditLoupePhoto = showsLoupePhoto && model.editor.state == .ready
         isCropping = model.editor.cropSession != nil
-        canRemoveLook = model.canRemoveLookFromTargets && !isTrimming
+        canRemoveLook = model.canRemoveLookFromTargets
         canShowOriginal = showsLoupeVideo ? model.video.canShowOriginal : canEditLoupePhoto && !isCropping
         canResetCrop = canEditLoupePhoto && model.editor.canResetCrop
         canAddMask = canEditLoupePhoto && !isCropping && MaskLimits.canAddMask(to: model.editor.adjustments.local)
