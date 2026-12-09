@@ -8,10 +8,11 @@ import VideoToolbox
 /// chosen size and quality, as 8-bit standard dynamic range.
 ///
 /// The picture goes through an `AVVideoComposition` with Rec. 709 color
-/// properties: AVFoundation converts an HDR source (HLG, PQ, an iPhone's
-/// Dolby Vision on HLG) to SDR there, with its own tone mapping (status.md,
-/// "HDR to SDR"). The composition takes the source's frame timing
-/// (`sourceTrackIDForFrameTiming`), so a variable frame rate stays as it is.
+/// properties. An HDR source (HLG, PQ, an iPhone's Dolby Vision on HLG) goes
+/// through `VideoFrameCompositor` instead, which converts it to SDR the same
+/// way for every frame (issue #373). The composition takes the source's frame
+/// timing (`sourceTrackIDForFrameTiming`), so a variable frame rate stays as
+/// it is.
 /// The sound is every enabled audio track mixed, as QuickTime Player plays
 /// it, re-encoded as AAC.
 ///
@@ -96,13 +97,19 @@ public struct VideoExporter: Sendable {
     }
 
     /// The source's picture, upright, converted to Rec. 709 SDR, at the
-    /// source's own frame times.
+    /// source's own frame times. An SDR source is converted by AVFoundation,
+    /// as slice 1 shipped; an HDR source by `VideoFrameCompositor`.
     static func composition(for asset: AVAsset, track: AVAssetTrack) async throws -> AVMutableVideoComposition {
-        let composition = try await AVMutableVideoComposition.videoComposition(withPropertiesOf: asset)
-        composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
-        composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
-        composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
-        composition.sourceTrackIDForFrameTiming = track.trackID
+        let composition: AVMutableVideoComposition
+        if try await VideoFrameCompositor.isHDR(track) {
+            composition = try await VideoFrameCompositor.composition(for: asset, track: track)
+        } else {
+            composition = try await AVMutableVideoComposition.videoComposition(withPropertiesOf: asset)
+            composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+            composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+            composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+            composition.sourceTrackIDForFrameTiming = track.trackID
+        }
         if composition.renderSize.width < 1 || composition.renderSize.height < 1 {
             let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
             let shown = size.applying(transform)

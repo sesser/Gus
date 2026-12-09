@@ -54,8 +54,13 @@ public struct PreviewCacheKey: Hashable, Sendable, CustomStringConvertible {
     /// again; 14: Exposure below 0 on a raw the system decoder reads is the
     /// decoder's, before its tone curve, and no longer turns on its extended
     /// range, raw-negative-exposure-brightens-highlights, issue #346; a plain
-    /// bump, every preview is made again).
-    public static let currentPipelineVersion = 14
+    /// bump, every preview is made again; 15: an HDR video's poster frame is
+    /// converted to SDR as its export is, hdr-video-first-frame, issue #373;
+    /// posters cached before were AVAssetImageGenerator's own conversion
+    /// (mean 9 to 12 levels off on iPhone clips); a key cannot say which
+    /// videos are HDR, which takes reading the file, so a plain bump, every
+    /// preview is made again).
+    public static let currentPipelineVersion = 15
 
     public let contentHash: String
     public let editStackHash: String
