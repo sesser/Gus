@@ -1,0 +1,279 @@
+import AVFoundation
+import CoreGraphics
+import CoreImage
+import CoreVideo
+import Foundation
+import PhotoFixtures
+import Testing
+@testable import PhotoCore
+
+/// HDR video to SDR is one conversion everywhere (issue #373,
+/// docs/features/hdr-video-first-frame/status.md): an export's first frame
+/// is converted as every later one, and a single frame (posters, the
+/// offline loupe) is the export's frame.
+@Suite("HDR video to SDR")
+struct HDRVideoTests {
+    /// One frame as 8-bit RGBA in sRGB: every reading is drawn into the same
+    /// space, so two frames compare by their pixels whatever they are tagged.
+    struct Frame {
+        let width: Int
+        let height: Int
+        let pixels: [UInt8]
+
+        init?(_ image: CGImage) {
+            width = image.width
+            height = image.height
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height,
+                                              bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                return true
+            }
+            guard drawn else { return nil }
+            self.pixels = pixels
+        }
+
+        /// A BGRA pixel buffer in the color space its attachments name.
+        init?(_ buffer: CVPixelBuffer) {
+            guard let image = Self.image(buffer) else { return nil }
+            self.init(image)
+        }
+
+        static func image(_ buffer: CVPixelBuffer) -> CGImage? {
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+                  let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+            let attachments = CVBufferCopyAttachments(buffer, .shouldPropagate) ?? [:] as CFDictionary
+            let space = CVImageBufferCreateColorSpaceFromAttachments(attachments)?.takeRetainedValue()
+                ?? CGColorSpace(name: CGColorSpace.itur_709)!
+            let length = CVPixelBufferGetBytesPerRow(buffer) * CVPixelBufferGetHeight(buffer)
+            guard let provider = CGDataProvider(data: Data(bytes: base, count: length) as CFData) else { return nil }
+            return CGImage(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer),
+                           bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+                           space: space,
+                           bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue
+                               | CGBitmapInfo.byteOrder32Little.rawValue),
+                           provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        }
+
+        /// The mean and largest difference of the color channels, in 8-bit levels.
+        func difference(_ other: Frame) -> (mean: Double, max: Int) {
+            guard width == other.width, height == other.height else { return (.infinity, .max) }
+            var total = 0, largest = 0, count = 0
+            for index in stride(from: 0, to: pixels.count, by: 4) {
+                for channel in 0..<3 {
+                    let delta = abs(Int(pixels[index + channel]) - Int(other.pixels[index + channel]))
+                    total += delta
+                    largest = max(largest, delta)
+                    count += 1
+                }
+            }
+            return (Double(total) / Double(max(count, 1)), largest)
+        }
+
+        /// The green value at `x`, `y` (top-left origin).
+        func green(_ x: Int, _ y: Int) -> Int { Int(pixels[(y * width + x) * 4 + 1]) }
+    }
+
+    /// The frames of `url`'s first video track from `start`, in order,
+    /// decoded to BGRA. Through `composition`, the frames it makes; without,
+    /// the file's own (an exported SDR file's).
+    static func frames(of url: URL, through composition: AVVideoComposition? = nil,
+                       from start: CMTime = .zero) async throws -> [Frame] {
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(start: start, end: .positiveInfinity)
+        let settings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        let output: AVAssetReaderOutput
+        if let composition {
+            let compositionOutput = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: settings)
+            compositionOutput.videoComposition = composition
+            output = compositionOutput
+        } else {
+            output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+        }
+        reader.add(output)
+        #expect(reader.startReading())
+        var frames: [Frame] = []
+        while let sample = output.copyNextSampleBuffer() {
+            guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
+            frames.append(try #require(Frame(buffer)))
+        }
+        #expect(reader.status == .completed, "\(String(describing: reader.error))")
+        return frames
+    }
+
+    static func export(_ source: URL, trim: VideoTrim? = nil, codec: VideoExportSettings.Codec = .h264,
+                       to name: String) async throws -> URL {
+        let url = source.deletingLastPathComponent().appending(path: name)
+        try await VideoExporter().export(source: source, edits: VideoEdits(trim: trim), values: SidecarValues(),
+                                         settings: .init(codec: codec, size: .original), metadata: .none, to: url,
+                                         replacing: false)
+        return url
+    }
+
+    /// The composition an export reads `url` through.
+    static func exportComposition(_ url: URL) async throws -> AVVideoComposition {
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        return try await VideoExporter.composition(for: asset, track: track)
+    }
+
+    /// The bug (issue #373) end to end: a still HDR picture exports as a
+    /// still picture. Before the fix the first frame of every export, and of
+    /// every trimmed export (a read started at the in point), came out
+    /// brighter than the rest: mean 22 to 31 levels on this PQ ramp (status.md).
+    /// The synthetic HLG ramp does not show the jump (mean 0.1 before the
+    /// fix; it shows on real iPhone clips, status.md), so its case guards
+    /// against one appearing. The mean is checked, not the largest
+    /// difference: one still frame coded as a key frame and as a predicted
+    /// one differs by up to 19 levels at single pixels, fix or not.
+    @Test(arguments: [false, true])
+    func anHDRExportOpensOnTheSamePictureItContinuesWith(pq: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "hdr.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 512, height: 64, seconds: 1, hdr: true,
+                                                                      pq: pq))
+            for trim in [nil, VideoTrim(timescale: 600, start: 180, end: nil)] {
+                let output = try await Self.export(source, trim: trim, to: "out-\(trim == nil ? "whole" : "trimmed").mov")
+                let frames = try await Self.frames(of: output)
+                #expect(frames.count >= 3)
+                guard let first = frames.first else { continue }
+                for (index, frame) in frames.enumerated().dropFirst() where [1, 2, frames.count - 1].contains(index) {
+                    let difference = first.difference(frame)
+                    #expect(difference.mean < 1,
+                            "\(pq ? "PQ" : "HLG"), \(trim == nil ? "whole" : "trimmed"): frame 0 against \(index): \(difference)")
+                }
+            }
+        }
+    }
+
+    /// Every reading of an HDR clip gives the same pixels for a frame: the
+    /// export's sequential read (its first frame and later ones), a read
+    /// started at an in point, a poster (also the loupe's frame of an
+    /// offline clip) and a single frame through the export's composition.
+    /// Before the fix the poster was AVFoundation's single-frame conversion
+    /// (HLG mean 7, PQ mean 8 levels off) and the sequential read's first
+    /// frame another (PQ mean 31). Bound: two 8-bit color matches into the
+    /// compared space, each rounding by up to one level.
+    @Test(arguments: [false, true])
+    func everyReadingOfAnHDRClipIsTheExportsPicture(pq: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "hdr.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 512, height: 64, seconds: 2, hdr: true,
+                                                                      pq: pq))
+            let label = pq ? "PQ" : "HLG"
+            let composition = try await Self.exportComposition(source)
+            let sequential = try await Self.frames(of: source, through: composition)
+            #expect(sequential.count == 20)
+            guard sequential.count == 20 else { return }
+            for index in [1, 2, 19] {
+                let difference = sequential[0].difference(sequential[index])
+                #expect(difference.max <= 2, "\(label) frame 0 against \(index): \(difference)")
+            }
+
+            let fromInPoint = try await Self.frames(of: source, through: composition,
+                                                    from: CMTime(value: 360, timescale: 600))
+            let inPoint = try #require(fromInPoint.first).difference(sequential[6])
+            #expect(inPoint.max <= 2, "\(label) read from frame 6: \(inPoint)")
+
+            // The poster is one second in: frame 10 of a still clip at 10 fps.
+            let poster = try #require(Frame(try await VideoFrames.poster(of: source, longEdge: nil)))
+            let posterDifference = poster.difference(sequential[10])
+            #expect(posterDifference.max <= 2, "\(label) poster: \(posterDifference)")
+
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: source))
+            generator.videoComposition = composition
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            let late = try #require(Frame(try await generator.image(at: CMTime(value: 1_050, timescale: 600)).image))
+            let lateDifference = late.difference(sequential[17])
+            #expect(lateDifference.max <= 2, "\(label) single frame 17: \(lateDifference)")
+        }
+    }
+
+    /// What issue #369 builds on: the instruction's `finish` sees every
+    /// upright frame and its result is what is written. Exposure -1 EV
+    /// halves linear light, so every frame comes out clearly darker where
+    /// the picture is not black, and black stays black.
+    @Test func eachFrameIsFinishedByItsInstruction() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "hdr.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 256, height: 32, seconds: 0.5, hdr: true))
+            let asset = AVURLAsset(url: source)
+            let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+            let plain = try await Self.frames(of: source, through: VideoFrameCompositor.composition(for: asset, track: track))
+            let finished = try await Self.frames(of: source, through: VideoFrameCompositor.composition(
+                for: asset, track: track, finish: { $0.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: -1]) }))
+            #expect(plain.count == 5 && finished.count == plain.count)
+            for (plain, finished) in zip(plain, finished) {
+                #expect(abs(plain.green(1, 16) - finished.green(1, 16)) <= 1)
+                for x in [64, 128, 192] {
+                    #expect(finished.green(x, 16) < plain.green(x, 16) - 15, "at \(x): \(plain.green(x, 16)) to \(finished.green(x, 16))")
+                }
+            }
+        }
+    }
+
+    /// The conversion happens in the app's compositor, on frames as decoded:
+    /// an HDR source's composition has no color properties (with them,
+    /// AVFoundation converts before any compositor sees a frame, first-frame
+    /// jump included). An SDR source keeps slice 1's composition, so its
+    /// export does not change at all.
+    @Test func onlyHDRSourcesTakeTheCompositor() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let hdr = root.appending(path: "hdr.mov")
+            try await SyntheticVideo.write(to: hdr, options: .init(width: 64, height: 32, seconds: 0.5, hdr: true))
+            let sdr = root.appending(path: "sdr.mov")
+            try await SyntheticVideo.write(to: sdr, options: .init(width: 64, height: 32, seconds: 0.5))
+
+            let hdrComposition = try await Self.exportComposition(hdr)
+            #expect(hdrComposition.customVideoCompositorClass != nil)
+            #expect(hdrComposition.colorPrimaries == nil && hdrComposition.colorTransferFunction == nil
+                && hdrComposition.colorYCbCrMatrix == nil)
+            let sdrComposition = try await Self.exportComposition(sdr)
+            #expect(sdrComposition.customVideoCompositorClass == nil)
+            #expect(sdrComposition.colorPrimaries == AVVideoColorPrimaries_ITU_R_709_2)
+            #expect(sdrComposition.colorTransferFunction == AVVideoTransferFunction_ITU_R_709_2)
+            #expect(sdrComposition.colorYCbCrMatrix == AVVideoYCbCrMatrix_ITU_R_709_2)
+        }
+    }
+
+    /// A rotated HDR clip exports upright, neither turned the other way nor
+    /// mirrored: each marked point of the source lands where the track's
+    /// transform puts it. The ramp tells left from right, the black band at
+    /// its top tells top from bottom.
+    @Test func aRotatedHDRClipExportsUpright() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "rotated.mov")
+            let width = 256, height = 128
+            try await SyntheticVideo.write(to: source, options: .init(width: width, height: height, seconds: 0.5,
+                                                                      rotated: true, hdr: true, marked: true))
+            let track = try #require(try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first)
+            let transform = try await track.load(.preferredTransform)
+            let shown = CGRect(x: 0, y: 0, width: width, height: height).applying(transform)
+            /// Where a source pixel (top-left origin) is shown, upright.
+            func shownAt(_ x: Int, _ y: Int) -> (Int, Int) {
+                let point = CGPoint(x: Double(x) + 0.5, y: Double(y) + 0.5).applying(transform)
+                return (Int(point.x - shown.minX), Int(point.y - shown.minY))
+            }
+
+            let output = try await Self.export(source, to: "upright.mov")
+            let frame = try #require(try await Self.frames(of: output).last)
+            #expect(frame.width == height && frame.height == width)
+            let band = shownAt(width / 2, height / 8)
+            let belowBand = shownAt(width / 2, height * 7 / 8)
+            let bright = shownAt(width - 6, height * 5 / 8)
+            let dark = shownAt(5, height * 5 / 8)
+            #expect(frame.green(band.0, band.1) < 30, "the band, at \(band)")
+            #expect(frame.green(belowBand.0, belowBand.1) > 60, "mid ramp opposite the band, at \(belowBand)")
+            #expect(frame.green(bright.0, bright.1) > 200, "the ramp's bright end, at \(bright)")
+            #expect(frame.green(dark.0, dark.1) < 30, "the ramp's dark end, at \(dark)")
+        }
+    }
+}

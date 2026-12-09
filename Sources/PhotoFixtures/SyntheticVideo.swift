@@ -40,11 +40,18 @@ public enum SyntheticVideo {
         /// HEVC Main 10, BT.2020 primaries and the HLG transfer function, as
         /// an iPhone records HDR (without Dolby Vision metadata).
         public var hdr: Bool
+        /// With `hdr`: the PQ transfer function (SMPTE ST 2084, as HDR10)
+        /// instead of HLG.
+        public var pq: Bool
+        /// With `hdr`: the top quarter of the ramp is black, so a test can
+        /// tell a mirrored picture from a turned one.
+        public var marked: Bool
 
         public init(width: Int = 320, height: Int = 240, seconds: Double = 2, framesPerSecond: Int = 10, seed: UInt64 = 1,
                     creationDate: String? = nil, make: String? = nil, model: String? = nil, location: String? = nil,
                     frameTimes: [Double]? = nil, indexedFrames: Bool = false, toneFrequency: Double? = nil,
-                    toneBursts: [Double]? = nil, rotated: Bool = false, hdr: Bool = false) {
+                    toneBursts: [Double]? = nil, rotated: Bool = false, hdr: Bool = false, pq: Bool = false,
+                    marked: Bool = false) {
             self.width = width
             self.height = height
             self.seconds = seconds
@@ -60,6 +67,8 @@ public enum SyntheticVideo {
             self.toneBursts = toneBursts
             self.rotated = rotated
             self.hdr = hdr
+            self.pq = pq
+            self.marked = marked
         }
 
         /// Each frame's presentation time and duration, in 1/600 s.
@@ -92,7 +101,8 @@ public enum SyntheticVideo {
         if options.hdr {
             settings[AVVideoColorPropertiesKey] = [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
-                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG,
+                AVVideoTransferFunctionKey: options.pq ? AVVideoTransferFunction_SMPTE_ST_2084_PQ
+                                                       : AVVideoTransferFunction_ITU_R_2100_HLG,
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
             ]
             settings[AVVideoCompressionPropertiesKey] = [
@@ -209,16 +219,18 @@ public enum SyntheticVideo {
         context.draw(image, in: CGRect(x: 0, y: 0, width: options.width, height: options.height))
     }
 
-    /// A horizontal ramp of HLG signal 0 … 1 (the buffer holds encoded
-    /// values), so the brightest column is the format's peak.
+    /// A horizontal ramp of HLG (or PQ) signal 0 … 1 (the buffer holds
+    /// encoded values), so the brightest column is the format's peak; with
+    /// `marked`, black across the top quarter.
     private static func fillHLG(_ buffer: CVPixelBuffer, index: Int, options: Options) {
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: Float16.self) else { return }
         let stride = CVPixelBufferGetBytesPerRow(buffer) / MemoryLayout<Float16>.size
         for y in 0..<options.height {
+            let isMark = options.marked && y < options.height / 4
             for x in 0..<options.width {
-                let value = Float16(Float(x) / Float(max(1, options.width - 1)))
+                let value = isMark ? 0 : Float16(Float(x) / Float(max(1, options.width - 1)))
                 let pixel = y * stride + x * 4
                 base[pixel] = value
                 base[pixel + 1] = value
@@ -227,7 +239,9 @@ public enum SyntheticVideo {
             }
         }
         CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, .shouldPropagate)
-        CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_2100_HLG,
+        CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey,
+                              options.pq ? kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ
+                                         : kCVImageBufferTransferFunction_ITU_R_2100_HLG,
                               .shouldPropagate)
     }
 

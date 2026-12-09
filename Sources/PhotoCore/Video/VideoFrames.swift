@@ -11,10 +11,15 @@ public enum VideoFrames {
     /// A representative frame (one second in, or a tenth of the way through a
     /// shorter clip), upright, no larger than `longEdge` pixels. With a trim,
     /// the same rule inside the trimmed range (video-editing-export design §6).
+    /// An HDR clip's frame is in SDR as its export has it (issue #373).
     public static func poster(of url: URL, longEdge: Int?, trim: VideoTrim? = nil) async throws -> CGImage {
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
+        if let track = try await asset.loadTracks(withMediaType: .video).first,
+           try await VideoFrameCompositor.isHDR(track) {
+            generator.videoComposition = try await VideoExporter.composition(for: asset, track: track)
+        }
         if let longEdge {
             generator.maximumSize = CGSize(width: longEdge, height: longEdge)
         }
