@@ -170,6 +170,10 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
     /// A video whose stack holds any edit, readable or not (the grid's
     /// edited mark, video-editing-export design §6).
     public var videoIsEdited = false
+    /// A video whose stack this build can't read (it doesn't decode, or
+    /// holds edits this build doesn't know for videos): its edits can't be
+    /// changed, and every command leaves it as it is.
+    public var videoEditsAreUnreadable = false
 
     /// What is edited on a video, in the order the grid's tooltip and
     /// VoiceOver say it (video-editing-export design §6, §17.4, §17.11):
@@ -201,12 +205,14 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
             videoTrim = nil
             videoHasLook = false
             videoIsEdited = true
+            videoEditsAreUnreadable = true
             return
         }
         let edits = VideoEdits.read(stack)
         videoTrim = edits?.trim
         videoHasLook = edits?.look != nil
         videoIsEdited = !stack.operations.isEmpty
+        videoEditsAreUnreadable = edits == nil
     }
 
     /// Which of its master's copies this is, from 1 ("copy", "copy 2"…); nil

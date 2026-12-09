@@ -15,7 +15,8 @@ tested, and the app layer is in: the inspector's Look section, presets and
 look-up tables for videos, the loupe playing the look, Show Original for
 videos, Remove Look, the grid's words, strings and `docs/USER_GUIDE.md`
 ("Video looks"). Every finding of the code review and the design review is
-fixed (see "Review findings"). What only a person can check is listed under
+fixed (see "Review findings"), and so is QA's Q1 (see "QA finding Q1").
+What only a person can check is listed under
 "Manual checks".
 
 ## App layer: stages
@@ -340,6 +341,9 @@ For the owner, in the bundled app:
 | §17.13 and C5 | `swift test` | 2069 tests in 266 suites passed, 122 s, 1 known issue (`RAWDecodeTests`, #346) |
 | §17.13 and C5 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (18.0 s, incremental), exit 0, no warning |
 | §17.13 and C5 | `Scripts/build-app.sh all` | both bundles built; Help Books 55 and 3 topics |
+| QA Q1 | `swift test` | 2071 tests in 266 suites passed, 123 s, 1 known issue (`RAWDecodeTests`, #346) |
+| QA Q1 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (27.9 s), exit 0; only the two test warnings from before |
+| QA Q1 | `Scripts/build-app.sh all` | both bundles built; `vtool -show-build`: minos 15.0, sdk 27.2 |
 
 No linter is configured in the repository.
 
@@ -454,6 +458,57 @@ after it.
 - The guide's Video looks topic says a click and Apply, or a double-click,
   picks a table, and that each opening starts with none picked.
 
+## QA finding Q1: skipped parts named for a video the preset never reached (2026-12-09)
+
+**Finding (`qa.md` Q1, the owner chose to fix it here).** A video whose stack
+holds an operation a later build wrote, in the loupe; Apply Preset Mix
+(Exposure, a table, Sharpening, Grain). Activity said "1 video was left
+unchanged: its edits can't be changed in this version." and also "Videos
+skipped: Sharpening, Grain.", which reads as though the video took the rest.
+
+**Cause.** `applyingAdjustmentPreset` said the note in the write's `then`
+whatever the write changed; the write leaves such a video out, so the note
+described a look nobody got. The same held in the grid (one route).
+
+**Fix.** The rule is `VideoLook.Note.isSaid(videos:written:unchangeable:)`
+(PhotoCore): what videos skipped is said only when the write changed one of
+the preset's videos; that a preset has nothing for video (R9, code review
+C4: said at once, with no write, for a videos-only selection) only when one
+of the videos could have been changed. `CatalogItem.videoEditsAreUnreadable`
+(set with the item's other video edits) tells which can't. When no write
+takes the videos (a preset with nothing for video), the ones whose edits
+can't be changed are counted with the same Activity line a write leaving
+them out gives, so a preset on only such videos is not silent. The Look
+section's note and the VoiceOver announcement follow the Activity line.
+Tests: `VideoLoupeLookTests.aNoteIsSaidOnlyForVideosThePresetCouldChange`
+(fails with the rule made "always say it", as the old code did: 3 issues),
+`VideoLookTests.theItemKnowsItsEditsCannotBeChanged`. Guide: the Presets
+bullet of "Video looks" says such a video is only counted.
+
+**Scripted (bundle copy `me.sesser.gus.debugtest369q1`, a copy of QA's
+scratch library per run, its preferences deleted before each).** MVI_00005
+(version 6) is QA's unreadable video; its stored stack hashed `465fa5f7…`
+before and after every run.
+
+| Run | Route and selection | Preset | Activity | Written |
+|---|---|---|---|---|
+| A | loupe, MVI_00005 (the owner's case) | Mix | "1 video was left unchanged: …" only | nothing |
+| B | grid, MVI_00005 | Mix | the same | nothing |
+| C | grid, IMG_00002 and MVI_00005 | Mix | the same | the photo |
+| D | grid, MVI_00004 and MVI_00005 | Mix | "1 video was left unchanged: …", "Videos skipped: Sharpening, Grain." | MVI_00004 |
+| E | grid, MVI_00003 | GrainOnly | "“GrainOnly” has nothing that applies to video." (R9 kept), no undo step | nothing |
+| F | grid, MVI_00005 | GrainOnly | "1 video was left unchanged: …", no undo step | nothing |
+| G | loupe, MVI_00003 | Mix | "Videos skipped: Sharpening, Grain.", in the Look section and announced too | MVI_00003 |
+| H | grid, IMG_00002 and MVI_00005 | GrainOnly | "1 video was left unchanged: …" | the photo |
+| I | grid, MVI_00004 and MVI_00005 | GrainOnly | "1 video was left unchanged: …", "“GrainOnly” has nothing that applies to video.", no undo step | nothing |
+| J | loupe, MVI_00005 | GrainOnly | "1 video was left unchanged: …", no undo step | nothing |
+
+Before the fix (A observed by QA, run F; the rest read from the old code):
+A, B and C also said "Videos skipped: Sharpening, Grain."; F, H and J said
+"“GrainOnly” has nothing that applies to video." for a video that couldn't
+take anything, and F, I and J did not say it was left unchanged. D, E and G
+are unchanged by the fix.
+
 ## Design questions
 
 None open. The designer's rulings (design-review.md, to go into design.md as
@@ -485,6 +540,11 @@ frame) was filed as #373 and is fixed on develop.
   60 s, during an unusually slow (174 s) run. It reads `OSLogStore`, which
   can lag under load; nothing in this branch touches decoding or logging.
   Once in six is under the bar; worth watching on CI.
+
+- A preset with something for video on a selection of only videos whose
+  edits can't be changed leaves an undo step ("Apply Preset Mix", runs A and
+  B of Q1) that changes nothing: the write runs and finds nothing it may
+  change. Undoing it is harmless; seen by QA too, not a finding there.
 
 - Grid Remove Look on a selection with offline videos removes their looks
   too (the catalog write, as for presets under the owner's ruling).

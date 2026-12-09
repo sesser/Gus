@@ -217,7 +217,21 @@ struct VideoLookTests {
         item.setVideoEdits(VideoEdits(look: look).editStack)
         #expect(item.videoHasLook && item.videoIsEdited && item.videoTrim == nil)
         item.setVideoEdits(EditStack.identity)
-        #expect(!item.videoHasLook && !item.videoIsEdited)
+        #expect(!item.videoHasLook && !item.videoIsEdited && !item.videoEditsAreUnreadable)
+    }
+
+    /// QA Q1: a video whose stack holds a later build's operation, or
+    /// doesn't decode, is known as one whose edits can't be changed; it
+    /// reads again once its stack does.
+    @Test func theItemKnowsItsEditsCannotBeChanged() {
+        var item = CatalogItem.videoForTests()
+        let later = EditOperation(kind: EditOperationKind(rawValue: "videoAudio"), kindVersion: 1, parameters: [:])
+        item.setVideoEdits(EditStack(operations: [later]))
+        #expect(item.videoEditsAreUnreadable && item.videoIsEdited)
+        item.setVideoEdits(fromStackJSON: "{ not a stack")
+        #expect(item.videoEditsAreUnreadable)
+        item.setVideoEdits(VideoEdits(trim: VideoTrim(timescale: 600, start: 120)).editStack)
+        #expect(!item.videoEditsAreUnreadable)
     }
 
     // MARK: A selection (R11; AC13)

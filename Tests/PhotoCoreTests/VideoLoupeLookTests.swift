@@ -105,6 +105,28 @@ struct VideoLoupeLookTests {
         #expect(loading.note == nil, "only for a video that is read")
     }
 
+    /// QA Q1: what videos skipped is said only when the write reached one
+    /// of the preset's videos; a video whose edits can't be changed (left
+    /// out of the write) only counts as left unchanged. That nothing
+    /// applies is said, with or without a write (R9, code review C4), when
+    /// one of the videos could have been changed.
+    @Test func aNoteIsSaidOnlyForVideosThePresetCouldChange() {
+        let skipped = VideoLook.Note.skipped([.sharpening, .grain])
+        // The owner's case: the loupe's one video can't be changed, so the write left it out.
+        #expect(!skipped.isSaid(videos: [7], written: [], unchangeable: [7]))
+        // A grid selection: a photo written, the only video left out.
+        #expect(!skipped.isSaid(videos: [7], written: [3], unchangeable: [7]))
+        // One video of two reached.
+        #expect(skipped.isSaid(videos: [7, 8], written: [3, 8], unchangeable: [7]))
+        #expect(skipped.isSaid(videos: [8], written: [8], unchangeable: []))
+
+        let nothing = VideoLook.Note.nothingApplies(presetName: "Film")
+        // Only videos, nothing for them, no write: said while one could have been changed.
+        #expect(nothing.isSaid(videos: [8], written: [], unchangeable: []))
+        #expect(nothing.isSaid(videos: [7, 8], written: [3], unchangeable: [7]))
+        #expect(!nothing.isSaid(videos: [7], written: [], unchangeable: [7]))
+    }
+
     /// Code review C3: while the stack is read, a clip the catalog says has
     /// a look is not played (its look isn't known yet); one without is.
     @Test func aClipWithALookWaitsForItsRead() {

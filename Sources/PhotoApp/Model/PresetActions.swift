@@ -62,12 +62,12 @@ extension LibraryModel {
         let videos = presetLook(preset, videoIDs: selection.videoIDs)
         if let videos, videos.change == nil, selection.versionIDs.isEmpty {
             // Only videos, and nothing for them: no write to wait for (R9).
-            reportVideoNote(videos, action: actionName)
+            reportVideoNote(videos, written: [], action: actionName)
             return
         }
-        let noteLoupeVideo: @MainActor (Set<Int64>) -> Void = { [weak self] _ in
+        let noteLoupeVideo: @MainActor (Set<Int64>) -> Void = { [weak self] written in
             // After the write only: a Stop during measuring writes and says nothing (code review C4).
-            self?.reportVideoNote(videos, action: actionName)
+            self?.reportVideoNote(videos, written: written, action: actionName)
         }
         if preset.groups.contains(.colorAlignment), preset.adjustments.needsAlignmentMeasurement {
             // Measured on each photo it reaches (chromatic-aberration R16).
@@ -99,14 +99,31 @@ extension LibraryModel {
 
     /// Says what a preset left out of the videos (design §10.3): in
     /// Activity, to VoiceOver (nothing on screen may change), and in the
-    /// loupe's video's Look section, once its write (if any) has landed.
+    /// loupe's video's Look section, once its write (if any) has landed;
+    /// only when it concerns a video the preset changed or could have
+    /// (`VideoLook.Note.isSaid`, QA Q1). Videos whose edits can't be changed
+    /// are counted as left unchanged when no write took them (a preset with
+    /// nothing for video). `written`: the versions the write changed.
     private func reportVideoNote(_ videos: (change: VideoStackChange?, note: VideoLook.Note?, ids: [Int64])?,
-                                 action actionName: String) {
-        guard let videos, let note = videos.note else { return }
+                                 written: Set<Int64>, action actionName: String) {
+        guard let videos else { return }
+        let unchangeable = unchangeableVideos(videos.ids)
+        if videos.change == nil, !unchangeable.isEmpty {
+            // No write took the videos, so none counted these: said as a write leaving them out says it (QA Q1).
+            report(VideoText.unreadableLeftAlone(unchangeable.count), action: actionName, warning: true)
+        }
+        guard let note = videos.note, note.isSaid(videos: videos.ids, written: written, unchangeable: unchangeable)
+        else { return }
         report(VideoText.note(note), action: actionName)
         AccessibilityText.announce(VideoText.note(note), priority: .medium)
         guard mode == .loupe, let id = video.versionID, videos.ids.contains(id) else { return }
         video.noted(note, forVersion: id)
+    }
+
+    /// The videos among `ids` whose edits this build can't read: every
+    /// command leaves them as they are and only counts them.
+    private func unchangeableVideos(_ ids: [Int64]) -> Set<Int64> {
+        Set(ids.filter { item(versionID: $0)?.videoEditsAreUnreadable ?? false })
     }
 
     /// Shows the photo in the loupe with the preset, without saving it.

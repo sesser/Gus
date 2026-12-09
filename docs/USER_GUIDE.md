@@ -306,7 +306,11 @@ sliders for a video.
   balance set in Kelvin or by a named light, **White Balance (Kelvin)**, or
   set to Auto, **White Balance (Auto)**). A preset with nothing a video can
   take leaves the video as it was and says so ("“Name” has nothing that
-  applies to video."); photos in the selection still change. **Apply
+  applies to video."); photos in the selection still change. A video whose
+  edits a newer version of the app made is left as it is, and Activity only
+  counts it ("1 video was left unchanged: its edits can't be changed in this
+  version."); what videos skipped is named only when a video took the look.
+  **Apply
   Preset** is in the grid's and the loupe's right-click menus for videos too.
   With a video focused the presets are listed by name (the view switch is
   dimmed, and your choice of Thumbnails comes back with the next photo); a

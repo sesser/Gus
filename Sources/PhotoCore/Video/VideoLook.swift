@@ -85,6 +85,20 @@ public struct VideoLook: Hashable, Sendable {
         case skipped([SkippedPart])
         /// Nothing in the preset reaches a video: it is unchanged.
         case nothingApplies(presetName: String)
+
+        /// Whether the note is said after the preset's write (design §10.3;
+        /// video looks QA Q1). What videos skipped is said only when the look
+        /// reached one of `videos` (`written` holds every version the write
+        /// changed); that nothing applies, when one of them could have been
+        /// changed, its edits being readable (`unchangeable` holds those this
+        /// build can't change). A video whose edits can't be changed is only
+        /// counted as left unchanged.
+        public func isSaid(videos: some Sequence<Int64>, written: Set<Int64>, unchangeable: Set<Int64>) -> Bool {
+            switch self {
+            case .skipped: videos.contains { written.contains($0) }
+            case .nothingApplies: videos.contains { !unchangeable.contains($0) }
+            }
+        }
     }
 
     /// The color and tone parts of `preset` (R8): white balance as on a JPEG
