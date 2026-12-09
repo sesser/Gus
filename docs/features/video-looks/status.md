@@ -334,6 +334,9 @@ For the owner, in the bundled app:
 | Review fixes `995a625` | `swift test`, 3 times | 2062 tests in 265 suites passed each time, 127 to 130 s, 1 known issue (`RAWDecodeTests`, #346) |
 | Review fixes `995a625` | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (39.7 s), exit 0; only the two test warnings from before |
 | Review fixes `995a625` | `Scripts/build-app.sh all` | both bundles built; library Help Book 55 topics, importer's 3 |
+| Browser double-click fix | `swift test` | 2066 tests in 266 suites passed, 125 s, 1 known issue (`RAWDecodeTests`, #346); `LookTableBrowserTests` 3 run, the opt-in one skipped (passed with `LUT_SAMPLE_MONO` on the owner's file) |
+| Browser double-click fix | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (45.0 s), exit 0; only the two test warnings from before |
+| Browser double-click fix | `Scripts/build-app.sh all` | both bundles built |
 
 No linter is configured in the repository.
 
@@ -370,11 +373,67 @@ owner's rulings relayed by the main session.
 | N7 | A video's preset rows: tooltip lists only what a video takes ("No settings" when none); the row of the preset its look came from is marked, VoiceOver "Applied to this video" (every preset of that name, since names are unique only per collection) | `995a625` | s7 |
 | N9 | No change asked | n/a | n/a |
 
+## Owner's finding: the browser's double-click (2026-12-09)
+
+**How it was found.** The owner, checking the bundled app: with a video in
+the loupe, double-clicking Agfa Scala 200 (black and white) in the
+look-up table browser applied it, but Apply then left Fuji Astia 100F
+(colour) as the look.
+
+**Steps (scripted, `lutwindow click|doubleclick <x> <y>`, added for this:
+events posted into the sheet's window).** The two tables copied from the
+owner's VSCO Film 04 folder into a scratch folder and imported into the
+scratch library; MVI_00004 in the loupe; the browser on the VSCO
+collection. Click Fuji Astia 100F, double-click Agfa Scala 200, click Apply.
+
+| | Before the fix | After |
+|---|---|---|
+| After the double-click: look, highlighted tile | Agfa Scala 200, Fuji Astia 100F | Agfa Scala 200, Agfa Scala 200 |
+| After Apply: look | **Fuji Astia 100F** | Agfa Scala 200 |
+| Cancel (or Esc) after a double-click | the look stays as the double-click left it | the same |
+| The same on a photo | (same code) | Agfa Scala 200 |
+
+**Cause.** `LookTableBrowserSheet`'s tile applied its table on a double-tap
+(`onTapGesture(count: 2)`) without choosing it, and a double-click does not
+fire the single tap that sets the selection; Apply (and Return, its key)
+applies the selection, which was still the tile clicked before, and the
+selection outlives the sheet, so it can be one from an earlier visit. For
+photos and videos alike. Closing the sheet with Cancel applies nothing
+(checked above); the owner confirmed on a retest that the double-click was
+the whole of it.
+
+**The file is not the cause.** Agfa Scala 200.cube (a Lightroom export
+plugin's table: `#` comments, `LUT_3D_SIZE 32`, `DOMAIN_MIN`/`DOMAIN_MAX`,
+equal channels) imports and renders grey: the browser's preview of it on
+the video is grey, `aLightroomExportedTableReadsAsWritten` checks a table
+of the same layout, and `LUT_SAMPLE_MONO=<the owner's file> swift test
+--filter LookTableBrowserTests` passed (`aRealBlackAndWhiteTableRendersGrey`,
+opt-in, listed in `.claude/rules/testing.md`).
+
+**Fix.** `LookTableBrowserChoice` (PhotoCore): a click chooses a table, a
+double-click chooses it and gives it to apply, Apply applies the last
+choice. `LookTableLibraryModel` keeps one (`click`, `doubleClick(_:to:)`,
+`applyChoice(to:)`) and the sheet's tile and Apply button call them.
+`LookTableBrowserTests.applyAppliesTheTableDoubleClickedLast` is the
+owner's steps; the scripted run above failed before the fix and passes
+after it. Not changed (a UI question, see Design questions): the choice
+still outlives the sheet.
+
 ## Design questions
 
 None open. The designer's rulings (design-review.md, to go into design.md as
 §17.12) accepted questions 1 to 5 asked at stage 4, with the changes built
 above (I1, I6, N3, N4).
+
+1. **Should the browser's choice end with the sheet?** The highlighted
+   table stays chosen across openings (as before this branch, for photos
+   too), so opening the browser later, for another photo or video, and
+   pressing Return applies it at once. Options: keep it (no cost); clear it
+   when the sheet closes (one line; Apply dimmed until a tile is chosen); or
+   start each opening on the table the item already has (a few lines). I
+   recommend clearing it at close: Return then never applies a table chosen
+   for something else. Not built: it changes the browser's behavior for
+   photos, which is the design's call.
 
 ## Requirements issues
 

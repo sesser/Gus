@@ -128,7 +128,8 @@ import PhotoUI
 ///     lut <name>|none       (the first table of that name in any collection)
 ///     lutimport <folder> [<collection>]   (into a new collection, or an existing one of that name)
 ///     luts                  (prints the collections)
-///     lutwindow open|close|all|collection <name>|expand <name>|select <name>|apply|manage|back|snapshot <file> (the sheet)
+///     lutwindow open|close|all|collection <name>|expand <name>|select <name>|apply|manage|back|snapshot <file>|print
+///                           | click|doubleclick <x> <y> (posted to the sheet, its points from the top left) (the sheet)
 ///            | importmenu <folder> (Adjust ▸ Import Look-Up Tables… once its panel returns the folder) | importrun
 ///            (the import page's Import) | page (prints it)
 ///     copyadjust [all|<item>…]   (copies without the sheet: its defaults, everything, or those items: crop, light,

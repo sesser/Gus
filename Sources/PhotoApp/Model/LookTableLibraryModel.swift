@@ -44,8 +44,9 @@ final class LookTableLibraryModel {
     }
     /// Expanded panes in the browser: only these render previews.
     var expanded: Set<String> = []
-    /// The table picked in the browser, waiting for Apply.
-    var selection: LookTableEntry?
+    /// The table picked in the browser, waiting for Apply (`LookTableBrowserChoice`).
+    private(set) var choice = LookTableBrowserChoice()
+    var selection: LookTableEntry? { choice.selection }
     /// Nil: the tables.
     var page: Page?
     private(set) var isScanning = false
@@ -111,6 +112,23 @@ final class LookTableLibraryModel {
         }
         let table = lookTable(entry, replacing: editor.adjustments.lookTable)
         editor.change(String(localized: "Look-Up Table"), phase: .committed) { $0.lookTable = table }
+    }
+
+    /// A click on a tile: it is chosen, waiting for Apply.
+    func click(_ entry: LookTableEntry) {
+        choice.click(entry)
+    }
+
+    /// A double-click on a tile: it is chosen and applied at once, so Apply
+    /// after it applies the same table (owner's finding on #369).
+    func doubleClick(_ entry: LookTableEntry, to target: LookTableTarget) {
+        apply(choice.doubleClick(entry), to: target)
+    }
+
+    /// The Apply button (and Return): the last table chosen.
+    func applyChoice(to target: LookTableTarget) {
+        guard let entry = choice.applying else { return }
+        apply(entry, to: target)
     }
 
     /// The browser's Apply on what it targets; nothing when that can't take it.
@@ -306,7 +324,7 @@ final class LookTableLibraryModel {
 
     func deleteEntry(_ entry: LookTableEntry) {
         guard let id = entry.rowID else { return }
-        if selection?.rowID == id { selection = nil }
+        choice.removed(rowID: id)
         change { try await $0.deleteLookTableEntry(id: id) }
     }
 

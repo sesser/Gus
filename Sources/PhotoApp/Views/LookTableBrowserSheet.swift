@@ -70,8 +70,7 @@ struct LookTableBrowserSheet: View {
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Apply") {
-                    guard let selection = library.selection else { return }
-                    library.apply(selection, to: target)
+                    library.applyChoice(to: target)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -236,8 +235,9 @@ private struct LookTableTile: View {
         .padding(6)
         .background(isSelected ? Color.accentColor.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { library.apply(entry, to: target) }
-        .onTapGesture { library.selection = entry }
+        // A double-click chooses the tile too, so Apply after it applies the same table.
+        .onTapGesture(count: 2) { library.doubleClick(entry, to: target) }
+        .onTapGesture { library.click(entry) }
         .help(entry.fileName.isEmpty ? entry.name : "\(entry.name) (\(entry.fileName))")
     }
 }
