@@ -62,4 +62,26 @@ under load): see the report.
 
 ## Follow-up
 
-(Filled on the second pass.)
+Second pass, 2026-12-08: `da0b8e7..137cc0d` (`b89cc65` the fixes and two
+tests, `137cc0d` status; both signed). Build and tests: `swift build
+--build-tests` clean; `swift test --filter
+"HDRVideoTests|VideoExportTests|VideoTests|VideoTrimTests"` 34 tests passed;
+`--filter HDRVideoTests` 15 of 15 clean runs (idle), on top of the engineer's
+20.
+
+| # | Result | Commit | Evidence |
+|---|---|---|---|
+| C1 | Fixed | `b89cc65` | `VideoFrameCompositor.fit` sets the poster composition's `renderSize` to the poster's size and the compositor scales the upright full-size frame with Lanczos (edges clamped), so the generator's `maximumSize` no longer shrinks anything. The math checks out: `flipOut` and the crop use the full upright height (`context.size / outputScale`), Lanczos `scale` × `aspectRatio` gives `outputScale.width` horizontally; exports keep `outputScale` 1×1 and take the old path unchanged. Real clips with the fix (the first pass's probe, rebuilt against `137cc0d`): IMG_0628 (4K) and IMG_0634 (rotated) at long edges 1024 down to 160 give the right sizes (160×90, 90×160), upright, no tiles; quadrant means stay within 3 levels of the 1024 poster (looked at the 160 px images). The new test `smallPostersOfAnHDRClipAreTheFullPosterMadeSmaller(rotated:)` fails without the fix: I ran it on `da0b8e7` with only the test file from `137cc0d` (throwaway worktree, removed), 6 issues at long edges 96, 160 and 256, plain and rotated, as `status.md` records. |
+| C2 | Fixed | `b89cc65` | Where `sourceFrame(byTrackID:)` is nil the compositor now draws black over the render bounds instead of failing the request. The first pass's real-clip repro (IMG_0634 with a 1 s leading empty edit, passthrough) now exports: `gap-out.mov`, 8.03 s, where the first pass got `Failure error 1`. `anHDRClipAfterAnEmptyEditExports` fails without the fix (same throwaway run: the export throws `VideoFrameCompositor.Failure error 1`) and checks black first, then the ramp. |
+
+Determinism of the two new tests: structural (own clip and folder, no
+timing; C1's bound sits at mean 3 against 0.2 to 1.7 measured and 65 to 137
+broken), plus 35 clean runs between the engineer and me, which rules out a
+1-in-12 flake at about 95%.
+
+No new findings. Not filed, from this pass:
+
+- A frame in an empty edit is drawn black without passing through the instruction's `finish`. Nothing uses `finish` yet; #369 should decide whether a look that lifts blacks applies to gaps (AVFoundation's own black is unaffected by anything, so black is a defensible default).
+- For a poster, `finish` (#369's look) will run on the already-scaled frame. Fine for per-pixel looks; worth knowing in #369 if a look ever depends on pixel scale.
+- `Failure.noSourceFrame` now means "no instruction of ours" (its doc comment says so); the case name is internal and misleading only to a reader of the enum.
+- `fit`'s comment and `status.md` say a thumbnail no longer renders the full 4K frame; the output buffer is small, but VideoToolbox still converts and Lanczos still reads the full frame. Measured 0.02 to 0.05 s per poster, as before, so no cost; only the wording overstates.
