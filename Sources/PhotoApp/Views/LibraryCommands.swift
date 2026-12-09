@@ -601,6 +601,7 @@ struct LibraryCommands: Commands {
                 .disabled(!canByKey { $0.canSetTrimPoints })
             Button(VideoText.resetTrim) { model?.video.resetTrim() }
                 .disabled(!can { $0.canResetTrim })
+            Divider()
             // Looks (design §2, §10.2): every targeted video, one undo step.
             Button(VideoText.removeLook) { model?.removeLookFromTargets() }
                 .disabled(!can { $0.canRemoveLook })

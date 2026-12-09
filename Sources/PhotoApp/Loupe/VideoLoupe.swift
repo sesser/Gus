@@ -223,7 +223,7 @@ final class VideoLoupeHostView: NSView {
             parts.append(VideoText.trimmedValue(shown, of: whole))
         }
         if model.video.showsOriginal {
-            parts.append(VideoText.originalValue)
+            parts.append(VideoText.showingOriginalValue)
         } else if item.videoHasLook {
             parts.append(VideoText.lookValue)
         }
@@ -246,6 +246,14 @@ final class VideoLoupeHostView: NSView {
         }
         if video.canResetTrim {
             trimActions.append(PhotoAccessibility.action(VideoText.resetTrim) { [weak model] in model?.video.resetTrim() })
+        }
+        // The look's, when they can act (video looks design review I5).
+        if video.canShowOriginal {
+            let title = video.showsOriginal ? VideoText.showAdjustments : VideoText.showOriginal
+            trimActions.append(PhotoAccessibility.action(title) { [weak model] in model?.video.toggleOriginal() })
+        }
+        if video.canRemoveLook {
+            trimActions.append(PhotoAccessibility.action(VideoText.removeLook) { [weak model] in model?.video.removeLook() })
         }
         return PhotoAccessibility.cullingActions(forVersion: item.versionID, model: model) + trimActions + [
             PhotoAccessibility.action(playTitle) { [weak model] in model?.playback.toggle() },

@@ -90,6 +90,11 @@ enum VideoText {
     static var showOriginalHelp: String {
         String(localized: "Compare with the original (\\)")
     }
+    /// The Look section's button while it reads Show Adjustments (design review N4).
+    static var showAdjustmentsHelp: String {
+        String(localized: "Show the video with its look again (\\)",
+               comment: "Help tag of the Look section's Show Adjustments button, while a video shows its original")
+    }
     static var hdrCaption: String {
         String(localized: "Shown and exported in SDR while it has a look.",
                comment: "Inspector, Look section, under an HDR video's look: why the picture dims")
@@ -98,6 +103,10 @@ enum VideoText {
     /// the original while Show Original is on.
     static var lookValue: String {
         String(localized: "look applied", comment: "Grid badge tooltip and VoiceOver (grid and video loupe): the video has a look, after another part (“Trimmed, look applied”)")
+    }
+    static var showingOriginalValue: String {
+        String(localized: "showing original",
+               comment: "VoiceOver: part of the video loupe's value, after the position, while Show Original is on")
     }
     /// The caption badge's word.
     static var originalValue: String { String(localized: "Original") }

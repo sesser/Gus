@@ -239,7 +239,9 @@ thumbnail, the grid shows their length, and the loupe plays them (Space, or
 **View ▸ Play / Pause**, plays and pauses; the arrow and culling keys still move between and rate items, a
 double-click on the picture goes back to the grid, and a right-click or
 Control-click on it shows the rating, flag, label, keyword and album commands,
-**Trim…**, **Reset Trim**, **Play** / **Pause** and **Show Grid**). They
+**Trim…**, **Reset Trim**, **Show Original** / **Show Adjustments** and
+**Remove Look** for a video with a look, **Play** / **Pause** and **Show
+Grid**). They
 take ratings, keywords, albums and sidecars, can be trimmed (see
 [Trimming a video](#trimming-a-video)), given a look (see
 [Video looks](#video-looks)), duplicated and exported. There are no sliders
@@ -304,20 +306,28 @@ sliders for a video.
   balance set in Kelvin or by a named light, **White Balance (Kelvin)**, or
   set to Auto, **White Balance (Auto)**). A preset with nothing a video can
   take leaves the video as it was and says so ("“Name” has nothing that
-  applies to video."); photos in the selection still change. Hovering a
-  preset doesn't preview it on a video, and a preset can't be saved from one.
+  applies to video."); photos in the selection still change. **Apply
+  Preset** is in the grid's and the loupe's right-click menus for videos too.
+  With a video focused the presets are listed by name (the view switch is
+  dimmed, and your choice of Thumbnails comes back with the next photo); a
+  row's tooltip lists only what a video takes, and the row of the preset the
+  video's look came from has the check mark. Hovering a preset doesn't
+  preview it on a video, and a preset can't be saved from one.
 - The Adjust tab's **Look** section, under **Presets**, names the look
   ("Preset: Name", "LUT: Name", or **No Look**). **Choose Look-Up Table…**
   opens the look-up table browser, which previews each table on the video's
   thumbnail frame without its look; **Apply** makes the table the look, at
-  full strength. **Remove Look** (also in the browser, and **Adjust ▸ Video ▸
-  Remove Look**, which in the grid acts on every selected video as one undo
-  step) plays and exports the video without a look again.
+  full strength. **Remove Look** (also the arrow at the right of the Look
+  heading, the browser, and **Adjust ▸ Video ▸ Remove Look**, which in the
+  grid acts on every selected video as one undo step) plays and exports the
+  video without a look again.
 - **Show Original** (**View ▸ Show Original**, `\`, or the section's button,
   which then reads **Show Adjustments**) shows the video without its look,
   with the same trim and at the same moment; the caption says **Original**.
-  It ends when the look changes or you move to another item, and is off
-  while the trim handles are up; a look can still be applied or removed then.
+  It ends when the look changes, when you move to another item, and when you
+  start **Trim…**, so the trim handles show the look; it is dimmed while they
+  are up (a look can still be applied or removed then). It works in review
+  too.
 - An HDR video plays in HDR without a look; with one it is shown and exported
   in standard dynamic range (SDR), so the picture dims when the look goes on.
   The Look section says so: "Shown and exported in SDR while it has a look."

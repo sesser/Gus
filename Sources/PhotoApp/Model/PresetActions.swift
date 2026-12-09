@@ -416,6 +416,14 @@ enum PresetText {
         if preset.groups.isEmpty { return String(localized: "No settings") }
         return Adjustments.Group.presetGroups.filter(preset.groups.contains).map(AdjustText.title).joined(separator: ", ")
     }
+
+    /// The groups of `preset` a video takes (issue #369, R8), as `groups`
+    /// names them: "No settings" when none.
+    static func videoGroups(_ preset: AdjustmentPreset) -> String {
+        let taken = Adjustments.Group.presetGroups.filter { preset.groups.contains($0) && VideoLook.groups.contains($0) }
+        if taken.isEmpty { return String(localized: "No settings") }
+        return taken.map(AdjustText.title).joined(separator: ", ")
+    }
 }
 
 /// The Save Preset dialog: name, collection and the groups to include.

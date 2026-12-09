@@ -17,7 +17,15 @@ struct VideoLookSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: VideoText.lookSection, isExpanded: $isExpanded, family: .adjust)
+            // A reset like the Trim section's (video looks design review I6): it removes the look.
+            SectionHeader(title: VideoText.lookSection, isExpanded: $isExpanded, family: .adjust,
+                          reset: video.canRemoveLook ? { video.removeLook() } : nil, resetTitle: VideoText.removeLook) {
+                AppKitButton(symbol: "arrow.counterclockwise", style: .borderless, tint: .secondaryLabelColor,
+                             help: VideoText.removeLook, isEnabled: video.canRemoveLook) {
+                    video.removeLook()
+                }
+                .disabled(!video.canRemoveLook)
+            }
             if isExpanded {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name)
@@ -50,7 +58,9 @@ struct VideoLookSection: View {
                     }
                     .disabled(!video.canRemoveLook)
                     AppKitButton(title: video.showsOriginal ? VideoText.showAdjustments : VideoText.showOriginal,
-                                 style: .push, help: VideoText.showOriginalHelp, isEnabled: video.canShowOriginal) {
+                                 style: .push,
+                                 help: video.showsOriginal ? VideoText.showAdjustmentsHelp : VideoText.showOriginalHelp,
+                                 isEnabled: video.canShowOriginal) {
                         video.toggleOriginal()
                     }
                     .disabled(!video.canShowOriginal)

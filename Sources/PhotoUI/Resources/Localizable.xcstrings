@@ -24186,6 +24186,50 @@
           }
         }
       }
+    },
+    "Presets are listed by name for videos." : {
+      "comment" : "Presets view switch's help tag, dimmed while a video is focused",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Presets are listed by name for videos."
+          }
+        }
+      }
+    },
+    "Videos can't be saved as presets." : {
+      "comment" : "Presets section: help tag of the dimmed Save… button while a video is focused",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos can't be saved as presets."
+          }
+        }
+      }
+    },
+    "Show the video with its look again (\\)" : {
+      "comment" : "Help tag of the Look section's Show Adjustments button, while a video shows its original",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the video with its look again (\\)"
+          }
+        }
+      }
+    },
+    "showing original" : {
+      "comment" : "VoiceOver: part of the video loupe's value, after the position, while Show Original is on",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "showing original"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
