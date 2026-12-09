@@ -179,4 +179,7 @@ Add any other iPhone HDR clips to `~/gus-hdr373-qa/clips` before the next step.
 
 ## Follow-up
 
-None yet.
+Owner's sign-off: 2026-12-08, commit `daa60c0` (branch `bug/hdr-video-first-frame`).
+
+- **P1 (stepping an HDR export's first frames in QuickTime Player): left open.** The owner was given the check with its command and signed off without reporting a result. It goes on the standing manual-checks issue #82.
+- **Follow-up filed:** bug "Video export can crash or hang while the Mac is busy", issue #376 (the one the owner picked at sign-off).
