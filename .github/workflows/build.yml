@@ -24,7 +24,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Checkout and Build (up to about 5 minutes), the Test step's limit, and
     # the uploads after a failure.
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
@@ -65,8 +65,11 @@ jobs:
         # step took 344 to 522 s (median 416 s) on the six jobs measured after
         # PR #258, so two of the slowest are 17.4 minutes. A hang then fails
         # here, with the crash reports below uploaded, instead of the job
-        # being cancelled with nothing kept.
-        timeout-minutes: 20
+        # being cancelled with nothing kept. The limit was 20 minutes until
+        # the suite and the runners' speed made 20 too tight (PR #377 timed
+        # out twice in December 2026, develop's own run took about 24 minutes
+        # in all); 30 leaves room, and the job's limit above is raised to match.
+        timeout-minutes: 30
         env:
           GOLDENS_REPORT: "1"
           GOLDEN_FAILURES_DIR: ${{ runner.temp }}/golden-failures
