@@ -68,8 +68,11 @@ struct VideoExportTests {
                 values: SidecarValues = SidecarValues(), metadata: ExportSettings.Metadata = .all,
                 to name: String) async throws -> URL {
         let url = source.deletingLastPathComponent().appending(path: name)
-        try await Self.exporter.export(source: source, edits: VideoEdits(trim: trim), values: values, settings: settings,
-                                       metadata: metadata, to: url, replacing: false)
+        // Under a deadline, so a hung export fails its test by name (Support/Deadline.swift).
+        try await Deadline.run("exporting \(source.lastPathComponent) to \(name)") {
+            try await Self.exporter.export(source: source, edits: VideoEdits(trim: trim), values: values,
+                                           settings: settings, metadata: metadata, to: url, replacing: false)
+        }
         return url
     }
 

@@ -12,16 +12,32 @@ public enum VideoFrames {
     /// shorter clip), upright, no larger than `longEdge` pixels. With a trim,
     /// the same rule inside the trimmed range (video-editing-export design §6).
     ///
-    /// Through `looks`, the frame is the one the loupe plays and export
-    /// writes (issue #369, R14): in SDR, with `look` (nil: none, the SDR
-    /// original). Without, it is the frame as decoded.
+    /// The frame is the one export writes and the loupe shows:
+    /// - Through `looks`, the look's composition (issue #369, R14): in SDR,
+    ///   with `look` (nil: none, the SDR original Show Original shows).
+    /// - Otherwise an HDR clip's frame is in SDR as its export has it, through
+    ///   the export's composition (issue #373).
+    /// - Otherwise, an SDR clip with no look, the frame as decoded.
+    ///
+    /// A composition that renders in `VideoFrameCompositor` is made to render
+    /// at the poster's size itself (`fit`), after the look: the image
+    /// generator's own shrinking garbles that compositor's frames below about
+    /// 150 pixels (#373, code review C1).
     public static func poster(of url: URL, longEdge: Int?, trim: VideoTrim? = nil,
                               through looks: VideoLookRenderer? = nil, look: Adjustments? = nil) async throws -> CGImage {
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
+        var composition: AVMutableVideoComposition?
         if let looks {
-            generator.videoComposition = try await looks.composition(for: asset, look: look)
+            composition = try await looks.composition(for: asset, look: look)
+        } else if let track = try await asset.loadTracks(withMediaType: .video).first,
+                  try await VideoFrameCompositor.isHDR(track) {
+            composition = try await VideoExporter.composition(for: asset, track: track)
+        }
+        if let composition {
+            if let longEdge { VideoFrameCompositor.fit(composition, longEdge: longEdge) }
+            generator.videoComposition = composition
         }
         if let longEdge {
             generator.maximumSize = CGSize(width: longEdge, height: longEdge)
