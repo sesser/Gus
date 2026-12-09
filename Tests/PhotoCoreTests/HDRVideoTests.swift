@@ -199,8 +199,10 @@ struct HDRVideoTests {
 
     /// What issue #369 builds on: the instruction's `finish` sees every
     /// upright frame and its result is what is written. Exposure -1 EV
-    /// halves linear light, so every frame comes out clearly darker where
-    /// the picture is not black, and black stays black.
+    /// halves linear light: in the sRGB levels compared (`Frame`) a level v
+    /// becomes about 0.73 v (0.5 to the power 1 / 2.2), so every frame
+    /// comes out below 0.85 v (about half that drop, for rounding and the
+    /// curve's linear foot), and black stays black.
     @Test func eachFrameIsFinishedByItsInstruction() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let source = root.appending(path: "hdr.mov")
@@ -214,7 +216,8 @@ struct HDRVideoTests {
             for (plain, finished) in zip(plain, finished) {
                 #expect(abs(plain.green(1, 16) - finished.green(1, 16)) <= 1)
                 for x in [64, 128, 192] {
-                    #expect(finished.green(x, 16) < plain.green(x, 16) - 15, "at \(x): \(plain.green(x, 16)) to \(finished.green(x, 16))")
+                    #expect(Double(finished.green(x, 16)) < 0.85 * Double(plain.green(x, 16)),
+                            "at \(x): \(plain.green(x, 16)) to \(finished.green(x, 16))")
                 }
             }
         }
