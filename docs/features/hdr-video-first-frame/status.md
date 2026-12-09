@@ -2,7 +2,7 @@ Issue: #373 · Complexity: Hard
 
 # HDR video exports start with one brighter frame: status
 
-State: **Done** (2026-12-08, at `2f3aabb` plus this file)
+State: **Done** (2026-12-08; code review C1 and C2 fixed, see "Code review findings")
 
 Branch `bug/hdr-video-first-frame`, off `develop` at `01bcd39`. Owner:
 swift-macos-engineer. Built from the spike `hdr-video-sdr` (#374,
@@ -102,7 +102,8 @@ than iPhone HEVC reaches the compositor unconverted too.
 - `Sources/PhotoFixtures/SyntheticVideo.swift`: `pq` (PQ instead of HLG) and
   `marked` (black top quarter) options for HDR clips; defaults leave every
   existing fixture as it was.
-- `Tests/PhotoCoreTests/HDRVideoTests.swift` (new): the five tests above.
+- `Tests/PhotoCoreTests/HDRVideoTests.swift` (new): the five tests above,
+  and two for the code review's C1 and C2 (see "Code review findings").
 
 Commits: `8e7f95d` the fix and its tests, `e9e3775` the pipeline bump (own
 commit, one-line reason), `2f3aabb` the hook test's bound derived from -1 EV.
@@ -193,12 +194,17 @@ fix's touch the same three places:
 | SDR output unchanged | `onlyHDRSourcesTakeTheCompositor`; slice 1's suites unchanged and passing | Pass |
 | Rotated HDR clips upright | `aRotatedHDRClipExportsUpright`; IMG_0634 and IMG_0631 | Pass |
 | PQ (HDR10) | the PQ cases of both tests | Pass |
+| Posters at a size (`longEdge`) are the full poster made smaller, upright (C1) | `smallPostersOfAnHDRClipAreTheFullPosterMadeSmaller`; real clips (see Code review findings) | Pass |
+| An HDR file whose video starts after an empty edit exports (C2) | `anHDRClipAfterAnEmptyEditExports` | Pass |
 | By eye: an HDR export in QuickTime Player opens with no flash | for a person (below) | Open |
 
 **For a person.** Export one of the iPhone HDR clips from a scratch library
 with the bundled app and step through its first frames in QuickTime Player:
 no brighter first frame. Check a grid thumbnail of an HDR clip after the
 first launch (it is made again; it should look like the export's frames).
+Open an SD card or folder with an HDR clip in the import window on a 1x
+display (or any display): its cell's thumbnail is the picture, not tiles of
+cyan and white.
 
 ## Determinism
 
@@ -216,7 +222,31 @@ Runs: `swift test --filter "HDRVideoTests|VideoExportTests|VideoTests|VideoTrimT
 `yes` processes). No assertion in the new suite failed in any of them. Two
 runs ended in a crash and one hung, all three inside slice 1's export of an
 SDR clip with sound, not in the new code: see "Pre-existing: video export
-crashes or hangs under load" below.
+crashes or hangs under load" below. The two tests added for the code review
+ran 20 more times idle with the rest of the suite (20 of 20 passed); their
+code is as structural as the others (own clip, own folder, no timing).
+
+## Code review findings
+
+From `code-review.md` (first pass at `149f265`). Both fixed in
+`Sources/PhotoCore/Video/VideoFrameCompositor.swift` and `VideoFrames.swift`.
+
+| # | Finding | Fix | Test (fails without the fix) |
+|---|---|---|---|
+| C1 (Blocker) | An HDR poster with a `longEdge` whose short side is below about 150 px comes out as cyan and white tiles: `AVAssetImageGenerator.maximumSize` shrinking the compositor's frame (the import window's cells on a 1x display). | The poster's composition renders at the poster's size (`VideoFrameCompositor.fit`): the frame is turned upright at full size, then made smaller in the compositor with `CILanczosScaleTransform` (edges repeated first, so the border doesn't darken); the generator has nothing left to shrink. A thumbnail no longer renders the full 4K frame either. | `smallPostersOfAnHDRClipAreTheFullPosterMadeSmaller(rotated:)`: a 640×360 HLG clip, plain and rotated with the marked band, at long edges 96, 160, 256, 512, 1000, against the full poster drawn at that size. Before the fix (`149f265`): mean 65 to 137 levels off at 96, 160 and 256, plain and rotated (6 issues); after: mean 0.2 to 1.7 (most at the band's hard edge, where the two resampling filters differ). |
+| C2 (Should fix) | An HDR file whose video starts after an empty edit fails its whole export: the compositor failed requests where the track has no frame (`noSourceFrame`). | Where the track has no frame, the compositor draws black, as AVFoundation's own compositor does. `noSourceFrame` now means only a request without our instruction. | `anHDRClipAfterAnEmptyEditExports`: a synthetic HLG clip put 0.5 s into an `AVMutableComposition` and written with passthrough (still HDR, a leading empty edit); the export succeeds, opens black and ends on the ramp. Before the fix: the export threw `failed("… VideoFrameCompositor.Failure error 1.")`. |
+
+Real clips for C1 (the reviewer's cases, read only, probe not committed):
+IMG_0628 (4K) and IMG_0629 at long edges 96, 256 and 512 come out 96×54,
+256×144 and 512×288; IMG_0634 (rotated) 54×96, 144×256 and 288×512, upright,
+no tiles, 0.02 to 0.05 s each. Against the full poster drawn smaller by Core
+Graphics at the same exact time they differ by mean 2 to 9 levels, and the
+small posters' average is up to 5 levels brighter on fine foliage at 96 px
+(0.4 on the smooth indoor clip; Core Graphics' copy keeps the full poster's
+average). That is Core Image resampling in linear light, as the photo
+previews do, against Core Graphics averaging encoded values: on high-contrast
+detail the linear average encodes brighter. It is not a color shift (the
+smooth synthetic ramp agrees within 0.2 to 1.7).
 
 ## Pre-existing: video export crashes or hangs under load
 
@@ -246,6 +276,11 @@ be retried once.
 | `e9e3775` | `swift test` | 2020 tests in 260 suites passed, 128.8 s, 1 known issue (`RAWDecodeTests`, #346's `withKnownIssue`, not this branch) |
 | `2f3aabb` | `swift test --filter "HDRVideoTests|VideoExportTests|VideoTests|VideoTrimTests"` | 32 tests pass; 45 repetitions, see Determinism |
 | `2f3aabb` | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` (Swift 6.2.4; `Xcode_26.3.app` is a symlink to `Xcode-26.3.0.app`) | clean, exit 0, 78.7 s; no warning in a file this branch touches |
+| C1, C2 tests on `da0b8e7` (fix not yet in) | `swift test --filter "HDRVideoTests/smallPosters\|HDRVideoTests/anHDRClipAfter"` | both fail, 7 issues |
+| C1 and C2 fixed | `swift test --filter HDRVideoTests` | 7 tests pass |
+| C1 and C2 fixed | `swift test` | 2022 tests in 260 suites passed, 137.5 s, 1 known issue (`RAWDecodeTests`, #346) |
+| C1 and C2 fixed | the Xcode 26.3 command above | clean, exit 0; no warning in a file this branch touches |
+| C1 and C2 fixed | `swift test --filter HDRVideoTests`, 20 repetitions (idle, hang-detecting loop) | 20 of 20 passed |
 
 No new warnings from the default toolchain either (the two test warnings in
 `SmartAlbumTests` and `VirtualCopiesTests` are in files this branch doesn't
