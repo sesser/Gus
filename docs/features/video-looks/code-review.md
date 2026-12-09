@@ -265,3 +265,57 @@ close, C5 still matters for Manage, which is a page of the same open sheet.
 
 **Verdict after the third pass:** the owner's finding is fixed. C5 is open
 (Should fix, small). C1 to C4 stay fixed.
+
+### Fourth pass: `5d3c8b4` (C5 and design §17.13)
+
+2026-12-09. Reviewed `5d3c8b4` (signed); `cb69772` is the third pass's docs.
+
+**What I ran:**
+- `swift build --build-tests` on `HEAD` (`cb69772`): clean.
+- `swift test --skip-build --filter "Cube|LUT|Lut|LookTable"`: 16 tests in
+  4 suites passed.
+- Full `swift test` once: 2069 tests in 266 suites passed, 129 s, with
+  1 known issue (#346).
+- In a scratch worktree at `5d3c8b4` (since removed; the repository was not
+  touched), I emptied `reset()` and `refresh(from:)`. All three new tests
+  then failed, with 7 issues: `closingTheSheetLeavesNothingChosen` 2,
+  `aReloadRefreshesTheChoiceOrDropsIt` 4, `aBuiltInChoiceSurvivesAReload` 1.
+  This matches `status.md`.
+
+| # | Result | Commit | Evidence |
+|---|---|---|---|
+| C5 | Fixed | `5d3c8b4` | `LookTableLibraryModel.reload()` ends with `choice.refresh(from:)`, and every Manage change reaches it, because `change` awaits the write and then calls `reload()`. `refresh` looks the pick up by `rowID`, and a built-in table (no row) by its identifier. Each case: **Color space changed in Manage**: the fresh entry is taken, so Apply's `entry.lookTable(…)` carries the new space (tested, `.proPhoto`; scripted `lutwindow colorspace` with `print` showed proPhoto after Back). **Rename**: same path, the new name (tested). **Collection deleted**: the row is no longer listed, so the pick is cleared and Apply is dimmed (tested). **Same file in another collection**: that is another row, so it is never taken for the pick (tested). **Built-in table**: found by identifier, and cleared when not listed (tested). A click made while a reload is pending is kept: the reload reads the catalog first and refreshes afterwards, from a list that includes the clicked row. |
+
+**Design §17.13 (the pick cleared when the sheet closes):**
+- **Apply then dismiss:** the Apply button calls `applyChoice(to:)`, which
+  applies synchronously, and only then calls `dismiss()`.
+  `.onDisappear { sheetClosed() }` runs after the sheet has gone, so it
+  cannot clear the pick before Apply reads it.
+- **A double-click as the sheet closes:** a double-click passes its own
+  entry (`doubleClick(entry, to:)` returns it) and applies at once, so a
+  later reset can't change what it applied.
+- **Import and Manage keep the pick:** `.onDisappear` is on the sheet's
+  outer view, and the pages switch inside it. That view already carried
+  `onDisappear { page = nil }`, and Manage has always worked with it. The
+  scripted run in `status.md` (select, Manage, colorspace, Back, print)
+  shows the pick kept.
+- **Cancel and Esc** dismiss the same way, so they reset the pick and apply
+  nothing.
+
+**The debug command `lutwindow colorspace <space>`** changes catalog data:
+the table's color space, not a photo, and not undoable (`change` notes that
+library changes have no undo). `lutwindow` is in `DebugScript`'s `changing`
+set, so it runs inside an undo group anyway. An empty group is discarded, so
+nothing breaks.
+
+**Not filed (fourth pass):**
+- Two reloads in flight at once (the sheet's `.task` and a Manage change)
+  can land out of order. The older list would then win for both
+  `collections` and the pick. This was already the case for `collections`,
+  and the next change reloads again.
+- `aBuiltInChoiceSurvivesAReload` does not separate "found by identifier"
+  from "any built-in": its list holds one built-in table. That is a
+  weakness, not a failure.
+
+**Verdict after the fourth pass: C1 to C5 are all fixed, none open, no new
+findings.** Ready for qa-tester to confirm the browser changes.
