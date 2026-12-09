@@ -204,3 +204,64 @@ findings.
 **Verdict after the second pass: all four findings fixed, none open, no new
 findings.** Ready for qa-tester (after the designer's second pass on
 `995a625`, if it hasn't run).
+
+### Third pass: `bdb0985` (the owner's finding in the look-up table browser)
+
+2026-12-09. Reviewed `bdb0985` alone (signed); `99c3c04` and `34b938c`
+change only docs.
+
+**What I ran:**
+- `swift build --build-tests` on `HEAD` (`bdb0985`): clean.
+- `swift test --skip-build --filter "Cube|LUT|Lut|LookTable"`: 13 tests in
+  4 suites passed. `LookTableBrowserTests` ran its 2 default tests; the
+  opt-in `LUT_SAMPLE_MONO` test was skipped without the variable.
+- Full `swift test` once: 2066 tests in 266 suites passed, 128 s, with
+  1 known issue (`RAWDecodeTests`, #346).
+
+**The fix is correct for photos and videos.**
+- A double-click now calls `doubleClick(_:to:)`, which chooses the tile and
+  applies it once, through `apply(_:to:)`.
+- `apply(_:to:)` still checks `target.canApply` first, then `isAvailable`,
+  so a missing table is refused with its Activity row. This holds for the
+  video path (`apply(_:video:)`) and the photo path (`apply(_:editor:)`).
+- The Apply button and Return call `applyChoice(to:)`: the last table
+  chosen. It is dimmed, as before, while nothing is chosen or the target
+  can't apply.
+- SwiftUI's double tap is declared before the single tap, so a double-click
+  does not also fire the single tap. It applies once.
+- Apply after a double-click applies the same table again, which changes
+  nothing:
+  - Video: `VideoEditor.save` compares the read edits and writes nothing,
+    because `applyVideoStack` showed the new stack synchronously.
+  - Photo: the editor's committed change is the same value.
+- Cancel and Esc only dismiss.
+- For photos, the only behavior that changed is that a double-click now
+  also highlights its tile. Single click, Apply and Remove from Photo are
+  unchanged.
+- The debug command `lutwindow` is in `DebugScript`'s `changing` set, so
+  `lutwindow click|doubleclick` (and `apply`) run inside an undo group, and
+  the posted events are handled during the command's sleep, inside that
+  group.
+- No new UI strings; the debug prints are not UI.
+
+**The test.** `applyAppliesTheTableDoubleClickedLast` tests
+`LookTableBrowserChoice`'s contract: it fails if a double-click does not
+choose its table. It cannot catch the sheet going back to calling
+`apply(entry, to:)` directly from the tile; SwiftUI gestures can't be driven
+from `swift test`. The scripted `lutwindow doubleclick` run in `status.md`
+(failed before the fix, passes after) covers that wiring. That is
+acceptable. The cube test's checks are derived from its own table (Rec. 709
+weights, so grey within 1e-3).
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C5 | Should fix | `Sources/PhotoCore/Edits/LookTableBrowserChoice.swift`; `Sources/PhotoApp/Model/LookTableLibraryModel.swift:77` (`reload`), `:303-328` | The choice holds a copy of the `LookTableEntry` as it was when clicked. `reload()` never refreshes it from the reloaded collections, and only `deleteEntry` clears it. Managing a table while it is chosen leaves Apply working from the old copy. This was already so on develop for photos (`selection` was the same kind of copy), but this commit moved the choice into `LookTableBrowserChoice`, so this is now the place to fix it, and the fix is small. | Click "Film A" (color space sRGB). Open Manage and set Film A's color space to another one. Press Back, then Apply (or Return). The photo's or video's look gets `entry.lookTable(…)` with the **old** color space (`LookTableEntry.lookTable` copies `colorSpace`), so the table renders in the wrong space, while the browser now shows the new one. Likewise, delete the chosen table's collection, press Back, then Apply: a table no longer listed is applied (`isAvailable` passes, because removing from the library keeps the file). A rename gives the look the old name. Fix: on `reload`, re-resolve the choice by `rowID` against the new collections: take the fresh entry, or drop it when it is gone (and test it in `LookTableBrowserTests`). | Correctness of the fix's own state (`docs/WORKFLOW.md` **Follow-ups**, 1: code the diff touches, small, no risk area) |
+
+**Questions:** `status.md`'s Design question 1 (should the choice end when
+the sheet closes) is for the designer. If the answer is to clear it at
+close, C5 still matters for Manage, which is a page of the same open sheet.
+
+**Not filed (third pass):** none.
+
+**Verdict after the third pass:** the owner's finding is fixed. C5 is open
+(Should fix, small). C1 to C4 stay fixed.
