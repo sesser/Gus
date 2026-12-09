@@ -150,4 +150,57 @@ pipeline version bump is needed.
 
 ## Follow-up
 
-(Confirmations of fixes, filled in on the second pass.)
+Second pass, 2026-12-09: `0bda95e..d74b1fe` (`a0897e8`, `bf899f8`,
+`995a625`, `d74b1fe`; all four signed).
+
+**What I ran:**
+- `swift build --build-tests` on `HEAD`: clean.
+- `swift test --skip-build --filter "Video"` (89 tests in 15 suites, every
+  video suite and the gate's): 30 runs, 30 passed, 7.1 to 7.3 s each.
+- Full `swift test` once: 2062 tests in 265 suites passed, 128 s, with
+  1 known issue (`RAWDecodeTests`, #346, not this branch).
+- `bf899f8` alone in a scratch worktree (since removed): it builds
+  (`swift build --build-tests`, 56 s). No intermediate commit breaks the
+  build, so a bisect over a merge commit is not a concern. It would not
+  matter much anyway, since only `HEAD`'s tree is tested before the merge.
+
+| # | Result | Commit | Evidence |
+|---|---|---|---|
+| C1 | Fixed | `a0897e8` | `Tests/PhotoCoreTests/Support/VideoWork.swift` gives every test case of the seven video suites one FIFO gate, through a recursive `TestScoping` trait on `HDRVideoTests`, `VideoExportTests`, `VideoExportJobTests`, `VideoLookRenderingTests` (with its extension in `VideoLoupeLookTests.swift`), `VideoTests` and `VideoTrimTests`, plus `aPresetReachesPhotosAndVideosAsOneChange`. Those are all the test files that write or read video (`grep SyntheticVideo`). No test carries the trait at both suite and test level, so the gate, which can't be re-entered, is never taken twice. Checked against the risks: waiters are continuations in an actor, so they are suspended and block no pool thread. A test that throws, is cancelled or exceeds its `Deadline` leaves through the `catch`. A case cancelled while it waits stays queued and runs when its turn comes, so the queue never stalls. `scopeProvider` returns nil for the suite and for a parameterized function as a whole, so they never wait on their own cases. Result: 30 of 30 clean with every video suite in the run, against 3 of 30 for the four suites before. At the measured 1 in 10, 30 clean runs rule it out at about 95%. The time limits are not at risk: the gated suites now run one at a time in about 7 s here, far inside `.timeLimit(.minutes(10))` even on a slower runner. `VideoWorkTests` can fail: without the trait, `isBusy` is false; the FIFO handoff test checks the gate's state before and after. |
+| C2 | Fixed | `bf899f8` | `VideoEditState.trimmingBegins()` clears Show Original and is called first in the loupe's `beginTrimming`, which every route to trim mode reaches (⌘T, the menu, the inspector, the accessibility action and Trim… from the grid, all through `trimRequest`). Trim mode then reads `.look`. Review: under the owner's ruling (design review N8), `canShowOriginal` no longer comes from `canEdit`, so it works in review and is still dimmed while trimming. The toolbar toggle, context menu, VoiceOver actions and `\` all read `canShowOriginal`. Tested by `VideoLoupeLookTests.startingTrimModeEndsShowOriginal`, which fails without `trimmingBegins`. |
+| C3 | Fixed | `bf899f8` | In `follow()`, `VideoEditState.playsNow(itemHasLook:)` builds no item while the read is pending for a clip the catalog says has a look. A clip with no look, or offline, still plays at once. `phase` is observed, so the read's landing runs `follow()` again. A failed read (`loadFailed`) sets `.offline`, so the clip shows rather than staying blank (see Not filed). Tested by `VideoLoupeLookTests.aClipWithALookWaitsForItsRead`. |
+| C4 | Fixed | `bf899f8` | `reportVideoNote` (Activity, announcement and the Look section's caption) now runs in `then`, after the write and after `showEditStacks` has adopted it. A Stop during measuring writes nothing and says nothing. A videos-only selection with nothing for video reports at once, since there is no write (R9). |
+
+**New code in `995a625` (design review I2 to I6, N4, N7, N8):** no new
+findings.
+- The context menu's look items and Apply Preset read the same state as the
+  menu bar (`canApplyPreset` keeps `!isComparing`).
+- The toolbar's Original toggle switches on `showsLoupeVideo`.
+- For a video, the Presets view switch shows List without overwriting the
+  stored choice.
+- The Look heading's reset follows the Trim heading's pattern, and
+  `HeadingResetTests` counts it (5 to 6).
+- New strings are in the catalog: "Show the video with its look again (\\)",
+  "showing original", "Videos can't be saved as presets.", "Presets are
+  listed by name for videos."
+- The user guide's new sentences match the behavior.
+- Data safety is unchanged: the new commands call the same `removeLook`,
+  `toggleOriginal` and `applyAdjustmentPreset`.
+
+**Not filed (second pass):**
+- `PresetListRowButton.configure` skips its update when name, mark and
+  inset are unchanged, and `forVideo` is not part of that check. A reused
+  row would keep "Applied to this photo" for a video. I found no path that
+  reuses a row across the photo and video Adjust views (they are separate
+  branches of `AdjustView`), so it is a latent trap, not a failure.
+- If a clip with a look never finishes its edit read, the loupe stays
+  blank; before C3's fix it played without the look. If the read fails
+  (frame times unreadable), the clip shows as offline and plays as decoded.
+  A local file's read does not plausibly hang, and the failure path is
+  slice 1's.
+- "Applied to this video" now serves the browser's mark and the preset row,
+  but the catalog comment names only the browser.
+
+**Verdict after the second pass: all four findings fixed, none open, no new
+findings.** Ready for qa-tester (after the designer's second pass on
+`995a625`, if it hasn't run).

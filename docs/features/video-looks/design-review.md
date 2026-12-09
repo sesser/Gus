@@ -24,6 +24,87 @@ the context menus, VoiceOver actions, the Presets thumbnails, and Show Original
 surviving into trim mode. Six findings are Important, the rest are nits. All
 are small; none needs a new design decision beyond the rulings below.
 
+## Re-check of the fixes (second pass, 2026-12-09)
+
+Checked against the code on the branch after `995a625` (I2 to I6, N1 to N4, N6,
+N7), `bf899f8` (I1, and the owner-level ruling that a video's Show Original
+works in review like a photo's and stays dimmed while trimming) and `d74b1fe`
+(status). I read the current files, not `git diff` (no shell), so line numbers
+are the files as they stand now. No launch.
+
+**Result: every finding is fixed; one nit (N5) is closed by measurement. No
+blocker or Important finding is open. Three new nits come from the fixes (R1 to
+R3), and two manual checks are added (M9, M10).**
+
+| Finding | State | Where |
+|---|---|---|
+| I1 Show Original survives into trim mode | **Fixed** | `VideoLoupe.swift:456-459` calls `model.video.trimmingBegins()` before the picture is read (`:471`, `:477`); `VideoEditState.swift:82-84` clears it; test at `VideoLoupeLookTests.swift:130`; guide `USER_GUIDE.md:327-329` |
+| I2 blank Presets thumbnails for a video | **Fixed** | `PresetsSection.swift:83-100` (list shown, switch dimmed with `enabledSegments: [false, false]`, help "Presets are listed by name for videos.", stored choice not written: `:97`), `:166-171` and `:185-192` (`shownView`); guide `USER_GUIDE.md:311-313` |
+| I3 toolbar Original inert for a video | **Fixed** | `LibraryToolbar.swift:148-158`: reads and toggles the video when `showsLoupeVideo`, disabled on `state.canShowOriginal` (unchanged for photos) |
+| I4a Apply Preset missing from context menus | **Fixed** | `PhotoContextMenu.swift:195-215` uses `state.canApplyPreset`, and the separator test includes it (`:197`); comparison and no-preset cases keep their old result because `canApplyPreset` already has `!isComparing` and `!presetCollections.isEmpty` (`LibraryMenuContext.swift:324`) |
+| I4b Show Original / Remove Look in the video loupe's menu | **Fixed** | `PhotoContextMenu.swift:108-116`, each only when it can act, as §17.6; guide `USER_GUIDE.md:242-244` |
+| I5 VoiceOver actions | **Fixed** | `VideoLoupe.swift:250-257`: Show Original / Show Adjustments and Remove Look, listed only when they can act |
+| I6 header reset | **Fixed** | `VideoLookSection.swift:20-28`, with `resetTitle: VideoText.removeLook` for the header's context menu; guide `USER_GUIDE.md:320-321` |
+| N1 divider | **Fixed** | `LibraryCommands.swift:604` |
+| N2 literal "Original" | **Fixed** | `LoupeView.swift:2054` |
+| N3 "showing original" | **Fixed** | `VideoText.swift:107-110`, `VideoLoupe.swift:225-226`; catalog entry present with a comment |
+| N4 help follows the state | **Fixed** | `VideoText.swift:94-97`, `VideoLookSection.swift:62` |
+| N5 button row cannot wrap | **Closed, not changed** | measured 221 pt against 256 pt (status); accepted. Revisit with the first translation |
+| N6 Save… help | **Fixed** | `PresetsSection.swift:54-57`; catalog entry present |
+| N7 applied mark and tooltip for a video | **Fixed**, with R1 and R2 below | `PresetsSection.swift:179-201` (`videoLookPreset`, tooltip from `PresetText.videoGroups`, `PresetActions.swift:420-426`), `PresetList.swift:20-27`, "Applied to this video" as the row's VoiceOver value (`PresetList.swift:131, 145`) |
+| N8 `\` in review mode | **Fixed** | `VideoEditor.swift:154-157`: no `isReviewing` test, `!isTrimming` kept, as ruled |
+| N9 words left | unchanged | no action |
+
+What I checked in the fixes for new problems:
+
+- **List-only Presets view for a video.** Correct and not a trap: List is
+  shown selected, both segments dimmed, tooltip says why on both segments, and
+  the person's Thumbnails choice returns with the next photo. A dimmed control
+  rather than a hidden one is what the section's own comment ("shown and
+  enabled in every state") and the HIG ask for a control that exists but can't
+  act. The hover guard (`PresetPreviewModel.swift:90`) and the render guard
+  (`:48`) stay, so nothing starts a render for a video. Whether a tooltip shows
+  on a disabled `NSSegmentedControl` segment is a manual check (M9).
+- **Video loupe context menu.** Order is Trim…, Reset Trim, Show Original /
+  Show Adjustments, Remove Look, Play / Pause: the look commands sit with the
+  other video edits, before the player's own. Trim mode never shows this menu
+  (the monitor hands every click to AVKit), so there is no dimmed-in-trim case
+  to handle.
+- **VoiceOver actions.** Remove Look stays available in trim mode and Show
+  Original does not, which is exactly ruling 1 of the verdicts below.
+- **Toolbar item.** One command, one answer: menu, `\`, button and toolbar now
+  agree for photo and video.
+- **New strings.** Four: "Presets are listed by name for videos.", "Videos
+  can't be saved as presets.", "Show the video with its look again (\)",
+  "showing original". Each is in `Localizable.xcstrings` with a comment, none
+  has a count, wording matches the app's sentence style (sentence case, period
+  on sentences, none on help-tag fragments, which follows the neighbours).
+  "Applied to this video" is a reused key.
+
+New nits from the fixes (fix or drop; none is filed):
+
+- **R1. The video tooltip can overstate, and one case reads oddly.**
+  `PresetActions.swift:422-426` lists a group the video takes by group, so a
+  preset whose White Balance is a Kelvin value shows "White Balance" though the
+  video will skip it (§17.10's "White Balance (Kelvin)"), and a preset with
+  nothing for video says "No settings", which reads as an empty preset. Say
+  "Nothing a video takes" for that case. The group names are still the
+  inspector's, so this is only wording.
+- **R2. The row mark is by name.** `PresetsSection.swift:194-201` marks every
+  preset of that name (the comment says so), and a preset renamed or replaced
+  afterwards no longer matches. Acceptable for a mark that costs no stored
+  data; keep it a mark, never a claim, which is how it reads ("Applied to this
+  video"). Related: `PresetListRowButton.configure` (`PresetList.swift:123`)
+  does not include `forVideo` in its "nothing changed" guard, so a row that is
+  applied to a photo and then to a video of the same preset name keeps the
+  photo's VoiceOver value until something else changes. Add `forVideo` to the
+  guard if it is touched again; it needs two same-named looks to show.
+- **R3. Review mode.** `canShowOriginal` no longer excludes review
+  (`VideoEditor.swift:157`), so `\`, the menu and the toolbar item work there;
+  the Look section does not show in review, and `follow()` swaps the picture
+  as in the loupe (`VideoLoupe.swift:354`). Nothing to change; M10 confirms it
+  on screen.
+
 ## Verdicts on the engineer's design questions
 
 These rulings are recorded here; I will add them to `design.md` as 17.12 on
@@ -231,6 +312,13 @@ VoiceOver):
 - **M8.** VoiceOver (owner's note: the project does not ask for it; listed only
   because §14 requires the strings): the grid cell says "Trimmed, look applied"
   and the loupe value ends "look applied" or "showing original".
+- **M9.** (second pass) With a video focused, the Presets view switch is dimmed
+  on List, and hovering either segment shows "Presets are listed by name for
+  videos."; the Save… button shows "Videos can't be saved as presets."; focus a
+  photo again and Thumbnails (if it was your choice) comes back.
+- **M10.** (second pass) In review mode on a video with a look: `\`, View ▸ Show
+  Original and the toolbar Original item toggle it; press ⌘T with Show Original
+  on: trim mode shows the look and the Original badge is gone.
 
 ## Not filed
 
@@ -242,12 +330,12 @@ VoiceOver):
 ## Summary for the issue
 
 Model: claude-sonnet-5-5 · tier: hard
-Verdict: pass with findings, no blocker. Design questions: all five accepted;
-changes asked: Show Original ends when trim mode starts, a header reset on the
-Look section, VoiceOver value "showing original".
-Open (Important): I1 Show Original stuck on in trim mode; I2 blank Presets
-thumbnails for a video; I3 toolbar Original inert for videos; I4 context menus
-lack Apply Preset and Show Original for videos; I5 no VoiceOver look actions;
-I6 header reset. Plus nine nits and guide edits for I1, I2, I4.
+Second pass (after `995a625`, `bf899f8`, `d74b1fe`): all findings fixed, none
+open. I1 to I6 and N1 to N4, N6 to N8 are fixed in code, strings and guide; N5
+closed by measurement (221 of 256 pt). Three new nits from the fixes (R1 tooltip
+wording "No settings" for a video, R2 name-based preset mark, R3 review mode),
+none worth a change now. Design questions: all five accepted as ruled.
+Open: manual checks M1 to M10 only (the Look section's layout, the dimmed
+Presets switch and its tooltips, `\` in review, trim mode after Show Original).
 No follow-up issues proposed.
 Details: docs/features/video-looks/design-review.md
