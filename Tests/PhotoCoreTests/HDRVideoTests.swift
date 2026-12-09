@@ -10,8 +10,10 @@ import Testing
 /// HDR video to SDR is one conversion everywhere (issue #373,
 /// docs/features/hdr-video-first-frame/status.md): an export's first frame
 /// is converted as every later one, and a single frame (posters, the
-/// offline loupe) is the export's frame.
-@Suite("HDR video to SDR")
+/// offline loupe) is the export's frame. Every export, read and poster runs
+/// under a deadline (`Deadline`), and the suite under a time limit, so a hang
+/// fails here with a name instead of stalling the run (PR #377's CI).
+@Suite("HDR video to SDR", .timeLimit(.minutes(10)))
 struct HDRVideoTests {
     /// One frame as 8-bit RGBA in sRGB: every reading is drawn into the same
     /// space, so two frames compare by their pixels whatever they are tagged.
@@ -85,7 +87,9 @@ struct HDRVideoTests {
 
     /// The frames of `url`'s first video track from `start`, in order,
     /// decoded to BGRA. Through `composition`, the frames it makes; without,
-    /// the file's own (an exported SDR file's).
+    /// the file's own (an exported SDR file's). The reader runs on a thread
+    /// of its own under a deadline (`Deadline.blocking`), never blocking a
+    /// cooperative pool thread.
     static func frames(of url: URL, through composition: AVVideoComposition? = nil,
                        from start: CMTime = .zero) async throws -> [Frame] {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
@@ -103,22 +107,56 @@ struct HDRVideoTests {
         }
         reader.add(output)
         #expect(reader.startReading())
-        var frames: [Frame] = []
-        while let sample = output.copyNextSampleBuffer() {
-            guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
-            frames.append(try #require(Frame(buffer)))
+        let read = ReadingSession(reader: reader, output: output)
+        let label = "reading \(url.lastPathComponent)\(composition == nil ? "" : " through the compositor")"
+        let result = try await Deadline.blocking(label, onTimeout: { read.cancel() }) { read.readAll() }
+        #expect(result.undecodable == 0, "frames that are not BGRA")
+        #expect(result.completed, "\(result.error ?? "")")
+        return result.frames
+    }
+
+    /// One reader and its output, used by one Dispatch thread (`readAll`)
+    /// after it is handed off; only `cancel` (`cancelReading`, which
+    /// AVFoundation allows from any thread) comes from another. Hence
+    /// `@unchecked Sendable`.
+    final class ReadingSession: @unchecked Sendable {
+        private let reader: AVAssetReader
+        private let output: AVAssetReaderOutput
+
+        init(reader: AVAssetReader, output: AVAssetReaderOutput) {
+            self.reader = reader
+            self.output = output
         }
-        #expect(reader.status == .completed, "\(String(describing: reader.error))")
-        return frames
+
+        func readAll() -> (frames: [Frame], undecodable: Int, completed: Bool, error: String?) {
+            var frames: [Frame] = []
+            var undecodable = 0
+            while let sample = output.copyNextSampleBuffer() {
+                guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
+                if let frame = Frame(buffer) { frames.append(frame) } else { undecodable += 1 }
+            }
+            return (frames, undecodable, reader.status == .completed, reader.error.map { "\($0)" })
+        }
+
+        func cancel() { reader.cancelReading() }
     }
 
     static func export(_ source: URL, trim: VideoTrim? = nil, codec: VideoExportSettings.Codec = .h264,
                        to name: String) async throws -> URL {
         let url = source.deletingLastPathComponent().appending(path: name)
-        try await VideoExporter().export(source: source, edits: VideoEdits(trim: trim), values: SidecarValues(),
-                                         settings: .init(codec: codec, size: .original), metadata: .none, to: url,
-                                         replacing: false)
+        try await Deadline.run("exporting \(source.lastPathComponent) to \(name)") {
+            try await VideoExporter().export(source: source, edits: VideoEdits(trim: trim), values: SidecarValues(),
+                                             settings: .init(codec: codec, size: .original), metadata: .none, to: url,
+                                             replacing: false)
+        }
         return url
+    }
+
+    /// `VideoFrames.poster` under a deadline.
+    static func poster(of url: URL, longEdge: Int?) async throws -> CGImage {
+        try await Deadline.run("the poster of \(url.lastPathComponent) at \(longEdge.map(String.init) ?? "full size")") {
+            try await VideoFrames.poster(of: url, longEdge: longEdge)
+        }
     }
 
     /// The composition an export reads `url` through.
@@ -187,15 +225,18 @@ struct HDRVideoTests {
             #expect(inPoint.max <= 2, "\(label) read from frame 6: \(inPoint)")
 
             // The poster is one second in: frame 10 of a still clip at 10 fps.
-            let poster = try #require(Frame(try await VideoFrames.poster(of: source, longEdge: nil)))
+            let poster = try #require(Frame(try await Self.poster(of: source, longEdge: nil)))
             let posterDifference = poster.difference(sequential[10])
             #expect(posterDifference.max <= 2, "\(label) poster: \(posterDifference)")
 
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: source))
-            generator.videoComposition = composition
-            generator.requestedTimeToleranceBefore = .zero
-            generator.requestedTimeToleranceAfter = .zero
-            let late = try #require(Frame(try await generator.image(at: CMTime(value: 1_050, timescale: 600)).image))
+            let lateImage = try await Deadline.run("frame 17 of \(label) through the compositor") {
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: source))
+                generator.videoComposition = composition
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+                return try await generator.image(at: CMTime(value: 1_050, timescale: 600)).image
+            }
+            let late = try #require(Frame(lateImage))
             let lateDifference = late.difference(sequential[17])
             #expect(lateDifference.max <= 2, "\(label) single frame 17: \(lateDifference)")
         }
@@ -298,10 +339,10 @@ struct HDRVideoTests {
             let source = root.appending(path: "hdr.mov")
             try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 1,
                                                                       rotated: rotated, hdr: true, marked: true))
-            let full = try await VideoFrames.poster(of: source, longEdge: nil)
+            let full = try await Self.poster(of: source, longEdge: nil)
             #expect((full.width, full.height) == (rotated ? (360, 640) : (640, 360)))
             for longEdge in [96, 160, 256, 512, 1_000] {
-                let poster = try await VideoFrames.poster(of: source, longEdge: longEdge)
+                let poster = try await Self.poster(of: source, longEdge: longEdge)
                 let scale = min(1, Double(longEdge) / 640)
                 let expected = (Int((Double(full.width) * scale).rounded()), Int((Double(full.height) * scale).rounded()))
                 #expect((poster.width, poster.height) == expected, "long edge \(longEdge)")

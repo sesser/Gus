@@ -2,7 +2,9 @@ Issue: #373 · Complexity: Hard
 
 # HDR video exports start with one brighter frame: status
 
-State: **Done** (2026-12-08; code review C1 and C2 fixed, see "Code review findings")
+State: **Blocked** (2026-12-09) on a CI run: the PR's CI (macOS 26) hangs in
+the Test step, see "CI hang (PR #377)". The fix itself was Done on 2026-12-08
+(code review C1 and C2 fixed, see "Code review findings").
 
 Branch `bug/hdr-video-first-frame`, off `develop` at `01bcd39`. Owner:
 swift-macos-engineer. Built from the spike `hdr-video-sdr` (#374,
@@ -267,6 +269,110 @@ not touched on this branch). Proposed as an issue in the report: a flaky test
 Mac is busy. A SIGSEGV on CI would look like the known runner crash (#77) and
 be retried once.
 
+## CI hang (PR #377)
+
+**What CI showed.** Three runs of "Build and test (macos-26)" on this branch
+went silent 5 to 6 minutes into `swift test` and were killed at the step limit
+(20, 20, then 30 minutes). `develop` with the same workflow passes (run
+48308089783: its video tests passed after 148 to 235 s, the whole run in
+596 s). In the third run's log (tests started 15:55:20, last line 16:01:17)
+105 tests started and never finished: every test of `HDRVideoTests`, every
+other video test (`VideoExportTests`, `VideoExportJobTests`, two of
+`VideoTests`, SDR ones included), and tests that cannot hang on their own
+(`BlockingWorkTests`' two trivial ones, `EditHistoryTests`). No test of
+`HDRVideoTests` finished in any of the three runs, not even
+`onlyHDRSourcesTakeTheCompositor`, which reads no frame. The runner is macOS
+26.7.2 (25G332), Xcode 26.3, about 3 cores, Apple's paravirtual GPU.
+
+**Reading of it.** When trivial tests never finish, the run's cooperative
+pool (three threads on the runner, the one Swift Testing runs every test and
+its own bookkeeping on) is blocked for good: `BlockingWork.swift` describes
+the mechanism (#253, #259). This branch added the only test code that blocks
+a pool thread on a read through a custom compositor: `HDRVideoTests.frames`
+called `copyNextSampleBuffer` on the pool, through `VideoFrameCompositor`'s
+composition, in exactly three tests at once
+(`everyReadingOfAnHDRClipIsTheExportsPicture` HLG and PQ,
+`eachFrameIsFinishedByItsInstruction`), one per pool thread. If those reads
+never return on macOS 26, the pool is gone and everything stops, which is
+what the log shows. Two causes fit, and the evidence does not tell them apart:
+
+1. On macOS 26 the custom compositor's read needs a cooperative pool thread
+   to make progress (AVFoundation's own work, not ours: nothing in
+   `VideoFrameCompositor` is async), so three blocked readers deadlock. Then
+   the test change below fixes the hang outright, and the app is not affected
+   (`Transcode` reads on its own Dispatch queues, posters through the async
+   image generator).
+2. On macOS 26 (or the paravirtual GPU) reading through the compositor never
+   finishes at all. Then exports and posters of HDR clips hang in the app on
+   macOS 26 too, and the compositor needs a change once the stacks say where.
+
+**Not reproduced here.** macOS 27.2, 14 cores, a real GPU:
+
+| Run | Result |
+|---|---|
+| `HDRVideoTests` with `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` (a cooperative pool of one thread, checked with a probe: peak 1 against 14) | passed, 1.3 s: on macOS 27 a blocked reader needs no pool thread |
+| all video suites, the same, 3 times | 3 of 3 passed, about 4 s each |
+| the video suites built with Xcode 26.3 (Swift 6.2.4), run here | passed: the compiler is not the difference |
+| loops of the earlier session (45 runs, idle and loaded) and this one (below) | no hang in `HDRVideoTests`; the one known hang is #376's (an SDR clip with sound) |
+
+There is no macOS 26 machine or VM here, so the runner is the only place it
+shows.
+
+**What changed (tests only, no app code).**
+
+- `Tests/PhotoCoreTests/Support/Deadline.swift`, new: `Deadline.run` waits
+  at most 240 s for an async operation and `Deadline.blocking` runs a
+  blocking one (a reader loop) on a Dispatch thread of its own, never a pool
+  thread, under the same deadline. Past it, the test fails with
+  `Deadline.Exceeded` naming the operation ("exporting hdr.mov to
+  out-whole.mov did not finish within 240 s"), the reader is cancelled, and
+  the first deadline of the run writes every thread's stack to stderr with
+  `/usr/bin/sample` (one second), so the CI log says where it hangs. The
+  timer is a Dispatch timer, so it fires even with every pool thread blocked.
+  240 s: develop's slowest video test took 235 s on the runner, several
+  exports and most of it waiting for a thread; one export is far less.
+- `HDRVideoTests`: frames are read through `Deadline.blocking` (off the pool);
+  every export, poster and single-frame read runs under `Deadline.run`; the
+  suite has `.timeLimit(.minutes(10))` as a backstop for what is not wrapped
+  (writing the clips, the passthrough copy in `anHDRClipAfterAnEmptyEditExports`,
+  whose `AVMutableComposition` can't cross into a `@Sendable` closure).
+- `VideoExportTests.export` runs under `Deadline.run`: since this branch an
+  HLG source (`hdrSourcesExportAsStandardDynamicRange`) exports through the
+  compositor too.
+- `DeadlineTests`, new: blocked work ends at the deadline with its name and
+  its `onTimeout`; a body that never finishes is left behind; work on time
+  gives its value or error; cancelling the caller cancels the body (fails
+  without the forwarding: `Exceeded` after the deadline instead of
+  `CancellationError`, run once with a 2 s deadline). Structural: each ends
+  only through the path it checks (a semaphore released only by
+  `onTimeout`, a continuation never resumed, a sleep of an hour ended only
+  by cancellation); the only timing is the 240 s deadline that the
+  on-time and cancellation cases must not reach.
+
+**What the next CI run tells.** Green: cause 1, and the hang is fixed.
+Red with "Deadline: … did not finish within 240 s" and the stacks after it:
+cause 2, with the thread that hangs named (look for `VideoFrameCompositor`,
+`VTPixelTransferSession`, `CIContext render` or `copyNextSampleBuffer` in
+the stacks); the run should then end in a few minutes rather than at the
+step limit. Red at the step limit with no deadline line: something outside
+the video tests, and the log's started-but-unfinished list is the place to
+look.
+
+**A lead for #376 (not fixed here).** The loaded crash above is #376's
+SIGSEGV (`FigVisualContextGetEarliestSequentialImageTime` under
+`copyNextSampleBuffer` in `Transcode.pump`'s video queue,
+`swiftpm-testing-helper-2026-12-09-091516.ips`). The two tests in flight
+were `stoppingLeavesNothing`, which stops an export (`Transcode.cancel`
+calls `cancelReading` from the cancelling thread while the pump may be
+inside `copyNextSampleBuffer`), and `metadataFollowsTheFourLevels`. A
+`cancelReading` racing a read is worth checking first under #376.
+
+One unexplained failure here: the first run of `DeadlineTests|HDRVideoTests`
+after the change reported one issue in the "HDR video to SDR" suite (0.6 s;
+the issue's text was cut off by a `tail` in the command). It did not come
+back in 81 later runs of the same suites (15 + 40 + 20 + 3 + 3 after a fresh
+build each).
+
 ## Build and test
 
 | When | Command | Result |
@@ -281,6 +387,12 @@ be retried once.
 | C1 and C2 fixed | `swift test` | 2022 tests in 260 suites passed, 137.5 s, 1 known issue (`RAWDecodeTests`, #346) |
 | C1 and C2 fixed | the Xcode 26.3 command above | clean, exit 0; no warning in a file this branch touches |
 | C1 and C2 fixed | `swift test --filter HDRVideoTests`, 20 repetitions (idle, hang-detecting loop) | 20 of 20 passed |
+| CI hang, `b8d72ac` (develop merged) + deadlines | `swift build --build-tests` | clean, no new warning |
+| CI hang | `swift test` | 2026 tests in 261 suites passed, 125.4 s, 1 known issue (`RAWDecodeTests`, #346) |
+| CI hang | the Xcode 26.3 command above | clean, exit 0; no warning in a file this change touches |
+| CI hang | the video suites and `DeadlineTests` built with Xcode 26.3, run here | 46 tests pass |
+| CI hang | `swift test --filter "DeadlineTests\|HDRVideoTests\|VideoExportTests\|VideoTests\|VideoTrimTests\|VideoExportJobTests"`, 20 idle, 20 with 14 `yes` processes | idle 20 of 20 passed; loaded 19 of 20, the other a SIGSEGV in #376's export pump (below) |
+| CI hang | `swift test --filter DeadlineTests`, 20 repetitions | 20 of 20 passed |
 
 No new warnings from the default toolchain either (the two test warnings in
 `SmartAlbumTests` and `VirtualCopiesTests` are in files this branch doesn't
