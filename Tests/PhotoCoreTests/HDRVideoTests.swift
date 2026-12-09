@@ -20,16 +20,20 @@ struct HDRVideoTests {
         let height: Int
         let pixels: [UInt8]
 
-        init?(_ image: CGImage) {
-            width = image.width
-            height = image.height
+        /// `image`, drawn at `size` (its own when nil) with Core Graphics'
+        /// best interpolation.
+        init?(_ image: CGImage, size: (width: Int, height: Int)? = nil) {
+            let width = size?.width ?? image.width, height = size?.height ?? image.height
+            self.width = width
+            self.height = height
             var pixels = [UInt8](repeating: 0, count: width * height * 4)
             let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-                guard let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height,
-                                              bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
+                                              bitsPerComponent: 8, bytesPerRow: width * 4,
                                               space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                context.interpolationQuality = .high
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
                 return true
             }
             guard drawn else { return nil }
@@ -277,6 +281,66 @@ struct HDRVideoTests {
             #expect(frame.green(belowBand.0, belowBand.1) > 60, "mid ramp opposite the band, at \(belowBand)")
             #expect(frame.green(bright.0, bright.1) > 200, "the ramp's bright end, at \(bright)")
             #expect(frame.green(dark.0, dark.1) < 30, "the ramp's dark end, at \(dark)")
+        }
+    }
+
+    /// Code review C1: a poster no larger than `longEdge` (the import
+    /// window asks for its cells' size in pixels, the grid for 512) is the
+    /// full poster made smaller, and upright. Before the fix the image
+    /// generator shrank the compositor's frame itself, which came out as
+    /// tiles of cyan and white once the short side was below about 150
+    /// pixels (mean 65 to 137 levels off here). Bound: two different
+    /// resampling filters, Lanczos against Core Graphics, which differ most
+    /// at the black band's hard edge (mean 0.2 to 1.7 measured).
+    @Test(arguments: [false, true])
+    func smallPostersOfAnHDRClipAreTheFullPosterMadeSmaller(rotated: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "hdr.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 1,
+                                                                      rotated: rotated, hdr: true, marked: true))
+            let full = try await VideoFrames.poster(of: source, longEdge: nil)
+            #expect((full.width, full.height) == (rotated ? (360, 640) : (640, 360)))
+            for longEdge in [96, 160, 256, 512, 1_000] {
+                let poster = try await VideoFrames.poster(of: source, longEdge: longEdge)
+                let scale = min(1, Double(longEdge) / 640)
+                let expected = (Int((Double(full.width) * scale).rounded()), Int((Double(full.height) * scale).rounded()))
+                #expect((poster.width, poster.height) == expected, "long edge \(longEdge)")
+                let small = try #require(Frame(poster))
+                let reference = try #require(Frame(full, size: (poster.width, poster.height)))
+                let difference = small.difference(reference)
+                #expect(difference.mean < 3, "\(rotated ? "rotated, " : "")long edge \(longEdge): \(difference)")
+            }
+        }
+    }
+
+    /// Code review C2: an HDR file whose video starts after an empty edit
+    /// (as tools write when the first frame's time is above zero) exports:
+    /// black where the track has no frame, as AVFoundation's own compositor
+    /// draws, then the picture. Before the fix the compositor failed the
+    /// request there and so the whole export.
+    @Test func anHDRClipAfterAnEmptyEditExports() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let clip = root.appending(path: "clip.mov")
+            try await SyntheticVideo.write(to: clip, options: .init(width: 256, height: 64, seconds: 1, hdr: true))
+            let asset = AVURLAsset(url: clip)
+            let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+            let duration = try await asset.load(.duration)
+            let gap = CMTime(value: 300, timescale: 600)
+            let edited = AVMutableComposition()
+            let part = try #require(edited.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+            try part.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: track, at: gap)
+            #expect(try await part.load(.segments).first?.isEmpty == true)
+            let source = root.appending(path: "gap.mov")
+            let session = try #require(AVAssetExportSession(asset: edited, presetName: AVAssetExportPresetPassthrough))
+            try await session.export(to: source, as: .mov)
+            let sourceTrack = try #require(try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first)
+            #expect(try await VideoFrameCompositor.isHDR(sourceTrack))
+
+            let output = try await Self.export(source, to: "out.mov")
+            let frames = try await Self.frames(of: output)
+            let first = try #require(frames.first), last = try #require(frames.last)
+            #expect(first.green(200, 32) < 20, "black before the picture")
+            #expect(last.green(200, 32) > 100, "then the ramp")
         }
     }
 }

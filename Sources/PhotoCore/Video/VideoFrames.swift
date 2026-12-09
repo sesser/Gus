@@ -18,7 +18,9 @@ public enum VideoFrames {
         generator.appliesPreferredTrackTransform = true
         if let track = try await asset.loadTracks(withMediaType: .video).first,
            try await VideoFrameCompositor.isHDR(track) {
-            generator.videoComposition = try await VideoExporter.composition(for: asset, track: track)
+            let composition = try await VideoExporter.composition(for: asset, track: track)
+            if let longEdge { VideoFrameCompositor.fit(composition, longEdge: longEdge) }
+            generator.videoComposition = composition
         }
         if let longEdge {
             generator.maximumSize = CGSize(width: longEdge, height: longEdge)

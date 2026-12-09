@@ -24,7 +24,7 @@ import VideoToolbox
 /// Rec. 709.
 final class VideoFrameCompositor: NSObject, AVVideoCompositing {
     enum Failure: Error {
-        /// The request has no instruction of ours, or no frame of the track.
+        /// The request has no instruction of ours.
         case noSourceFrame
         /// The render context gave no buffer to draw into.
         case noOutputBuffer
@@ -136,6 +136,23 @@ final class VideoFrameCompositor: NSObject, AVVideoCompositing {
         return composition
     }
 
+    /// Makes `composition` (one of `composition(for:track:finish:)`'s) render
+    /// no larger than `longEdge` pixels, for a poster: the frame is turned
+    /// upright at full size, then made smaller here with Lanczos. Leaving it
+    /// to `AVAssetImageGenerator.maximumSize` gave tiles of cyan and white
+    /// once the short side was below about 150 pixels (code review C1), and
+    /// rendered the full frame for every thumbnail.
+    static func fit(_ composition: AVMutableVideoComposition, longEdge: Int) {
+        let size = composition.renderSize
+        let scale = Double(longEdge) / max(size.width, size.height)
+        guard scale < 1, size.width >= 1, size.height >= 1,
+              let instructions = composition.instructions as? [VideoFrameInstruction] else { return }
+        let target = CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
+        let outputScale = CGSize(width: target.width / size.width, height: target.height / size.height)
+        composition.renderSize = target
+        composition.instructions = instructions.map { $0.scaled(by: outputScale) }
+    }
+
     // MARK: AVVideoCompositing
 
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
@@ -145,8 +162,7 @@ final class VideoFrameCompositor: NSObject, AVVideoCompositing {
     func cancelAllPendingVideoCompositionRequests() {}
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
-        guard let instruction = request.videoCompositionInstruction as? VideoFrameInstruction,
-              let source = request.sourceFrame(byTrackID: instruction.trackID) else {
+        guard let instruction = request.videoCompositionInstruction as? VideoFrameInstruction else {
             request.finish(with: Failure.noSourceFrame)
             return
         }
@@ -155,25 +171,48 @@ final class VideoFrameCompositor: NSObject, AVVideoCompositing {
             request.finish(with: Failure.noOutputBuffer)
             return
         }
-        var image: CIImage
-        do {
-            image = try standardDynamicRange(source)
-        } catch {
-            request.finish(with: error)
-            return
-        }
         let bounds = CGRect(origin: .zero, size: context.size)
-        // AVFoundation's transforms have a top-left origin, Core Image's a bottom-left one.
-        let flipIn = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: image.extent.height)
-        let flipOut = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.height)
-        image = image.transformed(by: flipIn.concatenating(instruction.transform).concatenating(context.renderTransform)
-            .concatenating(flipOut))
-        if let finish = instruction.finish {
-            image = finish(image).cropped(to: bounds)
+        var image: CIImage
+        if let source = request.sourceFrame(byTrackID: instruction.trackID) {
+            do {
+                image = try upright(standardDynamicRange(source), instruction: instruction, context: context)
+            } catch {
+                request.finish(with: error)
+                return
+            }
+            if let finish = instruction.finish {
+                image = finish(image).cropped(to: bounds)
+            }
+        } else {
+            // The track has no frame here (an empty edit): black, as
+            // AVFoundation's own compositor draws (code review C2).
+            image = CIImage(color: .black).cropped(to: bounds)
         }
         Self.context.render(image, to: target, bounds: bounds, colorSpace: Self.rec709)
         CVBufferSetAttachments(target, Self.rec709Tags, .shouldPropagate)
         request.finish(withComposedVideoFrame: target)
+    }
+
+    /// `image` (a source frame) turned upright to fill the render size: at
+    /// full size, then made smaller by the instruction's `outputScale`.
+    private func upright(_ image: CIImage, instruction: VideoFrameInstruction,
+                         context: AVVideoCompositionRenderContext) -> CIImage {
+        let scale = instruction.outputScale
+        let size = context.size
+        let fullHeight = size.height / scale.height
+        // AVFoundation's transforms have a top-left origin, Core Image's a bottom-left one.
+        let flipIn = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: image.extent.height)
+        let flipOut = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: fullHeight)
+        let upright = image.transformed(by: flipIn.concatenating(instruction.transform)
+            .concatenating(context.renderTransform).concatenating(flipOut))
+        guard scale != CGSize(width: 1, height: 1) else { return upright }
+        let full = CGRect(x: 0, y: 0, width: size.width / scale.width, height: fullHeight)
+        // Edge pixels repeated, so the filter doesn't darken the border.
+        return upright.cropped(to: full).clampedToExtent()
+            .applyingFilter("CILanczosScaleTransform", parameters: [
+                kCIInputScaleKey: scale.height, kCIInputAspectRatioKey: scale.width / scale.height,
+            ])
+            .cropped(to: CGRect(origin: .zero, size: size))
     }
 
     /// An HLG or PQ frame converted to Rec. 709 by VideoToolbox; any other
@@ -249,13 +288,23 @@ final class VideoFrameInstruction: NSObject, AVVideoCompositionInstructionProtoc
     /// The source frame to the upright render rectangle, top-left origin.
     let transform: CGAffineTransform
     let finish: Finish?
+    /// The render size against the upright frame's (`fit`); 1 by 1: full size.
+    let outputScale: CGSize
 
     var requiredSourceTrackIDs: [NSValue]? { [NSNumber(value: trackID)] }
 
-    init(timeRange: CMTimeRange, trackID: CMPersistentTrackID, transform: CGAffineTransform, finish: Finish?) {
+    init(timeRange: CMTimeRange, trackID: CMPersistentTrackID, transform: CGAffineTransform, finish: Finish?,
+         outputScale: CGSize = CGSize(width: 1, height: 1)) {
         self.timeRange = timeRange
         self.trackID = trackID
         self.transform = transform
         self.finish = finish
+        self.outputScale = outputScale
+    }
+
+    /// This instruction rendering at `outputScale` of the upright frame.
+    func scaled(by outputScale: CGSize) -> VideoFrameInstruction {
+        VideoFrameInstruction(timeRange: timeRange, trackID: trackID, transform: transform, finish: finish,
+                              outputScale: outputScale)
     }
 }
