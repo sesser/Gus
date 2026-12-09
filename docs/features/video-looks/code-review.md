@@ -319,3 +319,98 @@ nothing breaks.
 
 **Verdict after the fourth pass: C1 to C5 are all fixed, none open, no new
 findings.** Ready for qa-tester to confirm the browser changes.
+
+### Fifth pass: `f40e625` (QA finding Q1)
+
+2026-12-09. Reviewed `f40e625` (signed) only: the fix for `qa.md` Q1
+("Videos skipped: …" said for a video the write left out).
+
+**What I ran:**
+- `swift build`: clean. `swift test --filter
+  "VideoLookTests|VideoLoupeLookTests|LocalizationTests|HelpBook|BrandingTests"`:
+  74 tests in 6 suites passed.
+- Full `swift test` once: 2071 tests in 266 suites passed, 127 s, with
+  1 known issue (#346).
+- In a scratch worktree at `f40e625` (since removed; the repository was not
+  touched), I made both `isSaid` cases return `true` and set
+  `videoEditsAreUnreadable = false` for a stack that decodes. Both new tests
+  failed, with 4 issues: `aNoteIsSaidOnlyForVideosThePresetCouldChange` 3,
+  `theItemKnowsItsEditsCannotBeChanged` 1. Both tests are pure functions on
+  values (no I/O, no timing), so they are deterministic by construction.
+
+**Findings:** none.
+
+**Checked and fine:**
+- **`isSaid` matches what the write does.** `written` is
+  `Set(change.after.keys)`. `changeEditStacks(stacks:)` puts every video
+  whose transform gives a stack into `after`, including one that already
+  had the same look, and `VideoLook.replacing` gives nil exactly when
+  `VideoEdits.read` fails. So `.skipped` is said exactly when a readable
+  video was in the write. A video given the same look again still gets the
+  note, which is right.
+- **Grid and loupe.** Both go through `applyingAdjustmentPreset`, and so
+  through `reportVideoNote`. The loupe's Look section note
+  (`video.noted`) and the VoiceOver announcement sit behind the same
+  `isSaid` guard as the Activity line. When there are photos, the note runs
+  in the write's `then`, so a Stop during measuring still says nothing
+  (C4 kept). For a videos-only preset with nothing for video, it runs at
+  once with no write (R9 kept, run E).
+- **Photos plus videos.** If the preset has a video look, an unreadable
+  video is counted by the write's own `unreadableVideos`. `reportVideoNote`
+  adds no second line, because its new line needs `change == nil`. If the
+  preset has nothing for video, the write gets `videos: nil`, so the new
+  line is the only count and nothing is counted twice.
+- **`CatalogItem.videoEditsAreUnreadable`.** It is set in `setVideoEdits`
+  in both branches: a stack that doesn't decode gives true, and otherwise
+  it is `VideoEdits.read == nil`. That is the same test the write uses
+  (`counted`, plus `result.unreadable`). Both item queries build items
+  through `item(from:)` from the existing `videoStackColumn`, so there is
+  no new column and no second decode, and the catalog query costs nothing
+  extra. `showSavedEditStack` updates it after every save, batch write and
+  undo. A stack can't become unreadable from inside this build, because
+  `before` never holds an unreadable stack, so the flag can't go stale
+  between reloads. Offline videos: the flag comes from the catalog's stack
+  and doesn't depend on the volume, and the write treats offline videos
+  the same way (the owner's ruling).
+- **The engineer's addition** (the "N videos were left unchanged…" line
+  when no write takes the videos). It reuses the existing plural entry
+  `VideoText.unreadableLeftAlone`. It is a warning and is announced through
+  `report`, and it fires only when `change == nil`, so it never duplicates
+  the write's line. Without it, run F (only an unreadable video, a preset
+  with nothing for video) would say nothing at all.
+- **Localization:** no new strings. The guide quotes the catalog's
+  singular `one` variant word for word. `LocalizationTests` and
+  `BrandingTests` pass.
+- **Guide:** the new sentences in the Presets bullet of "Video looks" are
+  accurate. "Edits a newer version of the app made" is narrower than the
+  code, which also covers a damaged stack, but it names the case a person
+  will actually meet.
+- **Concurrency:** `reportVideoNote` and `unchangeableVideos` run on the
+  main actor (the `LibraryModel` extension, and the `@MainActor`
+  `then`), and read only `items`.
+
+**Questions (for the designer, not blocking):**
+- With a preset that has nothing for video, an unreadable video now gets
+  the warning "1 video was left unchanged: its edits can't be changed in
+  this version." (runs F, I and J). It replaces "“Name” has nothing that
+  applies to video.", which the old code said. Both are true, but the new
+  warning hints that the video would otherwise have changed. In run I
+  (unreadable plus readable) both lines appear. This is the engineer's
+  addition beyond the brief: is it the wording the designer wants?
+
+**Not filed (fifth pass):**
+- A video whose duration couldn't be read (`image.duration` NULL) has its
+  stack left out of the item queries (`videoStackColumn`). If such a video
+  also had an unreadable stack, the path with no write would treat it as
+  readable: "nothing applies" would be said and the new line would not
+  appear. This needs a clip AVFoundation can't time *and* a newer build's
+  stack. The cause is older than this branch (`videoIsEdited` and
+  `videoTrim` have the same gap), and the write path still counts such a
+  video correctly.
+- The test inputs don't tell "a video was written" apart from "a video was
+  changeable" for `.skipped`. In the app the two sets are always the same
+  (see above), so this is a weakness of the tests, not a failure.
+
+**Verdict after the fifth pass:** Q1 is fixed in the grid and the loupe.
+There are no new findings, and C1 to C5 stay fixed. Ready for qa-tester to
+re-check Q1.
