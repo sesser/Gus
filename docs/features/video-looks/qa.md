@@ -14,11 +14,11 @@ R13 and R14 for looks; criteria AC6, AC7, AC13, AC14, AC15. Design:
 
 Passes. Every acceptance criterion this slice owns holds, by test and by a
 scripted run of the bundled app, and the key tests fail when the behavior
-they guard is broken (six mutations, each caught). One minor finding (Q1, a
-misleading Activity line when the only target video can't be changed) goes
-to the engineer; it does not block sign-off. What is left needs eyes on
-screen: P1 to P11 (P10 and P11 from the re-check of the browser fix, which
-passes).
+they guard is broken (six mutations, each caught). The one finding (Q1, a
+misleading Activity line when the only target video can't be changed) is
+fixed in `f40e625` and closed (see Follow-up). No finding is open. What is
+left needs eyes on screen: P1 to P11 (P10 and P11 from the re-check of the
+browser fix, which passes).
 
 ## Builds and test runs
 
@@ -91,7 +91,7 @@ open for a person (P1 to P9).
 
 ## Findings
 
-**Q1 (minor). A preset that reaches no video still says what videos skipped.**
+**Q1 (minor, Fixed in `f40e625`). A preset that reaches no video still says what videos skipped.**
 Steps: a video whose stored stack holds an operation this build can't read
 (here a later build's `videoAudio`) in the loupe; Adjust ▸ Apply Preset ▸ a
 preset with Exposure, a LUT, Sharpening and Grain (run F). The grid takes the
@@ -338,8 +338,47 @@ would read were checked by script (runs B, D, E).
   designed (Adjust ▸ Video ▸ Remove Look and the loupe's menu have it).
 - The debug script's `history` prints the closed panel's last loaded rows; with
   the panel open (`history open`) they are current. A tooling quirk only.
+- A preset on only a video that can't be changed still adds "Apply Preset …"
+  to Undo, and undoing it changes nothing: the step is registered before the
+  write (`registerEditStacksUndo`), as for an unreadable photo on `develop`.
+  Harmless.
 
 ## Follow-up
+
+### Re-check: Q1 (2026-12-09, `98add91`, fix `f40e625`)
+
+**Q1: Fixed. Closed.** `Scripts/build-app.sh` built the bundle (sdk 27.2);
+full `swift test` once: 2071 tests in 266 suites passed, 129.0 s, 1 known
+issue (#346). Scripted runs of the bundle, each on a fresh copy of the scratch
+library (MVI_00004's look removed first, leaving its trim; MVI_00005 is the
+video with a later build's operation). Stored rows (stack, hash, modified
+date) and the History count were compared before and after each run.
+
+| Case | Run | Activity | Stored | Result |
+|---|---|---|---|---|
+| Mix on the unreadable video alone, loupe | `1loupe` | only "1 video was left unchanged: its edits can't be changed in this version." (announced too; no note in the loupe) | no row changed, no History row; MVI_00005's stack 465fa5f7… | Pass |
+| The same, grid | `1grid` | the same line only | the same | Pass |
+| Mix on MVI_00004 and MVI_00005, grid | `2apply`, `2undo` | that line and "Videos skipped: Sharpening, Grain." | only MVI_00004 written (trim kept, look added), one History row; MVI_00005 byte-identical. One Undo of "Apply Preset Mix" takes the look off, Redo puts it back; no second preset step | Pass |
+| GrainOnly on MVI_00003 (readable, has a look), grid and loupe | `3grid`, `3loupe` | "“GrainOnly” has nothing that applies to video." (loupe: in the Look section and announced too) | no row changed, no History row; no "Apply Preset GrainOnly" undo step | Pass |
+
+```
+1loupe: wait 3; sort fileName; wait 2; inspector on; tab adjust; focus MVI_00005; wait 1; print selection; loupe; wait 5; video print; print undo; preset apply Mix; wait 2; print messages; print undo; video look; quit
+1grid:  wait 3; sort fileName; wait 2; focus MVI_00005; wait 1; print selection; print undo; preset apply Mix; wait 2; print messages; print undo; video items; quit
+2apply: wait 3; sort fileName; wait 2; focus MVI_00004; wait 1; key shift+right; wait 1; print selection; print undo; preset apply Mix; wait 2; print messages; print undo; video items; quit
+2undo:  as 2apply, then: undo; wait 2; print undo; video items; redo; wait 2; print undo; video items; undo; wait 2; print undo; quit
+3grid:  wait 3; sort fileName; wait 2; focus MVI_00003; wait 1; print selection; print undo; preset apply GrainOnly; wait 2; print messages; print undo; video items; quit
+3loupe: wait 3; sort fileName; wait 2; inspector on; tab adjust; focus MVI_00003; loupe; wait 6; video look; print undo; preset apply GrainOnly; wait 2; print messages; print undo; video look; quit
+```
+
+(`print undo` showing an empty name, `''`, is the debug script's own undo
+group around `key` and `preset`.)
+
+Safety: bundle copy `me.sesser.gus.debugtest369qa3`, run from a shell with
+`--library-root`, never activated, its preferences deleted after; no instance
+of it left running; nothing under the owner's library or in
+`me.sesser.gus.plist` newer than the start of this re-check. The owner's
+sign-off copy was running and was not touched. It was built before `f40e625`;
+P1 to P11 stand as written.
 
 ### Re-check: the browser's double-click and pick (2026-12-09, `1c33b39`)
 
@@ -417,10 +456,10 @@ Remove Look 72,534; Remove from Photo 91,534 (from `lutwindow snapshot`).
 
 ## Summary for the issue
 
-Model: claude-opus-5-5 · tier: hard
+Model: claude-sonnet-5-5 (Q1 re-check; earlier passes claude-opus-5-5) · tier: hard
 QA passes: AC6, AC7 (built-in half), AC13, AC14 and AC15 hold by test and by scripted runs of the bundle (mixed grid selection with an offline and an unreadable video, one-step Undo/Redo, HDR clip, trimmed clip, loupe frame against the exported file, Show Original including R15, review and trim).
 Six mutations of the key behaviors were each caught by the look suites; 20 more clean runs of the video suites; full `swift test` 2062 passed (1 known issue #346); Xcode 26.3 build and both bundles clean.
-One minor finding for the engineer: Q1, "Videos skipped: …" is said when the only target video's edits can't be changed (nothing written). It doesn't block sign-off.
+Q1 ("Videos skipped: …" said for a video the preset never reached) is fixed in `f40e625` and closed: re-checked by script at `98add91` in loupe and grid; full `swift test` 2071 passed (1 known issue #346). No finding open.
 Open for the owner: P1 to P9 (4K heavy-look playback, look change while playing, Look section layout, HDR dimming on the built-in display, `\` and ⌘T, the toolbar Original item, context menus, the dimmed Presets switch tooltip, Show Original in review).
 Re-check at `1c33b39` (browser double-click and pick, §17.13, C5) passes for a video and a photo; full `swift test` 2069 passed, video and browser suites 5 of 5, bundles built. Added for the owner: P10 (reopening the browser starts with Apply dimmed) and P11 (a double-click selects what it applies; ⌘Z undoes it).
 Details: docs/features/video-looks/qa.md
