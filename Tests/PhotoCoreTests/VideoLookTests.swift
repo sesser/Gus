@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import Foundation
 import PhotoFixtures
 import Testing
@@ -307,8 +308,10 @@ extension CatalogItem {
 }
 
 /// Rendering a look: the loupe's frames, the export and the poster agree
-/// (issue #369: R13, R14, R22's built-in half; AC7, AC14).
-@Suite("Video look rendering")
+/// (issue #369: R13, R14, R22's built-in half; AC7, AC14). Every export,
+/// frame and poster runs under a deadline (`Deadline`), and the suite under
+/// a time limit, so a hang fails here by name (PR #377's CI).
+@Suite("Video look rendering", .timeLimit(.minutes(10)))
 struct VideoLookRenderingTests {
     /// A look that moves every channel of a gray a long way: warmer, brighter,
     /// more saturated, through the warm table.
@@ -347,8 +350,34 @@ struct VideoLookRenderingTests {
 
     /// The frame of `url` at `seconds`, as decoded.
     static func decoded(_ url: URL, at seconds: Double) async throws -> CGImage {
-        try await VideoLookRenderer.frame(of: AVURLAsset(url: url), at: CMTime(seconds: seconds, preferredTimescale: 600),
-                                          composition: nil)
+        try await frame(url, at: seconds, through: nil)
+    }
+
+    /// The frame of `url` at `seconds` through `composition` (the loupe's
+    /// paused frame), under a deadline.
+    static func frame(_ url: URL, at seconds: Double, through composition: AVVideoComposition?,
+                      longEdge: Int? = nil) async throws -> CGImage {
+        try await Deadline.run("the frame at \(seconds) s of \(url.lastPathComponent)") {
+            try await VideoLookRenderer.frame(of: AVURLAsset(url: url), at: CMTime(seconds: seconds, preferredTimescale: 600),
+                                              composition: composition, longEdge: longEdge)
+        }
+    }
+
+    /// `source` with `edits` written by `exporter` to `output`, original size,
+    /// under a deadline.
+    static func export(_ exporter: VideoExporter, _ source: URL, edits: VideoEdits, to output: URL) async throws {
+        try await Deadline.run("exporting \(source.lastPathComponent) to \(output.lastPathComponent)") {
+            try await exporter.export(source: source, edits: edits, values: SidecarValues(),
+                                      settings: .init(size: .original), metadata: .none, to: output, replacing: false)
+        }
+    }
+
+    /// `VideoFrames.poster` with `look`, under a deadline.
+    static func poster(_ url: URL, longEdge: Int?, look: VideoLook, store: LookTableStore) async throws -> CGImage {
+        try await Deadline.run("the poster of \(url.lastPathComponent) at \(longEdge.map(String.init) ?? "full size")") {
+            try await VideoFrames.poster(of: url, longEdge: longEdge, through: VideoLookRenderer(lookTables: store),
+                                         look: look.adjustments)
+        }
     }
 
     /// AC7 (SDR source): a frame of the export matches the same moment in
@@ -368,17 +397,14 @@ struct VideoLookRenderingTests {
                                                                       framesPerSecond: 10, indexedFrames: true))
             let exporter = VideoExporter(lookTables: store)
             let output = root.appending(path: "out.mov")
-            try await exporter.export(source: source, edits: VideoEdits(look: Self.look), values: SidecarValues(),
-                                      settings: .init(size: .original), metadata: .none, to: output, replacing: false)
+            try await Self.export(exporter, source, edits: VideoEdits(look: Self.look), to: output)
             let plain = root.appending(path: "plain.mov")
-            try await exporter.export(source: source, edits: .none, values: SidecarValues(),
-                                      settings: .init(size: .original), metadata: .none, to: plain, replacing: false)
+            try await Self.export(exporter, source, edits: .none, to: plain)
 
             let asset = AVURLAsset(url: source)
-            let composition = try await exporter.looks.composition(for: asset, look: Self.look.adjustments)
+            let composition: AVVideoComposition = try await exporter.looks.composition(for: asset, look: Self.look.adjustments)
             for seconds in [0.05, 1.25] {
-                let loupe = try await VideoLookRenderer.frame(of: asset, at: CMTime(seconds: seconds, preferredTimescale: 600),
-                                                              composition: composition)
+                let loupe = try await Self.frame(source, at: seconds, through: composition)
                 let exported = try await Self.decoded(output, at: seconds)
                 let unlooked = try await Self.decoded(plain, at: seconds)
                 #expect(exported.width == 320 && exported.height == 240)
@@ -394,9 +420,13 @@ struct VideoLookRenderingTests {
     }
 
     /// AC7 for an HDR source with a look: the loupe and the export both show
-    /// it in SDR (design §1), and should agree along an HLG ramp (the ramp's
-    /// gradient adds the encoder's error on a smooth slope: 4 levels). They
-    /// don't yet: see the known issue below.
+    /// it in SDR (design §1), converted once by `VideoFrameCompositor` and
+    /// then given the look, and agree along an HLG ramp: the export's 8-bit
+    /// 4:2:0 round trip and H.264 on the ramp's smooth slope, 4 levels. Before
+    /// the compositor, AVFoundation converted the export's later frames about
+    /// 25 levels darker than a single frame (status.md, "HDR to SDR is not
+    /// one conversion"). The export's first frame and a later one are both
+    /// checked, so a jump at the start of the read would show too.
     @Test func anHDRClipWithALookExportsAsTheLoupeShowsIt() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let store = LookTableStore(directory: root.appending(path: "LUTs"))
@@ -404,26 +434,26 @@ struct VideoLookRenderingTests {
             try await SyntheticVideo.write(to: source, options: .init(width: 320, height: 180, seconds: 1, hdr: true))
             let exporter = VideoExporter(lookTables: store)
             let output = root.appending(path: "out.mov")
-            try await exporter.export(source: source, edits: VideoEdits(look: Self.look), values: SidecarValues(),
-                                      settings: .init(size: .original), metadata: .none, to: output, replacing: false)
+            try await Self.export(exporter, source, edits: VideoEdits(look: Self.look), to: output)
+            let plain = root.appending(path: "plain.mov")
+            try await Self.export(exporter, source, edits: .none, to: plain)
             let probe = try await VideoExportTests.Probe.read(output)
             #expect(probe.transfer == kCMFormatDescriptionTransferFunction_ITU_R_709_2 as String)
             let asset = AVURLAsset(url: source)
-            let loupe = try await VideoLookRenderer.frame(
-                of: asset, at: CMTime(seconds: 0.5, preferredTimescale: 600),
-                composition: try await exporter.looks.composition(for: asset, look: Self.look.adjustments))
-            let shown = VideoExportTests.greenRow(loupe)
-            let written = VideoExportTests.greenRow(try await Self.decoded(output, at: 0.5))
-            #expect(shown.count == written.count && !shown.isEmpty)
-            let worst = zip(shown, written).map { abs($0 - $1) }.max() ?? .max
-            // AVFoundation converts HDR to SDR one way for a single frame (the
-            // paused loupe, posters) and its first frame read in sequence, and
-            // another, about 25 levels darker on average, for every later
-            // frame of a sequential read (the export). Measured on synthetic
-            // HLG and real iPhone clips; status.md, "HDR to SDR is not one
-            // conversion". Blocked on the spike that question needs.
-            withKnownIssue("AVFoundation's HDR to SDR conversion differs between single frames and sequential reads") {
-                #expect(worst <= 4, "largest difference \(worst)")
+            let composition: AVVideoComposition = try await exporter.looks.composition(for: asset, look: Self.look.adjustments)
+            #expect(composition.customVideoCompositorClass != nil && composition.colorTransferFunction == nil,
+                    "the HDR source is converted by the app's compositor, not AVFoundation")
+            for seconds in [0.0, 0.5] {
+                let shown = VideoExportTests.greenRow(try await Self.frame(source, at: seconds, through: composition))
+                let written = VideoExportTests.greenRow(try await Self.decoded(output, at: seconds))
+                #expect(shown.count == written.count && !shown.isEmpty)
+                let worst = zip(shown, written).map { abs($0 - $1) }.max() ?? .max
+                #expect(worst <= 4, "at \(seconds) s: largest difference \(worst)")
+                // The look shows: the middle of the ramp moves a long way.
+                let unlooked = VideoExportTests.greenRow(try await Self.decoded(plain, at: seconds))
+                let middle = written.count / 2
+                #expect(unlooked.count == written.count && abs(written[middle] - unlooked[middle]) >= 15,
+                        "at \(seconds) s: \(unlooked[middle]) to \(written[middle])")
             }
         }
     }
@@ -437,10 +467,12 @@ struct VideoLookRenderingTests {
             let asset = AVURLAsset(url: source)
             let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
             let time = CMTime(seconds: 0.5, preferredTimescale: 600)
-            let original = try await VideoLookRenderer.frame(
-                of: asset, at: time, composition: try await VideoLookRenderer(lookTables: nil).composition(for: asset, look: nil))
-            let exported = try await VideoLookRenderer.frame(
-                of: asset, at: time, composition: try await VideoExporter.composition(for: asset, track: track))
+            let original = try await Self.frame(
+                source, at: time.seconds,
+                through: try await VideoLookRenderer(lookTables: nil).composition(for: asset, look: nil) as AVVideoComposition)
+            let exported = try await Self.frame(
+                source, at: time.seconds,
+                through: try await VideoExporter.composition(for: asset, track: track) as AVVideoComposition)
             let worst = zip(VideoExportTests.greenRow(original), VideoExportTests.greenRow(exported)).map { abs($0 - $1) }.max()
             #expect(worst.map { $0 <= 1 } == true, "8-bit rounding only: \(String(describing: worst))")
         }
@@ -455,10 +487,8 @@ struct VideoLookRenderingTests {
             let times = [0, 0.1, 0.15, 0.35, 0.4, 0.7, 0.75, 1.0, 1.4, 1.5]
             try await SyntheticVideo.write(to: variable, options: .init(frameTimes: times, indexedFrames: true))
             let output = root.appending(path: "vfr-out.mov")
-            try await exporter.export(source: variable, edits: VideoEdits(trim: VideoTrim(timescale: 600, start: 210, end: 900),
-                                                                          look: Self.look),
-                                      values: SidecarValues(), settings: .init(size: .original), metadata: .none,
-                                      to: output, replacing: false)
+            try await Self.export(exporter, variable, edits: VideoEdits(trim: VideoTrim(timescale: 600, start: 210, end: 900),
+                                                                        look: Self.look), to: output)
             let probe = try await VideoExportTests.Probe.read(output)
             let expected = [0.35, 0.4, 0.7, 0.75, 1.0, 1.4].map { $0 - 0.35 }
             #expect(probe.frameTimes.count == expected.count)
@@ -467,8 +497,7 @@ struct VideoLookRenderingTests {
             let rotated = root.appending(path: "rotated.mov")
             try await SyntheticVideo.write(to: rotated, options: .init(width: 320, height: 180, seconds: 1, rotated: true))
             let upright = root.appending(path: "upright.mov")
-            try await exporter.export(source: rotated, edits: VideoEdits(look: Self.look), values: SidecarValues(),
-                                      settings: .init(size: .original), metadata: .none, to: upright, replacing: false)
+            try await Self.export(exporter, rotated, edits: VideoEdits(look: Self.look), to: upright)
             #expect(try await VideoExportTests.Probe.read(upright).size == CGSize(width: 180, height: 320))
         }
     }
@@ -484,12 +513,16 @@ struct VideoLookRenderingTests {
                                                                       indexedFrames: true))
             let generator = PreviewGenerator(renderer: AdjustmentRenderer(lookTables: store))
             let stack = VideoEdits(look: Self.look).editStack
-            let poster = try await PreviewService.videoPoster(source, stack: stack, longEdge: nil, generator: generator)
-            let plain = try await PreviewService.videoPoster(source, stack: .identity, longEdge: nil, generator: generator)
+            let poster = try await Deadline.run("the poster of still.mov with a look") {
+                try await PreviewService.videoPoster(source, stack: stack, longEdge: nil, generator: generator)
+            }
+            let plain = try await Deadline.run("the poster of still.mov") {
+                try await PreviewService.videoPoster(source, stack: .identity, longEdge: nil, generator: generator)
+            }
             let asset = AVURLAsset(url: source)
-            let loupe = try await VideoLookRenderer.frame(
-                of: asset, at: .zero, composition: try await VideoLookRenderer(lookTables: store)
-                    .composition(for: asset, look: Self.look.adjustments))
+            let loupe = try await Self.frame(
+                source, at: 0, through: try await VideoLookRenderer(lookTables: store)
+                    .composition(for: asset, look: Self.look.adjustments) as AVVideoComposition)
             for x in [0.25, 0.75] {
                 let shown = Self.rgb(poster, x: x, y: 0.5)
                 #expect(Self.largestDifference(shown, Self.rgb(loupe, x: x, y: 0.5)) <= 1, "\(shown)")
@@ -498,6 +531,84 @@ struct VideoLookRenderingTests {
             // Encoded for the cache with no second pass of the look.
             let tiers = try generator.jpegData(decoded: poster, stack: .identity, tiers: [.thumbnail])
             #expect(tiers[.thumbnail] != nil)
+        }
+    }
+
+    /// A look reaches every frame, those of an empty edit too: a clip whose
+    /// video starts after one (#373's code review C2) shows black there, and
+    /// with a look the export shows the look's black, as a frame the loupe
+    /// paused on would. Before the fix the compositor skipped the look on
+    /// those frames, so an HDR export kept plain black. The look lifts
+    /// black (Blacks +100). The expected value is the look rendered on
+    /// black by the same renderer and context, drawn as the compositor
+    /// draws; the export adds the 8-bit 4:2:0 Y′CbCr round trip and H.264 on
+    /// a flat area, 3 levels as in `theExportMatchesTheLoupe`.
+    @Test(arguments: [false, true])
+    func aLookReachesTheFramesOfAnEmptyEdit(hdr: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = try await HDRVideoTests.clipAfterAnEmptyEdit(in: root, hdr: hdr)
+            var values = Adjustments()
+            values.tone.blacks = 100
+            let look = VideoLook(source: .preset, name: "Lifted", adjustments: values)
+            let output = root.appending(path: "out.mov")
+            try await Self.export(VideoExporter(), source, edits: VideoEdits(look: look), to: output)
+
+            let rect = CGRect(x: 0, y: 0, width: 8, height: 8)
+            let lifted = AdjustmentRenderer(lookTables: nil)
+                .render(values, to: CIImage(color: .black).cropped(to: rect), context: RenderContext())
+            let reference = try #require(VideoFrameCompositor.context.createCGImage(
+                lifted.cropped(to: rect), from: rect, format: .RGBA8, colorSpace: VideoFrameCompositor.rec709))
+            let expected = try #require(HDRVideoTests.Frame(reference)).green(4, 4)
+            #expect(expected >= 15, "the look lifts black: \(expected)")
+
+            let frames = try await HDRVideoTests.frames(of: output)
+            let first = try #require(frames.first), last = try #require(frames.last)
+            let label = hdr ? "HDR" : "SDR"
+            for x in [8, 128, 248] {
+                #expect(abs(first.green(x, 32) - expected) <= 3,
+                        "\(label), in the empty edit at x \(x): \(first.green(x, 32)), the look's black \(expected)")
+            }
+            #expect(last.green(200, 32) > 100, "\(label): then the ramp")
+        }
+    }
+
+    /// A small poster of a clip with a look is the full-size poster made
+    /// smaller: the look is rendered on the full-size frame, then the frame
+    /// is shrunk (`VideoFrames.limit`: in the compositor for HDR, after the
+    /// image generator for SDR). Clarity, Dehaze, Shadows and Highlights
+    /// measure the frame they are given, so a look rendered on an
+    /// already-shrunk frame comes out differently: before the fix, the
+    /// compositor finished the shrunk HDR frame and the image generator
+    /// handed the SDR look's handler a shrunk frame.
+    ///
+    /// The reference is the full poster made smaller with the same filter
+    /// (`VideoFrames.smaller`), so only where the look ran can differ. Bound,
+    /// 2 levels: SDR takes the same path as the reference (0 measured); HDR
+    /// rounds to 8 bits after the filter where the reference rounds before
+    /// it (one level), and both are drawn into the compared space (one more).
+    @Test(arguments: [false, true])
+    func aSmallPosterShowsTheLookOfTheFullOne(hdr: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let store = LookTableStore(directory: root.appending(path: "LUTs"))
+            let source = root.appending(path: "clip.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 1, hdr: hdr,
+                                                                      marked: true))
+            var look = Self.look
+            look.adjustments.presence.clarity = 100
+            look.adjustments.presence.dehaze = 60
+            look.adjustments.tone.shadows = 80
+            look.adjustments.tone.highlights = -80
+            let full = try await Self.poster(source, longEdge: nil, look: look, store: store)
+            #expect((full.width, full.height) == (640, 360))
+            for longEdge in [96, 160, 256] {
+                let poster = try await Self.poster(source, longEdge: longEdge, look: look, store: store)
+                let scale = Double(longEdge) / 640
+                #expect((poster.width, poster.height) == (longEdge, Int((360 * scale).rounded())), "long edge \(longEdge)")
+                let small = try #require(HDRVideoTests.Frame(poster))
+                let reference = try #require(HDRVideoTests.Frame(try VideoFrames.smaller(full, longEdge: longEdge)))
+                let difference = small.difference(reference)
+                #expect(difference.max <= 2, "\(hdr ? "HDR" : "SDR"), long edge \(longEdge): \(difference)")
+            }
         }
     }
 

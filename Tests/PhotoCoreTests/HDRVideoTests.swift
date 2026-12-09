@@ -159,6 +159,27 @@ struct HDRVideoTests {
         }
     }
 
+    /// `gap.mov` in `root`: a 256 by 64 ramp clip of 1 s (HLG when `hdr`)
+    /// whose video starts 0.5 s in, after an empty edit (as tools write
+    /// when the first frame's time is above zero). Written with passthrough,
+    /// so an HDR clip stays HDR.
+    static func clipAfterAnEmptyEdit(in root: URL, hdr: Bool) async throws -> URL {
+        let clip = root.appending(path: "clip.mov")
+        try await SyntheticVideo.write(to: clip, options: .init(width: 256, height: 64, seconds: 1, hdr: hdr))
+        let asset = AVURLAsset(url: clip)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let duration = try await asset.load(.duration)
+        let gap = CMTime(value: 300, timescale: 600)
+        let edited = AVMutableComposition()
+        let part = try #require(edited.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try part.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: track, at: gap)
+        #expect(try await part.load(.segments).first?.isEmpty == true)
+        let source = root.appending(path: "gap.mov")
+        let session = try #require(AVAssetExportSession(asset: edited, presetName: AVAssetExportPresetPassthrough))
+        try await session.export(to: source, as: .mov)
+        return source
+    }
+
     /// The composition an export reads `url` through.
     static func exportComposition(_ url: URL) async throws -> AVVideoComposition {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
@@ -361,19 +382,7 @@ struct HDRVideoTests {
     /// request there and so the whole export.
     @Test func anHDRClipAfterAnEmptyEditExports() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
-            let clip = root.appending(path: "clip.mov")
-            try await SyntheticVideo.write(to: clip, options: .init(width: 256, height: 64, seconds: 1, hdr: true))
-            let asset = AVURLAsset(url: clip)
-            let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
-            let duration = try await asset.load(.duration)
-            let gap = CMTime(value: 300, timescale: 600)
-            let edited = AVMutableComposition()
-            let part = try #require(edited.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
-            try part.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: track, at: gap)
-            #expect(try await part.load(.segments).first?.isEmpty == true)
-            let source = root.appending(path: "gap.mov")
-            let session = try #require(AVAssetExportSession(asset: edited, presetName: AVAssetExportPresetPassthrough))
-            try await session.export(to: source, as: .mov)
+            let source = try await Self.clipAfterAnEmptyEdit(in: root, hdr: true)
             let sourceTrack = try #require(try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first)
             #expect(try await VideoFrameCompositor.isHDR(sourceTrack))
 

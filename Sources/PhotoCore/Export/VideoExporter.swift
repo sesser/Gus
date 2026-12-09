@@ -124,12 +124,17 @@ public struct VideoExporter: Sendable {
             composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
             composition.sourceTrackIDForFrameTiming = track.trackID
         }
-        if composition.renderSize.width < 1 || composition.renderSize.height < 1 {
-            let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
-            let shown = size.applying(transform)
-            composition.renderSize = CGSize(width: abs(shown.width), height: abs(shown.height))
-        }
+        try await fillRenderSize(of: composition, track: track)
         return composition
+    }
+
+    /// Gives `composition` the track's upright size when AVFoundation left
+    /// its render size empty.
+    static func fillRenderSize(of composition: AVMutableVideoComposition, track: AVAssetTrack) async throws {
+        guard composition.renderSize.width < 1 || composition.renderSize.height < 1 else { return }
+        let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let shown = size.applying(transform)
+        composition.renderSize = CGSize(width: abs(shown.width), height: abs(shown.height))
     }
 
     /// The channel count and sample rate the sound is mixed to: stereo at
