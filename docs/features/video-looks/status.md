@@ -9,12 +9,14 @@ AC14, AC15) and
 [`../video-editing-export/design.md`](../video-editing-export/design.md) §1, §2,
 §10, §13, §14, §16 and §17. Slice 1 (`video-trim-export`, #368) is merged.
 
-**State: Done** (2026-12-09). Every criterion this slice owns (AC6, AC7,
-AC13 for presets on a selection, AC14, AC15) is built and tested, and the app
-layer is in: the inspector's Look section, presets and look-up tables for
-videos, the loupe playing the look, Show Original for videos, Remove Look, the
-grid's words, strings and `docs/USER_GUIDE.md` ("Video looks"). What only a
-person can check is listed under "Manual checks".
+**State: Done** (2026-12-09, after the reviews). Every criterion this slice
+owns (AC6, AC7, AC13 for presets on a selection, AC14, AC15) is built and
+tested, and the app layer is in: the inspector's Look section, presets and
+look-up tables for videos, the loupe playing the look, Show Original for
+videos, Remove Look, the grid's words, strings and `docs/USER_GUIDE.md`
+("Video looks"). Every finding of the code review and the design review is
+fixed (see "Review findings"). What only a person can check is listed under
+"Manual checks".
 
 ## App layer: stages
 
@@ -221,15 +223,53 @@ code on 2026-12-09:
 AVFoundation calls the SDR look's handler for an empty edit's frames. It
 guards the SDR path.
 
-**Determinism.** Structural: each test writes its own clip in its own
-temporary folder; every export, frame read and poster runs under `Deadline`
-(frame reads through `HDRVideoTests.frames`, off the cooperative pool), and
-the suite has `.timeLimit(.minutes(10))`; nothing compared depends on timing
-or pool order. The references are the same renderer and context on the same
-input. Runs: `swift test --filter "VideoLookRenderingTests|HDRVideoTests|VideoLookTests"`
-20 of 20 passed idle and 10 of 10 with `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`
-(a cooperative pool of one thread). That bounds a flake rate near 1 in 10
-(about 30 runs), not lower.
+**Determinism.** Structural within a suite: each test writes its own clip in
+its own temporary folder; every export, frame read and poster runs under
+`Deadline` (frame reads through `HDRVideoTests.frames`, off the cooperative
+pool), and the suite has `.timeLimit(.minutes(10))`; nothing compared depends
+on timing or pool order. The references are the same renderer and context on
+the same input.
+
+**Correction (code review C1).** The record that stood here (20 of 20 runs
+of `VideoLookRenderingTests|HDRVideoTests|VideoLookTests`, 10 of 10 with a
+one-thread pool) left out `VideoExportTests`. With it, the reviewer saw 3
+failures in 30 runs of the four suites and 1 in 6 full runs: run side by
+side, the video suites' writers, exports and frame reads made VideoToolbox
+fail at random (a writer without a pixel buffer pool, a frame read giving
+nothing, AVFoundation -11800 and -12902), in this branch's tests and
+develop's alike.
+
+**The fix** (`a0897e8`): `.videoWork` (`Tests/PhotoCoreTests/Support/VideoWork.swift`),
+a `TestScoping` trait on every suite that encodes or decodes video (HDR
+video, Video export, Video export job, Video trims, Videos, Video look
+rendering, and `aPresetReachesPhotosAndVideosAsOneChange`). Each test case
+waits at one actor gate, suspended, never blocking a cooperative thread, so
+other suites keep running in parallel. `VideoWorkTests` checks that a test
+with the trait holds the gate and that a second comer waits for the first.
+The video set takes about 7 s now.
+
+Runs with the fix, the 9-suite set `HDRVideoTests|VideoExportTests|VideoExportJobTests|VideoLookTests|VideoLookRenderingTests|VideoLoupeLookTests|VideoTrimTests|VideoTests|VideoWorkTests`
+(76 tests, the reviewer's four suites among them):
+
+| Code | Runs | Passed | Time per run |
+|---|---|---|---|
+| `a0897e8` (the gate alone) | 30 | 30 | 7.1 to 7.3 s |
+| `a0897e8`, `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` (a pool of one thread) | 10 | 10 | 7.1 to 7.4 s |
+| `995a625` (every review fix) | 30 | 30 | 6.9 to 7.7 s |
+
+Full `swift test` on `995a625`: 3 of 3 passed (2062 tests in 265 suites,
+127 to 130 s, 1 known issue each, `RAWDecodeTests` #346). Three full runs on
+`a0897e8` taken while I was editing sources failed in ways that are not this
+fix's: each failed `HeadingResetTests`, which reads `Sources/PhotoApp/Views`
+at run time and saw the new Look heading reset before the test binary
+counted it; one also failed `GPUDemosaicDecodeTests.fallbackOnFailure`
+(develop's test: the decode log line was not found in the unified log
+within 60 s, during a 174 s run; see Not filed). No video test failed in any
+of the 73 runs.
+
+70 clean runs of the set with the reviewer's four suites in it, where the
+reviewer saw 3 in 30 fail, puts the flake rate well below 1 in 10 (with 0
+failures in 70, below about 1 in 23 at 95 % confidence), not lower than that.
 
 ## Scripted checks
 
@@ -245,6 +285,8 @@ launch `--library-root` on it and `--debug-script`, not activated (no `open`).
 | s3 | Grid: select all (2 photos, 3 videos), Apply Preset, Undo, Redo; a preset with only Grain; Remove Look, Undo | One step each way for all five; videos "Look applied" (tooltip and VoiceOver); the Grain preset: Activity "“GrainOnly” has nothing that applies to video.", videos untouched; Remove Look clears all three as one step |
 | s4 | A trimmed video: Cool table, Show Original; the browser | "Trimmed, look applied" in the tooltip, VoiceOver label and loupe value; Show Original keeps duration 3.2 s and the position; the browser previews each table on the video's frame without its look, marks Cool, shows Remove Look |
 | s5 | Trim mode, then a table, Undo, the Grain preset | Trim mode stays on through the look and its undo (it ended before the fix in stage 4); the look shows in trim mode; the note is announced |
+| s6 (after the reviews) | A video with the Mix look: open it, Presets expanded, `buttons`, Show Original, `contextmenu video`, `video print`, Trim… then Cancel, review with Show Original | Right after opening, no player item (`shown -`), then the look; the Look heading has the reset; Show Adjustments' help "Show the video with its look again (\)"; the loupe's menu has Trim…, Show Adjustments, Remove Look; VoiceOver value "3 of 5, showing original", actions include Show Adjustments and Remove Look; Trim… ends Show Original (picture look, caption empty); in review Show Original turns on (picture original) |
+| s7 (after the reviews) | Presets on a video with Thumbnails stored; the toolbar's Original item added; a photo after | List rows shown, stored choice still Thumbnails, both segments' help "Presets are listed by name for videos."; Save… help "Videos can't be saved as presets."; GrainOnly's tooltip "No settings", Mix's "Tone", Mix marked "Applied to this video"; a photo shows the thumbnails again; Adjust ▸ Video ▸ Remove Look comes after a separator |
 
 What a scripted launch can't show: the glass panes in snapshots (checked with
 `buttons` and `print`), the HDR picture on screen, playback smoothness, and
@@ -263,7 +305,13 @@ For the owner, in the bundled app:
 4. An HDR (HLG) phone clip on an HDR display (the Mac's built-in one, not
    the Dell with HDR off): the picture dims when a look goes on, and the
    caption explains it.
-5. Show Original with `\` on a video with the loupe focused.
+5. Show Original with `\` on a video with the loupe focused, then ⌘T: the
+   trim handles show the look; and `\` in review (F) on a video with a look.
+6. The toolbar's Original item (Customize Toolbar…) on a video with a look:
+   enabled, and it toggles (design review M4).
+7. Presets with Thumbnails chosen: a video shows the list with the switch
+   dimmed, a photo the thumbnails again (M3); right-click a video in the
+   grid and in the loupe for Apply Preset, Show Original and Remove Look (M5).
 
 ## Build and test results
 
@@ -278,11 +326,14 @@ For the owner, in the bundled app:
 | `292bac4` | `swift build --build-tests` | clean, no new warning |
 | `292bac4` | `swift test` | 2048 tests in 263 suites passed, 134 s, 1 known issue (`RAWDecodeTests`, #346, not this branch) |
 | `292bac4` | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` (`Xcode_26.3.app` is a symlink to `Xcode-26.3.0.app`) | Build complete, exit 0; no warning in a file this branch touches |
-
 | Stages 2 to 4 | `swift build --build-tests` after each stage, each stage's commit built alone | clean, no new warning |
 | Stage 4 | `swift test` | 2058 tests in 264 suites passed, 125 s, 1 known issue (`RAWDecodeTests`, #346, not this branch) |
 | Stage 4 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (52.5 s), exit 0; only the two test warnings from before (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`) |
 | Stage 4 | `Scripts/build-app.sh all` | both bundles built and signed; the library Help Book has 55 topics ("Video looks" new), the importer's 3 |
+| Review fixes `995a625` | `swift build --build-tests` | clean, no new warning |
+| Review fixes `995a625` | `swift test`, 3 times | 2062 tests in 265 suites passed each time, 127 to 130 s, 1 known issue (`RAWDecodeTests`, #346) |
+| Review fixes `995a625` | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (39.7 s), exit 0; only the two test warnings from before |
+| Review fixes `995a625` | `Scripts/build-app.sh all` | both bundles built; library Help Book 55 topics, importer's 3 |
 
 No linter is configured in the repository.
 
@@ -294,30 +345,36 @@ when given one, else the export's composition for an HDR clip, else none.
 Pipeline version: 15 exactly once, from develop (#373); this branch had no
 bump of its own, and `292bac4` changes no look-less picture.
 
+## Review findings
+
+From `code-review.md` and `design-review.md` (both 2026-12-09), with the
+owner's rulings relayed by the main session.
+
+| Finding | Fix | Commit | Check |
+|---|---|---|---|
+| C1 (Blocker) video suites fail ~1 in 10 side by side | `.videoWork` gate on every video suite (see Determinism) | `a0897e8` | `VideoWorkTests`; the runs under Determinism |
+| C2, design I1, N8: Show Original stuck on in trim mode; dead in review | Trim mode ends Show Original (`VideoEditState.trimmingBegins`, from the loupe's `beginTrimming`); `canShowOriginal` no longer built on `canEdit`, so it works in review (owner's ruling), still dimmed while trimming | `bf899f8` | `VideoLoupeLookTests.startingTrimModeEndsShowOriginal`; s6 |
+| C3: first frames of a clip with a look played without it | No player item while the stack of a clip the catalog says has a look is read (`VideoEditState.playsNow`); a clip without one plays at once, as before | `bf899f8` | `VideoLoupeLookTests.aClipWithALookWaitsForItsRead`; s6 (no item, `shown -`, right after opening) |
+| C4: "Videos skipped" said before anything was written | Said in `then`, after the write; at once only when nothing is written at all | `bf899f8` | code reading (the measuring Stop path has no scripted command) |
+| I2 blank preset tiles for a video | List view while a video is focused, stored choice kept; switch dimmed, help "Presets are listed by name for videos." | `995a625` | s7 (`print presetsbar`, `preset view print`: stored stays Thumbnails, photo shows tiles again) |
+| I3 toolbar Original dead for a video | Acts on the loupe's video; enabled by `canShowOriginal` | `995a625` | manual (a scripted launch can't read a SwiftUI toolbar toggle's state) |
+| I4 context menus | Apply Preset by `canApplyPreset`; the video loupe's menu adds Show Original / Show Adjustments and Remove Look when they can act | `995a625` | s6 (`contextmenu video`) |
+| I5 VoiceOver actions | Show Original / Show Adjustments and Remove Look in the video loupe's actions when they can act | `995a625` | s6 (`video print` actions) |
+| I6 Look heading reset | `SectionHeader` reset "Remove Look" and the arrow button, as Trim's | `995a625` | s6 (`buttons`); `HeadingResetTests` counts six resets |
+| N1 | Divider before Adjust ▸ Video ▸ Remove Look | `995a625` | s7 (`menuitems`: "after a separator") |
+| N2 | Badge reads `VideoText.originalValue` | `995a625` | build |
+| N3 | VoiceOver value "showing original" | `995a625` | s6 |
+| N4 | Show Adjustments' help: "Show the video with its look again (\)" | `995a625` | s6 |
+| N5 | Not changed: measured, the row is Remove Look 94 pt + 10 + Show Adjustments 117 pt = 221 pt in the 256 pt narrowest column | n/a | s6 (`buttons`) |
+| N6 | Save…'s help for a video: "Videos can't be saved as presets." | `995a625` | s7 |
+| N7 | A video's preset rows: tooltip lists only what a video takes ("No settings" when none); the row of the preset its look came from is marked, VoiceOver "Applied to this video" (every preset of that name, since names are unique only per collection) | `995a625` | s7 |
+| N9 | No change asked | n/a | n/a |
+
 ## Design questions
 
-The two wordings asked earlier were ruled (§17.10, §17.11) and are built.
-None blocks; these are choices the design left open, built as below, for the
-designer to confirm or change:
-
-1. **Show Original during trim mode** is dimmed (menu, `\`, the button):
-   §10.4 doesn't say, and swapping the composition under AVKit's trim UI was
-   not tried. Applying a preset or table and Remove Look stay enabled in trim
-   mode, and the look shows there (§10.4).
-2. **Undo and History names**: a table on a video is "Look-Up Table" (the
-   photo's name for the same action), removing is "Remove Look", a preset
-   "Apply Preset Name" (as for photos).
-3. **Look section layout**: Choose Look-Up Table… on its own row, then Remove
-   Look and Show Original / Show Adjustments on one row; the header has no
-   reset button. Help tags: "Choose a look-up table as this video's look",
-   "Play and export the video without a look"; Show Original keeps the photo's
-   ("Compare with the original (\)").
-4. **Other strings**: the browser's mark for a video "Applied to this video";
-   the Original badge's help "Showing the video without its look. Press \ to
-   show it again."; the video loupe's VoiceOver value ends "look applied" or
-   "Original"; Activity for unreadable video stacks "N videos were left
-   unchanged: their edits can't be changed in this version."
-5. **Show Original ends on any look change**, as a photo's ends on an edit.
+None open. The designer's rulings (design-review.md, to go into design.md as
+§17.12) accepted questions 1 to 5 asked at stage 4, with the changes built
+above (I1, I6, N3, N4).
 
 ## Requirements issues
 
@@ -335,6 +392,12 @@ None open. The bug proposed here earlier (HDR exports start with one brighter
 frame) was filed as #373 and is fixed on develop.
 
 ## Not filed
+
+- `GPUDemosaicDecodeTests.fallbackOnFailure` (develop's, #259) failed once in
+  six full runs here: its fallback line was not in the unified log within
+  60 s, during an unusually slow (174 s) run. It reads `OSLogStore`, which
+  can lag under load; nothing in this branch touches decoding or logging.
+  Once in six is under the bar; worth watching on CI.
 
 - Grid Remove Look on a selection with offline videos removes their looks
   too (the catalog write, as for presets under the owner's ruling).
@@ -359,6 +422,7 @@ Nothing: no new requirement, build command or folder.
 Model: claude-opus-5-5 · tier: hard
 Built the app layer of video looks: the Adjust tab's Look section (name, HDR and skipped-parts captions, Choose Look-Up Table…, Remove Look, Show Original), presets on videos (in the loupe and on a mixed grid selection as one undo step, skipped parts in Activity, the section and VoiceOver), the look-up table browser for videos, Adjust ▸ Video ▸ Remove Look, View ▸ Show Original and `\` for videos, and the loupe playing the export's own composition on its player item (trimmed range, HDR compositor, live changes in place).
 Grid tooltip and VoiceOver say "Look applied" / "Trimmed, look applied" (§17.11). User guide: new "Video looks" topic.
-Tests: 2058 passed (1 known issue, #346); CI toolchain build clean; both bundles build. New: `VideoLoupeLookTests` (10 tests, the trimmed loupe against export for SDR and HDR among them).
-Scripted checks s1–s5 (preset, LUT, HLG, grid batch, trim mode) passed; manual checks: 4K playback with a heavy look, live look changes while playing, Look section layout, HDR dimming on an HDR display, `\` with the loupe focused.
+Review fixes: the video suites now take turns through one test gate (C1: 70 of 70 clean runs, where 3 in 30 failed); Show Original ends at Trim… and works in review; a clip with a look plays nothing before its look is read; the design review's I2–I6 and nits (list view for videos, toolbar item, context menus, VoiceOver actions, Look heading reset).
+Tests: 2062 passed in each of 3 full runs (1 known issue, #346); CI toolchain build clean; both bundles build. Scripted checks s1–s7 passed.
+Manual checks: 4K playback with a heavy look, live look changes while playing, Look section layout, HDR dimming on an HDR display, `\` and ⌘T, the toolbar Original item, the context menus.
 Details: docs/features/video-looks/status.md
