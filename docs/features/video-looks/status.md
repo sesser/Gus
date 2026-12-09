@@ -23,6 +23,15 @@ look-up table browser with a video in the loupe, View ▸ Show Original for
 videos, the Activity row for skipped parts, the grid badge words, strings,
 VoiceOver, and `docs/USER_GUIDE.md`.
 
+## App layer: stages
+
+| Stage | What | State |
+|---|---|---|
+| 1 | PhotoCore for the UI: `VideoLook.Note` (what a preset left out), `VideoLook.removing(from:)`, `VideoLoupePicture` (source, look, original) and `VideoLookRenderer.composition(for:picture:)`, `VideoLoupeAsset` (the trimmed range the loupe plays, moved from the app), `VideoEditState` Show Original, HDR and the note, `CatalogItem.videoEditParts` (§17.11) | Done, tested (`VideoLoupeLookTests`) |
+| 2 | Inspector Look section, Presets section for videos, look-up table browser for videos | Not started |
+| 3 | Loupe playback through the look composition, live look changes, Show Original and `\` | Not started |
+| 4 | Menus, Apply Preset on videos, Remove Look, grid words, strings, user guide | Not started |
+
 ## Spike question
 
 The PRD asked whether a spike was needed on (a) how one look renders
@@ -238,11 +247,11 @@ look (§6 names only "Trimmed").
 
 1. ~~AC7 and HDR clips~~: resolved by #373 and `292bac4`; AC7 holds for HDR
    clips as written, no revision needed.
-2. **Offline videos and presets.** The PRD's assumption says "A video whose
-   original is offline cannot be edited", but a preset applies to an offline
-   photo (it reads no master). Should a preset on a selection reach an offline
-   video (the look needs no master; its poster updates when it is back), or
-   skip it with a message? Recommendation: reach it, as for photos.
+2. ~~Offline videos and presets~~: ruled by the owner (PRD revision
+   2026-12-08, R11, AC13): a preset on a selection reaches offline videos
+   too, as the catalog write reaches offline photos; no offline exception.
+   Built that way (`BatchEdit.select(_:videos: .include)` keeps offline
+   videos).
 
 ## Proposed issues
 

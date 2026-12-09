@@ -32,6 +32,15 @@ public struct VideoEditState: Hashable, Sendable {
     public private(set) var frames: VideoFrameTimes?
     /// The stack as last read or written; nil until known.
     public private(set) var stack: EditStack?
+    /// The clip holds HDR video (HLG, PQ): with a look it is shown and
+    /// exported in SDR, which the Look section says (design §10.2).
+    public private(set) var isHDR = false
+    /// Show Original is on (design §10.4): only while the video has a look;
+    /// off again when it leaves the loupe or its look changes.
+    public private(set) var showsOriginal = false
+    /// What the last preset applied to this video left out (design §10.3),
+    /// shown until another item is shown or the look changes.
+    public private(set) var note: VideoLook.Note?
 
     public init() {}
 
@@ -42,7 +51,28 @@ public struct VideoEditState: Hashable, Sendable {
         look = nil
         frames = nil
         stack = nil
+        isHDR = false
+        showsOriginal = false
+        note = nil
         phase = reading ? .loading : .offline
+    }
+
+    /// What the player shows now.
+    public var picture: VideoLoupePicture { .of(look: look, showsOriginal: showsOriginal) }
+
+    /// Show Original can be turned on: the video is read and has a look.
+    public var canShowOriginal: Bool { phase == .ready && look != nil }
+
+    /// Show Original on or off; nothing when it can't be on.
+    public mutating func setShowsOriginal(_ on: Bool) {
+        showsOriginal = on && canShowOriginal
+    }
+
+    /// A preset was just applied to this video, after its write (if any)
+    /// was adopted: `note` stays until the look changes.
+    public mutating func noted(_ note: VideoLook.Note?) {
+        guard phase == .ready else { return }
+        self.note = note
     }
 
     /// No video any more.
@@ -52,9 +82,10 @@ public struct VideoEditState: Hashable, Sendable {
 
     /// The read finished with `stack`, taken when it began, and the clip's
     /// frames. A stack adopted since is newer and stays.
-    public mutating func loaded(_ stack: EditStack, frames: VideoFrameTimes) {
+    public mutating func loaded(_ stack: EditStack, frames: VideoFrameTimes, isHDR: Bool = false) {
         guard phase == .loading else { return }
         self.frames = frames
+        self.isHDR = isHDR
         let newest = self.stack ?? stack
         phase = .ready
         trim = nil
@@ -87,9 +118,17 @@ public struct VideoEditState: Hashable, Sendable {
             phase = .unreadable(Self.failure(of: stack))
             trim = nil
             look = nil
+            showsOriginal = false
+            note = nil
             return true
         }
         guard read.trim != trim || read.look != look else { return false }
+        if read.look != look {
+            // The caption speaks of the look it was made for (design §10.3);
+            // a new look is shown, as a change to a photo ends Show Original.
+            note = nil
+            showsOriginal = false
+        }
         trim = read.trim
         look = read.look
         return true

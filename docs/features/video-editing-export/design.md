@@ -446,3 +446,30 @@ This is what Crop does from the grid, and it is deliberate: the grid's item does
 not record whether a video's stack is readable. "Edited with no trim" is not a
 test for it, since from slice 2 a video with only a look is exactly that. Confirmed
 at the second review pass (2026-12-08, code review C3): no change.
+
+Slice 2 (looks, #369), design questions before the app layer (2026-12-09):
+
+**17.10 A skipped Auto white balance is named "White Balance (Auto)"** in the
+"Videos skipped: …" row and in the Look section's caption, beside §10.3's
+"White Balance (Kelvin)". Reason: §10.3 names a skip by the inspector's heading
+plus the control that carried it, and the White Balance Mode pop-up's item is
+"Auto" (`AdjustView`); the preset-import wording "Auto white balance and auto
+tone" is a different thing (a Camera Raw feature, sentence case) and is not reused.
+
+**17.11 Grid tooltip and VoiceOver for a video with a look.** The text says what is
+edited, as "Trimmed" does, in parts the grid joins with a comma:
+
+- trim only: **Trimmed** (unchanged);
+- look only: **Look applied**;
+- both: **Trimmed, look applied** (the look part is lowercase after another part,
+  as `PhotoAccessibility.text(_:midSentence:)` lowercases "no rating");
+- a stack this version can't read stays **Edited** alone (§17.4), whatever else
+  is stored.
+
+Reasons: "Trimmed" is a past participle that names the edit, so the look's part is
+too ("Look" is the app's term, §13; "applied" is the verb the app already uses,
+"Apply Preset", "Machine learning not applied"); a bare "Look" would not read as
+a state in VoiceOver, and "Has a look" breaks the participle pattern and cannot
+be joined ("Trimmed, has a look"). Each part is its own catalog string (the
+tooltip and the VoiceOver label share them), so audio (#370) adds a part
+(its wording is for that slice to rule) instead of multiplying combined strings.

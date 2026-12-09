@@ -66,6 +66,23 @@ public struct VideoLook: Hashable, Sendable {
     public struct PresetResult: Hashable, Sendable {
         public var look: VideoLook?
         public var skipped: [SkippedPart]
+
+        /// What the app says after applying the preset to a video (design
+        /// §10.3), nil when it reached the video whole: the parts it skipped,
+        /// or that nothing in it applies (the video is then unchanged, R9).
+        public var note: Note? {
+            if look == nil { return .nothingApplies }
+            return skipped.isEmpty ? nil : .skipped(skipped)
+        }
+    }
+
+    /// What applying a preset to a video left out (design §10.3), said in
+    /// Activity and as a caption in the Look section.
+    public enum Note: Hashable, Sendable {
+        /// The look was applied without these parts.
+        case skipped([SkippedPart])
+        /// Nothing in the preset reaches a video: it is unchanged.
+        case nothingApplies
     }
 
     /// The color and tone parts of `preset` (R8): white balance as on a JPEG
@@ -121,6 +138,14 @@ public struct VideoLook: Hashable, Sendable {
         guard var edits = VideoEdits.read(stack) else { return nil }
         edits.look = look
         return edits.editStack
+    }
+
+    /// `stack` without its look, its trim kept (Remove Look, design §10.2);
+    /// nil when it has none, or this build can't read it: left alone, so a
+    /// command over several videos writes only those it changes.
+    public static func removing(from stack: EditStack) -> EditStack? {
+        guard let edits = VideoEdits.read(stack), edits.look != nil else { return nil }
+        return replacing(in: stack, with: nil)
     }
 
     // MARK: Stack

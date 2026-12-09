@@ -120,6 +120,14 @@ public struct LibrarySort: Hashable, Sendable {
     }
 }
 
+/// One thing edited on a video, as the grid names it (`CatalogItem.videoEditParts`).
+public enum VideoEditPart: Hashable, Sendable {
+    case trimmed
+    case look
+    /// Edits this build can't read: only "Edited" is known.
+    case unreadable
+}
+
 /// A compact row for the browser: everything a grid cell and the preview pipeline
 /// need, nothing more, so that 50k of them stay cheap to fetch and hold.
 public struct CatalogItem: Hashable, Sendable, Identifiable {
@@ -162,6 +170,18 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
     /// A video whose stack holds any edit, readable or not (the grid's
     /// edited mark, video-editing-export design §6).
     public var videoIsEdited = false
+
+    /// What is edited on a video, in the order the grid's tooltip and
+    /// VoiceOver say it (video-editing-export design §6, §17.4, §17.11):
+    /// the trim, then the look; `.unreadable` alone for a stack this build
+    /// can't read, whatever it holds; empty for a photo or an unedited video.
+    public var videoEditParts: [VideoEditPart] {
+        guard isVideo, videoIsEdited else { return [] }
+        var parts: [VideoEditPart] = []
+        if videoTrim != nil { parts.append(.trimmed) }
+        if videoHasLook { parts.append(.look) }
+        return parts.isEmpty ? [.unreadable] : parts
+    }
 
     /// The length the grid and VoiceOver show: a video's trimmed length.
     public var shownDuration: Double? {
