@@ -225,7 +225,7 @@ struct VideoLookTests {
     /// AC13: a preset on two videos and a photo changes all three in one
     /// write, so one undo step puts all three back. The photo merges as
     /// before; each video's look is replaced and its trim kept.
-    @Test func aPresetReachesPhotosAndVideosAsOneChange() async throws {
+    @Test(.videoWork) func aPresetReachesPhotosAndVideosAsOneChange() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let folder = root.appending(path: "Shoot")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -311,7 +311,7 @@ extension CatalogItem {
 /// (issue #369: R13, R14, R22's built-in half; AC7, AC14). Every export,
 /// frame and poster runs under a deadline (`Deadline`), and the suite under
 /// a time limit, so a hang fails here by name (PR #377's CI).
-@Suite("Video look rendering", .timeLimit(.minutes(10)))
+@Suite("Video look rendering", .timeLimit(.minutes(10)), .videoWork)
 struct VideoLookRenderingTests {
     /// A look that moves every channel of a gray a long way: warmer, brighter,
     /// more saturated, through the warm table.

@@ -13,7 +13,7 @@ import Testing
 /// offline loupe) is the export's frame. Every export, read and poster runs
 /// under a deadline (`Deadline`), and the suite under a time limit, so a hang
 /// fails here with a name instead of stalling the run (PR #377's CI).
-@Suite("HDR video to SDR", .timeLimit(.minutes(10)))
+@Suite("HDR video to SDR", .timeLimit(.minutes(10)), .videoWork)
 struct HDRVideoTests {
     /// One frame as 8-bit RGBA in sRGB: every reading is drawn into the same
     /// space, so two frames compare by their pixels whatever they are tagged.
