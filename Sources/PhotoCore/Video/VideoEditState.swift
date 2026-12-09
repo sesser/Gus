@@ -60,12 +60,27 @@ public struct VideoEditState: Hashable, Sendable {
     /// What the player shows now.
     public var picture: VideoLoupePicture { .of(look: look, showsOriginal: showsOriginal) }
 
+    /// The loupe may give its player the clip now (code review C3): once the
+    /// stack is read, or while it is read for a clip the catalog says has
+    /// no look. A clip with a look waits for it, so no frame plays without
+    /// the look (R13, design §10.4); one without plays at once, as before.
+    public func playsNow(itemHasLook: Bool) -> Bool {
+        phase != .loading || !itemHasLook
+    }
+
     /// Show Original can be turned on: the video is read and has a look.
     public var canShowOriginal: Bool { phase == .ready && look != nil }
 
     /// Show Original on or off; nothing when it can't be on.
     public mutating func setShowsOriginal(_ on: Bool) {
         showsOriginal = on && canShowOriginal
+    }
+
+    /// Trim mode starts: Show Original ends, so trim mode shows the look
+    /// (design §10.4) and Show Original, dimmed there, is never stuck on
+    /// (code review C2, design review I1).
+    public mutating func trimmingBegins() {
+        showsOriginal = false
     }
 
     /// A preset was just applied to this video, after its write (if any)

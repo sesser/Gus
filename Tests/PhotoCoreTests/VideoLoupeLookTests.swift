@@ -105,6 +105,32 @@ struct VideoLoupeLookTests {
         #expect(loading.note == nil, "only for a video that is read")
     }
 
+    /// Code review C3: while the stack is read, a clip the catalog says has
+    /// a look is not played (its look isn't known yet); one without is.
+    @Test func aClipWithALookWaitsForItsRead() {
+        var state = VideoEditState()
+        state.open(trim: trim, reading: true)
+        #expect(!state.playsNow(itemHasLook: true))
+        #expect(state.playsNow(itemHasLook: false))
+        state.loaded(VideoEdits(trim: trim, look: look).editStack, frames: frames)
+        #expect(state.playsNow(itemHasLook: true) && state.picture == .look(look.adjustments))
+        var offline = VideoEditState()
+        offline.open(trim: nil, reading: false)
+        #expect(offline.playsNow(itemHasLook: true), "an offline clip shows at once")
+    }
+
+    /// Code review C2, design review I1: starting trim mode ends Show
+    /// Original, so trim mode shows the look; the look itself stays.
+    @Test func startingTrimModeEndsShowOriginal() {
+        var state = VideoEditState()
+        state.open(trim: nil, reading: true)
+        state.loaded(VideoEdits(trim: trim, look: look).editStack, frames: frames)
+        state.setShowsOriginal(true)
+        #expect(state.picture == .original)
+        state.trimmingBegins()
+        #expect(!state.showsOriginal && state.picture == .look(look.adjustments) && state.look == look)
+    }
+
     /// Design §4 and §10.4: only a trim changed underneath (or edits that
     /// can't be read) ends trim mode; a look applied during it does not.
     @Test func aLookDoesNotEndTrimMode() {

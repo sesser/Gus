@@ -152,8 +152,9 @@ final class VideoEditor {
     var canChangeLook: Bool { canEdit }
     var canRemoveLook: Bool { canEdit && look != nil }
     /// Show Original / Show Adjustments can act: a look to compare with,
-    /// not in review, not trimming (design §10.4).
-    var canShowOriginal: Bool { canEdit && !isTrimming && edits.canShowOriginal }
+    /// not trimming (design §10.4). Review too: it is a way of looking, not
+    /// an edit, as for a photo (owner's ruling on design review N8).
+    var canShowOriginal: Bool { state == .ready && frames != nil && !isTrimming && edits.canShowOriginal }
 
     /// The clip's whole length in seconds, once read.
     var clipSeconds: Double? { frames.map { $0.time($0.end).seconds } }
@@ -204,6 +205,11 @@ final class VideoEditor {
     }
 
     // MARK: Looks (issue #369, design §10)
+
+    /// Trim mode starts (the loupe, whichever command asked): Show Original ends.
+    func trimmingBegins() {
+        edits.trimmingBegins()
+    }
 
     /// Show Original / Show Adjustments (`\`, View menu, the Look section).
     func toggleOriginal() {

@@ -59,8 +59,16 @@ extension LibraryModel {
     private func applyingAdjustmentPreset(_ preset: AdjustmentPreset, targets: [CatalogItem]? = nil) {
         let actionName = String(localized: "Apply Preset \(preset.name)", comment: "Undo action name")
         let selection = batchSelection(action: actionName, targets: targets, videos: .include)
-        let videos = presetLook(preset, videoIDs: selection.videoIDs, actionName: actionName)
-        let noteLoupeVideo: @MainActor (Set<Int64>) -> Void = { [weak self] _ in self?.noteLoupeVideo(videos) }
+        let videos = presetLook(preset, videoIDs: selection.videoIDs)
+        if let videos, videos.change == nil, selection.versionIDs.isEmpty {
+            // Only videos, and nothing for them: no write to wait for (R9).
+            reportVideoNote(videos, action: actionName)
+            return
+        }
+        let noteLoupeVideo: @MainActor (Set<Int64>) -> Void = { [weak self] _ in
+            // After the write only: a Stop during measuring writes and says nothing (code review C4).
+            self?.reportVideoNote(videos, action: actionName)
+        }
         if preset.groups.contains(.colorAlignment), preset.adjustments.needsAlignmentMeasurement {
             // Measured on each photo it reaches (chromatic-aberration R16).
             let toolbarTitle = ToolbarMetrics.statusLine(name: preset.name) {
@@ -78,32 +86,27 @@ extension LibraryModel {
         }
     }
 
-    /// What a preset does to `videoIDs`: says what they can't take, and
-    /// gives the change to write (nil: nothing reaches them, R9).
-    private func presetLook(_ preset: AdjustmentPreset, videoIDs: [Int64],
-                            actionName: String) -> (change: VideoStackChange?, note: VideoLook.Note?, ids: [Int64])? {
+    /// What a preset does to `videoIDs`: the change to write (nil: nothing
+    /// reaches them, R9) and what they can't take.
+    private func presetLook(_ preset: AdjustmentPreset,
+                            videoIDs: [Int64]) -> (change: VideoStackChange?, note: VideoLook.Note?, ids: [Int64])? {
         guard !videoIDs.isEmpty else { return nil }
         let result = VideoLook.from(preset)
-        if let note = result.note {
-            // Activity, and VoiceOver, since nothing on screen may change (design §10.3).
-            report(VideoText.note(note), action: actionName)
-            AccessibilityText.announce(VideoText.note(note), priority: .medium)
-        }
-        guard let look = result.look else {
-            // Unchanged, so no write: the Look section says so at once.
-            let open = (videoIDs: videoIDs, note: result.note)
-            if mode == .loupe, let id = video.versionID, open.videoIDs.contains(id) { video.noted(open.note, forVersion: id) }
-            return (nil, result.note, [])
-        }
+        guard let look = result.look else { return (nil, result.note, videoIDs) }
         let change = VideoStackChange(ids: videoIDs) { VideoLook.replacing(in: $0, with: look) }
         return (change, result.note, videoIDs)
     }
 
-    /// The loupe's video among those a preset wrote takes the preset's note
-    /// once the write has landed (design §10.3).
-    private func noteLoupeVideo(_ videos: (change: VideoStackChange?, note: VideoLook.Note?, ids: [Int64])?) {
-        guard let videos, mode == .loupe, let id = video.versionID, videos.ids.contains(id) else { return }
-        video.noted(videos.note, forVersion: id)
+    /// Says what a preset left out of the videos (design §10.3): in
+    /// Activity, to VoiceOver (nothing on screen may change), and in the
+    /// loupe's video's Look section, once its write (if any) has landed.
+    private func reportVideoNote(_ videos: (change: VideoStackChange?, note: VideoLook.Note?, ids: [Int64])?,
+                                 action actionName: String) {
+        guard let videos, let note = videos.note else { return }
+        report(VideoText.note(note), action: actionName)
+        AccessibilityText.announce(VideoText.note(note), priority: .medium)
+        guard mode == .loupe, let id = video.versionID, videos.ids.contains(id) else { return }
+        video.noted(note, forVersion: id)
     }
 
     /// Shows the photo in the loupe with the preset, without saving it.

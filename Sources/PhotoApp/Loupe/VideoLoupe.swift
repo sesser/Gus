@@ -339,6 +339,9 @@ final class VideoLoupeCoordinator {
             trimRequestSeen = request
             beginTrimming()
         }
+        // A clip with a look gets no item before its look is read (code review C3).
+        let item = model.focusedItem?.versionID == versionID ? model.focusedItem : nil
+        guard video.edits.playsNow(itemHasLook: item?.videoHasLook ?? true) else { return }
         guard !isTrimming, !hasShown || trim != shownTrim else {
             // The look changed, or Show Original: the item on screen takes the new picture.
             if hasShown, picture != shownPicture { showPicture(picture) }
@@ -444,6 +447,8 @@ final class VideoLoupeCoordinator {
     /// once the item is ready (probe 3).
     private func beginTrimming() {
         guard let model, let host, let player = host.playerView.player, model.video.canBeginTrimming else { return }
+        // Trim mode shows the look (§10.4), and Show Original is dimmed there.
+        model.video.trimmingBegins()
         building?.cancel()
         player.pause()
         let trim = model.video.trim
