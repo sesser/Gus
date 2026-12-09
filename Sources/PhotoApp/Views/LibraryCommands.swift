@@ -287,10 +287,11 @@ struct LibraryCommands: Commands {
             pixelMagnifierMenu
             Button(menu?.state.showsOriginal == true ? String(localized: "Show Adjustments")
                                                       : String(localized: "Show Original")) {
-                model?.editor.toggleOriginal()
+                // A video's original is its picture without the look (video-editing-export design §10.4).
+                if menu?.state.showsLoupeVideo == true { model?.video.toggleOriginal() } else { model?.editor.toggleOriginal() }
             }
             .keyboardShortcut("\\", modifiers: [])
-            .disabled(!canByKey { $0.canEditLoupePhoto && !$0.isCropping })
+            .disabled(!canByKey { $0.canShowOriginal })
             // Mirrors the caption's toggle (section 11); review hides the strip.
             Button(menu?.state.showsFilmStrip == false ? String(localized: "Show Film Strip")
                                                        : String(localized: "Hide Film Strip")) {
@@ -600,6 +601,9 @@ struct LibraryCommands: Commands {
                 .disabled(!canByKey { $0.canSetTrimPoints })
             Button(VideoText.resetTrim) { model?.video.resetTrim() }
                 .disabled(!can { $0.canResetTrim })
+            // Looks (design §2, §10.2): every targeted video, one undo step.
+            Button(VideoText.removeLook) { model?.removeLookFromTargets() }
+                .disabled(!can { $0.canRemoveLook })
         }
     }
 
@@ -664,8 +668,8 @@ struct LibraryCommands: Commands {
                     }
                 }
             }
-            // No editing while comparing: the other adjust items are off with the editor.
-            .disabled(!can { !$0.presetCollections.isEmpty && $0.targetsIncludePhoto && !$0.isComparing })
+            // Photos and videos (design §10.2). No editing while comparing: the other adjust items are off with the editor.
+            .disabled(!can { $0.canApplyPreset })
             Divider()
             // The photo's HDR choice (issue #282, design §2.2): dimmed, as Turn On HDR, where it can't change.
             Button(menu?.state.hdrIsOn == true ? HDRText.turnOff : HDRText.turnOn) {

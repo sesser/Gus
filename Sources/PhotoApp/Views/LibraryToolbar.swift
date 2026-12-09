@@ -146,7 +146,7 @@ struct LibraryToolbar: CustomizableToolbarContent {
                 .disabled(state.mode == .grid ? !state.targetsIncludePhoto : !state.canEditLoupePhoto)
         }
         ToolbarItem(id: "original", showsByDefault: false) {
-            Toggle(isOn: Binding(get: { state.showsOriginal }, set: { _ in model.editor.toggleOriginal() })) {
+            Toggle(isOn: Binding(get: { state.showsOriginal && state.showsLoupePhoto }, set: { _ in model.editor.toggleOriginal() })) {
                 Label("Original", systemImage: "square.split.2x1")
             }
             .toggleStyle(.button)

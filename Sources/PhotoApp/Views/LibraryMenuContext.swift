@@ -116,6 +116,15 @@ struct LibraryMenuState: Equatable {
     var canResetTrim: Bool
     /// The video loupe's player is playing (View ▸ Play / Pause's title).
     var isVideoPlaying: Bool
+    /// Adjust ▸ Apply Preset: the targets include a photo or a video
+    /// (video-editing-export design §10.2), and there are presets.
+    var canApplyPreset: Bool
+    /// Adjust ▸ Video ▸ Remove Look (`LibraryModel.canRemoveLookFromTargets`).
+    var canRemoveLook: Bool
+    /// View ▸ Show Original / Show Adjustments (`\`): the loupe's photo can
+    /// be compared, or its video has a look (design §10.4).
+    var canShowOriginal: Bool
+    /// The loupe shows the original: the photo's, or the video's without its look.
     var showsOriginal: Bool
     var loupeZoom: LoupeZoomState
     var showsInspector: Bool
@@ -257,6 +266,8 @@ struct LibraryMenuState: Equatable {
         canResetTrim = showsLoupeVideo && model.video.canResetTrim
         canEditLoupePhoto = showsLoupePhoto && model.editor.state == .ready
         isCropping = model.editor.cropSession != nil
+        canRemoveLook = model.canRemoveLookFromTargets && !isTrimming
+        canShowOriginal = showsLoupeVideo ? model.video.canShowOriginal : canEditLoupePhoto && !isCropping
         canResetCrop = canEditLoupePhoto && model.editor.canResetCrop
         canAddMask = canEditLoupePhoto && !isCropping && MaskLimits.canAddMask(to: model.editor.adjustments.local)
         canDetectMask = canEditLoupePhoto && model.editor.canDetectMask
@@ -287,7 +298,7 @@ struct LibraryMenuState: Equatable {
         isPixelMagnifierActive = model.isPixelMagnifierActive
         pixelMagnifierLevel = model.pixelMagnifierLevel
         sharpeningMapNotApplied = model.editor.shownSharpeningMap?.isNotApplied ?? false
-        showsOriginal = model.editor.showsOriginal
+        showsOriginal = showsLoupeVideo ? model.video.showsOriginal : model.editor.showsOriginal
         loupeZoom = model.loupeZoom
         showsInspector = model.showsInspector
         isReviewing = model.isReviewing
@@ -310,6 +321,7 @@ struct LibraryMenuState: Equatable {
         copiedSummary = model.copiedAdjustments?.summary
         canCopyAdjustments = model.canCopyAdjustments
         presetCollections = model.adjustmentPresetCollections
+        canApplyPreset = !presetCollections.isEmpty && !model.actionTargets.isEmpty && !model.isComparing
         albums = model.albums
         isInAlbum = model.currentAlbumID != nil
         sidebarItem = switch model.sidebarSelection {
