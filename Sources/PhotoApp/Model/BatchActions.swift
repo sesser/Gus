@@ -10,15 +10,18 @@ extension LibraryModel {
     /// master. Stacks this build cannot read are left out by the catalog,
     /// which says so (`changeAdjustments`).
     ///
-    /// - Parameter targets: The command's photos taken when it started (a
-    ///   paste or preset that asked first, code review C11); the current
-    ///   targets when nil.
-    func batchSelection(action: String, targets: [CatalogItem]? = nil,
+    /// - Parameters:
+    ///   - targets: The command's photos taken when it started (a paste or
+    ///     preset that asked first, code review C11); the current targets
+    ///     when nil.
+    ///   - videos: `.include` keeps videos apart in `videoIDs`, offline ones
+    ///     too (Apply Preset, Remove Look; issue #369, R11).
+    func batchSelection(action: String, targets: [CatalogItem]? = nil, videos: BatchEdit.Videos = .skip,
                         needsMaster: (CatalogItem) -> Bool = { _ in false }) -> BatchEdit.Selection {
         let selection = BatchEdit.select((targets ?? actionTargets.map { items[$0] }).map { item in
             BatchEdit.Candidate(versionID: item.versionID, isVideo: item.isVideo, needsMaster: needsMaster(item),
                                 isOnline: !isOffline(item))
-        })
+        }, videos: videos)
         // Said in the toolbar's Activity item.
         if selection.skippedVideos > 0 {
             report(String(localized: "\(selection.skippedVideos) videos were left unchanged.",

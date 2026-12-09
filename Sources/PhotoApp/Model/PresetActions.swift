@@ -49,25 +49,57 @@ extension LibraryModel {
         }
     }
 
+    /// Photos merge the preset's groups; videos take its color and tone parts
+    /// as their whole look (issue #369: R8 to R11), in the same write, so one
+    /// undo step. What videos can't take is said in Activity and the Look
+    /// section (design §10.3); a preset with nothing for video leaves them
+    /// unchanged with no step of their own.
+    ///
     /// - Parameter targets: The command's photos when it asked first (code review C11).
     private func applyingAdjustmentPreset(_ preset: AdjustmentPreset, targets: [CatalogItem]? = nil) {
+        let actionName = String(localized: "Apply Preset \(preset.name)", comment: "Undo action name")
+        let selection = batchSelection(action: actionName, targets: targets, videos: .include)
+        let videos = presetLook(preset, videoIDs: selection.videoIDs, actionName: actionName)
+        let noteLoupeVideo: @MainActor (Set<Int64>) -> Void = { [weak self] _ in self?.noteLoupeVideo(videos) }
         if preset.groups.contains(.colorAlignment), preset.adjustments.needsAlignmentMeasurement {
             // Measured on each photo it reaches (chromatic-aberration R16).
             let toolbarTitle = ToolbarMetrics.statusLine(name: preset.name) {
                 String(localized: "Apply Preset \($0)", comment: "Undo action name")
             }
-            changeAdjustmentsMeasuringAlignment(actionName: String(localized: "Apply Preset \(preset.name)",
-                                                                   comment: "Undo action name"),
-                                                toolbarTitle: toolbarTitle, targets: targets) {
-                preset.applied(onto: $0)
+            changeAdjustmentsMeasuringAlignment(actionName: actionName, toolbarTitle: toolbarTitle, targets: targets,
+                                                videos: videos?.change, then: noteLoupeVideo) { _, values in
+                preset.applied(onto: values)
             }
             return
         }
-        changeAdjustments(ofVersions: batchSelection(action: String(localized: "Apply Preset \(preset.name)", comment: "Undo action name"),
-                                                     targets: targets).versionIDs,
-                          actionName: String(localized: "Apply Preset \(preset.name)", comment: "Undo action name")) {
-            preset.applied(onto: $0)
+        changeAdjustments(ofVersions: selection.versionIDs, actionName: actionName, videos: videos?.change,
+                          then: noteLoupeVideo) { _, values in
+            preset.applied(onto: values)
         }
+    }
+
+    /// What a preset does to `videoIDs`: says what they can't take, and
+    /// gives the change to write (nil: nothing reaches them, R9).
+    private func presetLook(_ preset: AdjustmentPreset, videoIDs: [Int64],
+                            actionName: String) -> (change: VideoStackChange?, note: VideoLook.Note?, ids: [Int64])? {
+        guard !videoIDs.isEmpty else { return nil }
+        let result = VideoLook.from(preset)
+        if let note = result.note { report(VideoText.note(note), action: actionName) }
+        guard let look = result.look else {
+            // Unchanged, so no write: the Look section says so at once.
+            let open = (videoIDs: videoIDs, note: result.note)
+            if mode == .loupe, let id = video.versionID, open.videoIDs.contains(id) { video.noted(open.note, forVersion: id) }
+            return (nil, result.note, [])
+        }
+        let change = VideoStackChange(ids: videoIDs) { VideoLook.replacing(in: $0, with: look) }
+        return (change, result.note, videoIDs)
+    }
+
+    /// The loupe's video among those a preset wrote takes the preset's note
+    /// once the write has landed (design §10.3).
+    private func noteLoupeVideo(_ videos: (change: VideoStackChange?, note: VideoLook.Note?, ids: [Int64])?) {
+        guard let videos, mode == .loupe, let id = video.versionID, videos.ids.contains(id) else { return }
+        video.noted(videos.note, forVersion: id)
     }
 
     /// Shows the photo in the loupe with the preset, without saving it.

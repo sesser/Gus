@@ -66,12 +66,14 @@ public struct VideoLook: Hashable, Sendable {
     public struct PresetResult: Hashable, Sendable {
         public var look: VideoLook?
         public var skipped: [SkippedPart]
+        /// The preset's name, for the note.
+        public var presetName: String
 
         /// What the app says after applying the preset to a video (design
         /// §10.3), nil when it reached the video whole: the parts it skipped,
         /// or that nothing in it applies (the video is then unchanged, R9).
         public var note: Note? {
-            if look == nil { return .nothingApplies }
+            if look == nil { return .nothingApplies(presetName: presetName) }
             return skipped.isEmpty ? nil : .skipped(skipped)
         }
     }
@@ -82,7 +84,7 @@ public struct VideoLook: Hashable, Sendable {
         /// The look was applied without these parts.
         case skipped([SkippedPart])
         /// Nothing in the preset reaches a video: it is unchanged.
-        case nothingApplies
+        case nothingApplies(presetName: String)
     }
 
     /// The color and tone parts of `preset` (R8): white balance as on a JPEG
@@ -127,8 +129,9 @@ public struct VideoLook: Hashable, Sendable {
             }
         }
         let ordered = SkippedPart.allCases.filter(skipped.contains)
-        guard !look.isDefault else { return PresetResult(look: nil, skipped: ordered) }
-        return PresetResult(look: VideoLook(source: .preset, name: preset.name, adjustments: look), skipped: ordered)
+        guard !look.isDefault else { return PresetResult(look: nil, skipped: ordered, presetName: preset.name) }
+        return PresetResult(look: VideoLook(source: .preset, name: preset.name, adjustments: look), skipped: ordered,
+                            presetName: preset.name)
     }
 
     /// `stack` (a video's) with its look replaced by `look` (nil: removed),

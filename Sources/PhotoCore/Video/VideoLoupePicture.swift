@@ -21,6 +21,12 @@ public enum VideoLoupePicture: Hashable, Sendable {
 }
 
 extension VideoLookRenderer {
+    /// As below, for the range the loupe plays.
+    public func composition(for range: VideoLoupeAsset.Range,
+                            picture: VideoLoupePicture) async throws -> AVMutableVideoComposition? {
+        try await composition(for: range.asset, picture: picture)
+    }
+
     /// The composition the loupe's player item takes for `picture` of
     /// `asset` (the source, or its trimmed range from `VideoLoupeAsset`);
     /// nil for `.source`. The same composition the export reads frames
@@ -39,7 +45,13 @@ extension VideoLookRenderer {
 /// range, so the player's timeline, times and duration are the export's.
 public enum VideoLoupeAsset {
     /// What the player holds and where it starts in the source.
-    public struct Range {
+    ///
+    /// `@unchecked Sendable`: `asset` is an `AVURLAsset` (Sendable) or an
+    /// `AVMutableComposition` (not), which `range(of:trim:)` builds whole and
+    /// nothing mutates after it returns; AVFoundation's loading of a finished
+    /// asset is safe from any thread. The loupe keeps the range on the main
+    /// actor and builds compositions for it off it (`composition(for:picture:)`).
+    public struct Range: @unchecked Sendable {
         public let asset: AVAsset
         /// The in point: the player's time zero in the source.
         public let start: CMTime

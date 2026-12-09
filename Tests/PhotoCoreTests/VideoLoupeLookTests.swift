@@ -25,8 +25,8 @@ struct VideoLoupeLookTests {
             $0.grain.strength = 30
         })
         #expect(partly.note == VideoLook.Note.skipped([.sharpening, .grain]))
-        let grain = VideoLook.from(VideoLookTests.preset(groups: [.grain]) { $0.grain.strength = 30 })
-        #expect(grain.note == VideoLook.Note.nothingApplies)
+        let grain = VideoLook.from(VideoLookTests.preset("Film", groups: [.grain]) { $0.grain.strength = 30 })
+        #expect(grain.note == VideoLook.Note.nothingApplies(presetName: "Film"))
         let color = VideoLook.from(VideoLookTests.preset(groups: [.light]) { $0.exposure.ev = 1 })
         #expect(color.note == nil)
     }
@@ -94,14 +94,14 @@ struct VideoLoupeLookTests {
         var state = VideoEditState()
         state.open(trim: nil, reading: true)
         state.loaded(VideoEdits(look: look).editStack, frames: frames)
-        state.noted(.nothingApplies)
+        state.noted(.nothingApplies(presetName: "Film"))
         state.adopt(VideoEdits(trim: trim, look: look).editStack)
-        #expect(state.note == .nothingApplies)
+        #expect(state.note == .nothingApplies(presetName: "Film"))
         state.adopt(VideoEdits(trim: trim).editStack)
         #expect(state.note == nil)
         var loading = VideoEditState()
         loading.open(trim: nil, reading: true)
-        loading.noted(.nothingApplies)
+        loading.noted(.nothingApplies(presetName: "Film"))
         #expect(loading.note == nil, "only for a video that is read")
     }
 
@@ -155,7 +155,7 @@ extension VideoLookRenderingTests {
             #expect(abs(range.duration.seconds - 1.3) < 0.001)
             let isCustom = try await Deadline.run("the trimmed clip's composition") {
                 let range = try await VideoLoupeAsset.range(of: AVURLAsset(url: source), trim: trim)
-                let playing = try await exporter.looks.composition(for: range.asset, picture: .look(Self.look.adjustments))
+                let playing = try await exporter.looks.composition(for: range, picture: .look(Self.look.adjustments))
                 // AVFoundation converts only when the composition has color properties.
                 return playing?.colorTransferFunction == nil
             }
@@ -166,8 +166,8 @@ extension VideoLookRenderingTests {
                 // As the loupe builds it: the trimmed range, then its composition, then the frame.
                 let loupe = try await Deadline.run("the trimmed frame at \(seconds) s") {
                     let range = try await VideoLoupeAsset.range(of: AVURLAsset(url: source), trim: trim)
-                    let playing = try await exporter.looks.composition(for: range.asset,
-                                                                       picture: .look(Self.look.adjustments))
+                    let playing = try await exporter.looks.composition(for: range,
+                                                                 picture: .look(Self.look.adjustments))
                     return try await VideoLookRenderer.frame(of: range.asset, at: time, composition: playing)
                 }
                 let untrimmed = try await Self.frame(source, at: seconds + 0.5, through: whole)

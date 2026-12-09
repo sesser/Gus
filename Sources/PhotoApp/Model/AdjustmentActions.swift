@@ -26,15 +26,23 @@ extension LibraryModel {
     /// (a paste's spots, #243 R8). `then` runs after the write, with the
     /// versions it wrote; never when Stop or a newer command ended the
     /// measuring.
+    /// `videos`: the videos the same write changes (a preset's look; issue
+    /// #369), measured not at all.
     func changeAdjustmentsMeasuringAlignment(actionName: String, toolbarTitle: String? = nil, targets: [CatalogItem]? = nil,
+                                             videos: VideoStackChange? = nil,
                                              then: (@MainActor (_ written: Set<Int64>) -> Void)? = nil,
                                              _ transform: @escaping @Sendable (Int64, Adjustments) -> Adjustments) {
-        let selection = batchSelection(action: actionName, targets: targets, needsMaster: { _ in true })
+        let selection = batchSelection(action: actionName, targets: targets, videos: videos == nil ? .skip : .include,
+                                       needsMaster: { _ in true })
         let sources = selection.versionIDs.compactMap { id -> (Int64, URL, String)? in
             guard let item = item(versionID: id), let url = sourceURL(for: item) else { return nil }
             return (id, url, PhotoName.inFull(item))
         }
-        guard !sources.isEmpty else { return }
+        guard !sources.isEmpty else {
+            // Only videos: nothing to measure.
+            if let videos { changeAdjustments(ofVersions: [], actionName: actionName, videos: videos, then: then, transform) }
+            return
+        }
         let catalog = self.catalog
         let writes = self.writes
         let generator = previews.interactiveGenerator
@@ -90,7 +98,7 @@ extension LibraryModel {
             if opensTarget(), let open = editor.item?.versionID, measured.failed(open) { editor.noteAlignmentMeasureFailed() }
             let alignments = measured.alignments
             changeAdjustments(ofVersions: measured.versionsToChange(from: sources.map(\.0)), actionName: actionName,
-                              then: then) { id, values in
+                              videos: videos, then: then) { id, values in
                 let changed = transform(id, values)
                 guard changed.needsAlignmentMeasurement, let alignment = alignments[id] else { return changed }
                 return changed.measuringAlignment(alignment)
@@ -127,11 +135,12 @@ extension LibraryModel {
     ///
     /// Machine learning noise reduction reaches raw files only (ml-denoise
     /// R10): a file that is not RAW gets the other values, and an Activity
-    /// row says how many were left without it.
-    func changeAdjustments(ofVersions ids: [Int64], actionName: String,
+    /// row says how many were left without it. `videos` change in the same
+    /// write, so the step undoes photos and videos together (issue #369, R11).
+    func changeAdjustments(ofVersions ids: [Int64], actionName: String, videos: VideoStackChange? = nil,
                            then: (@MainActor (_ written: Set<Int64>) -> Void)? = nil,
                            _ transform: @escaping @Sendable (Int64, Adjustments) -> Adjustments) {
-        changeAdjustments(ofVersions: ids, actionName: actionName, preparing: { transform }, then: then)
+        changeAdjustments(ofVersions: ids, actionName: actionName, videos: videos, preparing: { transform }, then: then)
     }
 
     /// As above, with the change worked out on the write chain just before it
@@ -141,16 +150,18 @@ extension LibraryModel {
     /// C4). `prepare` holds back every later save while it runs: keep it to
     /// a few quick reads. `then` runs after the write with the versions it
     /// wrote (stacks this build can't read are skipped and reported).
-    func changeAdjustments(ofVersions ids: [Int64], actionName: String,
+    func changeAdjustments(ofVersions ids: [Int64], actionName: String, videos: VideoStackChange? = nil,
                            preparing prepare: @escaping @MainActor () async -> @Sendable (Int64, Adjustments) -> Adjustments,
                            then: (@MainActor (_ written: Set<Int64>) -> Void)? = nil) {
-        guard !ids.isEmpty else { return }
+        let videoIDs = Set(videos?.ids ?? [])
+        guard !ids.isEmpty || !videoIDs.isEmpty else { return }
         let change = Pending<(before: [Int64: EditStack], after: [Int64: EditStack])>()
         let skipped = Pending<Int>()
         let catalog = self.catalog
         let label = HistoryText.label(actionName, undoing: undoManager.isUndoing, redoing: undoManager.isRedoing)
         let notRaw = Set(ids.filter { item(versionID: $0).map { $0.fileKind != .raw } ?? false })
         let leftOff = LeftOffCounter()
+        let unreadableVideos = LeftOffCounter()
         persist {
             let transform = await prepare()
             let rawOnly: @Sendable (Int64, Adjustments) -> Adjustments = { id, values in
@@ -160,9 +171,22 @@ extension LibraryModel {
                 return changed.forNonRawFile()
             }
             // Stacks this build cannot read are left as they are (a newer build's edits).
-            let result = try await catalog.changeEditStacks(ofVersions: ids, historyLabel: label, rawOnly)
+            let result: EditStackChange
+            if let videos, !videoIDs.isEmpty {
+                let both = BatchEdit.stackChange(videos: videoIDs, video: videos.transform, photo: rawOnly)
+                let counted: @Sendable (Int64, EditStack) -> EditStack? = { id, stack in
+                    // A video stack that decodes but holds edits this build can't read for videos.
+                    if videoIDs.contains(id), VideoEdits.read(stack) == nil { unreadableVideos.add(id) }
+                    return both(id, stack)
+                }
+                result = try await catalog.changeEditStacks(ofVersions: ids + videos.ids, historyLabel: label,
+                                                            stacks: counted)
+                for id in result.unreadable.keys where videoIDs.contains(id) { unreadableVideos.add(id) }
+            } else {
+                result = try await catalog.changeEditStacks(ofVersions: ids, historyLabel: label, rawOnly)
+            }
             change.value = (result.before, result.after)
-            skipped.value = result.unreadable.count
+            skipped.value = result.unreadable.keys.count { !videoIDs.contains($0) }
             self.historyChanged()
         }
         afterPendingWrites { model in
@@ -175,6 +199,9 @@ extension LibraryModel {
                 model.report(String(localized: "\(count) photos were left unchanged: their edits can't be changed in this version.",
                                     comment: "Activity, after a batch adjustment: stacks this build cannot read"),
                              action: actionName, warning: true)
+            }
+            if unreadableVideos.count > 0 {
+                model.report(VideoText.unreadableLeftAlone(unreadableVideos.count), action: actionName, warning: true)
             }
             if let then, let value = change.value { then(Set(value.after.keys)) }
         }
@@ -204,8 +231,18 @@ extension LibraryModel {
         for (id, stack) in stacks {
             showSavedEditStack(stack, forVersion: id)
             editor.catalogChanged(stack, forVersion: id)
+            // The video loupe follows a look a batch wrote (issue #369).
+            video.catalogChanged(stack, forVersion: id)
         }
     }
+}
+
+/// The videos a batch change reaches in the same write as its photos
+/// (issue #369, R11): each takes `transform` of its stored stack, nil
+/// leaving it as it is.
+struct VideoStackChange {
+    var ids: [Int64]
+    var transform: @Sendable (EditStack) -> EditStack?
 }
 
 /// The files a batch left without machine learning noise reduction, counted

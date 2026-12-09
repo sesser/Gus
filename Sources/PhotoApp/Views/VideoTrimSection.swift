@@ -4,7 +4,8 @@ import PhotoUI
 import SwiftUI
 
 /// The Adjust tab for the video in the loupe (video-editing-export design
-/// §2, §5): its state, then the Trim section. No sliders (PRD R10).
+/// §2, §5, §10): its state, then the Presets, Look and Trim sections. No
+/// sliders (PRD R10).
 struct VideoAdjustView: View {
     let model: LibraryModel
 
@@ -34,6 +35,10 @@ struct VideoAdjustView: View {
         case .ready:
             AppKitScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    PresetsSection(model: model)
+                    InspectorSeparator()
+                    VideoLookSection(model: model)
+                    InspectorSeparator()
                     VideoTrimSection(video: model.video)
                 }
                 .padding(InspectorMetrics.padding)
