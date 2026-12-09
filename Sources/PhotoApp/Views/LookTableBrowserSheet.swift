@@ -28,7 +28,8 @@ struct LookTableBrowserSheet: View {
         }
         .frame(width: 760, height: 560)
         .task { await library.reload() }
-        .onDisappear { library.page = nil }
+        // Closed by any route: the next opening starts with nothing picked (§17.13).
+        .onDisappear { library.sheetClosed() }
     }
 
     private var browser: some View {

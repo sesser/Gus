@@ -118,8 +118,19 @@ enum DebugLookTableCommands {
             }
             // Past the double-click interval, so a single tap waiting on a second one has fired.
             try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval + 0.3))
+        case "colorspace":
+            // The Manage page's Color space pop-up on the chosen table (code review C5).
+            guard let entry = library.selection, let space = LookTable.ColorSpace(rawValue: argument) else {
+                print("debug-script: lutwindow colorspace needs a chosen table and a color space")
+                return
+            }
+            library.setColorSpace(space, for: entry)
+            try? await Task.sleep(for: .milliseconds(500))
         case "print":
-            print("debug-script: lutwindow sheet \(model.showsLookTableSheet) selection '\(library.selection?.name ?? "")'")
+            // Apply's enabled state, as the sheet's button computes it.
+            let applies = LookTableTarget(model).canApply && library.selection != nil
+            print("debug-script: lutwindow sheet \(model.showsLookTableSheet) selection '\(library.selection?.name ?? "")'"
+                  + " colorSpace \(library.selection?.colorSpace.rawValue ?? "-") apply \(applies ? "enabled" : "dimmed")")
         case "snapshot":
             // A sheet on the library window; the snapshot shows the sheet.
             guard let window = NSApp.windows.first(where: { $0.attachedSheet != nil }) else {

@@ -30,4 +30,24 @@ public struct LookTableBrowserChoice: Hashable, Sendable {
     public mutating func removed(rowID: Int64) {
         if selection?.rowID == rowID { selection = nil }
     }
+
+    /// The sheet closed, by any route (video-editing-export design §17.13):
+    /// the next opening starts with nothing chosen, so Apply (the default
+    /// button) never applies a table chosen for another item.
+    public mutating func reset() {
+        selection = nil
+    }
+
+    /// The library was read again (a rename, a color space changed in
+    /// Manage, a collection deleted): the chosen table as it is listed now,
+    /// found by its row (a built-in one by its identifier), or nothing when
+    /// it is no longer listed (code review C5). Apply then never works from
+    /// a copy older than what the browser shows.
+    public mutating func refresh(from listed: some Sequence<LookTableEntry>) {
+        guard let chosen = selection else { return }
+        selection = listed.first { entry in
+            if let row = chosen.rowID { return entry.rowID == row }
+            return entry.rowID == nil && entry.identifier == chosen.identifier
+        }
+    }
 }

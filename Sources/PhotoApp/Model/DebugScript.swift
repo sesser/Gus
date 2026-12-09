@@ -129,7 +129,9 @@ import PhotoUI
 ///     lutimport <folder> [<collection>]   (into a new collection, or an existing one of that name)
 ///     luts                  (prints the collections)
 ///     lutwindow open|close|all|collection <name>|expand <name>|select <name>|apply|manage|back|snapshot <file>|print
-///                           | click|doubleclick <x> <y> (posted to the sheet, its points from the top left) (the sheet)
+///                           | click|doubleclick <x> <y> (posted to the sheet, its points from the top left; a tile's
+///                           single tap is resolved late and was seen to be lost while the person used the Mac,
+///                           so `select` is the reliable click) | colorspace <space> (Manage's pop-up on the chosen table) (the sheet)
 ///            | importmenu <folder> (Adjust ▸ Import Look-Up Tables… once its panel returns the folder) | importrun
 ///            (the import page's Import) | page (prints it)
 ///     copyadjust [all|<item>…]   (copies without the sheet: its defaults, everything, or those items: crop, light,

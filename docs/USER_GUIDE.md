@@ -316,8 +316,9 @@ sliders for a video.
 - The Adjust tab's **Look** section, under **Presets**, names the look
   ("Preset: Name", "LUT: Name", or **No Look**). **Choose Look-Up Table…**
   opens the look-up table browser, which previews each table on the video's
-  thumbnail frame without its look; **Apply** makes the table the look, at
-  full strength. **Remove Look** (also the arrow at the right of the Look
+  thumbnail frame without its look; click a table and **Apply**, or
+  double-click it, to make it the look, at full strength. Each time the
+  browser opens, no table is picked until you click one. **Remove Look** (also the arrow at the right of the Look
   heading, the browser, and **Adjust ▸ Video ▸ Remove Look**, which in the
   grid acts on every selected video as one undo step) plays and exports the
   video without a look again.

@@ -37,6 +37,53 @@ struct LookTableBrowserTests {
         #expect(choice.applying == nil)
     }
 
+    /// Design §17.13: closing the sheet, by any route, leaves nothing chosen,
+    /// so the next opening starts with Apply dimmed.
+    @Test func closingTheSheetLeavesNothingChosen() {
+        var choice = LookTableBrowserChoice()
+        choice.click(Self.colour)
+        choice.reset()
+        #expect(choice.applying == nil && choice.selection == nil)
+        _ = choice.doubleClick(Self.mono)
+        choice.reset()
+        #expect(choice.applying == nil)
+    }
+
+    /// Code review C5: after the library is read again, the choice is the
+    /// table as it is listed now (its color space changed in Manage, its
+    /// name changed), found by its row; gone from the list, nothing is chosen.
+    @Test func aReloadRefreshesTheChoiceOrDropsIt() {
+        var choice = LookTableBrowserChoice()
+        choice.click(Self.colour)
+        var changed = Self.colour
+        changed.colorSpace = .proPhoto
+        changed.name = "Astia"
+        choice.refresh(from: [Self.mono, changed])
+        #expect(choice.applying == changed)
+        #expect(choice.applying?.lookTable().colorSpace == .proPhoto, "Apply takes the color space set in Manage")
+        // Its collection deleted: the table is listed no more.
+        choice.refresh(from: [Self.mono])
+        #expect(choice.applying == nil)
+        // The same file in another collection is another row, not the chosen one.
+        choice.click(Self.colour)
+        var elsewhere = Self.colour
+        elsewhere.rowID = 9
+        choice.refresh(from: [elsewhere])
+        #expect(choice.applying == nil)
+    }
+
+    /// A built-in table has no row: it is found again by its identifier.
+    @Test func aBuiltInChoiceSurvivesAReload() throws {
+        let builtIn = try #require(BuiltInLookTables.all.first)
+        let entry = LookTableEntry(identifier: builtIn.identifier, name: "Warm", builtInKey: builtIn.key)
+        var choice = LookTableBrowserChoice()
+        choice.click(entry)
+        choice.refresh(from: [Self.mono, entry])
+        #expect(choice.applying == entry)
+        choice.refresh(from: [Self.mono])
+        #expect(choice.applying == nil)
+    }
+
     /// A table in the layout the owner's black-and-white table has (a
     /// Lightroom plugin's export: `#` comments, `LUT_3D_SIZE 32`,
     /// `DOMAIN_MIN` and `DOMAIN_MAX`, equal channels) imports, renders a

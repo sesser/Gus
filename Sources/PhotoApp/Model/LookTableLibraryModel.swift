@@ -82,6 +82,8 @@ final class LookTableLibraryModel {
             Self.log.error("Loading look-up tables failed: \(error.localizedDescription, privacy: .public)")
             collections = [builtIn]
         }
+        // The chosen table as listed now, or none (code review C5).
+        choice.refresh(from: collections.flatMap(\.entries))
         if browsedCollection != Self.allCollections, !collections.contains(where: { $0.uuid == browsedCollection }) {
             browsedCollection = builtIn.uuid
         }
@@ -123,6 +125,14 @@ final class LookTableLibraryModel {
     /// after it applies the same table (owner's finding on #369).
     func doubleClick(_ entry: LookTableEntry, to target: LookTableTarget) {
         apply(choice.doubleClick(entry), to: target)
+    }
+
+    /// The sheet closed (Apply, Cancel, Escape): nothing chosen at the next
+    /// opening (design §17.13). Import and Manage are pages of the same
+    /// opening and don't call it.
+    func sheetClosed() {
+        choice.reset()
+        page = nil
     }
 
     /// The Apply button (and Return): the last table chosen.

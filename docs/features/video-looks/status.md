@@ -337,6 +337,9 @@ For the owner, in the bundled app:
 | Browser double-click fix | `swift test` | 2066 tests in 266 suites passed, 125 s, 1 known issue (`RAWDecodeTests`, #346); `LookTableBrowserTests` 3 run, the opt-in one skipped (passed with `LUT_SAMPLE_MONO` on the owner's file) |
 | Browser double-click fix | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (45.0 s), exit 0; only the two test warnings from before |
 | Browser double-click fix | `Scripts/build-app.sh all` | both bundles built |
+| §17.13 and C5 | `swift test` | 2069 tests in 266 suites passed, 122 s, 1 known issue (`RAWDecodeTests`, #346) |
+| §17.13 and C5 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (18.0 s, incremental), exit 0, no warning |
+| §17.13 and C5 | `Scripts/build-app.sh all` | both bundles built; Help Books 55 and 3 topics |
 
 No linter is configured in the repository.
 
@@ -416,8 +419,40 @@ choice. `LookTableLibraryModel` keeps one (`click`, `doubleClick(_:to:)`,
 `applyChoice(to:)`) and the sheet's tile and Apply button call them.
 `LookTableBrowserTests.applyAppliesTheTableDoubleClickedLast` is the
 owner's steps; the scripted run above failed before the fix and passes
-after it. Not changed (a UI question, see Design questions): the choice
-still outlives the sheet.
+after it.
+
+**Follow-ups to the fix.**
+- *Design §17.13 (the designer's ruling on the question raised here):*
+  closing the sheet by any route (Apply, Cancel, Escape) clears the picked
+  table, for photos and videos, so each opening starts with Apply dimmed;
+  the Import and Manage pages are part of the same opening and keep it, and
+  the collection pop-up and expanded panes are kept.
+  `LookTableBrowserChoice.reset()`, called from the sheet's `onDisappear`
+  (`LookTableLibraryModel.sheetClosed()`, next to clearing the page).
+  Test: `closingTheSheetLeavesNothingChosen`.
+- *Code review C5:* the choice was a copy of the table as clicked, never
+  refreshed, so after a color space change in Manage, a rename or the
+  collection's deletion, Apply used stale data. On every reload the choice
+  is looked up again by its row (a built-in table by its identifier): the
+  table as listed now, or nothing when it is gone
+  (`LookTableBrowserChoice.refresh(from:)`). Tests:
+  `aReloadRefreshesTheChoiceOrDropsIt`, `aBuiltInChoiceSurvivesAReload`.
+- The three new tests fail with `reset` and `refresh` made empty (checked:
+  7 issues), so they test the behavior, not only the type.
+- Scripted (`lutwindow select`, `manage`, the new `colorspace <space>`,
+  `back`, `print` with Apply's enabled state, and clicks on Cancel and
+  Apply): a video's browser keeps the pick through Manage and shows the new
+  color space (proPhoto) after Back; after Cancel, after Apply and (on a
+  photo) after the sheet is closed, reopening shows nothing picked and Apply
+  dimmed. Escape is the Cancel button's key (`.cancelAction`), the same
+  dismissal; a scripted key goes to the library window, not the sheet, so
+  it was not driven. Posted single clicks on a tile were lost in these runs
+  while the person was using the Mac (SwiftUI resolves a single tap after
+  the double-click interval; the double-click and the buttons worked), so
+  the pick was made with `lutwindow select`, which calls the same model
+  method as the tile.
+- The guide's Video looks topic says a click and Apply, or a double-click,
+  picks a table, and that each opening starts with none picked.
 
 ## Design questions
 
@@ -425,15 +460,8 @@ None open. The designer's rulings (design-review.md, to go into design.md as
 §17.12) accepted questions 1 to 5 asked at stage 4, with the changes built
 above (I1, I6, N3, N4).
 
-1. **Should the browser's choice end with the sheet?** The highlighted
-   table stays chosen across openings (as before this branch, for photos
-   too), so opening the browser later, for another photo or video, and
-   pressing Return applies it at once. Options: keep it (no cost); clear it
-   when the sheet closes (one line; Apply dimmed until a tile is chosen); or
-   start each opening on the table the item already has (a few lines). I
-   recommend clearing it at close: Return then never applies a table chosen
-   for something else. Not built: it changes the browser's behavior for
-   photos, which is the design's call.
+1. ~~Should the browser's choice end with the sheet?~~ Ruled in design
+   §17.13: it clears at every close; built (see the owner's finding).
 
 ## Requirements issues
 
