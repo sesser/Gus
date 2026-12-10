@@ -75,11 +75,11 @@ Names are not translated.
 
 | File's code | Shown |
 |---|---|
-| `avc1`, `avc3` | `H.264` |
+| `avc1`, `avc3`, `dva1`, `dvav` | `H.264` |
 | `hvc1`, `hev1`, `dvh1`, `dvhe` | `HEVC` |
 | `apco`, `apcs`, `apcn`, `apch`, `ap4h`, `ap4x` | `ProRes` |
 | `aprn`, `aprh` | `ProRes RAW` |
-| `av01` | `AV1` |
+| `av01`, `dav1` | `AV1` |
 | `vp09` | `VP9` |
 | `jpeg` | `Motion JPEG` |
 | `mp4v` | `MPEG-4` |
@@ -277,3 +277,16 @@ HIG's Accessibility page, checked 2026-12-10.
 - The mark ignores the File Info setting (section 6.4).
 - All ProRes flavors read "ProRes", except ProRes RAW, which is a different
   format.
+
+## 11. Rulings
+
+### 11.1 Dolby Vision on H.264 or AV1 (2026-12-10)
+
+Engineer's question: `dva1`, `dvav` (Dolby Vision on H.264) and `dav1` (on
+AV1) were not in 3.3's table, so the Format line showed the raw code.
+
+**Ruling: name them.** `dva1` and `dvav` read `H.264`; `dav1` reads `AV1`
+(3.3's table now says so). The Format line names the codec and the HDR row
+names the HDR kind, as 3.3 already does for `dvh1` and `dvhe`. R9 asks for the
+usual name wherever there is one, and `dvav` tells a person nothing. The HDR
+row is unchanged.
