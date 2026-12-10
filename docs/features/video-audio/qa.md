@@ -12,6 +12,9 @@ rulings and manual checks in `review.md`.
 
 ## Verdict
 
+**Signed off by the owner on 2026-12-10** at `98b21b7`, without reporting
+results check by check (see **Follow-up**).
+
 **Re-check at `aec1a69`: passes.** Q1, Q2 and Q3 are fixed. Each new test
 fails without its fix. Exports of 11.025, 16, 22.05 and 47.952 kHz sound from
 the bundled app are written at 48 kHz, and they sound as loud as the 48 kHz
@@ -420,6 +423,9 @@ preferences were deleted. In `~/gus-audio-qa`, the only new file is `audio/Voice
 
 ## For a person
 
+The owner signed off on 2026-12-10 without reporting a result for any of these
+checks (see **Follow-up**). The steps stay as written.
+
 Everything here is in the bundled app on `~/gus-audio-qa`, a library I built
 for this from synthetic clips and a copy of your iPhone clip:
 
@@ -545,11 +551,29 @@ and `4a88be2` for code review C5; all commits since `c46f600` signed `G`):
   mixing with it (R10). P7 now also exports the new 22.05 kHz voiceover in
   place of the original sound. P1 to P7 stay open.
 
+### Owner's sign-off (2026-12-10)
+
+Relayed by the main session. The owner was given the **For a person** checks,
+condensed into seven (layout, mixing, trim, bad file, missing file, export, and
+Full Keyboard Access, optional), the command that builds the app for
+`~/gus-audio-qa`, and two choices they could overrule: the 2 GB limit on added
+audio files, and design ruling R10 (**Add Audio File…** keeps the Original
+Sound choice). The owner replied "Sign off".
+
+- Commit signed off: `98b21b7` (last source change `4a88be2`; the commits after
+  it change only `code-review.md` and this file).
+- Date: 2026-12-10.
+- Checks left open: the owner named none.
+- P1 to P7: the owner signed off without itemizing, so none is recorded here as
+  seen or passed. The "open" notes in the acceptance criteria table stand as
+  written.
+- The 2 GB limit and R10: the owner raised no objection to either.
+
 ## Summary for the issue
 
 Model: claude-opus-5-5 · tier: hard
 Re-check at `aec1a69`: **QA passes.** Q1 is fixed: 11.025, 16, 22.05 and 47.952 kHz sound now exports from the bundled app at 48 kHz, as loud as a 48 kHz file. Q2 and Q3 have their tests, and each new test fails without its fix. R10 (Add Audio File… keeps Original Sound as set) holds by script and test. Full `swift test`: 2096 tests passed, 1 known issue (#346).
-Open for the owner: P1 to P7 on `~/gus-audio-qa`, with P1, P2 and P7 updated for R10 and the new `Voiceover 22 kHz.aiff`. Then sign-off.
+**Signed off by the owner on 2026-12-10** at `98b21b7`. They named no check as left open and did not report P1 to P7 one by one, so none is recorded as passed. No objection to the 2 GB limit or R10.
 Details: docs/features/video-audio/qa.md
 
 First pass (`c46f600`): QA did not pass yet. AC1, AC3's sound part and AC5 (2 GB refusal included) hold by test and by scripted runs of the bundle: master hashes, a relaunch, levels measured in exports (50 % = −6.02 dB, 40 % = −7.96 dB, iPhone clip at 50 % = −6.02 dB), trim mode, a moved source, a missing copy, an add left behind, and a duplicate. Full `swift test` passed 2093 tests (1 known issue, #346). The audio suites passed 10 of 10 times.
