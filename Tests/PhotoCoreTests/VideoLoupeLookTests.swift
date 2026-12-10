@@ -39,7 +39,7 @@ struct VideoLoupeLookTests {
         #expect(VideoEdits.read(removed) == VideoEdits(trim: trim))
         #expect(VideoLook.removing(from: VideoEdits(trim: trim).editStack) == nil, "no look: not written")
         #expect(VideoLook.removing(from: .identity) == nil)
-        let later = EditStack(operations: [EditOperation(kind: "videoAudio", parameters: [:])])
+        let later = EditStack(operations: [EditOperation(kind: "videoLater", parameters: [:])])
         #expect(VideoLook.removing(from: later) == nil, "a stack this build can't read is left alone")
     }
 
@@ -165,7 +165,7 @@ struct VideoLoupeLookTests {
         #expect(!removed, "removing it neither")
         let retrimmed = state.adoptEndsTrimming(VideoEdits(trim: nil, look: look).editStack)
         #expect(retrimmed, "a trim changed underneath")
-        let later = state.adoptEndsTrimming(EditStack(operations: [EditOperation(kind: "videoAudio", parameters: [:])]))
+        let later = state.adoptEndsTrimming(EditStack(operations: [EditOperation(kind: "videoLater", parameters: [:])]))
         #expect(later)
     }
 
@@ -180,7 +180,7 @@ struct VideoLoupeLookTests {
         #expect(item.videoEditParts == [.look])
         item.setVideoEdits(VideoEdits(trim: trim, look: look).editStack)
         #expect(item.videoEditParts == [.trimmed, .look])
-        item.setVideoEdits(EditStack(operations: [EditOperation(kind: "videoAudio", parameters: [:]),
+        item.setVideoEdits(EditStack(operations: [EditOperation(kind: "videoLater", parameters: [:]),
                                                   EditOperation(kind: VideoTrim.kind, parameters: trim.parameters)]))
         #expect(item.videoEditParts == [.unreadable], "a stack this build can't read is only Edited")
         item.setVideoEdits(nil)

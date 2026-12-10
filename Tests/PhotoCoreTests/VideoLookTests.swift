@@ -184,7 +184,7 @@ struct VideoLookTests {
 
     /// A stack this build can't read for videos is left alone, never replaced.
     @Test func aStackThisBuildCannotReadKeepsItsLook() {
-        let later = EditStack(operations: [EditOperation(kind: "videoAudio", parameters: ["volume": .number(0.5)])])
+        let later = EditStack(operations: [EditOperation(kind: "videoLater", parameters: ["volume": .number(0.5)])])
         #expect(VideoLook.replacing(in: later, with: VideoLook.lookTable(Self.lookTable())) == nil)
     }
 
@@ -225,7 +225,7 @@ struct VideoLookTests {
     /// reads again once its stack does.
     @Test func theItemKnowsItsEditsCannotBeChanged() {
         var item = CatalogItem.videoForTests()
-        let later = EditOperation(kind: EditOperationKind(rawValue: "videoAudio"), kindVersion: 1, parameters: [:])
+        let later = EditOperation(kind: EditOperationKind(rawValue: "videoLater"), kindVersion: 1, parameters: [:])
         item.setVideoEdits(EditStack(operations: [later]))
         #expect(item.videoEditsAreUnreadable && item.videoIsEdited)
         item.setVideoEdits(fromStackJSON: "{ not a stack")
@@ -300,7 +300,7 @@ struct VideoLookTests {
     @Test func aBatchLeavesUnreadableVideosAlone() async throws {
         let change = BatchEdit.stackChange(videos: [1], video: { VideoLook.replacing(in: $0, with: nil) },
                                            photo: { _, values in values })
-        let later = EditStack(operations: [EditOperation(kind: "videoAudio", parameters: [:])])
+        let later = EditStack(operations: [EditOperation(kind: "videoLater", parameters: [:])])
         #expect(change(1, later) == nil)
         #expect(change(2, later) != nil, "a photo keeps operations it does not know, as before")
     }

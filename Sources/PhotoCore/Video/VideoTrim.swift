@@ -96,26 +96,29 @@ public struct VideoTrim: Hashable, Sendable {
 /// What this build can do with a video's edit stack (video-editing-export
 /// design §2): read it, or refuse it as a whole.
 ///
-/// A video stack holds only operations this build knows for videos: the trim
-/// and the look (`VideoLook`: its own operation and the photo modules it
-/// sets). Anything else (a later build's audio, a module a look can't hold,
-/// an operation of a newer kind version) makes the stack unreadable for
-/// videos: the loupe plays the whole original, editing is off and export
-/// fails for it rather than drop the edits. Photos never read video stacks
-/// through this.
+/// A video stack holds only operations this build knows for videos: the trim,
+/// the look (`VideoLook`: its own operation and the photo modules it sets)
+/// and the sound (`VideoAudio`). Anything else (a later build's edit, a
+/// module a look can't hold, an operation of a newer kind version) makes the
+/// stack unreadable for videos: the loupe plays the whole original, editing
+/// is off and export fails for it rather than drop the edits. Photos never
+/// read video stacks through this.
 public struct VideoEdits: Hashable, Sendable {
     public var trim: VideoTrim?
     public var look: VideoLook?
+    /// The sound (issue #370); `.original` for no audio edit.
+    public var audio: VideoAudio
 
-    public init(trim: VideoTrim? = nil, look: VideoLook? = nil) {
+    public init(trim: VideoTrim? = nil, look: VideoLook? = nil, audio: VideoAudio = .original) {
         self.trim = trim
         self.look = look
+        self.audio = audio
     }
 
     public static let none = VideoEdits()
 
     /// No edit at all: the original as it is.
-    public var isEmpty: Bool { (trim?.isEmpty ?? true) && look == nil }
+    public var isEmpty: Bool { (trim?.isEmpty ?? true) && look == nil && audio.isDefault }
 
     public enum ReadFailure: Error, Hashable, Sendable {
         /// An operation this build does not know for videos.
@@ -127,8 +130,19 @@ public struct VideoEdits: Hashable, Sendable {
     public init(stack: EditStack) throws(ReadFailure) {
         var header: (VideoLook.Source, String)?
         var modules: [EditOperation] = []
+        var hasAudio = false
+        audio = .original
         for operation in stack.operations {
             switch (operation.kind, operation.kindVersion) {
+            case (VideoAudio.kind, VideoAudio.kindVersion):
+                guard !hasAudio else { throw .unsupported(operation.kind.rawValue) }
+                hasAudio = true
+                guard operation.isEnabled else { continue }
+                do {
+                    audio = try VideoAudio(parameters: operation.parameters)
+                } catch {
+                    throw .invalid
+                }
             case (VideoTrim.kind, VideoTrim.kindVersion):
                 guard trim == nil else { throw .unsupported(operation.kind.rawValue) }
                 guard operation.isEnabled else { continue }
@@ -177,6 +191,7 @@ public struct VideoEdits: Hashable, Sendable {
                                             parameters: trim.parameters))
         }
         if let look, !look.adjustments.isDefault { operations += look.operations }
+        if !audio.isDefault { operations.append(audio.operation) }
         return operations.isEmpty ? .identity : EditStack(operations: operations)
     }
 }
