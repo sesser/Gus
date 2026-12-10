@@ -255,7 +255,11 @@ struct VideoLookTests {
             func id(_ name: String) throws -> Int64 { try #require(items.first { $0.fileName == name }).versionID }
             let (a, b, c) = (try id("a.mov"), try id("b.mov"), try id("c.jpg"))
             let trim = VideoTrim(timescale: 600, start: 120)
-            let old = try #require(VideoLook.from(Self.preset("Old") { $0.toneCurve.rgb = [CurvePoint(x: 0, y: 0.2), CurvePoint(x: 1, y: 1)] }).look)
+            // Not written inside `#require(…)`: a closure in a macro's argument
+            // within a closure can share its mangled name with a later closure
+            // of the same type, and one body then runs for both (status.md).
+            let oldPreset = Self.preset("Old") { $0.toneCurve.rgb = [CurvePoint(x: 0, y: 0.2), CurvePoint(x: 1, y: 1)] }
+            let old = try #require(VideoLook.from(oldPreset).look)
             try await catalog.setEditStack(VideoEdits(trim: trim, look: old).editStack, forVersion: a, historyLabel: "Before")
             var photoBefore = Adjustments()
             photoBefore.tone.contrast = 30
@@ -266,6 +270,7 @@ struct VideoLookTests {
                 $0.sharpen.amount = 40
             }
             let look = try #require(VideoLook.from(preset).look)
+            #expect(look != old)
             let change = try await catalog.changeEditStacks(
                 ofVersions: [a, b, c], historyLabel: "Apply Preset New",
                 stacks: BatchEdit.stackChange(videos: [a, b], video: { VideoLook.replacing(in: $0, with: look) },

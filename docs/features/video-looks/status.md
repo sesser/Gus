@@ -16,6 +16,8 @@ look-up tables for videos, the loupe playing the look, Show Original for
 videos, Remove Look, the grid's words, strings and `docs/USER_GUIDE.md`
 ("Video looks"). Every finding of the code review and the design review is
 fixed (see "Review findings"), and so is QA's Q1 (see "QA finding Q1").
+A CI failure after Ship was a Swift 6.2.4 compiler bug in a test, fixed in
+the test (see "CI failure: a preset test under Swift 6.2.4").
 What only a person can check is listed under
 "Manual checks".
 
@@ -344,6 +346,10 @@ For the owner, in the bundled app:
 | QA Q1 | `swift test` | 2071 tests in 266 suites passed, 123 s, 1 known issue (`RAWDecodeTests`, #346) |
 | QA Q1 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (27.9 s), exit 0; only the two test warnings from before |
 | QA Q1 | `Scripts/build-app.sh all` | both bundles built; `vtool -show-build`: minos 15.0, sdk 27.2 |
+| CI fix (Swift 6.2.4 test) | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, exit 0; no warning in `VideoLookTests.swift` (recompiled) |
+| CI fix | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift test --scratch-path .build-xcode26.3` (first full 6.2.4 run on this branch) | 2071 tests in 266 suites passed, 132 s, 1 known issue (`RAWDecodeTests`, #346); no other failure |
+| CI fix | `swift test` (Swift 6.4.2) | 2071 tests in 266 suites passed, 128 s, 1 known issue (#346) |
+| CI fix | `swift test --filter VideoLookTests`, 3 runs with 6.2.4 and 1 with 6.4.2 | 23 tests passed each time |
 
 No linter is configured in the repository.
 
@@ -509,6 +515,85 @@ A, B and C also said "Videos skipped: Sharpening, Grain."; F, H and J said
 take anything, and F, I and J did not say it was left unchanged. D, E and G
 are unchanged by the fix.
 
+## CI failure: a preset test under Swift 6.2.4 (2026-12-09)
+
+**Failure.** CI (macOS 26, Xcode 26.3, Swift 6.2.4; run 48457962082) on the
+pull request: `VideoLookTests.aPresetReachesPhotosAndVideosAsOneChange`,
+`photo.exposure.ev == 1 && photo.sharpen.amount == 40 → false`. Here it
+failed every time with Xcode 26.3's compiler and passed with the default
+one (Swift 6.4.2).
+
+**Which value was wrong.** The photo's stored stack after the write was
+one Tone Curve operation (`rgb` 0, 0.2, 1, 1): the "Old" preset's values,
+not "New"'s Exposure +1 and Sharpening 40. The preset called "New" carried
+Old's adjustments, so the videos took Old's look too. The video checks
+passed only because they compare each stack with the same, equally wrong,
+`look`. `applied(onto:)`, `BatchEdit.stackChange` and
+`changeEditStacks` did what they were given: the same steps run outside the
+test's closure gave the right stack under 6.2.4.
+
+**Cause: a Swift compiler bug, not product code.** The test built the Old
+preset inside `#require(…)` (`#require(VideoLook.from(Self.preset("Old") { … }).look)`),
+in the body of a closure (`withTemporaryDirectory`), and then built New with
+a closure of the same type (`(inout Adjustments) -> Void`). A closure written
+in a macro's argument is numbered in the macro's expansion, and that
+numbering overlaps the enclosing closure's own. Under 6.2.4 both closures were
+named `closure #2 (inout Adjustments) -> () in closure #1 …`: one mangled
+name, so one function was emitted and both call sites ran Old's body. The
+object file has a single symbol for the two; the SIL has two `function_ref`s to
+it. Swift 6.4.2 numbered the same two #2 and #3 (its `#require` expansion's
+own closures are numbered differently: #4 and #6 against 6.2.4's #3 and #5),
+so it passed by luck. A probe collides the same way under both compilers:
+
+```swift
+static func make(_ change: (inout Int) -> Void) -> Int? { var v = 0; change(&v); return v }
+@Test func probe() throws {
+    try zzRun {
+        let first = try #require(Self.make { $0 = 1 })
+        let second = Self.make { $0 = 2 }
+    }
+}
+```
+
+`second` is 1 (`zzRun` is any function running a closure; `#expect` instead
+of `#require` does the same). No collision in the test function's own body,
+with the plain closure first, or with both closures in macros. When the two
+closures differ in what they capture (`{ $0 = x }`), the SIL verifier catches
+it and the compiler crashes ("function type mismatch"); with the same type
+nothing is reported. I found no upstream report.
+
+**Can shipping code misbehave?** Not from this bug, under either compiler.
+Checked mechanically, not only by reading: raw SIL (`-emit-silgen`, whole
+module) of every Swift module of the package, under 6.2.4 and 6.4.2, with
+every `function_ref` to an explicit closure counted; a closure referenced
+twice from the same function is the collision (default argument generators,
+called at each call site by design, are left out). Results below. The release workflow builds with Xcode 26.3, so the 6.2.4 result is the
+one that matters for shipped builds; the name is decided before any
+optimization, so the debug check covers release builds. Product code also has
+no freestanding macro that takes an argument (`#isolation` takes none), which
+is what this needs.
+
+| Toolchain | Modules | Closures named twice |
+|---|---|---|
+| 6.2.4, before the fix | `PhotoCoreTests` | 1, this test's (and the probe's, removed) |
+| 6.2.4, after | the 11 package modules (`PhotoCore`, `PhotoFixtures`, `PhotoUI`, `PhotoApp`, `PhotoImporter`, `PhotoCLI`, `PhotoBench`, `HelpBook`, `HelpBookCompiler`, `AppIconCompiler`, `StringCatalogCompiler`) and `PhotoCoreTests` | 0 |
+| 6.4.2, after | the same 12 | 0 |
+
+Under 6.4.2 a first, looser count (any two references) also listed the
+`@State` initial values of `PhotoUI` and `PhotoApp` views: 6.4.2 emits a
+stored property's initial value into each initializer, so one closure is
+referenced from two initializers. The rule above (two references from one
+function) leaves those out and still finds the test's collision.
+
+**Fix** (test only). Old's preset is built in its own statement, outside
+`#require`, with a comment saying why; and the test now checks
+`look != old`, so if the two presets were ever the same again it fails
+at once instead of passing its video checks vacuously.
+
+**Fails without the fix**: 31 of 31 runs with Xcode 26.3 (the main
+session's count); it is a compile-time naming, not timing, so any run of the
+unfixed build shows it.
+
 ## Design questions
 
 None open. The designer's rulings (design-review.md, to go into design.md as
@@ -555,6 +640,14 @@ frame) was filed as #373 and is fixed on develop.
   the frame can shift a dehazed look slightly from frame to frame. It is the
   photo pipeline's math per frame (R7); a fixed airlight for a whole clip
   would be a later refinement if it shows in practice.
+- The closure-naming bug behind the CI failure is the compiler's (both 6.2.4
+  and 6.4.2 show it with the probe). A report to the Swift project with
+  the probe above would be the owner's call; nothing here depends on it.
+  Tests write about 220 closures inside `#expect`/`#require` within a
+  closure; none collides today (the SIL count above), but a new one could.
+  Writing such closures outside the macro avoids it; a CI check (the SIL
+  count) would cost a whole-module SIL emission per run, more than it is
+  worth for a bug seen once.
 - A poster of a clip with a look renders the look on the full-size frame
   before making it smaller (one 4K look render per 4K thumbnail, then
   cached). That is the price of the small poster matching the large one;
