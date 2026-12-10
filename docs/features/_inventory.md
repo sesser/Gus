@@ -120,6 +120,10 @@ Updated 2026-12-10 (Ship pass) for video-audio (#370, slice 3 of #100: the Audio
 row under Video, and the Export row's sound rate), from its `status.md`,
 `review.md`, `code-review.md`, `qa.md` and `docs/USER_GUIDE.md`.
 
+Updated 2026-12-10 (Ship pass) for video-format-info (#381: the Format and size
+mark row under Video), from its `status.md`, `review.md`, `code-review.md` and
+`qa.md`.
+
 Markers:
 
 - **[inferred from code]**: no document states it; the claim rests on code alone.
@@ -351,6 +355,7 @@ Abbreviations: P1–P6 = `docs/archive/PHASE1_PLAN.md` … `PHASE6_PLAN.md`; UIR
 | Capability | What it does | Source |
 |---|---|---|
 | Catalogued and played | MOV, MP4, M4V; poster frames; duration badge; `AVPlayerView` loupe; culling, keywords, albums, sidecars; View ▸ Play / Pause (Space) | P2 §8; `Import/FileScanner.swift:9`; `ui-redesign/status.md` E8 |
+| Format and size mark | Info tab: a Format row (resolution, frame rate, video and audio codec, such as `4K/60p H.264/AC-3`) and, for HDR, an HDR row (HLG, HDR10, Dolby Vision), read from the original on selection, not stored; neither when the file is offline. Library grid: every video of known size marked 4K, HD or SD, from the catalog, offline too; VoiceOver says it. On-screen and real camera file checks not reported by a person | `video-format-info/` (#381); UG; `Video/VideoFormat.swift`, `Video/VideoFormatText.swift` |
 | Trim | One in and one out point per video, to the frame (⌘T for AVKit's trim handles, I and O at the playhead, Reset Trim); the loupe and review play only that range; thumbnail, duration badge and edited mark follow; undo, History and Duplicate. Stored as the `videoTrim` edit-stack operation, original untouched. Open check: HDR playback of a trimmed clip (#82) | `video-trim-export/` (#368); UG |
 | Export | Videos, edited or not, through Export (⇧⌘E): MOV (default) or MP4, H.264 or H.265, Original to 720p, three qualities, 8-bit SDR, photo export's naming, master protection and metadata levels. MP4 loses keywords and camera model (made on macOS 26, the software field too); apps that read only the movie header show the export time (re-imported here: capture date, no place). Sound is AAC at 44.1 kHz when the source's is, 48 kHz otherwise | `video-trim-export/` (#368); `video-audio/` (#370); UG |
 | Look | One look per video: a preset's color and tone parts (skipped parts named) or one look-up table; applying replaces it; no sliders. A preset on a mixed selection is one undo step, offline videos included. The loupe, thumbnails and export show it; Show Original (`\`) compares; Remove Look. An HDR clip with a look is shown and exported in SDR. Stored as the `videoLook` edit-stack operation. On-screen checks not reported by a person | `video-looks/` (#369); UG "Video looks" |

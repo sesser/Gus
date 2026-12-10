@@ -62,6 +62,8 @@ private struct InfoInspector: View {
     @State private var descriptive = DescriptiveSummary()
     /// The photos `descriptive` describes.
     @State private var descriptiveIDs: [Int64] = []
+    /// The last read of a video's format, tagged with its version (issue #381).
+    @State private var formatRead: VideoFormatRows.Read?
     @InspectorExpanded(InspectorView.keywordsKey, family: .info, default: true) private var keywordsExpanded
 
     var body: some View {
@@ -73,7 +75,7 @@ private struct InfoInspector: View {
                     InspectorSeparator()
                 }
                 if let details {
-                    InfoSection(details: details, item: model.focusedItem)
+                    InfoSection(details: details, item: model.focusedItem, format: formatRows(details))
                     InspectorSeparator()
                 }
                 keywordsSection
@@ -107,6 +109,41 @@ private struct InfoInspector: View {
             targetCount = ids.count
             details = loadedDetails
         }
+        // The focused video's format, read from its original in a task of its
+        // own: the other rows never wait for it, and a new focus cancels it
+        // (video-format-info design §5).
+        .task(id: FormatRequest(versionID: model.focusedItem?.versionID, url: formatURL)) {
+            formatRead = nil
+            guard let versionID = model.focusedItem?.versionID, let url = formatURL else { return }
+            // Coalesces arrowing, as the reload above, so a slow drive isn't
+            // asked for every clip passed over.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            let format = await VideoFormat.read(url)
+            guard !Task.isCancelled else { return }
+            formatRead = VideoFormatRows.Read(versionID: versionID, format: format)
+        }
+    }
+
+    /// The focused video's original, while its volume is connected.
+    private var formatURL: URL? {
+        guard let item = model.focusedItem, item.isVideo else { return nil }
+        return model.sourceURL(for: item)
+    }
+
+    private struct FormatRequest: Equatable {
+        var versionID: Int64?
+        var url: URL?
+    }
+
+    /// The Format and HDR rows for the version `details` describes.
+    private func formatRows(_ details: VersionDetails) -> VideoFormatRows {
+        let focused = model.focusedItem
+        return VideoFormatRows.rows(
+            shownVersionID: details.version.id ?? -1,
+            shownIsVideo: FileKind(pathExtension: (details.image.relativePath as NSString).pathExtension) == .video,
+            focusedVersionID: focused?.versionID, focusedIsOnline: focused.map { !model.isOffline($0) } ?? false,
+            read: formatRead, words: VideoText.formatWords)
     }
 
     private struct Reload: Equatable {
@@ -455,6 +492,8 @@ struct HDRHistogramView: View {
 private struct InfoSection: View {
     let details: VersionDetails
     let item: CatalogItem?
+    /// A video's Format and HDR rows, under Size (issue #381, design §2).
+    let format: VideoFormatRows
 
     var body: some View {
         let image = details.image
@@ -500,6 +539,7 @@ private struct InfoSection: View {
                 if let size = sizeLine {
                     InfoRow(label: String(localized: "Size", comment: "Info tab: megapixels and pixel dimensions")) { Text(size) }
                 }
+                formatRows
                 if let date = CaptureDateText.text(image) {
                     InfoRow(label: String(localized: "Captured")) { Text(date) }
                 }
@@ -530,6 +570,24 @@ private struct InfoSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// While reading, the Format label holds the row's place with no value,
+    /// so the rows below don't jump while arrowing through videos (design §5).
+    @ViewBuilder private var formatRows: some View {
+        switch format {
+        case .hidden:
+            EmptyView()
+        case .reading:
+            InfoRow(label: VideoText.formatRow) { Text(verbatim: "") }
+        case .shown(let line, let hdr):
+            if let line {
+                InfoRow(label: VideoText.formatRow) { Text(verbatim: line) }
+            }
+            if let hdr {
+                InfoRow(label: VideoText.hdrRow) { Text(verbatim: hdr) }
+            }
+        }
     }
 
     private var hasExposure: Bool {

@@ -41,7 +41,8 @@ public enum SyntheticVideo {
         /// as a phone held upright records: shown `height` × `width`.
         public var rotated: Bool
         /// HEVC Main 10, BT.2020 primaries and the HLG transfer function, as
-        /// an iPhone records HDR (without Dolby Vision metadata).
+        /// an iPhone records HDR. Whether Dolby Vision metadata goes with it
+        /// is `dolbyVision`'s.
         public var hdr: Bool
         /// With `hdr`: the PQ transfer function (SMPTE ST 2084, as HDR10)
         /// instead of HLG.
@@ -49,12 +50,29 @@ public enum SyntheticVideo {
         /// With `hdr`: the top quarter of the ramp is black, so a test can
         /// tell a mirrored picture from a turned one.
         public var marked: Bool
+        /// With `hdr`, Dolby Vision on the HLG base, as an iPhone records it
+        /// (a `dvvC` box in the sample description; issue #381). Nil: the
+        /// encoder's default, which on macOS 27 adds it to HLG and not to PQ
+        /// (what the HDR suites have always written). False: none, plain HLG.
+        /// True: Dolby Vision metadata made for every frame and attached.
+        public var dolbyVision: Bool?
+        /// The codec; nil: HEVC for `hdr`, H.264 otherwise.
+        public var codec: AVVideoCodecType?
+        /// Every frame's exact duration (29.97 is 1001/30000 s), overriding
+        /// `framesPerSecond`; its timescale is the track's.
+        public var frameDuration: CMTime?
+        /// Audio tracks of these formats after the tone's (or alone), written
+        /// as they are, without encoding: a format description and silent
+        /// placeholder packets, so a test can have a format (AC-3) macOS has
+        /// no encoder for. They describe the format; they don't play.
+        public var passthroughAudio: [AudioFormatID]
 
         public init(width: Int = 320, height: Int = 240, seconds: Double = 2, framesPerSecond: Int = 10, seed: UInt64 = 1,
                     creationDate: String? = nil, make: String? = nil, model: String? = nil, location: String? = nil,
                     frameTimes: [Double]? = nil, indexedFrames: Bool = false, toneFrequency: Double? = nil,
                     toneBursts: [Double]? = nil, toneSampleRate: Int = 48_000, rotated: Bool = false,
-                    hdr: Bool = false, pq: Bool = false, marked: Bool = false) {
+                    hdr: Bool = false, pq: Bool = false, marked: Bool = false, dolbyVision: Bool? = nil,
+                    codec: AVVideoCodecType? = nil, frameDuration: CMTime? = nil, passthroughAudio: [AudioFormatID] = []) {
             self.width = width
             self.height = height
             self.seconds = seconds
@@ -73,11 +91,22 @@ public enum SyntheticVideo {
             self.hdr = hdr
             self.pq = pq
             self.marked = marked
+            self.dolbyVision = dolbyVision
+            self.codec = codec
+            self.frameDuration = frameDuration
+            self.passthroughAudio = passthroughAudio
         }
 
-        /// Each frame's presentation time and duration, in 1/600 s.
+        /// The track's timescale: `frameDuration`'s, else 1/600 s.
+        var scale: CMTimeScale { frameDuration?.timescale ?? SyntheticVideo.timescale }
+
+        /// Each frame's presentation time and duration, in `scale` units.
         var timing: [(start: Int64, duration: Int64)] {
-            let scale = 600.0
+            let scale = Double(self.scale)
+            if let frameDuration {
+                let count = max(1, Int((seconds / frameDuration.seconds).rounded()))
+                return (0..<count).map { (Int64($0) * frameDuration.value, frameDuration.value) }
+            }
             if let frameTimes, !frameTimes.isEmpty {
                 let starts = frameTimes.map { Int64(($0 * scale).rounded()) }
                 return starts.indices.map { index in
@@ -99,7 +128,7 @@ public enum SyntheticVideo {
         let type: AVFileType = url.pathExtension.lowercased() == "mp4" ? .mp4 : .mov
         let writer = try AVAssetWriter(outputURL: url, fileType: type)
         var settings: [String: Any] = [
-            AVVideoCodecKey: options.hdr ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
+            AVVideoCodecKey: options.codec ?? (options.hdr ? AVVideoCodecType.hevc : AVVideoCodecType.h264),
             AVVideoWidthKey: options.width, AVVideoHeightKey: options.height,
         ]
         if options.hdr {
@@ -109,12 +138,15 @@ public enum SyntheticVideo {
                                                        : AVVideoTransferFunction_ITU_R_2100_HLG,
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
             ]
-            settings[AVVideoCompressionPropertiesKey] = [
-                AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String,
-            ]
+            var compression: [String: Any] = [AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String]
+            if options.dolbyVision == false {
+                compression[kVTCompressionPropertyKey_HDRMetadataInsertionMode as String] = kVTHDRMetadataInsertionMode_None
+            }
+            settings[AVVideoCompressionPropertiesKey] = compression
         }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = false
+        let timescale = options.scale
         input.mediaTimeScale = timescale
         if options.rotated {
             input.transform = CGAffineTransform(rotationAngle: .pi / 2)
@@ -136,12 +168,31 @@ public enum SyntheticVideo {
             writer.add(audioInput)
             audio = audioInput
         }
+        var passthrough: [(input: AVAssetWriterInput, description: CMAudioFormatDescription)] = []
+        for formatID in options.passthroughAudio {
+            let description = try placeholderAudioFormat(formatID)
+            let passthroughInput = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: description)
+            passthroughInput.expectsMediaDataInRealTime = false
+            guard writer.canAdd(passthroughInput) else { throw CocoaError(.fileWriteUnknown) }
+            writer.add(passthroughInput)
+            passthrough.append((passthroughInput, description))
+        }
         writer.metadata = metadataItems(options)
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         writer.startSession(atSourceTime: .zero)
 
         let timing = options.timing
         let clipEnd = timing.last.map { $0.start + $0.duration } ?? 0
+        let dolbyVision = options.hdr && options.dolbyVision == true
+            ? try VTHDRPerFrameMetadataGenerationSession(framesPerSecond: Float(options.framesPerSecond),
+                                                         hdrFormats: [.dolbyVision])
+            : nil
+        for (passthroughInput, description) in passthrough {
+            while !passthroughInput.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+            let sample = try placeholderAudio(description, seconds: Double(clipEnd) / Double(timescale))
+            guard passthroughInput.append(sample) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+            passthroughInput.markAsFinished()
+        }
         var tone = options.toneFrequency.map {
             ToneWriter(frequency: $0, seconds: Double(clipEnd) / Double(timescale), bursts: options.toneBursts,
                        rate: options.toneSampleRate)
@@ -157,6 +208,7 @@ public enum SyntheticVideo {
                 guard let buffer else { throw CocoaError(.fileWriteUnknown) }
                 if options.hdr {
                     fillHLG(buffer, index: next, options: options)
+                    try dolbyVision?.attachMetadata(to: buffer, sceneChange: next == 0)
                 } else {
                     try fill(buffer, index: next, options: options)
                 }
@@ -315,6 +367,42 @@ public enum SyntheticVideo {
             input.append(sample)
             written += frames
         }
+    }
+
+    /// A compressed audio format as a file would describe it: 48 kHz
+    /// stereo, 1536 frames a packet (an AC-3 frame's length).
+    private static func placeholderAudioFormat(_ formatID: AudioFormatID) throws -> CMAudioFormatDescription {
+        var format = AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: formatID, mFormatFlags: 0, mBytesPerPacket: 0,
+                                                 mFramesPerPacket: 1536, mBytesPerFrame: 0, mChannelsPerFrame: 2,
+                                                 mBitsPerChannel: 0, mReserved: 0)
+        var description: CMAudioFormatDescription?
+        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &format, layoutSize: 0, layout: nil, magicCookieSize: 0,
+                                       magicCookie: nil, extensions: nil, formatDescriptionOut: &description)
+        guard let description else { throw CocoaError(.fileWriteUnknown) }
+        return description
+    }
+
+    /// Zeroed packets of `description`'s format lasting `seconds`.
+    private static func placeholderAudio(_ description: CMAudioFormatDescription, seconds: Double) throws -> CMSampleBuffer {
+        let packetBytes = 768
+        let packets = max(1, Int((seconds * 48_000 / 1536).rounded(.up)))
+        let length = packets * packetBytes
+        var block: CMBlockBuffer?
+        CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: length, blockAllocator: nil,
+                                           customBlockSource: nil, offsetToData: 0, dataLength: length, flags: 0,
+                                           blockBufferOut: &block)
+        guard let block, CMBlockBufferFillDataBytes(with: 0, blockBuffer: block, offsetIntoDestination: 0,
+                                                    dataLength: length) == noErr else { throw CocoaError(.fileWriteUnknown) }
+        var descriptions = (0..<packets).map {
+            AudioStreamPacketDescription(mStartOffset: Int64($0 * packetBytes), mVariableFramesInPacket: 0,
+                                         mDataByteSize: UInt32(packetBytes))
+        }
+        var sample: CMSampleBuffer?
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+            allocator: nil, dataBuffer: block, formatDescription: description, sampleCount: packets,
+            presentationTimeStamp: .zero, packetDescriptions: &descriptions, sampleBufferOut: &sample)
+        guard let sample else { throw CocoaError(.fileWriteUnknown) }
+        return sample
     }
 
     private static func metadataItems(_ options: Options) -> [AVMetadataItem] {

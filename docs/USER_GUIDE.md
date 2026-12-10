@@ -248,6 +248,26 @@ take ratings, keywords, albums and sidecars, can be trimmed (see
 [Video sound](#video-sound)), duplicated and exported. There are no
 adjustment sliders for videos.
 
+In the grid, each video is marked **4K**, **HD** or **SD** in the
+bottom-left corner of its thumbnail, by its size: 4K from 3840 pixels on the long side (or 2160 on the
+short side), HD from 1280 (or 720), SD below that. Portrait and landscape
+clips are treated alike, an 8K clip is marked 4K, and the mark shows at every
+thumbnail size and for videos whose disk isn't connected. VoiceOver says it
+after "video".
+
+Select a video and the Info tab shows its **Format** under Size: resolution,
+frame rate, video codec and audio codec, as in `4K/60p HEVC/AAC`. 4K, 1080 and
+720 are named; other sizes show their pixels (`2560×1440`). The 23.976, 29.97,
+59.94 and 119.88 rates keep their decimals and other rates are rounded, so a
+slow-motion clip shows the rate it was stored at (`240p`). A video without
+sound says **no audio**, and one with several audio tracks shows the first
+one's codec and how many more there are (**+1 audio track**). Whatever the
+file doesn't say is left out. An HDR video also has an **HDR** row naming its
+kind: **HLG**, **HDR10** or **Dolby Vision** (an iPhone's HDR clips are usually
+Dolby Vision). Both rows are read from the original file each time you select the
+video, so they describe it as recorded, whatever its trim, look or sound, and
+they aren't shown while its disk isn't connected.
+
 ### Trimming a video
 
 A video in the loupe can be trimmed: the original file is never changed, the

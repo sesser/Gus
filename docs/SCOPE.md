@@ -1868,6 +1868,31 @@ no check as left open. They reported no results for the on-screen and listening
 checks P1 to P7, so those rest on tests and scripted runs
 (`docs/features/video-audio/qa.md`).
 
+Video format (`docs/features/video-format-info/`, issue #381, branch
+`feature/video-format-info`). The Info tab of a video has a Format row under
+Size, such as `4K/60p H.264/AC-3`: resolution (4K, 1080 or 720, otherwise the
+pixel dimensions, portrait like landscape), the file's average frame rate, the
+video codec and the audio codec. A video with no audio says so; with several
+audio tracks it shows the first codec and how many more there are. An HDR video
+also has an HDR row: Dolby Vision (including one that also plays as HLG or
+HDR10), HLG or HDR10. Both describe the original file, not its edits, and are
+read from it when the video is selected, not stored in the catalog (no
+migration, no re-import), so an offline or missing video has neither row, with
+no error. Whatever can't be read is left out. In the library grid every video
+whose size the catalog knows is marked 4K (longer side at least 3840 or shorter
+at least 2160, 8K included), HD (otherwise, at least 1280 or 720) or SD, offline
+videos included, and VoiceOver says it. Not included: the file type, audio
+channels or sample rate, bit rate or bit depth, frame rate, codec or HDR in the
+grid, the mark in the import window, search, smart album rules or `photocli`
+output. Known limits: interlaced video shows `p` unless the file says it is
+interlaced; an HLG clip encoded on a Mac may show Dolby Vision, because macOS's
+encoder adds it by default. Shipped; the owner signed off 2026-12-10 at
+`b5ee8f4` and named no check as left open. They reported no results for the
+checks P1 to P4 (the look, arrowing through videos, their own iPhone HDR and
+slow-motion clips, a slow network drive), so those rest on tests and scripted
+runs; HDR kinds were checked on generated files only
+(`docs/features/video-format-info/qa.md`).
+
 ## Not yet
 
 Not yet: MKV and AV1 export through ffmpeg
