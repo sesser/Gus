@@ -172,6 +172,8 @@ final class LibraryModel {
     let publish = PublishModel()
     /// The video loupe's player (View ▸ Play / Pause).
     let playback = VideoPlayback()
+    /// The trim of the video in the loupe (issue #368).
+    let video = VideoEditor()
     /// What Copy Adjustments… took: the checked items and their values (issue #243).
     var copiedAdjustments: CopiedAdjustments?
     /// The Copy Adjustments sheet's state while it is up.
@@ -181,6 +183,8 @@ final class LibraryModel {
     @ObservationIgnored var copySheetRead: Task<Void, Never>?
     var adjustmentPresets: [AdjustmentPreset] = []
     let lookTables: LookTableStore
+    /// Copies of the audio files added to videos (issue #370), in the library.
+    let audioFiles: AudioFileStore
     /// Stored detection results of mask components, as the renderer reads them (issue #88).
     let maskRasters: MaskRasterStore
 
@@ -833,6 +837,7 @@ final class LibraryModel {
         self.importer = importer
         self.previews = previews
         self.lookTables = lookTables
+        audioFiles = AudioFileStore(locations: locations)
         self.maskRasters = maskRasters
         let defaults = UserDefaults.standard
         let size = defaults.double(forKey: Self.thumbnailSizeKey)
@@ -862,6 +867,7 @@ final class LibraryModel {
         cardImport.library = self
         applySourceSettings()
         editor.library = self
+        video.library = self
         lookTableLibrary.library = self
         presetPreviews.library = self
         export.library = self
@@ -1221,6 +1227,8 @@ final class LibraryModel {
             if online != onlineVolumeIDs {
                 onlineVolumeIDs = online
                 notifyObservers { $0.libraryAvailabilityChanged() }
+                // An open photo's camera masks say whether its file can still be read (portrait-depth-mattes §6).
+                editor.volumesChanged()
                 Task { await refreshProjectFolders() }
                 refreshStaleMetadata()
                 if started {
@@ -1607,10 +1615,14 @@ final class LibraryModel {
     /// reach a pair's partner.
     func showSavedEditStack(_ stack: EditStack, forVersion versionID: Int64) {
         let hash = stack.renderHash
-        guard let index = indexByVersionID[versionID],
-              items[index].editStackHash != hash || items[index].hdr != stack.hdrChoice else { return }
-        items[index].editStackHash = hash
-        items[index].hdr = stack.hdrChoice
+        guard let index = indexByVersionID[versionID] else { return }
+        var item = items[index]
+        item.editStackHash = hash
+        item.hdr = stack.hdrChoice
+        // A video's trim and edited mark come from its stack (issue #368).
+        if item.isVideo { item.setVideoEdits(stack) }
+        guard item != items[index] else { return }
+        items[index] = item
         itemsRevision += 1
         notifyObservers { $0.libraryItemsChanged(at: IndexSet(integer: index)) }
     }

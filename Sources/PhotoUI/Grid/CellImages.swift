@@ -58,17 +58,25 @@ public enum Badges {
 
     private static var cache: [String: Badge] = [:]
 
-    /// 10 pt bold, in `appearance`'s colors.
-    public static func image(_ text: String?, appearance: NSAppearance) -> Badge? {
+    /// 10 pt bold, in `appearance`'s colors, with `symbol` (an SF Symbol
+    /// name) after the text when given: a video's edited mark (issue #368).
+    public static func image(_ text: String?, symbol: String? = nil, appearance: NSAppearance) -> Badge? {
         guard let text, !text.isEmpty else { return nil }
-        let key = text + "|" + appearance.name.rawValue
+        let key = text + "|" + (symbol ?? "") + "|" + appearance.name.rawValue
         if let cached = cache[key] { return cached }
         let font = NSFont.systemFont(ofSize: 10, weight: .bold)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Palette.badgeText.resolved(for: appearance),
-                                                         .kern: 0.3]
+        let textColor = Palette.badgeText.resolved(for: appearance)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor, .kern: 0.3]
         let string = NSAttributedString(string: text, attributes: attributes)
         let textSize = string.size()
-        let size = CGSize(width: ceil(textSize.width) + 8, height: 15)
+        let mark = symbol.flatMap { name in
+            NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+                    .applying(NSImage.SymbolConfiguration(paletteColors: [textColor])))
+        }
+        let markGap: CGFloat = 3
+        let markWidth = mark.map { ceil($0.size.width) + markGap } ?? 0
+        let size = CGSize(width: ceil(textSize.width) + markWidth + 8, height: 15)
         let scale: CGFloat = 2
         guard let context = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
                                       bitsPerComponent: 8, bytesPerRow: 0,
@@ -83,11 +91,48 @@ public enum Badges {
         context.fillPath()
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        string.draw(at: NSPoint(x: (size.width - textSize.width) / 2, y: (size.height - textSize.height) / 2 + 0.5))
+        let textX = (size.width - textSize.width - markWidth) / 2
+        string.draw(at: NSPoint(x: textX, y: (size.height - textSize.height) / 2 + 0.5))
+        if let mark {
+            let markX = textX + ceil(textSize.width) + markGap
+            mark.draw(in: NSRect(x: markX, y: (size.height - mark.size.height) / 2, width: mark.size.width,
+                                 height: mark.size.height))
+        }
         NSGraphicsContext.restoreGraphicsState()
         guard let image = context.makeImage() else { return nil }
         let badge = Badge(image: image, size: size)
         cache[key] = badge
         return badge
+    }
+
+    private static var markCache: [String: Badge] = [:]
+
+    /// `text` in white, 10 pt bold, on a clear ground, drawn at 2× once per
+    /// text: the glyphs of a mark whose layer draws the dark backing, the
+    /// same in every appearance (the library grid's 4K, HD and SD on videos,
+    /// issue #381). `size` is the text's, in points.
+    public static func markText(_ text: String) -> Badge? {
+        guard !text.isEmpty else { return nil }
+        if let cached = markCache[text] { return cached }
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10, weight: .bold),
+                                                         .foregroundColor: NSColor.white]
+        let string = NSAttributedString(string: text, attributes: attributes)
+        let textSize = string.size()
+        let size = CGSize(width: ceil(textSize.width), height: ceil(textSize.height))
+        let scale: CGFloat = 2
+        guard let context = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        string.draw(at: NSPoint(x: (size.width - textSize.width) / 2, y: (size.height - textSize.height) / 2))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let image = context.makeImage() else { return nil }
+        let mark = Badge(image: image, size: size)
+        markCache[text] = mark
+        return mark
     }
 }

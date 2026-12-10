@@ -48,6 +48,7 @@ import PhotoUI
 ///            | license <project>|app [print|close|find|snapshot <file.png>] | snapshot <file.png>
 ///            (the About window and its license windows, in both apps; see AboutDebugCommands)
 ///     playpause             (View ▸ Play / Pause's action on the video loupe)
+///     video print|seek|play|in|out|reset|trim|handles|press|replace   (trimming; see DebugVideoCommands)
 ///     deselectall           (Edit ▸ Deselect All's action in the grid)
 ///     toolbar [add <text>|visible on|off]  (lists the toolbar's items; add inserts an allowed item whose identifier
 ///                           contains text; visible is View ▸ Hide Toolbar's effect, which puts Activity out of reach)
@@ -127,7 +128,10 @@ import PhotoUI
 ///     lut <name>|none       (the first table of that name in any collection)
 ///     lutimport <folder> [<collection>]   (into a new collection, or an existing one of that name)
 ///     luts                  (prints the collections)
-///     lutwindow open|close|all|collection <name>|expand <name>|select <name>|apply|manage|back|snapshot <file> (the sheet)
+///     lutwindow open|close|all|collection <name>|expand <name>|select <name>|apply|manage|back|snapshot <file>|print
+///                           | click|doubleclick <x> <y> (posted to the sheet, its points from the top left; a tile's
+///                           single tap is resolved late and was seen to be lost while the person used the Mac,
+///                           so `select` is the reliable click) | colorspace <space> (Manage's pop-up on the chosen table) (the sheet)
 ///            | importmenu <folder> (Adjust ▸ Import Look-Up Tables… once its panel returns the folder) | importrun
 ///            (the import page's Import) | page (prints it)
 ///     copyadjust [all|<item>…]   (copies without the sheet: its defaults, everything, or those items: crop, light,
@@ -230,6 +234,7 @@ enum DebugScript {
                     || (endsRename.contains(String(words.first ?? "")) && model.sidebarRename != nil)
                     || (words.first == "accessibility" && words.count >= 4)
                     || (words.first == "history" && words.dropFirst().first == "revert")
+                    || DebugVideoCommands.changesVideo(words.map(String.init))
                     || DebugLensCorrectionCommands.changesPhoto(words.map(String.init), editor: model.editor)
                 if grouped { undoManager.beginUndoGrouping() }
                 await run(command, model: model)
@@ -587,6 +592,8 @@ enum DebugScript {
             await DebugHistoryCommands.run(rest, model: model, window: window)
         case "export":
             await DebugExportCommands.run(rest, model: model)
+        case "video":
+            await DebugVideoCommands.run(rest, model: model)
         case "lut", "lutimport", "luts", "lutwindow":
             await DebugLookTableCommands.run(verb, rest, model: model)
         case "copyadjust":

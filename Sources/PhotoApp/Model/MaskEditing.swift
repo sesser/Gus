@@ -33,7 +33,7 @@ enum MaskShapeKind: String, CaseIterable {
         case .brush: self = .brush
         case .luminanceRange: self = .luminanceRange
         case .colorRange: self = .colorRange
-        case .detection: return nil
+        case .detection, .cameraMatte: return nil
         }
     }
 }
@@ -60,8 +60,8 @@ extension MaskDetectionKind {
 
 extension MaskShape {
     /// The row's title and symbol.
-    var title: String { MaskShapeKind(self)?.title ?? detection?.kind.title ?? "" }
-    var symbol: String { MaskShapeKind(self)?.symbol ?? detection?.kind.symbol ?? "" }
+    var title: String { MaskShapeKind(self)?.title ?? detection?.kind.title ?? cameraMatte?.title ?? "" }
+    var symbol: String { MaskShapeKind(self)?.symbol ?? detection?.kind.symbol ?? cameraMatte?.symbol ?? "" }
 }
 
 extension MaskShape {

@@ -40,24 +40,22 @@ extension LibraryModel {
 
     /// Makes a copy of each target photo as one undo step. The copies appear
     /// after their originals once they are written, selected, the focused
-    /// photo's copy focused (the loupe moves to it). Videos among the targets
-    /// are left out and counted in Activity. A failure changes nothing, and
+    /// photo's copy focused (the loupe moves to it). Videos are copied with
+    /// their trims (issue #368). A failure changes nothing, and
     /// leaves no undo step: the step is registered once the copies are
     /// written, as a paste that measures first registers its own.
     func duplicateTargets() {
         guard canDuplicateTargets else { return }
         let targets = actionTargets.map { items[$0] }
-        let resolved = DuplicateTargets.resolve(targets)
-        let ids = resolved.versionIDs
+        let ids = DuplicateTargets.resolve(targets)
         guard !ids.isEmpty else { return }
-        if resolved.skippedVideos > 0 {
-            report(DuplicateText.videosSkipped(resolved.skippedVideos), action: DuplicateText.title)
-        }
         let selectionBefore = targets.map(\.versionID)
         let focusBefore = focusedItem?.versionID
         let announcement = ids.count == 1
             ? item(versionID: ids[0]).map { DuplicateText.madeCopy(of: PhotoName.display($0)) }
             : nil
+        // "items" when a video is among them (design §17.7).
+        let withVideos = targets.contains(where: \.isVideo)
         let catalog = self.catalog
         isDuplicating = true
         // On the write chain, after every change made before it. Not
@@ -68,7 +66,8 @@ extension LibraryModel {
             let showJob = Task {
                 try await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled else { return }
-                duplicateJob = RemovalJob(title: DuplicateText.title, detail: DuplicateText.duplicating(ids.count))
+                duplicateJob = RemovalJob(title: DuplicateText.title,
+                                          detail: DuplicateText.duplicating(ids.count, withVideos: withVideos))
             }
             defer {
                 showJob.cancel()
@@ -83,8 +82,9 @@ extension LibraryModel {
                 AccessibilityText.announce(announcement ?? DuplicateText.madeCopies(made.count))
             } catch {
                 Self.duplicateLog.error("Duplicate failed: \(String(describing: error), privacy: .public)")
-                report(DuplicateText.failed + "\n" + error.localizedDescription, action: DuplicateText.title, warning: true,
-                       announcing: DuplicateText.failed)
+                let failed = DuplicateText.failed(withVideos: withVideos)
+                report(failed + "\n" + error.localizedDescription, action: DuplicateText.title, warning: true,
+                       announcing: failed)
             }
         }
     }
@@ -169,16 +169,19 @@ enum DuplicateText {
         String(localized: "Duplicate", comment: "File menu and photo context menus: makes a copy of each selected photo in the library (no file is copied). Also its undo action name and its Activity row title")
     }
 
-    static func videosSkipped(_ count: Int) -> String {
-        String(localized: "\(count) videos weren't duplicated.", comment: "Activity, after Duplicate on a selection with videos")
+    /// "items" when the copies include a video (design §17.7).
+    static func duplicating(_ count: Int, withVideos: Bool) -> String {
+        withVideos
+            ? String(localized: "Duplicating \(count) items…",
+                     comment: "Activity: under the title of a Duplicate of photos and videos that takes a while")
+            : String(localized: "Duplicating \(count) photos…", comment: "Activity: under the title of a Duplicate that takes a while")
     }
 
-    static func duplicating(_ count: Int) -> String {
-        String(localized: "Duplicating \(count) photos…", comment: "Activity: under the title of a Duplicate that takes a while")
-    }
-
-    static var failed: String {
-        String(localized: "The photos couldn't be duplicated. The library is unchanged.", comment: "Activity warning")
+    static func failed(withVideos: Bool) -> String {
+        withVideos
+            ? String(localized: "The items couldn't be duplicated. The library is unchanged.",
+                     comment: "Activity warning, after Duplicate on photos and videos")
+            : String(localized: "The photos couldn't be duplicated. The library is unchanged.", comment: "Activity warning")
     }
 
     static func madeCopy(of name: String) -> String {

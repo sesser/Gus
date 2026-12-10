@@ -73,14 +73,15 @@ public enum ExportNaming {
     /// under Original Name and through `{name}`, so an original and its
     /// copies exported together get different names; a template without
     /// `{name}` leaves that to `plan`'s numbering.
-    public static func fileName(for context: TemplateContext, settings: ExportSettings) -> String {
+    public static func fileName(for context: TemplateContext, settings: ExportSettings,
+                                fileExtension: String? = nil) -> String {
         let original = context.name
         var stem = settings.naming == .template
             ? ImportTemplate.sanitize(ImportTemplate.expand(settings.fileNameTemplate, context))
             : ImportTemplate.sanitize(original)
         if stem.isEmpty { stem = ImportTemplate.sanitize(original) }
         if stem.isEmpty { stem = "Untitled" }
-        return stem + "." + settings.format.fileExtension
+        return stem + "." + (fileExtension ?? settings.format.fileExtension)
     }
 
     /// Destinations in `directory` for `contexts`, in order.
@@ -124,13 +125,16 @@ public enum ExportNaming {
     /// for a caller that makes `directory` in between. A folder resolves
     /// differently once it exists, so its masters are asked for in the same
     /// state of the disk the masters' own folders were resolved in.
+    /// `fileExtensions`: each context's own extension (a video's), parallel
+    /// to `contexts`; missing or nil ones take the photo format's.
     public static func entries(_ contexts: [TemplateContext], settings: ExportSettings, in directory: URL,
                                policy: ExportConflictPolicy, protected: MasterFiles.Names,
-                               holdsMasterContent: (URL) -> Bool,
+                               holdsMasterContent: (URL) -> Bool, fileExtensions: [String?] = [],
                                fileExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) })
         -> [ExportPlanEntry] {
         entries(contexts, settings: settings, in: directory, policy: policy, protected: protected,
-                contentAsked: .whereReplaced, holdsMasterContent: holdsMasterContent, fileExists: fileExists)
+                contentAsked: .whereReplaced, holdsMasterContent: holdsMasterContent, fileExtensions: fileExtensions,
+                fileExists: fileExists)
     }
 
     /// Which existing files are asked for their content.
@@ -144,12 +148,13 @@ public enum ExportNaming {
     private static func entries(_ contexts: [TemplateContext], settings: ExportSettings, in directory: URL,
                                 policy: ExportConflictPolicy, protected: MasterFiles.Names,
                                 contentAsked: ContentAsked, holdsMasterContent: (URL) -> Bool,
-                                fileExists: (URL) -> Bool) -> [ExportPlanEntry] {
+                                fileExtensions: [String?] = [], fileExists: (URL) -> Bool) -> [ExportPlanEntry] {
         var taken = Set<String>()
         var result: [ExportPlanEntry] = []
         result.reserveCapacity(contexts.count)
-        for context in contexts {
-            let name = fileName(for: context, settings: settings)
+        for (index, context) in contexts.enumerated() {
+            let name = fileName(for: context, settings: settings,
+                                fileExtension: fileExtensions.indices.contains(index) ? fileExtensions[index] : nil)
             var candidate = unique(name, avoiding: taken) { _ in false }
             let url = directory.appending(path: candidate, directoryHint: .notDirectory)
             let exists = fileExists(url)
@@ -184,12 +189,13 @@ public enum ExportNaming {
     /// for its content here, since the choice (Replace or not) comes after.
     public static func clashes(_ contexts: [TemplateContext], settings: ExportSettings, in directory: URL,
                                masters: MasterFiles, holdsMasterContent: ((URL) -> Bool)? = nil,
+                               fileExtensions: [String?] = [],
                                fileExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) })
         -> ExportClashes {
         let planned = entries(contexts, settings: settings, in: directory, policy: .skip,
                               protected: masters.names(in: directory), contentAsked: .everywhere,
                               holdsMasterContent: holdsMasterContent ?? masters.holdsContent(ofFileAt:),
-                              fileExists: fileExists)
+                              fileExtensions: fileExtensions, fileExists: fileExists)
         return ExportClashes(existing: planned.count { $0.nameExists },
                              masters: planned.count { $0.nameExists && $0.isMaster })
     }

@@ -239,8 +239,186 @@ thumbnail, the grid shows their length, and the loupe plays them (Space, or
 **View ▸ Play / Pause**, plays and pauses; the arrow and culling keys still move between and rate items, a
 double-click on the picture goes back to the grid, and a right-click or
 Control-click on it shows the rating, flag, label, keyword and album commands,
-**Play** / **Pause** and **Show Grid**). They
-take ratings, keywords, albums and sidecars. There is no video editing or export.
+**Trim…**, **Reset Trim**, **Show Original** / **Show Adjustments** and
+**Remove Look** for a video with a look, **Play** / **Pause** and **Show
+Grid**). They
+take ratings, keywords, albums and sidecars, can be trimmed (see
+[Trimming a video](#trimming-a-video)), given a look (see
+[Video looks](#video-looks)), given other sound (see
+[Video sound](#video-sound)), duplicated and exported. A video has no color
+or tone sliders of its own: its color comes from its look, and the only
+sliders for a video are its sound's volumes.
+
+In the grid, each video is marked **4K**, **HD** or **SD** in the
+bottom-left corner of its thumbnail, by its size: 4K from 3840 pixels on the long side (or 2160 on the
+short side), HD from 1280 (or 720), SD below that. Portrait and landscape
+clips are treated alike, an 8K clip is marked 4K, and the mark shows at every
+thumbnail size and for videos whose disk isn't connected. VoiceOver says it
+after "video".
+
+Select a video and the Info tab shows its **Format** under Size: resolution,
+frame rate, video codec and audio codec, as in `4K/60p HEVC/AAC`. 4K, 1080 and
+720 are named; other sizes show their pixels (`2560×1440`). The 23.976, 29.97,
+59.94 and 119.88 rates keep their decimals and other rates are rounded, so a
+slow-motion clip shows the rate it was stored at (`240p`). A video without
+sound says **no audio**, and one with several audio tracks shows the first
+one's codec and how many more there are (**+1 audio track**). Whatever the
+file doesn't say is left out. An HDR video also has an **HDR** row naming its
+kind: **HLG**, **HDR10** or **Dolby Vision** (an iPhone's HDR clips are usually
+Dolby Vision). Both rows are read from the original file each time you select the
+video, so they describe it as recorded, whatever its trim, look or sound, and
+they aren't shown while its disk isn't connected.
+
+### Trimming a video
+
+A video in the loupe can be trimmed: the original file is never changed, the
+trim is kept in the library like a photo's adjustments, and only the trimmed
+part plays and is exported. Its timeline, times and length in the loupe are
+those of the trimmed part; the caption says **Trimmed to 0:04 of 0:10** so a
+short result isn't taken for a short original, and the grid shows the trimmed
+length with a mark after it (its tooltip and VoiceOver say "Trimmed"). The
+thumbnail is a frame from inside the trimmed part. Play at the end starts again
+from the in point.
+
+- **Trim…** (**Adjust ▸ Video ▸ Trim…**, ⌘T, the **Trim…** button in the
+  Adjust tab, or the loupe's right-click menu) shows the whole clip with the
+  system's trim handles at the current in and out points, so a trim can be
+  widened as well as narrowed. Drag the handles, then click **Trim** (or press
+  Return) to keep them, or **Cancel** (Esc) to change nothing; Space plays and
+  pauses. Handles at both ends give the whole clip back. While the handles are
+  up every key and click is theirs: the rating, flag and label keys, Duplicate,
+  Export, Publish and Remove from Library are off. Moving to another photo,
+  closing the loupe, entering review or undoing a trim cancels it. From the
+  grid, **Trim…** opens the focused video in the loupe and shows the handles.
+- **I** (**Adjust ▸ Video ▸ Set In Point**) starts the video at the frame on
+  screen; **O** (**Set Out Point**) ends it after that frame. The playhead stays
+  where it is, and a playing video keeps playing. Since only the trimmed part
+  plays, I and O can only narrow it; the shortest trim is one frame.
+- **Reset Trim** (the menu, the right-click menu, or **Reset** in the Adjust
+  tab) gives the whole clip back. **Adjust ▸ Reset All Adjustments** never
+  resets a video's trim.
+
+Points fall on the video's own frames, including phone videos whose frame rate
+varies, so what you see at the in point is the first frame of the export. Each
+change is one step of **Edit ▸ Undo** and an entry in History ("Trim", "Set In
+Point", "Set Out Point", "Reset Trim"). The Adjust tab's **Trim** section shows
+**In**, **Out** and **Duration** as minutes, seconds and hundredths. For a
+video whose original is offline it says "Original Offline", and for one whose
+edits were made by a newer version of the app it says "Can't Edit This Video":
+the loupe plays the whole original, nothing is written over, and an export of
+it fails rather than drop the edits.
+
+### Video looks
+
+A video can have a **look**: the color and tone of a preset, or a look-up
+table. Like a trim it is kept in the library and the original is never
+changed; the loupe plays it, trim mode shows it, the thumbnail shows it, and
+the export is what the loupe shows. A video has one look at a time: a preset or
+a look-up table replaces the whole look (the trim and sound stay), and a look
+has no sliders of its own: to change it, apply another preset or table.
+
+- **Presets** (the Adjust tab's **Presets** heading, or **Adjust ▸ Apply
+  Preset**) apply to the video in the loupe, and in the grid to every selected
+  photo and video, offline ones too, as one undo step. Photos take the preset
+  as always; a video takes its White Balance (Temperature and Tint, as
+  changes), Light, Presence, Tone Curve, Color Mixer, Black & White, Color
+  Grading and Look-Up Table, at the preset's values. What a video can't take
+  is named in Activity and under the look: "Videos skipped: Sharpening,
+  Grain." (Sharpening, Noise Reduction, Lens, Vignette, Grain, a white
+  balance set in Kelvin or by a named light, **White Balance (Kelvin)**, or
+  set to Auto, **White Balance (Auto)**). A preset with nothing a video can
+  take leaves the video as it was and says so ("“Name” has nothing that
+  applies to video."); photos in the selection still change. A video whose
+  edits a newer version of the app made is left as it is, and Activity only
+  counts it ("1 video was left unchanged: its edits can't be changed in this
+  version."); what videos skipped is named only when a video took the look.
+  **Apply
+  Preset** is in the grid's and the loupe's right-click menus for videos too.
+  With a video focused the presets are listed by name (the view switch is
+  dimmed, and your choice of Thumbnails comes back with the next photo); a
+  row's tooltip lists only what a video takes, and the row of the preset the
+  video's look came from has the check mark. Hovering a preset doesn't
+  preview it on a video, and a preset can't be saved from one.
+- The Adjust tab's **Look** section, under **Presets**, names the look
+  ("Preset: Name", "LUT: Name", or **No Look**). **Choose Look-Up Table…**
+  opens the look-up table browser, which previews each table on the video's
+  thumbnail frame without its look; click a table and **Apply**, or
+  double-click it, to make it the look, at full strength. Each time the
+  browser opens, no table is picked until you click one. **Remove Look** (also the arrow at the right of the Look
+  heading, the browser, and **Adjust ▸ Video ▸ Remove Look**, which in the
+  grid acts on every selected video as one undo step) plays and exports the
+  video without a look again.
+- **Show Original** (**View ▸ Show Original**, `\`, or the section's button,
+  which then reads **Show Adjustments**) shows the video without its look,
+  with the same trim and at the same moment; the caption says **Original**.
+  It ends when the look changes, when you move to another item, and when you
+  start **Trim…**, so the trim handles show the look; it is dimmed while they
+  are up (a look can still be applied or removed then). It works in review
+  too.
+- An HDR video plays in HDR without a look; with one it is shown and exported
+  in standard dynamic range (SDR), so the picture dims when the look goes on.
+  The Look section says so: "Shown and exported in SDR while it has a look."
+  **Show Original** on an HDR video shows its SDR export without the look, so
+  the look is the only difference.
+
+The grid's mark after the length says what was done to a video in its tooltip
+and to VoiceOver: "Look applied", "Trimmed" or "Trimmed, look applied". Each
+change is one step of **Edit ▸ Undo** and an entry in History ("Apply Preset"
+and the preset's name, "Look-Up Table", "Remove Look"). A busy look (Clarity,
+Dehaze, Shadows and Highlights) may drop frames while a 4K video plays, never
+the look; a paused frame is always the full picture.
+
+### Video sound
+
+A video's sound can be kept, removed, replaced or mixed with one audio file.
+Like a trim it is kept in the library and the original is never changed; the
+loupe plays the sound as it will be exported. The Adjust tab's **Audio**
+section, under **Trim**, has two controls:
+
+- **Original Sound** (also **Adjust ▸ Video ▸ Original Sound**) plays and
+  exports the video's own sound; uncheck it to remove that sound. Its
+  **Volume** slider sets its level, from 0 to 100%. A video with several sound
+  tracks has them all at that one level, as QuickTime Player plays them. A
+  video without sound says "This video has no sound."
+- **Add Audio File…** (also in **Adjust ▸ Video ▸**) adds one audio file
+  (WAV, AIFF, M4A, MP3 or another file macOS can play). A new file starts at
+  100% and leaves **Original Sound** and its volume as you set them: the two
+  play together unless you have unchecked it, so uncheck it to hear only the
+  file. The file has its own **Volume** slider; **Replace…** (**Adjust ▸ Video
+  ▸ Replace Audio File…**) swaps it for another, and **Remove** (**Adjust ▸
+  Video ▸ Remove Audio File**) takes it away. The file starts at the in point
+  and stops at the out point; a file shorter than the trim is followed by the
+  original sound only, or silence when that is off. There is no start offset,
+  looping or fade.
+
+| Original Sound | Added file | Result |
+|---|---|---|
+| on | none | the video's own sound (the default) |
+| off | none | no sound: the export has no sound track |
+| off | yes | only the file |
+| on | yes | both, each at its own level |
+
+The library keeps its own copy of an added file, as it does for look-up
+tables, so moving, renaming or deleting the file, or ejecting its drive,
+changes nothing. A file that can't be used is refused with the reason, and the
+video is unchanged: one that can't be opened, one that isn't sound macOS can
+read, one with no sound, one whose sound stops before its end, one whose sound
+is kept in other files (a QuickTime reference movie), or one larger than 2 GB.
+If the library's copy itself is gone (deleted from the library's folder), the
+Audio section says "This file is missing from the library. Replace or remove
+it to export the video."; the loupe plays without it, and adding the same file
+again with **Replace…** puts it back. The controls wait while a file is being
+copied; if you move to another item before it is ready, it isn't added and
+Activity says so.
+
+The player's own volume and mute buttons are for listening only: they never
+change the levels kept for the video or its export. While the trim handles are
+up (**Trim…**) the loupe plays the video's own sound without the added file,
+since its start is what is being moved. Each change is one step of **Edit ▸
+Undo** and an entry in History ("Original Sound", "Original Volume", "Add
+Audio", "Replace Audio", "Added Volume", "Remove Audio"); a slider makes one
+step per drag. The grid's mark after the length says "Audio changed" in its
+tooltip and to VoiceOver (after "Trimmed" and "look applied" when they apply).
 
 <!-- /book -->
 
@@ -254,13 +432,17 @@ take ratings, keywords, albums and sidecars. There is no video editing or export
 |---|---|---|
 | arrows | move selection (⇧ extends) | ← → previous / next photo |
 | Home, End, Page Up, Page Down | jump | first / last photo |
-| Return, Space, double-click | open the loupe | back to the grid |
+| Return, Space, double-click | open the loupe | back to the grid (Space plays and pauses a video) |
 | Esc | | cancels picking a fringe color, else hides the fringe or sharpening map, else leaves review, else back to the grid |
 | F | review the focused photo | enter or leave review |
 | S | compare the one or two selected photos side by side | compare the photo with another, or stop comparing |
 | A | | while comparing, make the other photo the active one |
 | - and = | | while picking a color, pixel magnifier zoom out / in |
 | Z, click | | toggle fit / 100% at the clicked point (⌥-scroll and pinch zoom too; drag pans) |
+| `\` | | show the original, or the adjustments again (**View ▸ Show Original**; a video: without its look) |
+| C | crop the focused photo in the loupe | start or finish cropping (**Adjust ▸ Crop**) |
+| H | | edit spots, or finish (**Adjust ▸ Spots ▸ Edit Spots**) |
+| V | | while editing spots, hide or show the spot overlay |
 | 0–5 | set rating | set rating |
 | [ and ] | lower / raise rating | lower / raise rating |
 | P, X, U | pick, reject, clear flag | pick, reject, clear flag |
@@ -272,10 +454,21 @@ take ratings, keywords, albums and sidecars. There is no video editing or export
 | ⇧⌘A | keep only the focused photo selected | |
 | ⌘. | stop the newest export, folder add, import or merge (**File ▸ Stop Export**, **Stop Adding Folders**, **Stop Import** or **Stop Merge**) | same |
 | ⌘K | add keywords | add keywords |
-| ⌘I | import from a card or folder | |
+| ⇧⌘K | suggest keywords (**Photo ▸ Suggest Keywords**) | same |
+| ⌘F | search (**Edit ▸ Find ▸ Find…**) | back to the grid and search |
+| ⇧⌘C, ⇧⌘V | copy adjustments, paste adjustments | same |
+| ⌘[ and ⌘] | rotate left / right | rotate left / right |
+| ⇧⌘E, ⌥⌘E | export, publish | same |
+| ⌥⌘I | show / hide the inspector | same |
+| ⌥⌘1, ⌥⌘2 | the inspector's Info tab, Adjust tab | same |
+| ⌘0 | show or hide Activity (**Window ▸ Activity**) | same |
+| ⌘I | import from a card or folder | same |
+| ⇧⌘I | add a folder without copying | same |
 | ⌘N, ⌥⌘N | new album, new smart album | |
 | ⌫ | remove from the album on screen | |
-| ⌘D | make a copy of each selected photo (**File ▸ Duplicate**) | make a copy of the photo |
+| ⌘D | make a copy of each selected photo or video (**File ▸ Duplicate**) | make a copy of the photo |
+| ⌘T | trim the focused video in the loupe (**Adjust ▸ Video ▸ Trim…**) | show the trim handles on the video |
+| I, O | | set the video's in point at the frame on screen, its out point after it |
 | ⇧⌘L | merge the selected photos into one (**File ▸ Merge to HDR…**) | |
 | ⇧⌘R | show the originals in the Finder (**File ▸ Show in Finder**) | same |
 | ⌘⌫ | remove from the library, after a confirmation (**File ▸ Remove from Library…**) | same |
@@ -290,6 +483,14 @@ in the toolbar (the Filter and Sort menu, and **View ▸ Filter** and **Sort
 By**); each sidebar source keeps its own, and the source selected last is
 selected again at launch. Photos that stop matching stay visible until the
 filter changes, so they do not jump away while you cull.
+
+The search field (⌘F) finds photos by file name (so `orf` or `heic` finds a
+file type), camera, lens and keyword, by any part of the word. Every word must
+match (`fujifilm 23mm`); a comma separates alternatives, so `canon, orf` finds
+every Canon photo and every ORF file.
+Return hands the keyboard back to the grid for culling and keeps the search;
+Esc clears the search and hands the keyboard back too. **View ▸ Filter ▸ Clear
+Filter** clears the rating and flag filters and the search.
 
 ### Activity
 
@@ -417,6 +618,27 @@ analyzes the selection, for photos imported before, and shows the inspector's
 Info tab with Keywords open, where the chips appear. The labels are generic
 ("dog", "beach", "sunset"), not breeds or places.
 
+### Titles, descriptions and contact details
+
+The inspector's **Info** tab (**View ▸ Info**, ⌥⌘1) shows the focused photo's
+camera and lens, its exposure (shutter, aperture, ISO, exposure compensation,
+focal length and flash), **Size**, **Captured**, **File**, **Folder** and
+**Volume** (and a video's **Format**, see [Videos](#videos)), then the
+selection's keywords and its metadata. Under **Metadata** are **Title**,
+**Description**, **Alt text** (a short description read aloud by screen
+readers, under 250 characters), **Extended description**, **Copyright** and
+**Usage terms**. The **Contact** heading, folded at first, holds the creator's
+details: **Creator**, **Job title**, **Address**, **City**, **State/Province**,
+**Postal code**, **Country/Region**, **Phone**, **Email** and **Website**.
+
+A field changes every selected photo, and the other file of a RAW+JPEG pair.
+Where the selected photos differ it reads **Multiple values**, and it changes
+them only if you type in it. Return, Tab or a click elsewhere saves; Esc puts
+the text back; ⌥Return starts a new line in the longer fields. Each change is
+one undo step. The values are kept in the library, written to the XMP sidecars
+(see [XMP sidecars](#xmp-sidecars)) and into exports; while sidecars are turned
+off in **Settings**, the section says other apps won't see them.
+
 ### Albums and smart albums
 
 The sidebar's Library section has built-in smart
@@ -430,7 +652,9 @@ or any of rules on rating, flag, label, keywords, file type and name, capture
 and import dates, project, camera, lens, serial number, ISO, aperture, shutter
 speed, focal length, exposure compensation, flash, white balance, location,
 artist, copyright and description, and whether the photo is a copy, with a live count. Right-click an album to
-rename or delete it, or a smart album to edit or delete it.
+rename or delete it, or a smart album to edit or delete it. **View ▸ Sidebar
+Sections** hides or shows the sidebar's Albums, Dates, Keywords and Projects
+sections.
 
 ### Renaming a project or an album
 
@@ -450,8 +674,8 @@ is by name. Renaming is one undo step. A smart album is renamed in its editor
 ### Copies
 
 **File ▸ Duplicate** (⌘D, and **Duplicate** in the grid's and the
-loupe's context menus) makes a copy of each selected photo, or of the photo in
-the loupe, so that one photo can have two or more treatments (color and black
+loupe's context menus) makes a copy of each selected photo or video, or of the
+one in the loupe, so that one photo can have two or more treatments (color and black
 and white, two crops) without importing its file twice. No file is copied: a
 copy is another item in the library for the same original. It starts with the
 original's adjustments, rating, flag, color label, keywords and albums as they
@@ -470,9 +694,8 @@ film strip mark a copy with two overlapping squares at the top-right corner of i
 picture, the loupe's caption shows a **Copy** badge, and the window title
 shows the copy's name. The Info tab still describes the file, which is the
 original's, and **Show in Finder** reveals that file. A copy can be duplicated
-too; the result is one more copy of the same original. Videos are not
-duplicated: with only videos selected the command is dimmed, and videos in a
-mixed selection are left out, which the toolbar's Activity item reports. For a
+too; the result is one more copy of the same original. A video's copy takes
+its trim, look and sound, and each can then be changed on the copy alone. For a
 RAW+JPEG pair, Duplicate copies the one file the cell shows (the RAW, unless
 **Photo ▸ RAW+JPEG Pair** says otherwise); the copy is not part of the pair, so
 its rating, flag, label, keywords and albums are not shared with the other
@@ -559,6 +782,68 @@ itself (you can, with **File ▸ Remove from Library…**).
 
 ## Editing
 
+### The Adjust tab
+
+Photos are adjusted in the loupe, in the inspector's **Adjust** tab (**View ▸
+Adjust**, ⌥⌘2). In the grid the tab offers **Open in Loupe** and lists the
+presets, which apply to every selected photo. Adjustments are kept in the
+library, never in the original; the loupe, thumbnails and exports show them.
+The tab's headings, in order: **Presets**, **Crop & Straighten**, **Spots**,
+**Light**, **Tone Curve**, **Color Mixer**, **Black & White**, **Color
+Grading**, **Details**, **Lens**, **Masks** and **Effects**. Click a heading to
+fold or unfold it (the app remembers which are open); right-click it for
+**Turn Off** or **Turn On**, **Reset**, **Collapse All** and **Expand All**.
+
+A heading, and each group of controls under it, that you have changed shows a
+check box: uncheck it to see the photo without those changes (your values are
+kept), check it to bring them back. Changing a control turns its group back on.
+The arrow at the right of a heading resets it. Drag a slider, or type a value
+in the field beside it and press Return; double-click the slider or its name to
+put it back to its default. Each drag, typed value or reset is one undo step
+and one entry in [History](#history).
+
+Above the headings, **Original** (`\`, or **View ▸ Show Original**) shows the
+photo without its adjustments until you turn it off, and the ⋯ menu holds
+**Copy Adjustments…**, **Paste Adjustments**, **Save Adjustments as Preset…**
+and **Reset All Adjustments**. The histogram at the top of the inspector
+follows the photo as you adjust it.
+
+- **Light** has three groups. **White Balance**: **Mode** is **As Shot**,
+  **Auto**, a kind of light (**Daylight**, **Cloudy**, **Shade**, **Tungsten**,
+  **Fluorescent**, **Flash**) or **Custom**, and **Temperature** (in Kelvin)
+  and **Tint** set it by hand. On a file that is not a raw, Mode is As Shot,
+  Auto or Custom, and Temperature and Tint shift the colors from −100 to +100.
+  **Tone**: **Exposure** (in stops), **Contrast**, **Highlights**, **Shadows**,
+  **Whites** and **Blacks**, with [Auto Tone](#auto-tone) at its right.
+  **Presence**: **Clarity**, **Dehaze**, **Vibrance** and **Saturation**.
+- **Tone Curve**: a curve for **RGB** or for the **Red**, **Green** or **Blue**
+  channel, drawn over the photo's histogram. Click to add a point, drag to move
+  it, double-click to remove it; **Reset Channel** straightens the channel
+  shown.
+- **Color Mixer**: choose one of eight colors, **Reds** to **Magentas**, from
+  the row of swatches, and change its **Hue**, **Saturation** and
+  **Luminance**. A filled swatch has changes.
+- **Black & White**: see [Black & White](#black--white).
+- **Color Grading**: **Shadows**, **Midtones** and **Highlights** each have a
+  color wheel (drag in it to set the hue and how much of it) and a
+  **Luminance** slider; **Balance** favors the shadows' or the highlights'
+  color, and **Blending** sets how much the three ranges overlap.
+- **Details**: **Sharpening** (**Amount**, **Radius**, **Detail**, and
+  **Masking** with its [Sharpening Map](#sharpening-map)) and **Noise
+  Reduction** (**Luminance**, and **Color** on raw files; see
+  [Machine learning noise reduction](#machine-learning-noise-reduction)).
+- **Lens**: see [Lens](#lens), [Color Fringes](#color-fringes) and
+  [Color Alignment](#color-alignment).
+- **Masks**: see [Masks](#masks).
+- **Effects**: **Look-Up Table** (see [Look-up tables](#look-up-tables)),
+  **Vignette** (**Amount**, negative for darker edges and positive for lighter
+  ones, **Size** and **Roundness**) and **Grain** (**Strength**; how much in
+  the **Shadows**, **Midtones** and **Highlights**; **Roughness**, **Color**
+  and **Size**). Grain is easiest to judge at 100% (`Z`).
+
+A video has its own Adjust tab: see [Trimming a video](#trimming-a-video),
+[Video looks](#video-looks) and [Video sound](#video-sound).
+
 ### Crop and straighten
 
 **Crop & Straighten** follows **Presets** at the top of the Adjust tab. **Crop** shows
@@ -573,9 +858,10 @@ the heading; Esc cancels. `C` (**Adjust ▸ Crop**) starts cropping, from the
 grid too. **Adjust ▸ Reset Crop** (or the heading's reset button) gives the photo
 in the loupe its own frame back, without turns or straightening, as one undo step. **Adjust ▸ Rotate Left / Right** (⌘[ / ⌘]) and the heading's arrows,
 outside a crop, turn the photo at once as one undo step; in the grid they turn
-every selected photo. **Auto Tone**, **Reset All Adjustments**, **Paste
-Adjustments** and **Apply Preset** also act on every selected photo in the
-grid, as one undo step; videos are left out. Moving to another photo keeps the crop. **Copy Adjustments…** carries the
+every selected photo. **Auto Tone**, **Reset All Adjustments** and **Paste
+Adjustments** also act on every selected photo in the grid, as one undo step;
+videos are left out, and Activity says how many. **Apply Preset** acts on the
+selected videos too, as their look (see [Video looks](#video-looks)). Moving to another photo keeps the crop. **Copy Adjustments…** carries the
 crop when **Crop & Straighten** is checked (it starts unchecked), and pastes it
 as it is, whatever the other photo's size or shape; presets never do. Photos shot at 1:1, 3:2 or 16:9 on a camera
 with a 4:3 sensor show the camera's crop; on Olympus, OM System and Panasonic
@@ -593,11 +879,11 @@ adjustments applied, and pulls **Exposure**, **Highlights** and **Whites** back
 until, apart from a small allowance, no part of the picture that was not blown
 out becomes so. The check is made on the small copy, so a tiny bright detail,
 such as a speck of reflection, can still be blown out. Press the
-magic-wand icon at the right of the **Light** heading in the Adjust tab, or
+magic-wand icon at the right of **Tone**, under the Adjust tab's **Light** heading, or
 choose **Adjust ▸ Auto Tone** (also in the grid's context menu, and in the
 toolbar from View ▸ Customize Toolbar…). **Contrast** and every other heading
 are left alone. It replaces those five values, including ones you set by hand,
-and turns the Light heading back on if it was off. **Undo** (⌘Z) brings the
+and turns **Tone** back on if it was off. **Undo** (⌘Z) brings the
 old values back as one step. In the grid it works on every selected photo,
 each measured on its own, with progress and **Stop** in Activity, as one undo
 step. Pressing it again gives the same values. A photo that is almost all
@@ -677,10 +963,36 @@ shows a frame about every 50 ms.
 ### Masks
 
 **Masks** (the Masks heading, in the loupe) limit an adjustment to part of
-the photo. **New Mask** makes a mask from a shape (a gradient, a brush or a
-range of light or color) and **Add to Mask** combines more shapes with it:
-Add, Subtract or Intersect, each with an Invert button. The mask's **Amount**
-scales it, and the sliders below apply only inside it.
+the photo. **New Mask** (the heading's shape buttons, or **Adjust ▸ New
+Mask**) makes a mask from a shape: **Linear Gradient**, **Radial Gradient**,
+**Brush**, **Luminance Range** or **Color Range**, or something found in the
+photo (see [Masks from the photo](#masks-from-the-photo)). **Add to Mask**
+combines more shapes with the selected mask; each shape's pop-up sets how it
+combines (**Add**, **Subtract** or **Intersect**), its **Invert** button turns
+it around, and **Remove from Mask** takes it out. The mask's **Amount** scales
+it, and the sliders below it (**Exposure**, **Contrast**, **Highlights**,
+**Shadows**, **Whites**, **Blacks**, **Temperature**, **Tint**, **Vibrance**,
+**Saturation**, **Clarity**, **Dehaze** and **Sharpness**) apply only inside
+it.
+
+- **Gradients** are placed with their handles on the photo: a linear gradient's
+  two ends and the band it fades over, a radial gradient's center, size and
+  outline. **Feather** softens the edge.
+- **Brush**: **Paint** (then **Done Painting**) paints into the mask by
+  dragging on the photo, and the eraser button erases instead. **Size**,
+  **Feather**, **Flow** and **Density** set the next strokes.
+- **Luminance Range** selects tones between **Lower** and **Upper**, with
+  **Smoothness** at the ends. **Color Range**: **Pick Colors**, then click the
+  photo on each color to add it (**Done Picking** ends); **Tolerance** widens
+  or narrows the range.
+
+Masks apply in their list's order. Click a mask's name to select it (its
+handles show on the photo), double-click it to rename it, and use its check
+box to turn it off and on. Its ⋯ menu has **Rename**, **Move Up**, **Move
+Down** and **Delete**. The eye button at the right of the heading (**Adjust ▸
+Show Mask Overlay**) shows the selected mask in red. A photo holds up to 32
+masks, each combining up to 16 shapes. Presets and **Paste Adjustments** leave
+masks out; a copy made with **File ▸ Duplicate** starts with its original's.
 
 ### Masks from the photo
 
@@ -730,6 +1042,29 @@ of a RAW+JPEG pair each have their own. They are for the loupe, one photo at
 a time. Saved results nothing refers to any more (after Update, Undo or
 removing photos, once the History no longer has them) are removed from the
 library the next time it opens.
+
+**Masks from the camera.** Some photos carry data the camera itself
+recorded: iPhone Portrait photos mark the person or subject, skin, hair,
+teeth and glasses (photographers call these mattes). When the photo in the
+loupe has any, the wand button's menu (and **Adjust ▸ New Mask**) adds a
+**From the Camera** group with the ones it has: **Portrait Subject, Skin,
+Hair, Teeth, Glasses**; the same button in the **Add to Mask** row adds one
+to the selected mask. Other photos, raws and exports show no such group.
+These work like Subject and the other masks from the photo: they combine,
+invert and follow the crop. A new one starts at +0.3 EV. They are read from
+the original when the photo shows, nothing is detected, so there is nothing
+to Update, and the row says **From the camera.** If the camera marked
+nothing, or only a faint trace, the row says so and the mask selects
+nothing; if the photo no longer has the
+data, or the original can't be read, the row says that. When a camera mask's
+data can't be read (the file is damaged, or its disk was disconnected while
+the photo was open), Activity also shows a warning naming the photo, once
+each time you open it. They are a little
+soft at the edges at the camera's resolution, so the photo's own edges
+guide them (the same refinement as the other masks). Like all masks they
+are left out of Copy and Paste Adjustments and of presets; the two files of
+a RAW+JPEG pair each have their own, and only the HEIC or JPEG has the
+camera's data.
 
 ### Editing at 100%
 
@@ -1084,10 +1419,45 @@ they are. Lightroom presets that remove purple or green fringes, or remove
 chromatic aberration automatically, import as Color Fringes (Purple, Green) and
 Align automatically.
 
+### Look-up tables
+
+A look-up table (a `.cube` file) gives a photo a ready-made color look. Under
+**Effects**, the **Look-Up Table** group's **Table** menu lists the tables by
+collection, starting with the app's own **Built-in** collection (Warm, Cool,
+Fade, Mono, Sepia, Teal and Orange, Cross Process and Bleach). In the loupe,
+pointing at a table in the menu shows the photo with it, and choosing it
+applies it; **None** takes it off. **Intensity** (0 to 100) sets how strongly
+it applies, and **Color Space** is the color space the table was made for
+(most creative tables expect sRGB).
+
+**Browse…** (or **Adjust ▸ Browse Look-Up Tables…**) opens the look-up table
+browser, which shows every table of one collection, or of **All Collections**,
+on the photo in the loupe. Click a table and **Apply** (Return), or
+double-click it, to apply it; a check mark shows the photo's table, **Remove
+from Photo** takes it off, and **Cancel** (Esc) closes the browser. For a video
+the browser chooses its look (see [Video looks](#video-looks)).
+
+**Import…** in the browser (or **Adjust ▸ Import Look-Up Tables…**) reads a
+folder of `.cube` files, or the files themselves. Its page sets where they go
+(**Add to** a **New Collection**, with its **Name**, or an existing one), their
+**Color space**, and each table's name, taken from the file's title or its file
+name (click a name to change it); a file that isn't a readable table is listed
+but not imported. **Import** copies the tables into the library, so moving or
+deleting the files afterwards changes nothing. **Manage…** renames collections
+and tables, changes a table's color space, adds tables to a collection (**Add
+Tables…**), and removes a table, or a whole collection after a confirmation.
+Photos that use a removed table keep their look, and no file on disk is
+deleted. **Back** (Esc) returns to the tables. If the library's own copy of a
+photo's table is gone, the Adjust tab marks the table with a warning and it is
+not applied. Presets can
+carry a look-up table, and a preset file exported from **Manage Presets…**
+carries its tables with it.
+
 ### Presets
 
 **Presets** (the Adjust tab's first heading, and **Adjust ▸ Apply Preset**)
-apply saved adjustments to the photo in the loupe or to every selected photo.
+apply saved adjustments to the photo in the loupe or to every selected photo
+(videos take a preset's color and tone: see [Video looks](#video-looks)).
 The heading lists the presets by collection, under the collections' own
 headings (click one to open or close it; it stays as you left it). The
 **Presets view** control at the right of the **Save…**, **Import…** and
@@ -1196,7 +1566,7 @@ imports it.
 
 In the loupe, the **History** panel at the bottom of the inspector
 (under the Info and Adjust tabs) lists the changes made to the open photo's
-adjustments, newest first, each with its name ("Exposure", "Crop", "Paste
+adjustments (or the open video's trim, look and sound), newest first, each with its name ("Exposure", "Crop", "Paste
 Adjustments"…) and the time. It is collapsed until you open it: click its
 heading, or choose **View ▸ Show History** (⌥⌘3, which also brings the
 inspector back if it is hidden and puts the keyboard in the list). The entry
@@ -1217,9 +1587,10 @@ also has a size limit, and the newest entry is always kept), and cannot be
 cleared. A copy (**File ▸ Duplicate**) starts with an empty list. History is kept in the library and is there
 after you quit and open the app again, but it begins with the first recorded change:
 there is no entry for the photo as it was before that change, so to get back to the start use **Reset All Adjustments**, **Undo** or the
-**Original** toggle (which only shows the original). While a crop is being
-edited the rows are dimmed and do nothing: finish cropping first. The panel
-says so instead of listing when the photo is a video, when its original is
+**Original** toggle (which only shows the original); for a video, **Reset Trim**,
+**Remove Look**, the Audio section's controls or **Undo**. While a crop is being edited, or a video's trim handles are
+showing, the rows are dimmed and do nothing: finish cropping or trimming first. The panel
+says so instead of listing when its original is
 offline, when its adjustments were made by a newer version of the app and
 cannot be read (they are never written over), or when the list could not be read.
 An earlier state whose saved copy is damaged or from a newer version reports it
@@ -1233,9 +1604,9 @@ Edits made with
 ### Undo
 
 ⌘Z and ⇧⌘Z undo and redo culling, keyword, album and pair changes,
-project and album renames, merges to HDR, adjustments, crop and rotation, and the Info tab's descriptive
-fields (title, description and the like), including changes made to many photos
-at once. Removing photos or a project from the library cannot be undone.
+project and album renames, merges to HDR, duplicates, adjustments, crop and rotation, spots and masks, a
+video's trim, look and sound, and the Info tab's descriptive fields (title,
+description and the like), including changes made to many photos at once. Removing photos or a project from the library cannot be undone.
 
 ## HDR
 
@@ -1417,9 +1788,17 @@ merge runs in the toolbar's Activity item, with Stop (or **File ▸ Stop Merge**
 
 ### Export
 
-**Export** (**File ▸ Export…**, ⇧⌘E) writes the selected photos, or the one in
-the loupe, to a folder with their adjustments. A RAW+JPEG pair is exported once,
-from its RAW; videos are not exported. A sheet on the library window sets:
+**Export** (**File ▸ Export…**, ⇧⌘E) writes the selected photos and videos,
+or the one in the loupe, to a folder with their adjustments (a video with
+its trim, look and sound). A
+RAW+JPEG pair is exported once, from its RAW. The sheet's title says what it
+exports (**Export 6 Photos**, **Export 2 Videos**, or **Export 8 Items** for
+both, with "6 photos, 2 videos" under it). With videos only, the sheet shows
+the folder, file names, the **Video** section and metadata, and no preset (export
+presets are photo settings); with both, the photo sections are headed **Photo
+File Type**, **Photo Size** and **Photo Watermark**, and the folder, file names
+(one `{seq}` runs over everything) and metadata apply to both. A sheet on the
+library window sets:
 
 - **File names**: the original name, or a template with the import tokens, plus
   `{export:yyyy-MM-dd}` for today and `{seq:4}` for the position in the export.
@@ -1434,10 +1813,32 @@ from its RAW; videos are not exported. A sheet on the library window sets:
   exports can get output sharpening for screen or print.
 - **Metadata**: all of it, all except location (GPS and place names), copyright
   and contact only, or none. Keywords, description, creator and copyright come from
-  the library. Ratings and labels are never included.
+  the library. Ratings and labels are never included. A MOV video keeps the
+  capture date, camera make and model, software, location, title, description,
+  keywords, creator and copyright. An MP4 video keeps the capture date (in its
+  metadata), location, title, description, creator and copyright, but no
+  keywords or camera make and model, and apps that read only the file's own
+  header date it by the export instead; the sheet says so while **Format** is
+  MP4 and **Include** is All metadata or All except location.
 - **Watermark**: a PNG (transparent areas stay see-through), placed in one of
   nine positions with a margin, size and opacity, with a preview of the first photo
-  while a watermark is on.
+  while a watermark is on. Photos only.
+- **Video**: **Format** MOV (the default, which keeps all of a video's
+  metadata) or MP4; **Codec** H.264 (plays almost
+  everywhere, the default) or H.265 (HEVC: smaller files that some older
+  devices can't play); **Size** Original, 4K (2160p), 1080p (the default) or
+  720p, where the number is the shorter side and videos are never enlarged (a
+  vertical phone video at 1080p is 1080 × 1920); **Quality** High, Medium or
+  Small. The last choices are remembered. A video is exported from its in point
+  to its out point, to the frame, with its look (see [Video looks](#video-looks)),
+  and with its sound in step and as set in its
+  Audio section (see [Video sound](#video-sound)), keeping a phone
+  video's varying frame rate and its rotation. Videos are always written in
+  standard dynamic range (SDR), in 8-bit Rec. 709 color, and an HDR video (as
+  an iPhone records by default) is converted to SDR on the way; the sheet says
+  "This video is HDR. It is exported in standard dynamic range (SDR)." (or how
+  many are) once it has read the files. HDR videos still play in HDR in the
+  loupe.
 - **HDR**: **Include HDR**, last under File Type, off at first (macOS 26 or
   later; earlier there is no check box and exports are SDR). With it on, each
   photo whose own **HDR** choice is on (a photo with a gain map, see [HDR photos with a gain map](#hdr-photos-with-a-gain-map)) is written as one JPEG holding the SDR picture and a gain
@@ -1506,10 +1907,16 @@ backup) is left alone too and counted with the originals. Checking the folder
 can take a moment when it holds large files; pressing Export or Return again
 meanwhile starts nothing more, and **Cancel** stops the check: nothing is
 exported and the sheet does not ask. The export runs
-in the background, with progress and Stop in the toolbar's Activity item. When it
+in the background, with progress and Stop in the toolbar's Activity item; with
+videos the bar moves within each video and says which one it is on ("video 2
+of 3", or "item 2 of 5" with photos). One export runs at a time: Export is off
+until it ends or is stopped. Stopping leaves no partly written file. When it
 ends, Activity reports the result; there is no alert. If any photos could not
 be exported (an offline volume, for instance), the report is a warning that
-lists up to ten of them with the reason for each. A photo that should be
+lists up to ten of them with the reason for each (for a video also: edits a
+newer version of the app made, or a video that could not be converted); the
+rest of the export goes on. The report says "videos" when only videos were
+exported and "items" when photos and videos were. A photo that should be
 written in HDR and can't be (its HDR version couldn't be made, macOS wrote its
 gain map with something the export doesn't carry, or its original no longer has
 a usable gain map) is never written in SDR instead: it is listed
@@ -1952,6 +2359,12 @@ in the original on this Mac and stores the result in the library; with
 size) and stores nothing. A detection that fails is still added, with no
 result, and `detection` says why. `mask list` gives each such component's
 `state` (`found`, `empty`, `failed` or `missing`) and `instances`.
+`mask add --shape cameraPortrait`, `cameraSkin`, `cameraHair`, `cameraTeeth`
+or `cameraGlasses` uses the data the camera recorded in the original (see
+Masks from the camera) and stores only the kind; on a photo without that
+data it changes nothing and says which kinds the photo has. `mask list`
+gives each camera component's `state` (`found`, `empty`, `absent` or
+`unreadable`), read from the original.
 `render` and `export` draw a version's spots; spots are made and
 changed in the app only. `noiseReduction.machineLearning=true` turns on machine learning noise
 reduction; `render` and `export` report in their JSON whether it was applied,

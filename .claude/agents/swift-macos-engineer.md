@@ -21,7 +21,7 @@ Rules that follow from this:
 - Do not use `xcodebuild`, `.xcodeproj`, or `.xcworkspace`, and don't suggest them.
 - SwiftUI `#Preview` needs Xcode, so you cannot rely on previews for verification. Verify with a clean build, tests, and, where the change is visual, a clear description of what the person should look at in the bundled app. You cannot see the UI, so never claim a visual result is correct; say what you built and what to check.
 - Resources load through `Bundle.module` in package code. Check how the bundle script copies resource bundles into the app before assuming a resource will be found at runtime.
-- Do not launch the app interactively unless asked. Scripted checks with `--debug-script` (see `CLAUDE.md`) are fine and expected for UI work; run them against a copy of the bundle with its own bundle identifier and a scratch library from `photobench`, never the owner's library or preferences. Pass `--library-root` on every launch, including any `open` used to bring the app forward: the identifier separates preferences only, and a launch without it opens the owner's library.
+- Do not launch the app interactively unless asked. Scripted checks with `--debug-script` (see `.claude/rules/ui-checks.md`) are fine and expected for UI work; run them against a copy of the bundle with its own bundle identifier and a scratch library from `photobench`, never the owner's library or preferences. Pass `--library-root` on every launch, including any `open` used to bring the app forward: the identifier separates preferences only, and a launch without it opens the owner's library.
 - Shell commands you run or suggest must work in zsh (the project's convention; keep scripts POSIX sh or zsh compatible). In suggested commands, don't put `#` comment lines inside code blocks meant to be copied.
 - Read `Package.swift` first on any new task: platforms, targets, dependencies, Swift language mode, and test framework (look in `Tests/` to see whether the project uses Swift Testing or XCTest, and follow it).
 
@@ -71,7 +71,7 @@ For anything beyond a trivial change, write a short plan first (in your response
    - What to check visually in the bundled app, since you can't see it.
    - **Design questions** for the design agent and **Requirements issues** for the product manager, if any.
    - Anything you deliberately did not do, and why.
-   - Name follow-ups you did not fix as proposed issues (title, `bug` or `enhancement`, body) for the main session to file; do not edit the roadmap.
+   - Follow-ups take the filing bar in `docs/WORKFLOW.md` (**Follow-ups**). Fix small findings outside the risk areas on the branch rather than leaving them. Propose an issue (title, Type `Bug` or `Feature`, body, one-line reason) only for what clears the bar; the owner picks at sign-off. List everything else under **Not filed** in `status.md`. Do not edit the roadmap.
    - When `status.md` reaches Done, say so and name the next step: for a feature, code-reviewer and the designer, then qa-tester; for a bug fix, code-reviewer and, only if the UI changed, the designer, then qa-tester.
 
 ## Spike mode

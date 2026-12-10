@@ -12,19 +12,22 @@ concurrency:
 
 jobs:
   build:
-    name: Build and test (${{ matrix.os }})
+    name: Build and test (macos-26)
+    # Skipped on the owner's own pull requests: the pre-push hook has already
+    # run the tests on the owner's Mac. A skipped job reports success to the
+    # required check, as long as its name has no expression in it (a matrix
+    # would leave the check waiting). Pull requests from anyone else still run,
+    # and so does every push to develop and master.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.user.login != github.repository_owner ||
+      github.event.pull_request.head.repo.full_name != github.repository
     # Xcode 26.3 (Swift 6.2.4) is pinned: its type checker rejected
     # expressions newer compilers accept. There is no macOS 15 job.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            xcode: "26.3"
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26
     # Checkout and Build (up to about 5 minutes), the Test step's limit, and
     # the uploads after a failure.
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
@@ -35,9 +38,9 @@ jobs:
         # See the action for the rule; the bundles job uses the same one.
         uses: ./.github/actions/detect-code-changes
 
-      - name: Select Xcode ${{ matrix.xcode }}
-        if: matrix.xcode && steps.changes.outputs.code == 'true'
-        run: sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+      - name: Select Xcode 26.3
+        if: steps.changes.outputs.code == 'true'
+        run: sudo xcode-select -s "/Applications/Xcode_26.3.app"
 
       - name: Toolchain
         if: steps.changes.outputs.code == 'true'
@@ -65,8 +68,11 @@ jobs:
         # step took 344 to 522 s (median 416 s) on the six jobs measured after
         # PR #258, so two of the slowest are 17.4 minutes. A hang then fails
         # here, with the crash reports below uploaded, instead of the job
-        # being cancelled with nothing kept.
-        timeout-minutes: 20
+        # being cancelled with nothing kept. The limit was 20 minutes until
+        # the suite and the runners' speed made 20 too tight (PR #377 timed
+        # out twice in December 2026, develop's own run took about 24 minutes
+        # in all); 30 leaves room, and the job's limit above is raised to match.
+        timeout-minutes: 30
         env:
           GOLDENS_REPORT: "1"
           GOLDEN_FAILURES_DIR: ${{ runner.temp }}/golden-failures
@@ -87,7 +93,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: golden-failures-${{ matrix.os }}
+          name: golden-failures-macos-26
           path: ${{ runner.temp }}/golden-failures
           if-no-files-found: ignore
 
@@ -106,22 +112,21 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: crash-reports-${{ matrix.os }}
+          name: crash-reports-macos-26
           path: ${{ runner.temp }}/crash-reports
           if-no-files-found: ignore
 
   bundles:
-    name: Build app bundles (${{ matrix.os }})
+    name: Build app bundles (macos-26)
+    # Skipped like the job above.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.user.login != github.repository_owner ||
+      github.event.pull_request.head.repo.full_name != github.repository
     # Beside the tests, not after them: the bundles took 286 to 437 s of each
     # job. A required check like the jobs above, so it reports on
     # documentation-only changes the same way.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            xcode: "26.3"
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -132,9 +137,9 @@ jobs:
         id: changes
         uses: ./.github/actions/detect-code-changes
 
-      - name: Select Xcode ${{ matrix.xcode }}
-        if: matrix.xcode && steps.changes.outputs.code == 'true'
-        run: sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+      - name: Select Xcode 26.3
+        if: steps.changes.outputs.code == 'true'
+        run: sudo xcode-select -s "/Applications/Xcode_26.3.app"
 
       - name: Toolchain
         if: steps.changes.outputs.code == 'true'

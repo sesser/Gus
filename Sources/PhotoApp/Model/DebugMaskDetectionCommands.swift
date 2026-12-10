@@ -57,11 +57,30 @@ struct DebugMaskDetector: MaskDetecting {
 ///     print masks                        (each mask, its components' kinds, states, instances, digests and
 ///                                        captions as shown, the pending detection, the overlay and its flash)
 ///
+/// Camera mattes (portrait-depth-mattes design §12), under `adjust mask` too:
+///
+///     adjust mask camera portrait|skin|hair|teeth|glasses   (New Mask ▸ From the Camera ▸ …)
+///     adjust mask cameracomponent <kind> [add|subtract|intersect]   (Add to Mask's pull-down, into the selected mask)
+///     adjust mask camerastate <kind>|all found|empty|absent|unreadable|loading|real
+///                                        (forces the state the open photo's kind reads as, for captions, menus and
+///                                        tooltips; never renders differently; `real` drops the override; kept until
+///                                        changed, for the launch only)
+///     print masks                        (also the photo's camera kinds and states, and each camera component's kind,
+///                                        state and caption as shown)
+///
 /// Each command that starts a detection waits for it to land, inside the
 /// command's undo group, unless the detector is `hang`.
 @MainActor
 enum DebugMaskDetectionCommands {
-    static let verbs: Set<String> = ["detect", "detectcomponent", "detector", "update", "cancel", "raster"]
+    static let verbs: Set<String> = ["detect", "detectcomponent", "detector", "update", "cancel", "raster",
+                                     "camera", "cameracomponent", "camerastate"]
+
+    /// A camera kind by its short name (`skin`) or its stored one (`cameraSkin`).
+    static func cameraKind(_ word: String?) -> CameraMatteKind? {
+        guard let word else { return nil }
+        return CameraMatteKind(rawValue: word)
+            ?? CameraMatteKind.allCases.first { $0.rawValue.lowercased() == "camera" + word.lowercased() }
+    }
 
     static func handles(_ arguments: [String]) -> Bool {
         arguments.first == "mask" && verbs.contains(arguments.dropFirst().first ?? "")
@@ -104,6 +123,24 @@ enum DebugMaskDetectionCommands {
             editor.cancelDetection()
         case "raster":
             await damage(rest.first == "corrupt", editor: editor)
+        case "camera":
+            guard let kind = cameraKind(rest.first) else { break }
+            editor.addCameraMask(kind)
+        case "cameracomponent":
+            guard let kind = cameraKind(rest.first) else { break }
+            editor.addCameraComponent(kind)
+            // The operation, as the row's pop-up sets it, in the same group.
+            if let operation = MaskOperation(rawValue: rest.dropFirst().first ?? ""), operation != .add,
+               let mask = editor.selectedMask {
+                editor.setComponent(mask.components.count - 1, String(localized: "Mask Operation"), phase: .committed) {
+                    $0.operation = operation
+                }
+            }
+        case "camerastate":
+            let kinds = rest.first == "all" ? CameraMatteKind.allCases : cameraKind(rest.first).map { [$0] } ?? []
+            let forced = CameraMatteRowState(rawValue: rest.dropFirst().first ?? "")
+            for kind in kinds { editor.cameraMatteOverride[kind] = forced }
+            print("debug-script: camera state \(kinds.map(\.rawValue)) \(forced?.rawValue ?? "real")")
         default:
             break
         }
@@ -165,10 +202,20 @@ enum DebugMaskDetectionCommands {
               + " canDetect \(editor.canDetectMask) canDetectComponent \(editor.canDetectComponent)"
               + " canUpdate \(editor.canUpdateDetection(of: editor.selectedMask))"
               + " unavailable \(editor.unavailableRequests.map(\.rawValue).sorted())")
+        // The photo's camera data (portrait-depth-mattes design §12, 4): what is offered, in order, and each kind's state.
+        let states = CameraMatteKind.allCases.map { "\($0.rawValue)=\(editor.cameraMatteState($0).rawValue)" }
+        print("debug-script: camera offered \(editor.availableCameraMattes.map(\.rawValue)) states \(states.joined(separator: " "))"
+              + (editor.cameraMatteOverride.isEmpty ? "" : " (forced)"))
         for (number, mask) in editor.adjustments.local.masks.enumerated() {
             print("debug-script:   mask \(number) '\(mask.name)'\(mask.id == editor.selectedMaskID ? " selected" : "")"
                   + " exposure \(mask.adjustments.exposure) amount \(mask.amount)")
             for (index, component) in mask.components.enumerated() {
+                if let kind = component.shape.cameraMatte {
+                    print("debug-script:     \(index) \(kind.rawValue) \(component.operation.rawValue)"
+                          + (component.invert ? " inverted" : "")
+                          + " state \(editor.cameraMatteState(kind).rawValue) caption \"\(editor.cameraCaption(of: component))\"")
+                    continue
+                }
                 guard let detection = component.shape.detection else {
                     print("debug-script:     \(index) \(component.shape.name) \(component.operation.rawValue)")
                     continue

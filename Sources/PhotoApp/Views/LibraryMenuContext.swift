@@ -50,6 +50,10 @@ struct LibraryMenuState: Equatable {
     /// Adjust ▸ New Mask ▸ Subject, People, Background (ai-masks design §11):
     /// as the shape items, and no detection under way.
     var canDetectMask: Bool
+    /// Adjust ▸ New Mask ▸ From the Camera (portrait-depth-mattes design §8):
+    /// the kinds the loupe's photo has, in order; empty in the grid and for
+    /// photos without camera data, so the group is absent.
+    var cameraMatteKinds: [CameraMatteKind]
     /// Adjust ▸ Update Detection: the selected mask has a detection component
     /// and nothing blocks editing or another detection (design §7).
     var canUpdateDetection: Bool
@@ -99,8 +103,37 @@ struct LibraryMenuState: Equatable {
     var sharpeningMapNotApplied: Bool
     /// The loupe shows a video.
     var showsLoupeVideo: Bool
+    /// AVKit's trim mode is on in the video loupe (video-editing-export
+    /// design §4): bare keys, Duplicate, Export…, Publish… and Remove from
+    /// Library… are dimmed, so no key reaches the menu bar mid-trim.
+    var isTrimming: Bool
+    /// Adjust ▸ Video ▸ Trim… (⌘T): the loupe's video can trim, or in the
+    /// grid the focused video is online (it opens in the loupe and trims).
+    var canTrim: Bool
+    /// Set In Point, Set Out Point (I, O): the loupe's video can change its points.
+    var canSetTrimPoints: Bool
+    /// Reset Trim: the loupe's video has a trim it can reset.
+    var canResetTrim: Bool
     /// The video loupe's player is playing (View ▸ Play / Pause's title).
     var isVideoPlaying: Bool
+    /// Adjust ▸ Apply Preset: the targets include a photo or a video
+    /// (video-editing-export design §10.2), and there are presets.
+    var canApplyPreset: Bool
+    /// Adjust ▸ Video ▸ Remove Look (`LibraryModel.canRemoveLookFromTargets`).
+    var canRemoveLook: Bool
+    /// Adjust ▸ Video ▸ Original Sound (design §11): the loupe's video has
+    /// sound and its audio can change; `keepsOriginalSound` is the check.
+    var canChangeOriginalSound: Bool
+    var keepsOriginalSound: Bool
+    /// Add Audio File… (Replace Audio File… while `hasAddedAudio`).
+    var canAddAudio: Bool
+    var hasAddedAudio: Bool
+    /// Remove Audio File: the loupe's video has an added file it can remove.
+    var canRemoveAudioFile: Bool
+    /// View ▸ Show Original / Show Adjustments (`\`): the loupe's photo can
+    /// be compared, or its video has a look (design §10.4).
+    var canShowOriginal: Bool
+    /// The loupe shows the original: the photo's, or the video's without its look.
     var showsOriginal: Bool
     var loupeZoom: LoupeZoomState
     var showsInspector: Bool
@@ -234,11 +267,26 @@ struct LibraryMenuState: Equatable {
         showsLoupePhoto = model.mode == .loupe && model.focusedItem?.isVideo == false
         showsLoupeVideo = model.mode == .loupe && model.focusedItem?.isVideo == true
         isVideoPlaying = model.playback.isPlaying
+        isTrimming = showsLoupeVideo && model.video.isTrimming
+        canTrim = model.mode == .grid
+            ? model.focusedItem.map { $0.isVideo && !model.isOffline($0) } ?? false && !model.isReviewing
+            : showsLoupeVideo && model.video.canBeginTrimming
+        canSetTrimPoints = showsLoupeVideo && model.video.canSetPoints
+        canResetTrim = showsLoupeVideo && model.video.canResetTrim
         canEditLoupePhoto = showsLoupePhoto && model.editor.state == .ready
         isCropping = model.editor.cropSession != nil
+        canRemoveLook = model.canRemoveLookFromTargets
+        canChangeOriginalSound = showsLoupeVideo && model.video.canChangeOriginalSound
+        // A video without sound has no original to keep: no check mark (video-audio review F5).
+        keepsOriginalSound = showsLoupeVideo && model.video.hasSound && model.video.audio.keepsOriginal
+        canAddAudio = showsLoupeVideo && model.video.canChangeAudio
+        hasAddedAudio = showsLoupeVideo && model.video.audio.added != nil
+        canRemoveAudioFile = showsLoupeVideo && model.video.canRemoveAudioFile
+        canShowOriginal = showsLoupeVideo ? model.video.canShowOriginal : canEditLoupePhoto && !isCropping
         canResetCrop = canEditLoupePhoto && model.editor.canResetCrop
         canAddMask = canEditLoupePhoto && !isCropping && MaskLimits.canAddMask(to: model.editor.adjustments.local)
         canDetectMask = canEditLoupePhoto && model.editor.canDetectMask
+        cameraMatteKinds = canEditLoupePhoto ? model.editor.availableCameraMattes : []
         canUpdateDetection = canEditLoupePhoto && model.editor.canUpdateDetection(of: model.editor.selectedMask)
         canSaveAsPreset = model.canSaveAdjustmentPreset
         pairDisplay = PairDisplay(model.actionTargets.lazy.map { model.items[$0] })
@@ -265,7 +313,7 @@ struct LibraryMenuState: Equatable {
         isPixelMagnifierActive = model.isPixelMagnifierActive
         pixelMagnifierLevel = model.pixelMagnifierLevel
         sharpeningMapNotApplied = model.editor.shownSharpeningMap?.isNotApplied ?? false
-        showsOriginal = model.editor.showsOriginal
+        showsOriginal = showsLoupeVideo ? model.video.showsOriginal : model.editor.showsOriginal
         loupeZoom = model.loupeZoom
         showsInspector = model.showsInspector
         isReviewing = model.isReviewing
@@ -288,6 +336,7 @@ struct LibraryMenuState: Equatable {
         copiedSummary = model.copiedAdjustments?.summary
         canCopyAdjustments = model.canCopyAdjustments
         presetCollections = model.adjustmentPresetCollections
+        canApplyPreset = !presetCollections.isEmpty && !model.actionTargets.isEmpty && !model.isComparing
         albums = model.albums
         isInAlbum = model.currentAlbumID != nil
         sidebarItem = switch model.sidebarSelection {
@@ -299,7 +348,9 @@ struct LibraryMenuState: Equatable {
         }
         isExporting = model.export.isExporting
         stoppableJob = model.newestStoppableJob
-        canExport = ExportTargets.canExport(model.actionTargets.lazy.map { model.items[$0] }, isExporting: isExporting)
+        // Photos or videos (issue #368, design §7); never mid-trim.
+        canExport = ExportTargets.canExport(model.actionTargets.lazy.map { model.items[$0] }, isExporting: isExporting,
+                                            includingVideos: true) && !isTrimming
         isCheckingDisk = model.isCheckingDisk
         hiddenSidebarSections = model.hiddenSidebarSections
         canShowTargetsInFinder = model.canShowTargetsInFinder
@@ -307,12 +358,12 @@ struct LibraryMenuState: Equatable {
             ? model.selectedProject.map { model.canShowProjectInFinder($0.id) } ?? false
             : canShowTargetsInFinder
         canRemoveFromLibrary = model.canRemoveFromLibrary
-        canDuplicate = model.canDuplicateTargets
+        canDuplicate = model.canDuplicateTargets && !isTrimming
         canMerge = model.canMerge
         isMerging = model.merge.isMerging
         canPublish = ExportTargets.canExport(model.actionTargets.lazy.map { model.items[$0] },
                                              isExporting: model.publish.isPublishing)
-            && !model.otherModalIsUp
+            && !model.otherModalIsUp && !isTrimming
         hasPublishResults = !model.publish.endedRuns.isEmpty
         hasShareLink = model.publish.newestShareLink != nil
         publishIsEnding = model.publish.isEnding
@@ -321,7 +372,7 @@ struct LibraryMenuState: Equatable {
 
     /// Items with a bare key: only while the grid, loupe or video loupe has
     /// the keyboard, so a letter typed anywhere else never culls.
-    var bareKeysActive: Bool { isWindowKey && browserHasKeyboard }
+    var bareKeysActive: Bool { isWindowKey && browserHasKeyboard && !isTrimming }
     /// Culling items (bare keys) with photos to act on.
     var canCull: Bool { bareKeysActive && hasTargets }
 }

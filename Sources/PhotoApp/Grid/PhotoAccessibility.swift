@@ -8,13 +8,34 @@ import PhotoUI
 enum PhotoAccessibility {
     /// "DSC00231, RAW plus JPEG"; "DSC00231 copy 2, RAW"; "DSC00400, video, 0:42".
     static func label(for item: CatalogItem) -> String {
+        label(for: item, size: false)
+    }
+
+    /// A grid cell's label: a video's says its size mark after "video"
+    /// ("DSC00400, video, 4K, 0:42, Trimmed"; issue #381, design §7). The
+    /// loupe's and film strip's don't.
+    static func gridLabel(for item: CatalogItem) -> String {
+        label(for: item, size: true)
+    }
+
+    private static func label(for item: CatalogItem, size: Bool) -> String {
         if item.isVideo {
+            // The trimmed length, and what is edited (issue #368, design §6).
             return AccessibilityText.list([PhotoName.display(item), String(localized: "video", comment: "VoiceOver: a video's type, as in “DSC00400, video, 0:42”"),
-                                           item.duration.map(FileKindText.duration) ?? ""])
+                                           size ? item.videoSizeClass.map(VideoText.sizeLabel) ?? "" : "",
+                                           item.shownDuration.map(FileKindText.duration) ?? "",
+                                           videoEdits(of: item) ?? ""])
         }
         var kinds = item.fileKind.map { [$0] } ?? []
         if item.representsPair, let partner = item.partnerKind { kinds.append(partner) }
         return AccessibilityText.list([PhotoName.display(item), AccessibilityText.fileType(kinds)])
+    }
+
+    /// What is edited on a video ("Trimmed", "Look applied", "Trimmed, look
+    /// applied", "Edited"); nil for a photo or an unedited video
+    /// (video-editing-export design §6, §17.4, §17.11).
+    static func videoEdits(of item: CatalogItem) -> String? {
+        VideoText.edited(item.videoEditParts)
     }
 
     /// "3 stars, Picked, Red label, Offline"; empty for a photo nobody culled.

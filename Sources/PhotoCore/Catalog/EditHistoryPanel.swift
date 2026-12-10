@@ -14,7 +14,6 @@ public enum EditHistoryPanelState: Equatable, Sendable {
     case unavailable(Reason)
 
     public enum Reason: Equatable, Sendable {
-        case video
         case offline
         /// The stored stack can't be read by this build: nothing is written, so no list.
         case unreadable
@@ -26,7 +25,6 @@ public enum EditHistoryPanelState: Equatable, Sendable {
     public enum Source: Equatable, Sendable {
         case notReady
         case ready
-        case video
         case offline
         case unreadable
     }
@@ -38,7 +36,6 @@ public enum EditHistoryPanelState: Equatable, Sendable {
         guard isLoupe, !isReviewing else { return .absent }
         switch source {
         case .notReady: return .loading
-        case .video: return .unavailable(.video)
         case .offline: return .unavailable(.offline)
         case .unreadable: return .unavailable(.unreadable)
         case .ready:

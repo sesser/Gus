@@ -71,8 +71,8 @@ public enum FileKindText {
     /// A grouped pair shows both types, the one on screen first ("RAW+JPEG").
     public static func badge(for item: CatalogItem) -> String? {
         guard let kind = item.fileKind else { return nil }
-        // A video's length says more than its type.
-        if kind == .video, let seconds = item.duration { return "▶ " + duration(seconds) }
+        // A video's length says more than its type: its trimmed length (issue #368).
+        if kind == .video, let seconds = item.shownDuration { return "▶ " + duration(seconds) }
         guard item.representsPair, let partner = item.partnerKind else { return badge(kind) }
         return String(localized: "\(badge(kind))+\(badge(partner))",
                       comment: "Grid badge for a RAW+JPEG pair; the first type is the file shown")

@@ -1,0 +1,126 @@
+#!/bin/zsh
+# Runs `swift test` on this Mac before a push that changes code, twice: with
+# the selected Xcode, then with Xcode 26.3, whose older compiler (Swift 6.2.4)
+# has rejected and miscompiled code that newer ones accept. CI no longer builds
+# the owner's pull requests, so this is the check before a merge. Skipped when
+# the push touches only what CI skips: docs/ (but not docs/USER_GUIDE.md),
+# Markdown files, .claude/ and the root .gitignore. Install with
+# Scripts/install-hooks.sh.
+#
+# The tests run on the files in the working tree, so the push also stops when
+# those aren't what is being pushed: a pushed commit that changes code isn't
+# the one checked out, or code has uncommitted or untracked changes.
+#
+#   SKIP_PRE_PUSH_TESTS=1 git push     skip once (so does git push --no-verify)
+#   PRE_PUSH_TEST_COMMAND='...'        run only this instead of both test runs
+#   PRE_PUSH_XCODE26=/path/X.app       where Xcode 26.3 is, if not
+#                                      /Applications/Xcode_26.3.app
+
+set -u
+zero=0000000000000000000000000000000000000000
+
+if [[ "${SKIP_PRE_PUSH_TESTS:-}" == 1 ]]; then
+  echo "pre-push: SKIP_PRE_PUSH_TESTS is set, tests skipped."
+  exit 0
+fi
+
+is_code() {
+  case "$1" in
+    docs/USER_GUIDE.md) return 0 ;;
+    docs/*|.claude/*|.gitignore|*.md) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+changes_code=0
+not_checked_out=()
+head=$(git rev-parse HEAD)
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ "$local_sha" == "$zero" ]] && continue
+  base="$remote_sha"
+  if [[ "$base" == "$zero" ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    base=$(git merge-base "$local_sha" origin/develop 2>/dev/null) || base=""
+  fi
+  ref_changes_code=0
+  if [[ -z "$base" ]]; then
+    ref_changes_code=1
+  else
+    # --no-renames lists both ends of a move, so moving a file out of the code
+    # counts as code.
+    for f in ${(f)"$(git diff --no-renames --name-only "$base" "$local_sha")"}; do
+      if is_code "$f"; then ref_changes_code=1; break; fi
+    done
+  fi
+  if [[ "$ref_changes_code" == 1 ]]; then
+    changes_code=1
+    [[ "$(git rev-parse "$local_sha^{commit}")" == "$head" ]] || not_checked_out+=("$local_ref")
+  fi
+done
+
+if [[ "$changes_code" == 0 ]]; then
+  echo "pre-push: no code changes, tests skipped."
+  exit 0
+fi
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+if (( $#not_checked_out )); then
+  echo "pre-push: not checked out, so it can't be tested: $not_checked_out"
+  echo "pre-push: push stopped. Push from where it is checked out, or SKIP_PRE_PUSH_TESTS=1 skips."
+  exit 1
+fi
+
+uncommitted=()
+for entry in ${(0)"$(git status --porcelain -z --no-renames --untracked-files=all)"}; do
+  is_code "${entry[4,-1]}" && uncommitted+=("${entry[4,-1]}")
+done
+if (( $#uncommitted )); then
+  echo "pre-push: these differ from the commit being pushed:"
+  print -rl -- "  "$^uncommitted
+  echo "pre-push: push stopped. Commit or remove them, or SKIP_PRE_PUSH_TESTS=1 skips."
+  exit 1
+fi
+
+xcode26="${PRE_PUSH_XCODE26:-/Applications/Xcode_26.3.app}"
+if [[ -z "${PRE_PUSH_TEST_COMMAND:-}" && ! -d "$xcode26/Contents/Developer" ]]; then
+  echo "pre-push: Xcode 26.3 is not at $xcode26, push stopped."
+  echo "pre-push: set PRE_PUSH_XCODE26 to where it is, or SKIP_PRE_PUSH_TESTS=1 to skip."
+  exit 1
+fi
+
+# Runs one test command, retrying once if it crashed with signal 11.
+run_tests() {
+  local log rc
+  log=$(mktemp -t pre-push-test)
+  eval "$1" 2>&1 | tee "$log"
+  rc=${pipestatus[1]}
+  if [[ "$rc" -ne 0 ]] && grep -qE 'Signal 11: Backtracing|unexpected signal code 11' "$log"; then
+    echo "pre-push: the tests crashed with signal 11; retrying once."
+    eval "$1"
+    rc=$?
+  fi
+  rm -f "$log"
+  if [[ "$rc" -ne 0 ]]; then
+    echo "pre-push: tests failed, push stopped."
+    exit "$rc"
+  fi
+}
+
+# Git runs hooks with GIT_DIR and the like set. SwiftPM runs git to check out
+# dependencies, which would then look for them in this repository and fail in a
+# checkout that hasn't resolved them yet.
+unset $(git rev-parse --local-env-vars)
+# Apple's /usr/bin/git also sets SDKROOT, to the selected Xcode's SDK, which the
+# Xcode 26.3 compiler can't read. Without it each run finds its own Xcode's SDK,
+# as in a shell.
+unset SDKROOT CPATH LIBRARY_PATH
+
+echo "pre-push: running the tests (SKIP_PRE_PUSH_TESTS=1 or --no-verify skips)."
+if [[ -n "${PRE_PUSH_TEST_COMMAND:-}" ]]; then
+  run_tests "$PRE_PUSH_TEST_COMMAND"
+else
+  run_tests "swift test"
+  echo "pre-push: running the tests again with Xcode 26.3."
+  run_tests "DEVELOPER_DIR=${(q)xcode26}/Contents/Developer swift test --scratch-path .build-xcode26.3"
+fi
+exit 0

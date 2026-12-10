@@ -582,14 +582,14 @@ public struct PreviewGenerator: Sendable {
             }
             let image = CIImage(cgImage: thumbnail)
             return Decoded(image: image, context: RenderContext(scale: Self.scale(of: image, native: Self.pixelSize(source)),
-                                                                isRaw: false, lens: .notRaw))
+                                                                isRaw: false, lens: .notRaw, cameraMattes: url))
         }
         guard let lazy = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else {
             throw Failure.undecodable(url)
         }
         // Read from the GPU, never from the file in a render split into parts.
         let image = forSizeOnly ? lazy : ResidentDecode.resident(lazy) ?? lazy
-        return Decoded(image: image, context: RenderContext(scale: 1, isRaw: false, lens: .notRaw))
+        return Decoded(image: image, context: RenderContext(scale: 1, isRaw: false, lens: .notRaw, cameraMattes: url))
     }
 
     /// Long edge of the decode over the long edge of the master, at most 1.
@@ -629,7 +629,7 @@ public struct PreviewGenerator: Sendable {
         guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true, .expandToHDR: true]) else {
             throw Failure.undecodable(url)
         }
-        return Decoded(image: image, context: RenderContext(scale: 1, isRaw: false, lens: .notRaw))
+        return Decoded(image: image, context: RenderContext(scale: 1, isRaw: false, lens: .notRaw, cameraMattes: url))
     }
 
     /// Whether the first image is HLG or PQ encoded. Creating the image only

@@ -1,4 +1,5 @@
 import Foundation
+import PhotoCore
 
 /// Titles of Activity rows that come from commands without an undo name:
 /// the command's menu title without its ellipsis, and its object (section 1
@@ -25,6 +26,13 @@ enum ActivityTitle {
     /// A look-up table a photo uses that is missing from the library.
     static func lookTable(_ name: String) -> String {
         String(localized: "Look-Up Table “\(name)”", comment: "Activity row title: a missing look-up table")
+    }
+
+    /// Camera data a mask uses that could not be read (design §13.1, DQ-3):
+    /// the kind's title in the quotes.
+    static func cameraData(_ kind: CameraMatteKind) -> String {
+        String(localized: "Camera Data “\(kind.title)”",
+               comment: "Activity row title: camera data a mask uses that could not be read")
     }
 
     static func exportTo(_ folder: String) -> String {

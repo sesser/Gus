@@ -794,8 +794,8 @@ struct VirtualCopiesTests {
 
     // MARK: Videos, offline photos, unreadable stacks (design §4.1, §4.4)
 
-    @Test("P1: videos are not duplicated; a mixed selection skips and counts them")
-    func videosAreLeftOut() {
+    @Test("R12 (issue #368): videos are duplicated with photos, in order")
+    func videosAreDuplicated() {
         func item(_ id: Int64, _ path: String) -> CatalogItem {
             CatalogItem(versionID: id, imageID: id, volumeID: 1, rating: .unrated, flag: .none, colorLabel: .none,
                         contentHash: "", editStackHash: "", relativePath: path, pixelWidth: 100, pixelHeight: 100,
@@ -803,16 +803,10 @@ struct VirtualCopiesTests {
         }
         let photo = item(1, "a/IMG_1.RW2")
         let clips = [item(2, "a/clip.mov"), item(3, "a/clip2.mp4")]
-        // The one switch for the PRD's pending question P1.
-        #expect(!DuplicateTargets.includesVideos)
         #expect(DuplicateTargets.canDuplicate([photo]))
-        #expect(!DuplicateTargets.canDuplicate(clips))
+        #expect(DuplicateTargets.canDuplicate(clips))
         #expect(!DuplicateTargets.canDuplicate([CatalogItem]()))
-        #expect(DuplicateTargets.canDuplicate(clips + [photo]))
-        let resolved = DuplicateTargets.resolve([clips[0], photo, clips[1]])
-        #expect(resolved.versionIDs == [1])
-        #expect(resolved.skippedVideos == 2)
-        #expect(DuplicateTargets.resolve([photo]).skippedVideos == 0)
+        #expect(DuplicateTargets.resolve([clips[0], photo, clips[1]]) == [2, 1, 3])
     }
 
     @Test("A1: an offline photo is duplicated from the catalog alone, with the original's render hash")

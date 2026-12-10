@@ -22,7 +22,7 @@ struct LoupeView: View {
                 if !model.isComparing {
                     // A video whose original is offline shows its cached poster frame instead.
                     if let item = model.focusedItem, item.isVideo, let url = model.sourceURL(for: item) {
-                        VideoLoupe(model: model, url: url)
+                        VideoLoupe(model: model, item: item, url: url)
                             .id(item.versionID)
                     } else {
                         LoupeCanvas(model: model)
@@ -2048,6 +2048,16 @@ struct LoupeCaption: View {
             } else if model.editor.showsOriginal, level.shows(.original) {
                 CaptionBadge(title: String(localized: "Original"),
                              help: String(localized: "Showing the photo without adjustments. Press \\ to show them again."))
+                    .fixedSize()
+            } else if item.isVideo, model.video.showsOriginal, level.shows(.original) {
+                // Takes the Trimmed badge's slot while it is on (video-editing-export design §17.2).
+                CaptionBadge(title: VideoText.originalValue, help: VideoText.originalBadgeHelp)
+                    .fixedSize()
+            } else if item.isVideo, item.videoTrim != nil, let whole = item.duration, let shown = item.shownDuration,
+                      level.shows(.original) {
+                // In Original's slot, which a video never shows: so a short result is not
+                // taken for a short original (video-editing-export design §3).
+                CaptionBadge(title: VideoText.trimmedBadge(shown, of: whole), help: VideoText.trimmedBadgeHelp)
                     .fixedSize()
             }
             // Where the eyes are while adding spots (healing design §7).

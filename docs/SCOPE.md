@@ -244,8 +244,8 @@ clear command), written in the same transaction as the stack by
 `setEditStack` and the batch writers (`historyLabel` is required), so undo,
 redo, revert, batch actions and `photocli` edits all record entries. Edits
 only; each file of a RAW+JPEG pair has its own history; a copied version
-starts empty; history is gone with its version; unreadable stacks, videos
-and offline masters have none (`Catalog/EditHistory.swift`,
+starts empty; history is gone with its version; unreadable stacks and offline
+masters have none (videos have it since #368) (`Catalog/EditHistory.swift`,
 `EditHistoryPanel.swift`; `Views/HistoryPanel.swift`). No rendering changed.
 Manual checks P1–P6 are open (`docs/features/edit-history/qa.md`).
 
@@ -359,7 +359,7 @@ sidebar, scrolling the field out of view) in #82 and
 `docs/features/rename-albums-in-place/qa.md`.
 
 Virtual copies (`docs/features/virtual-copies/`, issue #62): Duplicate makes a
-copy of each selected photo (videos skipped and counted in Activity): another
+copy of each selected photo or video (videos since #368): another
 version of the same master (not its default) with the original's edit stack as
 a snapshot, one undo step, no migration, no pipeline bump. A copy has its own
 edits, history, rating, flag, label, keywords and albums (seeded from the
@@ -1274,7 +1274,8 @@ photo's context menu; the library app only, not the standalone importer or
 `photocli`) uploads the selected photos, or the loupe's, to one saved Immich
 server per run, rendered as an export with `ExportSettings` unchanged (the
 sheet's File Settings or an export preset, always SDR, the naming setting's
-file name). Targets follow Export: videos left out and counted, a RAW+JPEG pair
+file name). Targets: videos left out and counted (Export takes them since #368;
+Publish does not), a RAW+JPEG pair
 once from its RAW, each virtual copy on its own, an offline original failing
 that photo only. The sheet chooses the server (Add Server… and Edit open the
 shared Server sheet), an album (none, new, or one of the account's own),
@@ -1691,8 +1692,7 @@ by identifier and version, so a rebuild or update that keeps the version can
 show stale pages until `helpd` and Help Viewer are quit and the cached book's
 folder under `~/Library/Group Containers/group.com.apple.helpviewer.content/Library/Caches/`
 is deleted (`hiutil -P` does not clear it; no fix asked); no contextual help
-buttons that open a topic from a window (#341); the guide has no topic for the
-Adjust tab's basic controls (#340); the long Immich topics (importing from, and
+buttons that open a topic from a window (#341); the long Immich topics (importing from, and
 publishing to, a server) stay single pages (`design.md` §14). Two nits left
 unfixed by the owner's choice: a link error cites the paragraph's first line
 rather than the link's (Q1), and the `build` doc comment's Throws list omits
@@ -1701,10 +1701,203 @@ ran every person check (the book opening from both apps, search, links, light
 and dark, offline, the importer's book), none left open
 (`docs/features/in-app-help/qa.md`).
 
+Camera mattes as masks (`docs/features/portrait-depth-mattes/`, issue #332,
+branch `feature/portrait-depth-mattes`): five new mask component kinds from the
+data an iPhone Portrait photo carries, Portrait Subject, Skin, Hair, Teeth and
+Glasses (`MaskShape.cameraMatte`, `CameraMatteKind`; stored as
+`{"shape":"cameraPortrait"|"cameraSkin"|"cameraHair"|"cameraTeeth"|"cameraGlasses"}`
+and nothing else: no pixels, no `maskRaster` row, no migration, no new package;
+read strictly, `kindVersion` stays 1, so older builds read the new names as
+unknown and never write over the stack). The mattes are read from the master
+with ImageIO's auxiliary data (`CameraMattes`, HEIC and JPEG alike), never
+written to it, through `CameraMatteStore.shared` (in memory only: 64 MB and 512
+entries, least recently used out, keyed by path, size, modification date and
+kind; failures are never kept). Raws never offer them. A From the Camera group
+(in the Detect pull-down of the New Mask and Add to Mask rows, and Adjust ▸ New
+Mask) lists only the kinds the photo has; a photo with none shows nothing new
+and renders byte for byte as before (`idleComponentsRenderAsWithout`,
+`existingStacksUnchanged`; goldens unchanged, `PreviewCacheKey.currentPipelineVersion`
+not bumped, since no stack could name a camera kind before). A matte (about a
+third of the photo's width, stored unrotated) is stretched over the mask frame
+(the oriented decode before the crop), goes through the Lens ▸ Distortion warp
+as the photo does, then the crop, then the AI masks' guided filter. Add,
+subtract, intersect, invert and Amount as any component. A matte is Empty when
+its highest level is 31 or less of 255 (`CameraMattes.emptyLevel`, ruling DQ-2:
+the owner's samples have noise up to 25 where nothing is there and real mattes
+from 70): the mask is added, says the camera found nothing, selects nothing,
+and an Empty component is skipped by the renderer. A photo whose data can't be
+read (damaged, or its volume gone) shows "The camera data in this photo could
+not be read. It selects nothing. Open the photo again to try once more." and
+posts one Activity warning per visit, `Camera Data “<kind>”`; when the volume
+returns the masks work again with no second warning
+(`LibraryModel.refreshVolumes` calls `AdjustmentEditor.volumesChanged()`).
+Loupe, export and `photocli render` agree (`loupeExportAndCommandLineAgree`);
+each file of a RAW+JPEG pair has its own (`pairKeepsItsOwn`). `photocli mask add
+--shape cameraPortrait|cameraSkin|cameraHair|cameraTeeth|cameraGlasses` (refused
+naming what the photo has when it lacks that one; `--params` refused) and `mask
+list` shows each kind's state. `photobench mattes --output DIR [--size WxH]`
+writes synthetic Portrait photos for scripted checks. Debug script: `adjust mask
+camera`, `cameracomponent`, `camerastate`, `print masks`. Tests:
+`CameraMatteTests`, `CameraMatteRenderingTests`, `CameraMatteCommandTests`, and
+the env-gated `CameraMatteSampleTests` (real files: ten Portrait HEICs, six
+non-Portrait HEICs, two Pixel Portrait JPEGs; `CAMERA_MATTE_SAMPLES`,
+`CAMERA_MATTE_NONE`). Known and not covered: no real EXIF-rotated Portrait
+sample exists, so rotation is covered by synthetic files in all eight
+orientations only (P7); a master deleted or moved by another app while the photo
+is open, and a stale in-memory preview after eject and remount, are not caught
+(#363); Google's Dynamic Depth Pixel Portrait JPEGs carry no mattes and offer
+nothing. Not done: a depth-range mask or any use of the depth map, mattes in
+exports, sky (the camera writes no sky matte; #220), mattes from raws, a feather
+or refine control. Shipped; the owner signed off 2026-12-07, no checks left open
+(`docs/features/portrait-depth-mattes/qa.md`).
+
+Video trim and export (`docs/features/video-trim-export/`, issue #368, branch
+`feature/video-trim-export`; slice 1 of #100, design in
+`docs/features/video-editing-export/design.md`). Owner ruling 2026-12-08: the app
+stays photo-first, video features finish short clips and are not a video editor.
+A video has at most one in and one out point, on the source's own frame times
+(variable frame rate included): Adjust ▸ Video ▸ Trim… (⌘T, AVKit's trim
+handles over the whole clip), I and O at the playhead (they only narrow; widen
+with Trim… or Reset Trim), and a Trim section in the Adjust tab (read-only In,
+Out, Duration). Outside trim mode the loupe and review play only the trimmed
+range; the thumbnail comes from inside it, the badge shows its length and an
+edited mark. Stored as one edit-stack operation, `videoTrim` (no migration, no
+pipeline bump); one undo step each; Reset All Adjustments leaves videos alone.
+Duplicate and History now take videos. A video whose stored edits this build
+can't read shows Can't Edit This Video and fails to export with that reason.
+Export (⇧⌘E) takes videos, edited or not, alone or with photos in one run: MOV
+(first-time default) or MP4, H.264 or H.265, Original, 4K, 1080p or 720p (the
+short side, never enlarged), High, Medium or Small, the source's frame rate,
+always re-encoded, 8-bit SDR (an HDR source is said so in the sheet), with
+photo export's names, conflict choices, master protection and four metadata
+levels; progress within a video, one export at a time, no partial file after
+Stop or a failure. Known limits: an MP4 keeps no keywords or camera make and
+model, and one made on macOS 26 no software field either. Its movie header is
+dated by the export, so apps that read only the header show that date; the MP4
+also carries the capture date in a form macOS 26 and 27 both keep, and this app
+dates a re-imported MP4 by its capture time. The app reads no location from an
+MP4 it exported (`VideoMetadataReader` does not read the MP4's location item),
+so a re-imported MP4 export has no place. A MOV re-imports with both, though its
+header also holds the export time. The owner was offered a follow-up on MP4
+re-import and did not take it up. A source whose
+metadata AVFoundation does not report as QuickTime keys (seen with one ffmpeg
+option) exports without date, location or camera. `photocli export` leaves
+videos out (R27, dropped with #371); Publish stays photo-only. Shipped, checks pending: the
+owner signed off 2026-12-08 at `096447e` with their own iPhone HLG clips (a low
+light and a Cinematic one included); open is P5, that a trimmed HDR clip still
+plays in HDR (built to, never confirmed: on the owner's monitor in HDR mode
+every HDR video was overexposed on screen, though not in screenshots), in #82
+and `docs/features/video-trim-export/qa.md`.
+
+Video looks (`docs/features/video-looks/`, issue #369, branch
+`feature/video-looks`; slice 2 of #100, design §10 and §17.10 to §17.13 in
+`docs/features/video-editing-export/design.md`). A video has at most one look:
+the color and tone parts of one preset (relative white balance, Light, Presence
+with Clarity and Dehaze, tone curve, Color Mixer, Black & White, color grading
+and its look-up table at the preset's strength), or one look-up table at full
+strength. Applying either replaces the whole look and keeps the trim; there are
+no sliders. Sharpening, noise reduction, vignette, grain, lens corrections and
+Kelvin, named-light or Auto white balance are skipped and named ("Videos
+skipped: …") in Activity, the Look section and to VoiceOver, only when a video
+took the look. A preset with nothing for video changes no video and makes no
+undo step for one. A video whose stored edits this build can't read is left
+untouched and counted. A preset on a selection reaches photos and videos as one
+undo step, offline videos included (owner, 2026-12-08); a look-up table reaches
+a selection only through a preset. Controls: a Look section in the Adjust tab
+(the look's name, Choose Look-Up Table…, Remove Look, Show Original), the
+Presets section (for a video always a list, with no hover preview and no
+Save…), the look-up table browser for the loupe's video, Adjust ▸ Apply Preset,
+Adjust ▸ Video ▸ Remove Look (every targeted video, one step) and the context
+menus. The loupe, trim mode, thumbnails and export show the look; the grid
+tooltip and VoiceOver say "Look applied" or "Trimmed, look applied". Show
+Original (`\`, View menu, toolbar item) shows the clip without its look in
+standard range, keeps the trim and position, works in review, and ends when
+trim mode starts or the look changes. An HDR clip with a look shows and exports
+in standard range; without one it still plays in HDR. Loupe, posters and export
+share one composition that runs the photo renderer on each frame (HDR frames
+converted first by #373's compositor). Stored in the video's edit stack as a
+`videoLook` operation plus the photo modules it sets (no migration, no pipeline
+bump); a build with trim only refuses such a stack whole and never writes over
+it. The same branch changed the look-up table browser for photos too: a
+double-click now picks the table it applies (before, Apply afterwards could put
+on the one clicked earlier, the owner's finding), closing the sheet clears the
+pick so every opening starts with Apply dimmed (§17.13), and the pick follows
+changes made on the Manage page. Known limits: a look with Dehaze and Shadows
+or Highlights renders 4K at about 30 fps on an M4 Pro, so playback may drop
+frames (never the look) on 60 fps clips or slower Macs; Dehaze measures each
+frame, so its strength can shift slightly as the picture changes; a look whose
+look-up table is missing from the library renders without it and says nothing;
+the grid's context menu has no Remove Look; a preset on only unreadable videos
+leaves an undo step that changes nothing; `photocli develop --reset` or `--set`
+on a video with a look can leave it uneditable. Shipped; the owner signed off
+2026-12-09 at `acab030` and named no check as left open. They reported no
+results for the on-screen checks P1 to P11 (smooth 4K playback, HDR dimming,
+keys, menus, layout), so those rest on tests and scripted runs
+(`docs/features/video-looks/qa.md`).
+
+Video audio (`docs/features/video-audio/`, issue #370, branch
+`feature/video-audio`; slice 3 of #100, design §11 in
+`docs/features/video-editing-export/design.md`, rulings in
+`docs/features/video-audio/review.md`). A video's own sound can be kept or
+removed, and one audio file added that replaces it or mixes with it, each at 0
+to 100%. A clip with several enabled sound tracks has them all at the one
+Original Sound level, and the export has one sound track. The added file starts
+at the in point and stops at the out point; a shorter one is followed by the
+original sound or silence. No start offset, looping or fades. A new file starts
+at 100% and leaves Original Sound and its level as they were. The library keeps
+its own copy, once per content, in `Audio/<sha256>.<ext>` beside `LUTs`, never
+deleted. Refused with the reason, nothing added: a file that can't be opened or
+read as audio, has no sound, is damaged, keeps its sound in other files (a
+reference movie) or is over 2 GB. Controls: an Audio section in the Adjust tab
+and Adjust ▸ Video ▸ Original Sound, Add (or Replace) Audio File… and Remove
+Audio File, for the loupe's video only. The loupe plays the sound as exported;
+trim mode plays the original sound without the added file. Each change is one
+undo step, shows in History, and the grid tooltip and VoiceOver say "Audio
+changed". If the library's copy is gone, the section says so, the loupe plays
+without it and that video fails to export. Stored in the video's edit stack as a
+`videoAudio` operation (no migration, no pipeline bump); a build without it
+refuses such a stack whole and never writes over it. The same branch fixed two
+export bugs that videos had since #368, with no audio edit needed: sound
+recorded below 44.1 kHz could fail with "Cannot Encode Media", and a rate
+between 44.1 and 48 kHz (47.952 kHz, say) crashed the app. Exported sound is now
+44.1 kHz when the source's is, and 48 kHz otherwise. Known limits: mixing both
+at 100% can clip; a very large added file takes minutes to check, with no
+progress shown. Shipped; the owner signed off 2026-12-10 at `98b21b7` and named
+no check as left open. They reported no results for the on-screen and listening
+checks P1 to P7, so those rest on tests and scripted runs
+(`docs/features/video-audio/qa.md`).
+
+Video format (`docs/features/video-format-info/`, issue #381, branch
+`feature/video-format-info`). The Info tab of a video has a Format row under
+Size, such as `4K/60p H.264/AC-3`: resolution (4K, 1080 or 720, otherwise the
+pixel dimensions, portrait like landscape), the file's average frame rate, the
+video codec and the audio codec. A video with no audio says so; with several
+audio tracks it shows the first codec and how many more there are. An HDR video
+also has an HDR row: Dolby Vision (including one that also plays as HLG or
+HDR10), HLG or HDR10. Both describe the original file, not its edits, and are
+read from it when the video is selected, not stored in the catalog (no
+migration, no re-import), so an offline or missing video has neither row, with
+no error. Whatever can't be read is left out. In the library grid every video
+whose size the catalog knows is marked 4K (longer side at least 3840 or shorter
+at least 2160, 8K included), HD (otherwise, at least 1280 or 720) or SD, offline
+videos included, and VoiceOver says it. Not included: the file type, audio
+channels or sample rate, bit rate or bit depth, frame rate, codec or HDR in the
+grid, the mark in the import window, search, smart album rules or `photocli`
+output. Known limits: interlaced video shows `p` unless the file says it is
+interlaced; an HLG clip encoded on a Mac may show Dolby Vision, because macOS's
+encoder adds it by default. Shipped; the owner signed off 2026-12-10 at
+`b5ee8f4` and named no check as left open. They reported no results for the
+checks P1 to P4 (the look, arrowing through videos, their own iPhone HDR and
+slow-motion clips, a slow network drive), so those rest on tests and scripted
+runs; HDR kinds were checked on generated files only
+(`docs/features/video-format-info/qa.md`).
+
 ## Not yet
 
-Not yet: help in other languages, contextual help buttons (#341), a guide
-topic for the Adjust tab's basics (#340), albums in Apple Photos (full access), replacing a photo there, finding
+Not yet: HDR or 10-bit video output, video
+adjustment sliders, crop, joining or cutting from the middle, more than one added
+audio file, fades, looping or a start offset for it, a timeline or log
+grading (non-goals of #100), help in other languages, contextual help buttons (#341), albums in Apple Photos (full access), replacing a photo there, finding
 out whether a published photo is still in Photos, Apple Photos' caption and
 keywords from the macOS 27 calls (waiting for CI on Xcode 27), publishing to
 servers other than Immich,
@@ -1726,7 +1919,8 @@ Adjustments' remembering choices, copying without asking, masks
 (#92) and remapping a crop or spots to another frame size, local Black & White through masks, Lightroom Black & White mapping on
 import, Black & White items for a grid selection, sky and named-object masks,
 picking one instance, people beyond four, a feather or refine control on AI
-masks, AI masks in presets, paste and batches, automatic dust detection, a Remove brush, automatic lens corrections from tables other than
+masks, AI masks in presets, a depth-range mask or any use of a photo's depth
+map, camera mattes in raws, in exports, in presets or in paste, paste and batches, automatic dust detection, a Remove brush, automatic lens corrections from tables other than
 Fujifilm RAF and DNG ones (Sony, Panasonic, Olympus; DNG GainMap), lens profiles
 (no lensfun or `.lcp`), perspective and keystone, DNG export of existing
 photos (the merge writes its own DNG only), a recovered camera response for
@@ -1746,4 +1940,6 @@ selection or app-wide, gain maps in raws (iPhone ProRAW included) or other file
 types, hierarchical
 keywords, PTP cameras, a second backup destination. Writing metadata into
 originals was dropped (2026-11-04, `docs/roadmap.md`): originals are never
-written.
+written. MKV and AV1 export through ffmpeg, and videos in `photocli export`,
+were dropped (2026-12-10, #371; the owner has no use for them now and would
+revive it if someone else wants it).

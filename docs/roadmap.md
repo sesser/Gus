@@ -50,35 +50,38 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 6. **Few dependencies, checkable output.** GRDB as the only package, plus
    the vendored LibRaw (LGPL 2.1, owner ruling 2026-11-13, #161); renders pinned by
    goldens and CPU references; everything scriptable through `photocli`.
+7. **Photo first** (owner, 2026-12-08, #100). Video features are a convenience
+   for finishing short clips, not a video editor; serious video work and log
+   grading belong in other tools.
 
 ## Now (maximum three)
 
-Nothing is in Now. Move one item up from Next to start it.
+Nothing at the moment.
 
 ## Next
 
-Order set by the owner (2026-11-30).
+Order set by the owner (2026-12-07).
 
-1. [#298](https://github.com/sesser/Gus/issues/298) `publish-filters`: No way to find what was published, or changed since
-1. [#85](https://github.com/sesser/Gus/issues/85) `dng-export`: No DNG output
 1. [#90](https://github.com/sesser/Gus/issues/90) `stacks`: No hand-made or burst stacks
-1. [#151](https://github.com/sesser/Gus/issues/151) `panorama-merge`: No way to merge overlapping photos into a panorama
+1. [#91](https://github.com/sesser/Gus/issues/91) `hierarchical-keywords`: Keywords are flat
+1. [#97](https://github.com/sesser/Gus/issues/97) `second-backup-destination`: Card imports copy to one place only
+1. [#105](https://github.com/sesser/Gus/issues/105) `people-recognition`: No way to find photos of a person
 
 ## Later
 
-Roughly ordered by dependency, then by how often a photographer would hit the gap.
+The rest, in their earlier order (owner, 2026-12-07).
 
+1. [#298](https://github.com/sesser/Gus/issues/298) `publish-filters`: No way to find what was published, or changed since
+1. [#85](https://github.com/sesser/Gus/issues/85) `dng-export`: No DNG output
+1. [#151](https://github.com/sesser/Gus/issues/151) `panorama-merge`: No way to merge overlapping photos into a panorama
 1. [#220](https://github.com/sesser/Gus/issues/220) `ai-sky-mask`: No sky mask beside Subject, People and Background (spike first; needs a bundled Core ML model, a new dependency); builds on the shipped AI masks
 1. [#29](https://github.com/sesser/Gus/issues/29) `publishing-plugins`: Destinations beyond the built-ins need app changes
-1. [#91](https://github.com/sesser/Gus/issues/91) `hierarchical-keywords`: Keywords are flat
-1. [#97](https://github.com/sesser/Gus/issues/97) `second-backup-destination`: Card imports copy to one place only
-1. [#100](https://github.com/sesser/Gus/issues/100) `video-editing-export`: Videos can be catalogued and played but not trimmed, edited, exported or published
-1. [#105](https://github.com/sesser/Gus/issues/105) `people-recognition`: No way to find photos of a person
 
 ## Dropped
 
 | Slug | Date | Reason |
 |------|------|--------|
+| video-ffmpeg-export ([#371](https://github.com/sesser/Gus/issues/371)) | 2026-12-10 | Owner: "I don't really have a need/use for it at this time. If someone else wants it along the way, we can resurrect it." MKV and AV1 export through ffmpeg, and videos in `photocli export`; the last slice of [#100](https://github.com/sesser/Gus/issues/100), whose other three shipped |
 | film-strip-size-slider | 2026-11-04 | Owner revision: the slider pushed the centered thumbnail off the photo's center; replaced by a drag handle with fixed steps. Issue #25 still asks for a slider. `UI_REDESIGN.md` §11 decision 3 |
 | write-metadata-to-originals | 2026-11-04 | Owner: conflicts with the referenced-masters principle (originals are never written). Sidecars carry the library's metadata. Was on CLAUDE.md "Not yet" and README "Not there yet" |
 | dcp-profiles ([#89](https://github.com/sesser/Gus/issues/89)) | 2026-11-18 | Owner: the spike showed a profile's look after the system decoder matches Lightroom only for the Canon; the owner prefers a few generic built-in looks plus LUTs. Replaced by [#216](https://github.com/sesser/Gus/issues/216) (`builtin-looks`), itself dropped the same day. The spike is kept on branch `feature/dcp-profiles` |

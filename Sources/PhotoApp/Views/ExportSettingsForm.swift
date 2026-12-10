@@ -14,12 +14,40 @@ struct ExportSettingsSections: View {
     let offersHDR: Bool
     /// A watermark problem the host reports (Export: the missing image).
     var watermarkIssue: String?
+    /// What is exported (issue #368, design §8): photos (Publish, always),
+    /// videos, or both. Videos show the Video section and none of the photo
+    /// sections; both prefix the photo-only headings with "Photo".
+    var content: ExportModel.Content = .photos
+    /// The Video section's settings; required unless `content` is photos.
+    var video: Binding<VideoExportSettings>?
 
     var body: some View {
         let settings = $editor.settings
         namingSection(settings)
-        formatSection(settings)
-        sizeSection(settings)
+        switch content {
+        case .photos:
+            formatSection(settings)
+            sizeSection(settings)
+            metadataSection(settings)
+            watermarkSection(settings)
+        case .videos:
+            if let video { VideoExportSection(settings: video) }
+            metadataSection(settings)
+        case .items:
+            formatSection(settings)
+            sizeSection(settings)
+            metadataSection(settings)
+            watermarkSection(settings)
+            if let video { VideoExportSection(settings: video) }
+        }
+    }
+
+    /// A photo-only heading, with "Photo" in a mixed export.
+    private func photoHeading(_ plain: String, _ mixed: String) -> String {
+        content == .items ? mixed : plain
+    }
+
+    private func metadataSection(_ settings: Binding<ExportSettings>) -> some View {
         Section("Metadata") {
             Picker("Include", selection: settings.metadata) {
                 Text("All metadata").tag(ExportSettings.Metadata.all)
@@ -29,8 +57,12 @@ struct ExportSettingsSections: View {
             }
             .pickerStyle(.radioGroup)
             Caption(text: String(localized: "Keywords and descriptions come from the library. Ratings and labels are never included."))
+            // Only while it applies: MP4 at the levels that keep those fields (design §17.1).
+            if content != .photos, let video, video.wrappedValue.losesMetadata(at: settings.wrappedValue.metadata) {
+                Caption(text: String(localized: "MP4 files keep no keywords or camera model, and some apps may date them by the export.",
+                                     comment: "Export sheet, Metadata section, with videos while Format is MP4: what an MP4 loses"))
+            }
         }
-        watermarkSection(settings)
     }
 
     private func namingSection(_ settings: Binding<ExportSettings>) -> some View {
@@ -50,7 +82,7 @@ struct ExportSettingsSections: View {
     }
 
     private func formatSection(_ settings: Binding<ExportSettings>) -> some View {
-        Section("File Type") {
+        Section(photoHeading(String(localized: "File Type"), String(localized: "Photo File Type"))) {
             Picker("Format", selection: settings.format) {
                 Text("JPEG").tag(ExportSettings.FileFormat.jpeg)
                 Text("TIFF").tag(ExportSettings.FileFormat.tiff)
@@ -105,7 +137,7 @@ struct ExportSettingsSections: View {
     }
 
     private func sizeSection(_ settings: Binding<ExportSettings>) -> some View {
-        Section("Size") {
+        Section(photoHeading(String(localized: "Size"), String(localized: "Photo Size"))) {
             Picker("Size", selection: settings.sizing) {
                 Text("Full Size").tag(ExportSettings.Sizing.full)
                 Text("Fit Within").tag(ExportSettings.Sizing.fit)
@@ -159,7 +191,7 @@ struct ExportSettingsSections: View {
     }
 
     private func watermarkSection(_ settings: Binding<ExportSettings>) -> some View {
-        Section("Watermark") {
+        Section(photoHeading(String(localized: "Watermark"), String(localized: "Photo Watermark"))) {
             Toggle("Add a watermark", isOn: settings.watermarkEnabled)
                 .toggleStyle(.checkbox)
                 .disabled(editor.settings.watermark == nil)
@@ -203,6 +235,63 @@ struct ExportSettingsSections: View {
                         range: range, step: step,
                         text: ((editor.settings.watermark?[keyPath: path] ?? 0) / 100)
                             .formatted(.percent.precision(.fractionLength(0...1))))
+        }
+    }
+}
+
+/// Export's Video section (issue #368, design §8): four pop-ups, no
+/// bitrates or frame rates. Captions say what a codec means and that sizes
+/// are the shorter side.
+struct VideoExportSection: View {
+    @Binding var settings: VideoExportSettings
+
+    var body: some View {
+        Section(String(localized: "Video", comment: "Export sheet: the section of video settings")) {
+            // MOV first, the first-time value (design §17.1, review F8).
+            Picker("Format", selection: $settings.format) {
+                Text(verbatim: "MOV").tag(VideoExportSettings.Format.mov)
+                Text(verbatim: "MP4").tag(VideoExportSettings.Format.mp4)
+            }
+            captioned(codecCaption) {
+                Picker("Codec", selection: $settings.codec) {
+                    Text(verbatim: "H.264").tag(VideoExportSettings.Codec.h264)
+                    Text("H.265 (HEVC)").tag(VideoExportSettings.Codec.hevc)
+                }
+            }
+            captioned(settings.size == .original ? nil
+                      : String(localized: "The number is the shorter side. Videos are never enlarged.")) {
+                Picker("Size", selection: $settings.size) {
+                    Text("Original", comment: "Export sheet, video size: the original's size").tag(VideoExportSettings.Size.original)
+                    Text("4K (2160p)").tag(VideoExportSettings.Size.uhd2160)
+                    Text(verbatim: "1080p").tag(VideoExportSettings.Size.hd1080)
+                    Text(verbatim: "720p").tag(VideoExportSettings.Size.hd720)
+                }
+            }
+            Picker("Quality", selection: $settings.quality) {
+                Text("High", comment: "Export sheet, video quality").tag(VideoExportSettings.Quality.high)
+                Text("Medium", comment: "Export sheet, video quality").tag(VideoExportSettings.Quality.medium)
+                Text("Small", comment: "Export sheet, video quality: small files").tag(VideoExportSettings.Quality.small)
+            }
+        }
+    }
+
+    private var codecCaption: String {
+        switch settings.codec {
+        case .h264: String(localized: "Plays almost everywhere.")
+        case .hevc: String(localized: "Smaller files. Some older devices can't play it.")
+        }
+    }
+
+    /// A control with its caption under it; VoiceOver hears the caption as the hint.
+    @ViewBuilder
+    private func captioned(_ caption: String?, @ViewBuilder control: () -> some View) -> some View {
+        if let caption {
+            VStack(alignment: .leading, spacing: 4) {
+                control().accessibilityHint(Text(caption))
+                Caption(text: caption).accessibilityHidden(true)
+            }
+        } else {
+            control()
         }
     }
 }

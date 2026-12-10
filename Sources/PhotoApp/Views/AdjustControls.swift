@@ -16,6 +16,8 @@ enum SliderFormat {
     case decimal
     /// Signed degrees with one decimal: "+1.5°".
     case degrees
+    /// 0 … 100 as a whole percent: "80%" (a video's sound levels).
+    case percent
 
     func text(_ value: Double) -> String {
         switch self {
@@ -34,6 +36,8 @@ enum SliderFormat {
         case .degrees:
             let text = String(format: "%.1f°", abs(value))
             return value >= 0.05 ? "+" + text : value <= -0.05 ? "−" + text : "0.0°"
+        case .percent:
+            return (value.rounded() / 100).formatted(.percent.precision(.fractionLength(0)))
         }
     }
 
@@ -42,6 +46,7 @@ enum SliderFormat {
         let cleaned = text.replacingOccurrences(of: "−", with: "-")
             .replacingOccurrences(of: "K", with: "")
             .replacingOccurrences(of: "°", with: "")
+            .replacingOccurrences(of: "%", with: "")
             .replacingOccurrences(of: "+", with: "")
             .trimmingCharacters(in: .whitespaces)
         return Double(cleaned)
@@ -50,7 +55,7 @@ enum SliderFormat {
     /// Slider steps for the arrow keys.
     var keyIncrement: Double {
         switch self {
-        case .signed, .plain: 1
+        case .signed, .plain, .percent: 1
         case .stops: 0.05
         case .kelvin: 50
         case .decimal, .degrees: 0.1
@@ -638,9 +643,10 @@ struct SectionHeader<Check: View, Trailing: View>: View {
 extension SectionHeader where Check == Color {
     /// A heading with nothing to turn off.
     init(title: String, isExpanded: Binding<Bool>, family: InspectorFamily, reset: (() -> Void)? = nil,
-         trailingWidth: CGFloat? = InspectorMetrics.resetSlot, @ViewBuilder trailing: () -> Trailing) {
-        self.init(title: title, isExpanded: isExpanded, family: family, reset: reset, trailingWidth: trailingWidth,
-                  check: { Color.clear }, trailing: trailing)
+         resetTitle: String? = nil, trailingWidth: CGFloat? = InspectorMetrics.resetSlot,
+         @ViewBuilder trailing: () -> Trailing) {
+        self.init(title: title, isExpanded: isExpanded, family: family, reset: reset, resetTitle: resetTitle,
+                  trailingWidth: trailingWidth, check: { Color.clear }, trailing: trailing)
     }
 }
 

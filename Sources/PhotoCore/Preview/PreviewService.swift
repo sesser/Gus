@@ -206,8 +206,10 @@ public final class PreviewService: Sendable {
             let encoded: [PreviewTier: Data]
             var machineLearning = MachineLearningNoiseReduction.Outcome.notRequested
             if FileKind(pathExtension: source.pathExtension) == .video {
-                let poster = try await VideoFrames.poster(of: source, longEdge: tiers.map(\.longEdge).max())
-                encoded = try generator.jpegData(decoded: poster, stack: stack, tiers: tiers)
+                // A frame from inside the trimmed range (video-editing-export design §6), with the look.
+                let poster = try await Self.videoPoster(source, stack: stack, longEdge: tiers.map(\.longEdge).max(),
+                                                        generator: generator)
+                encoded = try generator.jpegData(decoded: poster, stack: .identity, tiers: tiers)
             } else {
                 (encoded, machineLearning) = try generator.encodedRendering(source: source, stack: stack, tiers: tiers)
             }
@@ -225,6 +227,20 @@ public final class PreviewService: Sendable {
         }
     }
 
+    /// A video's poster frame for `stack`: inside its trim and, with a look,
+    /// in SDR with the look as the loupe plays it (issue #369, R14). The
+    /// look's table comes from the generator's renderer, the photos' store.
+    static func videoPoster(_ source: URL, stack: EditStack, longEdge: Int?,
+                            generator: PreviewGenerator) async throws -> CGImage {
+        let edits = VideoEdits.read(stack)
+        guard let look = edits?.look else {
+            return try await VideoFrames.poster(of: source, longEdge: longEdge, trim: edits?.trim)
+        }
+        let looks = VideoLookRenderer(lookTables: (generator.renderer as? AdjustmentRenderer)?.lookTables)
+        return try await VideoFrames.poster(of: source, longEdge: longEdge, trim: edits?.trim, through: looks,
+                                            look: look.adjustments)
+    }
+
     /// Renders the master at full resolution for 1:1 viewing. Not cached on disk;
     /// only the most recent result is kept in memory.
     public func fullResolutionImage(for request: PreviewRequest) async throws -> CGImage {
@@ -240,7 +256,8 @@ public final class PreviewService: Sendable {
             let stack = try await Self.stack(loadStack, versionID: versionID, for: request.key)
             try Task.checkCancellation()
             if FileKind(pathExtension: source.pathExtension) == .video {
-                return DecodedImage(cgImage: try await VideoFrames.poster(of: source, longEdge: nil))
+                return DecodedImage(cgImage: try await Self.videoPoster(source, stack: stack, longEdge: nil,
+                                                                        generator: generator))
             }
             let image = try generator.cgImage(source: source, stack: stack, colorSpace: colorSpace)
             return DecodedImage(cgImage: image)

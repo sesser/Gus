@@ -120,6 +120,17 @@ public struct LibrarySort: Hashable, Sendable {
     }
 }
 
+/// One thing edited on a video, as the grid names it (`CatalogItem.videoEditParts`).
+public enum VideoEditPart: Hashable, Sendable {
+    case trimmed
+    case look
+    /// The sound is changed (issue #370): the original off or at another
+    /// level, or a file added.
+    case audio
+    /// Edits this build can't read: only "Edited" is known.
+    case unreadable
+}
+
 /// A compact row for the browser: everything a grid cell and the preview pipeline
 /// need, nothing more, so that 50k of them stay cheap to fetch and hold.
 public struct CatalogItem: Hashable, Sendable, Identifiable {
@@ -153,6 +164,66 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
     /// for the HDR version in the loupe. The catalog's copy of the stack's
     /// value (`version.hdr`).
     public var hdr = false
+    /// A video's trim (`VideoTrim`, issue #368); nil for a photo, a video
+    /// without one, or a video whose stack this build can't read.
+    public var videoTrim: VideoTrim? = nil
+    /// A video with a look (`VideoLook`, issue #369); false for a photo, a
+    /// video without one, or a video whose stack this build can't read.
+    public var videoHasLook = false
+    /// A video whose sound is changed (`VideoAudio`, issue #370); false for
+    /// a photo, a video without an audio edit, or one whose stack this
+    /// build can't read.
+    public var videoHasAudioEdit = false
+    /// A video whose stack holds any edit, readable or not (the grid's
+    /// edited mark, video-editing-export design §6).
+    public var videoIsEdited = false
+    /// A video whose stack this build can't read (it doesn't decode, or
+    /// holds edits this build doesn't know for videos): its edits can't be
+    /// changed, and every command leaves it as it is.
+    public var videoEditsAreUnreadable = false
+
+    /// What is edited on a video, in the order the grid's tooltip and
+    /// VoiceOver say it (video-editing-export design §6, §17.4, §17.11):
+    /// the trim, the look, then the sound; `.unreadable` alone for a stack this build
+    /// can't read, whatever it holds; empty for a photo or an unedited video.
+    public var videoEditParts: [VideoEditPart] {
+        guard isVideo, videoIsEdited else { return [] }
+        var parts: [VideoEditPart] = []
+        if videoTrim != nil { parts.append(.trimmed) }
+        if videoHasLook { parts.append(.look) }
+        if videoHasAudioEdit { parts.append(.audio) }
+        return parts.isEmpty ? [.unreadable] : parts
+    }
+
+    /// The length the grid and VoiceOver show: a video's trimmed length.
+    public var shownDuration: Double? {
+        guard let duration else { return nil }
+        return videoTrim?.duration(ofClipLasting: duration) ?? duration
+    }
+
+    /// Reads a video's edits from its stored stack (the item queries, and
+    /// the window after it saves one).
+    public mutating func setVideoEdits(fromStackJSON json: String) {
+        setVideoEdits(try? EditStack.decode(from: json))
+    }
+
+    /// As above, from a stack; nil: one that doesn't decode (edited, unreadable).
+    public mutating func setVideoEdits(_ stack: EditStack?) {
+        guard let stack else {
+            videoTrim = nil
+            videoHasLook = false
+            videoHasAudioEdit = false
+            videoIsEdited = true
+            videoEditsAreUnreadable = true
+            return
+        }
+        let edits = VideoEdits.read(stack)
+        videoTrim = edits?.trim
+        videoHasLook = edits?.look != nil
+        videoHasAudioEdit = edits.map { !$0.audio.isDefault } ?? false
+        videoIsEdited = !stack.operations.isEmpty
+        videoEditsAreUnreadable = edits == nil
+    }
 
     /// Which of its master's copies this is, from 1 ("copy", "copy 2"…); nil
     /// for an original (`CopyNaming`).
@@ -281,7 +352,7 @@ extension Catalog {
             SELECT version.id, version.imageId, image.volumeId, version.rating, version.flag,
                    version.colorLabel, image.contentHash, version.editStackHash, image.relativePath,
                    image.pixelWidth, image.pixelHeight, image.orientation, image.duration,
-                   version.versionNumber, version.isDefault, version.hdr
+                   version.versionNumber, version.isDefault, version.hdr, \(Self.videoStackColumn)
             FROM version
             JOIN image ON image.id = version.imageId
             \(whereClause)
@@ -350,7 +421,7 @@ extension Catalog {
                     SELECT version.id, version.imageId, image.volumeId, version.rating, version.flag,
                            version.colorLabel, image.contentHash, version.editStackHash, image.relativePath,
                            image.pixelWidth, image.pixelHeight, image.orientation, image.duration,
-                           version.versionNumber, version.isDefault, version.hdr
+                           version.versionNumber, version.isDefault, version.hdr, \(Self.videoStackColumn)
                     FROM version
                     JOIN image ON image.id = version.imageId
                     WHERE version.id IN (\(databaseQuestionMarks(count: chunk.count)))
@@ -361,7 +432,11 @@ extension Catalog {
         }
     }
 
-    /// Decodes the sixteen columns of the item queries.
+    /// A video's edit stack (only videos have a duration), for its trim;
+    /// nothing for photos, whose stacks can be large and are not needed here.
+    static let videoStackColumn = "CASE WHEN image.duration IS NOT NULL THEN version.editStack END"
+
+    /// Decodes the seventeen columns of the item queries.
     static func item(from row: Row) -> CatalogItem {
         var item = CatalogItem(
             versionID: row[0], imageID: row[1], volumeID: row[2],
@@ -375,6 +450,9 @@ extension Catalog {
         item.versionNumber = row[13]
         item.isCopy = !(row[14] as Bool)
         item.hdr = row[15]
+        if let json = row[16] as String? {
+            item.setVideoEdits(fromStackJSON: json)
+        }
         return item
     }
 

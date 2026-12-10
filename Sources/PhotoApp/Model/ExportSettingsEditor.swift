@@ -35,6 +35,11 @@ final class ExportSettingsEditor {
     private(set) var exampleContext: TemplateContext?
     /// The chosen watermark file wasn't a PNG.
     var watermarkIssue: String?
+    /// A video's file extension in the example when the first item is a
+    /// video (Export's Video section, issue #368); nil where videos aren't exported.
+    @ObservationIgnored var videoExtension: String? {
+        didSet { if oldValue != videoExtension { updateExample() } }
+    }
     @ObservationIgnored private var firstVersionID: Int64?
     @ObservationIgnored private var exampleTask: Task<Void, Never>?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
@@ -84,13 +89,15 @@ final class ExportSettingsEditor {
         }
         let job = ExportJob(catalog: library.catalog, renderer: ExportRenderer(), copyNaming: PhotoName.naming)
         let settings = self.settings
+        let videoExtension = self.videoExtension
         // The newest settings win: an older lookup finishing late is dropped.
         exampleTask?.cancel()
         exampleTask = Task {
             guard let item = try? await job.items(for: [first]).first, !Task.isCancelled else { return }
             let context = item.templateContext(sequence: 1, exportDate: Date())
             exampleContext = context
-            example = ExportNaming.fileName(for: context, settings: settings)
+            example = ExportNaming.fileName(for: context, settings: settings,
+                                            fileExtension: item.isVideo ? videoExtension : nil)
         }
     }
 
@@ -143,8 +150,13 @@ final class ExportSettingsEditor {
 
     /// A settings problem Export would report (publishing design §3.6): the
     /// watermark image missing.
-    var settingsIssue: String? {
-        if let watermark = settings.activeWatermark, watermarks?.contains(watermark.identifier) != true {
+    var settingsIssue: String? { settingsIssue(exportsPhotos: true) }
+
+    /// The same for an export with or without photos: videos alone take no
+    /// watermark, so a missing one is no issue for them (issue #368, review F1).
+    func settingsIssue(exportsPhotos: Bool) -> String? {
+        if let watermark = settings.requiredWatermark(exportsPhotos: exportsPhotos),
+           watermarks?.contains(watermark.identifier) != true {
             return String(localized: "The watermark image is missing. Choose it again.")
         }
         return nil

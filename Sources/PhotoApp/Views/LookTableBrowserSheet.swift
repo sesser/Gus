@@ -3,8 +3,9 @@ import PhotoCore
 import PhotoUI
 import SwiftUI
 
-/// Every look-up table of a collection previewed on the photo being edited,
-/// as a sheet on the library window (section 8, "Other sheets"). Importing
+/// Every look-up table of a collection previewed on the photo or video being
+/// edited, as a sheet on the library window (section 8, "Other sheets";
+/// videos: video-editing-export design §10.2). Importing
 /// and managing are pages of the sheet with a Back button, not sheets on it.
 /// Collections are panes; only expanded panes render their previews.
 struct LookTableBrowserSheet: View {
@@ -27,15 +28,18 @@ struct LookTableBrowserSheet: View {
         }
         .frame(width: 760, height: 560)
         .task { await library.reload() }
-        .onDisappear { library.page = nil }
+        // Closed by any route: the next opening starts with nothing picked (§17.13).
+        .onDisappear { library.sheetClosed() }
     }
 
     private var browser: some View {
-        VStack(spacing: 0) {
+        let target = LookTableTarget(model)
+        return VStack(spacing: 0) {
             BrowserBar(model: model)
             Divider()
-            if editor.state != .ready {
-                Text("Open a photo in the loupe to preview look-up tables on it.")
+            if case .none = target {
+                Text("Open a photo or video in the loupe to preview look-up tables on it.",
+                     comment: "Look-up table browser, when no photo or video is ready in the loupe")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -53,20 +57,25 @@ struct LookTableBrowserSheet: View {
             .background(Color(nsColor: Palette.gridBackground))
             Divider()
             HStack(spacing: 12) {
-                Button("Remove from Photo") {
-                    editor.change(String(localized: "Look-Up Table"), phase: .committed) { $0.lookTable = LookTable() }
+                if case .video(let video) = target {
+                    // A video's look is removed whole (design §10.2).
+                    Button(VideoText.removeLook) { video.removeLook() }
+                        .disabled(!video.canRemoveLook)
+                } else {
+                    Button("Remove from Photo") {
+                        editor.change(String(localized: "Look-Up Table"), phase: .committed) { $0.lookTable = LookTable() }
+                    }
+                    .disabled(editor.state != .ready || editor.adjustments.lookTable.identifier == nil)
                 }
-                .disabled(editor.state != .ready || editor.adjustments.lookTable.identifier == nil)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Apply") {
-                    guard let selection = library.selection else { return }
-                    library.apply(selection, editor: editor)
+                    library.applyChoice(to: target)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(editor.state != .ready || library.selection == nil)
+                .disabled(!target.canApply || library.selection == nil)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -174,12 +183,13 @@ private struct CollectionPane: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 12)
-                .task(id: "\(model.editor.lookTablePreviewKey)|\(collection.entries.map(LookTableLibraryModel.previewID))") {
-                    guard model.editor.state == .ready else { return }
+                .task(id: "\(LookTableTarget(model).previewKey ?? "")|\(collection.entries.map(LookTableLibraryModel.previewID))") {
+                    let target = LookTableTarget(model)
+                    guard target.previewKey != nil else { return }
                     // Wait for an edit to settle before rendering every table.
                     try? await Task.sleep(for: .milliseconds(250))
                     guard !Task.isCancelled else { return }
-                    await library.renderPreviews(of: collection, editor: model.editor)
+                    await library.renderPreviews(of: collection, target: target)
                 }
             }
             Divider()
@@ -195,7 +205,8 @@ private struct LookTableTile: View {
 
     var body: some View {
         let isSelected = library.selection?.identifier == entry.identifier
-        let isApplied = model.editor.adjustments.lookTable.identifier == entry.identifier
+        let target = LookTableTarget(model)
+        let isApplied = target.isApplied(entry)
         VStack(alignment: .leading, spacing: 4) {
             Rectangle()
                 .fill(Color(white: 0.2))
@@ -212,7 +223,9 @@ private struct LookTableTile: View {
                 if isApplied {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(Color.accentColor)
-                        .help("Applied to this photo")
+                        .help(target.isVideo ? String(localized: "Applied to this video",
+                                                      comment: "Look-up table browser: the mark on the table that is the video's look")
+                                             : String(localized: "Applied to this photo"))
                 }
                 Text(entry.name)
                     .lineLimit(1)
@@ -223,8 +236,9 @@ private struct LookTableTile: View {
         .padding(6)
         .background(isSelected ? Color.accentColor.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { library.apply(entry, editor: model.editor) }
-        .onTapGesture { library.selection = entry }
+        // A double-click chooses the tile too, so Apply after it applies the same table.
+        .onTapGesture(count: 2) { library.doubleClick(entry, to: target) }
+        .onTapGesture { library.click(entry) }
         .help(entry.fileName.isEmpty ? entry.name : "\(entry.name) (\(entry.fileName))")
     }
 }

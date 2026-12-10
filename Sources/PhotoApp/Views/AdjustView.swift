@@ -16,7 +16,28 @@ struct AdjustView: View {
 
     @ViewBuilder
     private var content: some View {
-        if model.mode != .loupe {
+        if model.mode != .loupe, model.focusedItem?.isVideo == true {
+            // A video's edits are made in the loupe; presets apply to the
+            // selection, as for photos (video-editing-export design §2, §10.2).
+            AppKitScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ContentUnavailableView {
+                        Label(VideoText.openToEdit, systemImage: "video")
+                    } actions: {
+                        AppKitButton(title: VideoText.openInLoupe, style: .push,
+                                     help: String(localized: "Show the focused video in the loupe",
+                                                  comment: "Help tag of Open in Loupe in the Adjust tab for a video")) {
+                            model.openLoupe()
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    InspectorSeparator()
+                    PresetsSection(model: model)
+                }
+                .padding(InspectorMetrics.padding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else if model.mode != .loupe {
             // Sliders stay in the loupe; presets apply to the selection.
             AppKitScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -61,7 +82,7 @@ struct AdjustView: View {
             // design.md N1; the symbols are the ones the grid, the film strip
             // and the app's other "Can't …" states use.
             case .video:
-                ContentUnavailableView("No Adjustments for Videos", systemImage: "video")
+                VideoAdjustView(model: model)
             case .offline:
                 ContentUnavailableView("Original Offline", systemImage: "externaldrive.badge.xmark",
                                        description: Text("Connect its volume to adjust this photo.",

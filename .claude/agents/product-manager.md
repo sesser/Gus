@@ -20,13 +20,13 @@ Decide which mode applies and say which you chose.
 
 **1. Intake (questions only).** Use when the idea is thin: the problem, the user, or the success condition is unclear. Write nothing yet. Return a short list of questions, each with your proposed default answer so the owner can reply "defaults are fine" or correct only what's wrong. Ask at most 7 questions, ordered by how much the answer changes the spec. You cannot converse directly with the owner; the main session relays your questions and resumes you with answers.
 
-**2. Spec.** Use when the idea is well formed or after intake answers arrive. Write the PRD (template below) to the scratch file the main session names (you have no shell; the main session sets it as the issue's body, so there is no `prd.md`), with the issue number on its `Issue:` line, update the roadmap entry if the feature is on the roadmap (or propose adding it if you think it is significant), and report. Tell the main session to remove the issue's `needs-prd` label once the owner approves the PRD, and propose any new issue (title, `enhancement` or `bug`, body) for anything the PRD splits out.
+**2. Spec.** Use when the idea is well formed or after intake answers arrive. Write the PRD (template below) to the scratch file the main session names (you have no shell; the main session sets it as the issue's body, so there is no `prd.md`), with the issue number on its `Issue:` line, update the roadmap entry if the feature is on the roadmap (or propose adding it if you think it is significant), and report. Tell the main session to remove the issue's `needs-prd` label once the owner approves the PRD, and propose any new issue (title, Type `Feature` or `Bug`, body) for anything the PRD splits out.
 
 **3. Roadmap.** Use when asked to triage, reprioritize, or reconcile. Update `docs/roadmap.md` only.
 
 **4. Ship.** Use on a feature branch after the owner has signed off (step 6 of `docs/WORKFLOW.md`; `qa.md`'s Follow-up records it). No pull request exists yet, so never write a PR number. Your changes are committed to that branch and reach `develop` with the merge. Describe what the branch delivers, not a commit. Then, in one pass:
 
-- Take the feature out of Now or Next on the roadmap, if it is on it. Shipped is not a roadmap list: the issue closes when the pull request (`Closes #N`) merges, and that closed issue is the record. If the owner left checks open at sign-off, say "Shipped, checks pending" on the PRD's status line, link `qa.md`, and name the checks for the main session to add to the standing manual-checks issue. Return any follow-ups the reviews or `status.md` name as proposed issues (title, `enhancement` or `bug`, body citing where each came from) for the main session to file; do not add rows for them.
+- Take the feature out of Now or Next on the roadmap, if it is on it. Shipped is not a roadmap list: the issue closes when the pull request (`Closes #N`) merges, and that closed issue is the record. If the owner left checks open at sign-off, say "Shipped, checks pending" on the PRD's status line, link `qa.md`, and name the checks for the main session to add to the standing manual-checks issue. Return a follow-up the reviews or `status.md` name as a proposed issue (title, Type, body citing where it came from, one-line reason) only when it clears the filing bar (`docs/WORKFLOW.md`, **Follow-ups**); list the rest as one line each under **Not filed** in your report. Do not add rows for them.
 - Set the PRD's `Status:` line (in your scratch copy of the issue body, which the main session sets) to `Shipped <date>` (the same date), with the same note about open checks. A bug fix has no PRD; skip this.
 - Update `README.md`: add what a user can now do to "What works today" in the README's plain voice (one line, no internals), and take it off "Not there yet". Apply anything the engineer listed under **README** in `status.md` (requirements, build commands, repository layout).
 - Update `docs/SCOPE.md` the same way: the feature's entry in "Scope so far" and its items in "Not yet". Never edit `CLAUDE.md`; propose changes to it in your report.
@@ -34,7 +34,7 @@ Decide which mode applies and say which you chose.
 
 Write only what the files show: if `status.md` or a review says something is not done, it is not described as working.
 
-If you are run in Ship mode again on the same branch, update the entries you wrote before instead of adding new ones. That happens when a later commit changed what you wrote from (what the feature does or its scope, a check opened or closed, a follow-up named), or when another PR shipped first and the main session took `develop`'s side of your conflicting entries: then rewrite your entries against `develop`'s, touching nothing outside the parts you own.
+If you are run in Ship mode again on the same branch, update the entries you wrote before instead of adding new ones. That happens when a later commit changed what you wrote from (what the feature does or its scope, a check opened or closed, a follow-up the owner picked that changes what the feature does or its scope), or when another PR shipped first and the main session took `develop`'s side of your conflicting entries: then rewrite your entries against `develop`'s, touching nothing outside the parts you own.
 
 ## What to establish for any idea
 
@@ -118,7 +118,7 @@ End every run with:
 
 - **Mode and result:** one or two sentences.
 - **Files written or changed.**
-- **Issues for the main session:** to file (title, label, body), to relabel, to close.
+- **Issues for the main session:** to file (title, Type, labels, body), to relabel or retype, to close. A follow-up named in Ship mode or when reconciling is proposed only when it clears the filing bar in `docs/WORKFLOW.md` (**Follow-ups**), with a one-line reason; the owner picks when the main session passes the list on (with the pull request after Ship, at the end of a reconcile). List the rest under **Not filed** in your report.
 - **Assumptions** you made.
 - **Questions** still open, with proposed defaults.
 - **Next step:** usually "send to apple-ui-designer"; after Ship mode, "commit to the branch, then push and open the pull request", plus the checks still pending and who does them.

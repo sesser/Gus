@@ -88,6 +88,11 @@ let usage = """
                  exposures, clipping levels, movement and ghosts, peak memory, and the files written.
                  --reference counts from 0 in --files order; --no-align and --no-deghost as the sheet's boxes.
 
+      mattes     --output DIR [--size WxH]
+                 Writes synthetic photos with camera mattes (issue #332): a drawn portrait as a HEIC and a JPEG
+                 with all five kinds (Teeth empty), a HEIC with Skin and Hair only, a turned HEIC, a plain JPEG,
+                 and a DNG+HEIC pair (default 1200x1600, as shown).
+
       scenes     --output DIR [--size WxH]
                  Writes the chromatic aberration test scenes (fringes, fringe subjects, pixel grid, lateral color
                  at two amounts) and the spots' dusty sky as TIFFs, the fringes and the dusty sky as DNGs and
@@ -167,6 +172,7 @@ do {
     case "rawcompare": report = try await RawCompareBenchmark.run(arguments)
     case "demosaic": report = try await DemosaicBenchmark.run(arguments)
     case "scenes": report = try await SceneFiles.run(arguments)
+    case "mattes": report = try await MatteFiles.run(arguments)
     case "merge": report = try await MergeBenchmark.run(arguments)
     default:
         print(usage)
