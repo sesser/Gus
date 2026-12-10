@@ -2,6 +2,7 @@ import AVFoundation
 import CoreGraphics
 import CoreVideo
 import Foundation
+import PhotoCore
 import VideoToolbox
 
 /// Short generated clips for tests: each frame is a `SyntheticImages`
@@ -283,17 +284,20 @@ public enum SyntheticVideo {
     private static func fillHLG(_ buffer: CVPixelBuffer, index: Int, options: Options) {
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: Float16.self) else { return }
-        let stride = CVPixelBufferGetBytesPerRow(buffer) / MemoryLayout<Float16>.size
+        // Half floats as their bits: `Float16` doesn't compile for Intel, which
+        // CodeQL's build is.
+        guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt16.self) else { return }
+        let stride = CVPixelBufferGetBytesPerRow(buffer) / MemoryLayout<UInt16>.size
+        let one = GPUDemosaic.halfBits(1)
         for y in 0..<options.height {
             let isMark = options.marked && y < options.height / 4
             for x in 0..<options.width {
-                let value = isMark ? 0 : Float16(Float(x) / Float(max(1, options.width - 1)))
+                let value = GPUDemosaic.halfBits(isMark ? 0 : Float(x) / Float(max(1, options.width - 1)))
                 let pixel = y * stride + x * 4
                 base[pixel] = value
                 base[pixel + 1] = value
                 base[pixel + 2] = value
-                base[pixel + 3] = 1
+                base[pixel + 3] = one
             }
         }
         CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, .shouldPropagate)
