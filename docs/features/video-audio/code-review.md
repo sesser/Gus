@@ -207,3 +207,74 @@ Not filed (second pass):
 - `AudioFileStore.add` accepts any extension and relies on the caller (the
   open panel's `.audio`, or the debug script) to keep out playlists and
   movies. No path from a user reaches it otherwise.
+
+Third pass, 2026-12-09, which is also the security re-check of the S1 guard:
+`91d3557` only (fixes C3 and C4; `14e054f` only commits review files). Build
+and tests: `swift build --build-tests` clean; full `swift test` 2093 tests in
+268 suites passed, 1 known issue (#346); `--filter VideoAudio` (22 tests, 2
+suites) 11 of 11 clean. The guard was probed with the real `AudioFileStore.add`
+from a throwaway package outside the repository
+(`/private/tmp/claude-501/s/426908648982/scratchpad/probe3`, built against
+this worktree), on macOS 27.2. Each probe reads the store copy the way
+`VideoSound.insert` does: `assetOptions`, enabled audio tracks, through a
+composition.
+
+**Verdict of this pass: ready for QA.** C3 is closed. The C3 case and four
+other ways to take samples from another file are refused. The C4 rule refuses
+none of 19 ordinary files. S1 is closed.
+
+| # | Result | Commit | Note |
+|---|---|---|---|
+| C3 | Fixed | `91d3557` | `ChunkWalk.run` now walks every chunk of every enabled, cursored audio track, with no time limit. The second pass's `song.m4a` (12 chunks of its own, 5 from `Elsewhere/private.m4a`, its own part cut from the edit list) is now refused with `checkedSeconds` nil, 2 and 4. The walk sees all 17 chunks. The new test `referenceMoviesBehindAnEditListAreRefused` builds the same file. It first checks that the file plays only the other file's tone, so the fixture is real, and then that `add` refuses it and keeps nothing. Without the fix the old walk accepted this file (second pass). The step logic stops only at the end: it walked 17 of 17, 10 of 10 and 8 of 8 chunks in the cases below. |
+| C4 | Fixed | `91d3557` | The comment now describes what was seen. A missing storage URL after a reported one refuses the file. A track whose first chunk reports none passes only when `AVMovie` can't open the file with tracks. I checked that this refuses no ordinary file. `AVMovie` opens only the MPEG-4 files (AAC `.m4a` plain, faststart, and fragmented three ways; ALAC). It fails (-11800) on every MP3, ADTS, AC3, MP2, FLAC, WAV, AIFF and AU file. Every MPEG-4 file reported its own storage for every chunk, so the movie rule is never reached for them. I could not reproduce the engineer's MP3 with no storage: five MP3s (ffmpeg CBR, VBR, without a Xing header and without ID3, with ID3v2.4; `lame`) each reported their own file for all 193 chunks. All 19 files (the ones above, plus 16- and 24-bit WAV) were accepted and play their own 1 kHz tone (level 0.118 to 0.125). They were also accepted from a library whose path holds "è" (NFC and NFD) and from one reached through a symlink. |
+| S1 | Closed | `fcad21b`, `91d3557` | Both the plain reference movie (`plainref`) and the edit-list one are refused. Neighbors were tried (below). None got in. |
+
+Neighbors of C3 (other ways for a played track to take samples from outside
+the stored copy), each checked with the real `add`:
+
+- **A second enabled track that references another file**, with the first
+  track self-contained (`twotracks`): refused. The walk goes through every
+  track, and the second track's 5 chunks name `private.m4a`.
+- **A fragmented MPEG-4 file whose data reference points elsewhere.** This is
+  ffmpeg's `empty_moov` output with 8 fragments. Its `dref` `url ` entry was
+  rewritten by hand to point at another file, and every `mdat` was zeroed.
+  Read directly, it plays only the other file's 3 kHz (0.125, and 1 kHz
+  0.000), so the fragments really are read from there. Cursors walk the
+  fragments: the walk saw 8 of 8 chunks, and 10 of 10 for an ordinary
+  10-fragment file. The file was refused with an absolute `file://`
+  reference, with a relative one (`Elsewhere/private.m4a`), and with one to a
+  file that doesn't exist (the walk still reports that URL, so it is refused
+  by path rather than by the C4 rule).
+- **A local HLS playlist** naming a `file://` ADTS segment. As `.m3u8` it
+  fails to load with `assetOptions` (-11800 / -16913). As `.m4a` it isn't
+  sniffed as a playlist (-11829 "Cannot Open"). So it is refused as
+  unreadable either way, and the panel already keeps out `.m3u8`.
+- **The check and playback resolve relative references in the same
+  folder**: the temporary copy and the kept copy are both in the store
+  folder. A relative reference that resolves to another file at check time
+  is refused by path. One that resolves to nothing is refused because the
+  walk still reports its URL, or by the C4 rule if it reports none. A
+  self-reference to the temporary name can't be written ahead of time,
+  because the name holds a fresh UUID.
+
+Determinism of `referenceMoviesBehindAnEditListAreRefused`: the structural
+argument holds (its own temporary folder, a fixture built in the test, and
+nothing time-dependent). Runs: 10 by the engineer and 11 here, 21 clean. That
+rules out a flake rate of about 1 in 7 at roughly 95 %. The claim rests on
+the structure.
+
+Not filed (third pass):
+
+- Tracks that can't provide sample cursors (`canProvideSampleCursors` false,
+  or no first cursor) are skipped, which lets them pass. Every track tried,
+  across all 19 formats, the crafted movies and the fragmented files,
+  provided cursors, and no file I could make reaches that branch. It would be
+  a one-line hardening (treat it like `.unreported`), not a reproducible
+  hole.
+- `isMovie` returns false (and so passes) when `AVMovie` throws. This
+  matters only for a movie whose first chunk reports no storage, which
+  nothing produced. Same reasoning as above.
+- The `.unreported` branch has no test. No file produced it, so there is no
+  fixture to write. It is not an acceptance criterion.
+- `status.md`'s S1 row still says the walk is "over the part that can be
+  heard". It goes on to point at C3, so it reads as history.
