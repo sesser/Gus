@@ -66,7 +66,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 
 if (( $#not_checked_out )); then
   echo "pre-push: not checked out, so it can't be tested: $not_checked_out"
-  echo "pre-push: push stopped. Check it out first, or SKIP_PRE_PUSH_TESTS=1 skips."
+  echo "pre-push: push stopped. Push from where it is checked out, or SKIP_PRE_PUSH_TESTS=1 skips."
   exit 1
 fi
 
