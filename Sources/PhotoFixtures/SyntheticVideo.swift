@@ -34,6 +34,9 @@ public enum SyntheticVideo {
         /// the tone throughout.
         public var toneBursts: [Double]?
         public static let burstLength = 0.05
+        /// The tone track's sample rate (a phone or dictation app may record
+        /// 16 or 22.05 kHz).
+        public var toneSampleRate: Int
         /// The track's preferred transform turns the picture a quarter turn,
         /// as a phone held upright records: shown `height` × `width`.
         public var rotated: Bool
@@ -50,8 +53,8 @@ public enum SyntheticVideo {
         public init(width: Int = 320, height: Int = 240, seconds: Double = 2, framesPerSecond: Int = 10, seed: UInt64 = 1,
                     creationDate: String? = nil, make: String? = nil, model: String? = nil, location: String? = nil,
                     frameTimes: [Double]? = nil, indexedFrames: Bool = false, toneFrequency: Double? = nil,
-                    toneBursts: [Double]? = nil, rotated: Bool = false, hdr: Bool = false, pq: Bool = false,
-                    marked: Bool = false) {
+                    toneBursts: [Double]? = nil, toneSampleRate: Int = 48_000, rotated: Bool = false,
+                    hdr: Bool = false, pq: Bool = false, marked: Bool = false) {
             self.width = width
             self.height = height
             self.seconds = seconds
@@ -65,6 +68,7 @@ public enum SyntheticVideo {
             self.indexedFrames = indexedFrames
             self.toneFrequency = toneFrequency
             self.toneBursts = toneBursts
+            self.toneSampleRate = toneSampleRate
             self.rotated = rotated
             self.hdr = hdr
             self.pq = pq
@@ -124,8 +128,9 @@ public enum SyntheticVideo {
         var audio: AVAssetWriterInput?
         if options.toneFrequency != nil {
             let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
-                AVEncoderBitRateKey: 128_000,
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: options.toneSampleRate, AVNumberOfChannelsKey: 2,
+                // What AAC accepts at the low rates too.
+                AVEncoderBitRateKey: options.toneSampleRate >= 44_100 ? 128_000 : 48_000,
             ])
             audioInput.expectsMediaDataInRealTime = false
             writer.add(audioInput)
@@ -138,7 +143,8 @@ public enum SyntheticVideo {
         let timing = options.timing
         let clipEnd = timing.last.map { $0.start + $0.duration } ?? 0
         var tone = options.toneFrequency.map {
-            ToneWriter(frequency: $0, seconds: Double(clipEnd) / Double(timescale), bursts: options.toneBursts)
+            ToneWriter(frequency: $0, seconds: Double(clipEnd) / Double(timescale), bursts: options.toneBursts,
+                       rate: options.toneSampleRate)
         }
         // Interleaved by time: the writer holds one input back while the other lags.
         var next = 0
@@ -253,15 +259,16 @@ public enum SyntheticVideo {
         let frequency: Double
         let total: Int
         let bursts: [Range<Int>]?
+        let rate: Int
         var written = 0
-        static let rate = 48_000
 
-        init(frequency: Double, seconds: Double, bursts: [Double]?) {
+        init(frequency: Double, seconds: Double, bursts: [Double]?, rate: Int) {
             self.frequency = frequency
-            total = Int(seconds * Double(Self.rate))
-            let length = Int(Options.burstLength * Double(Self.rate))
+            self.rate = rate
+            total = Int(seconds * Double(rate))
+            let length = Int(Options.burstLength * Double(rate))
             self.bursts = bursts?.map { start in
-                let first = Int((start * Double(Self.rate)).rounded())
+                let first = Int((start * Double(rate)).rounded())
                 return first..<(first + length)
             }
         }
@@ -271,11 +278,11 @@ public enum SyntheticVideo {
         }
 
         var isFinished: Bool { written >= total }
-        var time: Double { Double(written) / Double(Self.rate) }
+        var time: Double { Double(written) / Double(rate) }
 
         mutating func append(to input: AVAssetWriterInput) throws {
             var format = AudioStreamBasicDescription(
-                mSampleRate: Double(Self.rate), mFormatID: kAudioFormatLinearPCM,
+                mSampleRate: Double(rate), mFormatID: kAudioFormatLinearPCM,
                 mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
                 mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 16,
                 mReserved: 0)
@@ -283,11 +290,11 @@ public enum SyntheticVideo {
             CMAudioFormatDescriptionCreate(allocator: nil, asbd: &format, layoutSize: 0, layout: nil, magicCookieSize: 0,
                                            magicCookie: nil, extensions: nil, formatDescriptionOut: &description)
             guard let description else { throw CocoaError(.fileWriteUnknown) }
-            let frames = min(Self.rate / 10, total - written)
+            let frames = min(rate / 10, total - written)
             var samples = [Int16](repeating: 0, count: frames * 2)
             for frame in 0..<frames {
                 let value = sounds(at: written + frame)
-                    ? Int16(sin(2 * .pi * frequency * Double(written + frame) / Double(Self.rate)) * 8_000) : 0
+                    ? Int16(sin(2 * .pi * frequency * Double(written + frame) / Double(rate)) * 8_000) : 0
                 samples[frame * 2] = value
                 samples[frame * 2 + 1] = value
             }
@@ -302,7 +309,7 @@ public enum SyntheticVideo {
             var sample: CMSampleBuffer?
             CMAudioSampleBufferCreateReadyWithPacketDescriptions(
                 allocator: nil, dataBuffer: block, formatDescription: description, sampleCount: frames,
-                presentationTimeStamp: CMTime(value: CMTimeValue(written), timescale: CMTimeScale(Self.rate)),
+                presentationTimeStamp: CMTime(value: CMTimeValue(written), timescale: CMTimeScale(rate)),
                 packetDescriptions: nil, sampleBufferOut: &sample)
             guard let sample else { throw CocoaError(.fileWriteUnknown) }
             input.append(sample)

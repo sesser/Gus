@@ -52,9 +52,9 @@ struct VideoTrimTests {
     @Test func unknownVideoOperationsAreRefusedNotDropped() {
         let later = EditStack(operations: [
             EditOperation(kind: VideoTrim.kind, parameters: ["timescale": .number(600), "start": .number(60)]),
-            EditOperation(kind: "videoAudio", parameters: ["volume": .number(0.5)]),
+            EditOperation(kind: "videoLater", parameters: ["volume": .number(0.5)]),
         ])
-        #expect(throws: VideoEdits.ReadFailure.unsupported("videoAudio")) { try VideoEdits(stack: later) }
+        #expect(throws: VideoEdits.ReadFailure.unsupported("videoLater")) { try VideoEdits(stack: later) }
         let newerTrim = EditStack(operations: [EditOperation(kind: VideoTrim.kind, kindVersion: 2, parameters: [:])])
         #expect(VideoEdits.read(newerTrim) == nil)
         #expect(throws: Never.self) { try EditStack.decode(from: try newerTrim.jsonString()) }

@@ -21,6 +21,17 @@ import PhotoUI
 ///     video original              (View ▸ Show Original / Show Adjustments: the menu item's action)
 ///     video frame <png>           (the player's frame at its time through the item's composition, as shown)
 ///     video items                 (each item: its grid tooltip words and VoiceOver label, and its stack hash)
+///     video keyboard              (the first responder's type and whether trim mode is on)
+///     video audio                 (issue #370: the Audio section, its menus, and the player's sound: its
+///                                  asset, audio tracks and each track's level in its mix)
+///     video audio original on|off (Original Sound)
+///     video audio volume original|added <percent> [drag]
+///                                 (a level, saved as at the end of a drag; `drag` only moves it, as mid-drag)
+///     video audio add <path>      (Add Audio File… or Replace… with that file, without the panel; prints
+///                                  the reason when it is refused, as the alert says it)
+///     video audio addlater <path> (the same, returning while it runs: move away next, so the add
+///                                  is left behind; grouped by event until it ends)
+///     video audio remove          (Remove Audio File)
 ///
 /// Keys a scripted launch posts go to the window, not through the local event
 /// monitor (`.claude/rules/ui-checks.md`): `key` reaches AVKit in trim mode,
@@ -29,7 +40,10 @@ import PhotoUI
 enum DebugVideoCommands {
     /// The commands that change a video (an undo group each).
     static func changesVideo(_ words: [String]) -> Bool {
-        words.first == "video" && ["in", "out", "reset", "press", "lut", "removelook"].contains(words.dropFirst().first ?? "")
+        guard words.first == "video" else { return false }
+        // `addlater` returns while its add runs, for a script that then moves away: no group to wait on.
+        if words.dropFirst().first == "audio" { return words.count > 2 && words[2] != "addlater" }
+        return ["in", "out", "reset", "press", "lut", "removelook"].contains(words.dropFirst().first ?? "")
     }
 
     static func run(_ words: [String], model: LibraryModel) async {
@@ -67,6 +81,11 @@ enum DebugVideoCommands {
             print("debug-script: video trim mode \(current?.coordinator?.isAVKitTrimming == true)"
                   + " editor \(video.isTrimming) responder \(current?.window?.firstResponder.map { "\(type(of: $0))" } ?? "nil")"
                   + " announcement '\(AccessibilityText.lastAnnouncement ?? "")'")
+        case "keyboard":
+            // Who has the keyboard, and whether trim mode is on (video-audio review F2).
+            let current = NSApp.windows.lazy.compactMap { $0.contentView.flatMap(Self.host(in:)) }.first
+            print("debug-script: video keyboard \(current?.window?.firstResponder.map { "\(type(of: $0))" } ?? "nil")"
+                  + " trim mode \(current?.coordinator?.isTrimming == true)")
         case "handles":
             let times = words.dropFirst().map { Double($0).map { CMTime(seconds: $0, preferredTimescale: 600) } ?? .invalid }
             guard times.count == 2, let item = host?.playerView.player?.currentItem, video.isTrimming else {
@@ -109,6 +128,10 @@ enum DebugVideoCommands {
             print(describeLook(model, host: host))
         case "frame":
             await writeFrame(words.dropFirst().joined(separator: " "), host: host)
+        case "audio":
+            await runAudio(Array(words.dropFirst()), model: model)
+            await settle(model)
+            print(await describeAudio(model, host: host))
         case "items":
             await settle(model)
             for item in model.items {
@@ -188,6 +211,85 @@ enum DebugVideoCommands {
         if let item = model.focusedItem {
             lines.append("debug-script: video item edited '\(VideoText.edited(item.videoEditParts) ?? "")'"
                          + " caption '\(state.showsOriginal && item.isVideo ? "Original" : "")'")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// `video audio …` (issue #370): the Audio section's actions.
+    private static func runAudio(_ words: [String], model: LibraryModel) async {
+        let video = model.video
+        switch words.first {
+        case nil, "print":
+            return
+        case "original":
+            video.setKeepsOriginal(words.dropFirst().first == "on")
+        case "volume":
+            let rest = Array(words.dropFirst())
+            guard rest.count >= 2, let percent = Int(rest[1]) else {
+                print("debug-script: video audio volume needs original|added and a percent")
+                return
+            }
+            let phase: EditPhase = rest.dropFirst(2).first == "drag" ? .changing : .committed
+            if rest[0] == "added" {
+                video.setAddedVolume(percent, phase: phase)
+            } else {
+                video.setOriginalVolume(percent, phase: phase)
+            }
+        case "add":
+            let path = (words.dropFirst().joined(separator: " ") as NSString).expandingTildeInPath
+            if let failure = await video.addAudioFile(at: URL(fileURLWithPath: path), alerts: false) {
+                print("debug-script: video audio refused '\(VideoText.cantAdd((path as NSString).lastPathComponent))'"
+                      + " '\(VideoText.reason(failure))'")
+            }
+        case "addlater":
+            // Starts the add and returns at once, so a script can move away while it runs (review F6, F7).
+            let path = (words.dropFirst().joined(separator: " ") as NSString).expandingTildeInPath
+            // Its save, if it lands on this video, comes outside the script's undo groups: group by event meanwhile.
+            model.undoManager.groupsByEvent = true
+            Task {
+                await video.addAudioFile(at: URL(fileURLWithPath: path), alerts: false)
+                model.undoManager.groupsByEvent = false
+            }
+        case "remove":
+            video.removeAudioFile()
+        default:
+            print("debug-script: video audio: unknown \(words.joined(separator: " "))")
+        }
+    }
+
+    /// The Audio section, its menus and the player's sound.
+    static func describeAudio(_ model: LibraryModel, host: VideoLoupeHostView?) async -> String {
+        let video = model.video
+        let state = LibraryMenuState(model)
+        let audio = video.audio
+        var lines = ["debug-script: video audio hasSound \(video.hasSound) original \(audio.keepsOriginal)"
+                     + " \(audio.originalVolume)% added '\(audio.added?.name ?? "-")' \(audio.added.map { "\($0.volume)%" } ?? "-")"
+                     + " file \(audio.added.flatMap { model.audioFiles.url(for: $0.identifier)?.lastPathComponent } ?? "-")"
+                     + " result \(audio.result.rawValue) dragging \(video.draggedAudio != nil)" + " missing \(video.addedFileIsMissing) adding \(video.isAddingAudio)"]
+        lines.append("debug-script: video audio buttons original \(video.canChangeOriginalSound) add \(video.canChangeAudio)"
+                     + " remove \(video.canRemoveAudioFile)")
+        lines.append("debug-script: video audio menus original \(state.canChangeOriginalSound) checked \(state.keepsOriginalSound)"
+                     + " '\(state.hasAddedAudio ? VideoText.replaceAudioFile : VideoText.addAudioFile)' \(state.canAddAudio)"
+                     + " remove \(state.canRemoveAudioFile)")
+        if let item = host?.playerView.player?.currentItem {
+            let kind = item.asset is AVURLAsset ? "clip" : "composition"
+            let tracks = (try? await item.asset.loadTracks(withMediaType: .audio)) ?? []
+            var levels: [String] = []
+            for input in item.audioMix?.inputParameters ?? [] {
+                var volume: Float = 1
+                _ = input.getVolumeRamp(for: .zero, startVolume: &volume, endVolume: nil, timeRange: nil)
+                let track = tracks.first { $0.trackID == input.trackID }
+                let length = await (try? track?.load(.timeRange)).map { String(format: "%.2f", $0.duration.seconds) } ?? "-"
+                levels.append("\(input.trackID):\(Int((volume * 100).rounded()))%/\(length)s")
+            }
+            lines.append("debug-script: video audio player \(kind) duration \(String(format: "%.2f", item.duration.seconds))"
+                         + " tracks \(tracks.count) mix [\(levels.joined(separator: " "))]")
+        } else {
+            lines.append("debug-script: video audio player none")
+        }
+        if let item = model.focusedItem {
+            lines.append("debug-script: video audio item edited '\(VideoText.edited(item.videoEditParts) ?? "")'"
+                         + " value '\((host?.accessibilityValue() as? String) ?? "")'")
         }
         return lines.joined(separator: "\n")
     }

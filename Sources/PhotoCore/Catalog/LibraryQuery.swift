@@ -124,6 +124,9 @@ public struct LibrarySort: Hashable, Sendable {
 public enum VideoEditPart: Hashable, Sendable {
     case trimmed
     case look
+    /// The sound is changed (issue #370): the original off or at another
+    /// level, or a file added.
+    case audio
     /// Edits this build can't read: only "Edited" is known.
     case unreadable
 }
@@ -167,6 +170,10 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
     /// A video with a look (`VideoLook`, issue #369); false for a photo, a
     /// video without one, or a video whose stack this build can't read.
     public var videoHasLook = false
+    /// A video whose sound is changed (`VideoAudio`, issue #370); false for
+    /// a photo, a video without an audio edit, or one whose stack this
+    /// build can't read.
+    public var videoHasAudioEdit = false
     /// A video whose stack holds any edit, readable or not (the grid's
     /// edited mark, video-editing-export design §6).
     public var videoIsEdited = false
@@ -177,13 +184,14 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
 
     /// What is edited on a video, in the order the grid's tooltip and
     /// VoiceOver say it (video-editing-export design §6, §17.4, §17.11):
-    /// the trim, then the look; `.unreadable` alone for a stack this build
+    /// the trim, the look, then the sound; `.unreadable` alone for a stack this build
     /// can't read, whatever it holds; empty for a photo or an unedited video.
     public var videoEditParts: [VideoEditPart] {
         guard isVideo, videoIsEdited else { return [] }
         var parts: [VideoEditPart] = []
         if videoTrim != nil { parts.append(.trimmed) }
         if videoHasLook { parts.append(.look) }
+        if videoHasAudioEdit { parts.append(.audio) }
         return parts.isEmpty ? [.unreadable] : parts
     }
 
@@ -204,6 +212,7 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
         guard let stack else {
             videoTrim = nil
             videoHasLook = false
+            videoHasAudioEdit = false
             videoIsEdited = true
             videoEditsAreUnreadable = true
             return
@@ -211,6 +220,7 @@ public struct CatalogItem: Hashable, Sendable, Identifiable {
         let edits = VideoEdits.read(stack)
         videoTrim = edits?.trim
         videoHasLook = edits?.look != nil
+        videoHasAudioEdit = edits.map { !$0.audio.isDefault } ?? false
         videoIsEdited = !stack.operations.isEmpty
         videoEditsAreUnreadable = edits == nil
     }

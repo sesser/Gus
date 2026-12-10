@@ -20,7 +20,10 @@ import SwiftUI
 /// stored points. A video with a look plays through the look's composition,
 /// the one the export reads frames through (design §10.4, PRD R13); Show
 /// Original plays the look-less export's SDR picture; with no look the frames
-/// play as decoded, HDR included.
+/// play as decoded, HDR included. The sound is the export's too (design §11,
+/// `VideoSound`): the original on or off and the added file, at their levels;
+/// a level being dragged is heard at once. Trim mode plays the clip's own
+/// sound without the added file, whose start is what is being moved.
 struct VideoLoupe: NSViewRepresentable {
     let model: LibraryModel
     let item: CatalogItem
@@ -196,7 +199,9 @@ final class VideoLoupeHostView: NSView {
     @objc private func takeFocus(_ notification: Notification) {
         let sender = notification.object as AnyObject?
         guard let window, sender === model || sender === window, model?.mode == .loupe else { return }
-        window.makeFirstResponder(self)
+        // In trim mode AVKit's player view takes the keys (Return, Escape, Space; design §4,
+        // video-audio review F2): a typed volume hands the keyboard back to it.
+        window.makeFirstResponder(coordinator?.isTrimming == true ? playerView : self)
     }
 
     private var item: CatalogItem? { model?.focusedItem }
@@ -227,6 +232,8 @@ final class VideoLoupeHostView: NSView {
         } else if item.videoHasLook {
             parts.append(VideoText.lookValue)
         }
+        // Then the sound (design §14): "audio changed".
+        if item.videoHasAudioEdit { parts.append(VideoText.audioValue) }
         return AccessibilityText.list(parts)
     }
 
@@ -284,6 +291,10 @@ final class VideoLoupeCoordinator {
     private let asset: AVURLAsset
     /// Builds the look's composition: the export's, with the library's tables.
     private let looks: VideoLookRenderer
+    /// Where an added audio file's copy is read.
+    private let audioFiles: AudioFileStore?
+    /// The sound the player's item was built for (its tracks) and plays (its levels).
+    private var shownAudio = VideoAudio.original
     /// What the player's item shows, and the asset it plays (the trimmed
     /// range, or the whole clip in trim mode); nil before the first.
     private var shownPicture: VideoLoupePicture?
@@ -301,6 +312,8 @@ final class VideoLoupeCoordinator {
     private var building: Task<Void, Never>?
     private var trimRequestSeen: Int
     private var interruptionSeen: Int
+    /// The editor's `restoredAudioCopies` the item was built after.
+    private var restoredSeen: Int
     /// Bumped when trim mode starts or is abandoned: a late completion is ignored.
     private var trimToken = 0
 
@@ -309,8 +322,10 @@ final class VideoLoupeCoordinator {
         self.versionID = versionID
         asset = AVURLAsset(url: url)
         looks = VideoLookRenderer(lookTables: model.lookTables)
+        audioFiles = model.audioFiles
         trimRequestSeen = model.video.trimRequest
         interruptionSeen = model.video.trimInterruption
+        restoredSeen = model.video.restoredAudioCopies
     }
 
     func attach(_ player: AVPlayer) {
@@ -331,8 +346,10 @@ final class VideoLoupeCoordinator {
         let video = model.video
         let trim = video.trim
         let picture = video.picture
+        let audio = video.audio
         let request = video.trimRequest
         let interruption = video.trimInterruption
+        let restored = video.restoredAudioCopies
         let reviewing = model.isReviewing
         guard video.versionID == versionID else { return }
         if interruption != interruptionSeen {
@@ -349,14 +366,21 @@ final class VideoLoupeCoordinator {
         }
         // A clip with a look gets no item before its look is read (code review C3).
         let item = model.focusedItem?.versionID == versionID ? model.focusedItem : nil
-        guard video.edits.playsNow(itemHasLook: item?.videoHasLook ?? true) else { return }
-        guard !isTrimming, !hasShown || trim != shownTrim else {
+        guard video.edits.playsNow(itemHasLook: item?.videoHasLook ?? true,
+                                   itemHasAudioEdit: item?.videoHasAudioEdit ?? true) else { return }
+        let sameTracks = VideoLoupeAsset.playsSameTracks(audio, as: shownAudio, trim: trim)
+        // A missing copy put back (the same file added again) plays again (review F1).
+        guard !isTrimming, !hasShown || trim != shownTrim || !sameTracks || restored != restoredSeen else {
             // The look changed, or Show Original: the item on screen takes the new picture.
             if hasShown, picture != shownPicture { showPicture(picture) }
+            // A level changed (a slider, its undo): the item on screen takes the new mix.
+            if hasShown, !isTrimming, audio != shownAudio { playLevels(of: audio) }
             return
         }
         let player = host?.playerView.player
-        show(trim, picture: picture, keeping: hasShown ? sourceTime : nil, playing: player?.timeControlStatus == .playing)
+        restoredSeen = restored
+        show(trim, picture: picture, audio: audio, keeping: hasShown ? sourceTime : nil,
+             playing: player?.timeControlStatus == .playing)
     }
 
     /// What the debug script prints of the shown picture.
@@ -371,25 +395,30 @@ final class VideoLoupeCoordinator {
 
     // MARK: The trimmed range
 
-    /// Puts the range of `trim` in the player with `picture`, at
-    /// `sourceTime` when it is inside (else at the in point), playing when
-    /// it was. The item has its composition before it is shown, so no frame
-    /// plays without the look.
-    private func show(_ trim: VideoTrim?, picture: VideoLoupePicture, keeping sourceTime: CMTime? = nil,
-                      playing: Bool = false) {
+    /// Puts the range of `trim` in the player with `picture` and `audio`'s
+    /// sound, at `sourceTime` when it is inside (else at the in point),
+    /// playing when it was. The item has its composition and mix before it
+    /// is shown, so no frame plays without the look and no sound but the edited one.
+    private func show(_ trim: VideoTrim?, picture: VideoLoupePicture, audio: VideoAudio,
+                      keeping sourceTime: CMTime? = nil, playing: Bool = false) {
         building?.cancel()
         picturing?.cancel()
         shownTrim = trim
         shownPicture = picture
+        shownAudio = audio
         hasShown = true
         let asset = self.asset
         let looks = self.looks
+        let added = Self.addedAsset(for: audio, in: audioFiles)
         building = Task { [weak self] in
-            guard let range = try? await VideoLoupeAsset.range(of: asset, trim: trim), !Task.isCancelled else { return }
+            guard let range = try? await VideoLoupeAsset.range(of: asset, trim: trim, audio: audio, added: added),
+                  !Task.isCancelled else { return }
             let composition = await Self.composition(looks, for: range, picture: picture)
             guard !Task.isCancelled, let self, let player = host?.playerView.player else { return }
             let item = AVPlayerItem(asset: range.asset)
             item.videoComposition = composition
+            // The levels as they are now: a drag may have moved them while the item was built.
+            item.audioMix = range.audioMix(for: shownAudio)
             rangeStart = range.start
             shownRange = range
             player.replaceCurrentItem(with: item)
@@ -420,6 +449,25 @@ final class VideoLoupeCoordinator {
             if player.timeControlStatus != .playing {
                 player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
             }
+        }
+    }
+
+    /// The item on screen plays `audio`'s levels in place (same tracks).
+    private func playLevels(of audio: VideoAudio) {
+        shownAudio = audio
+        guard let range = shownRange, let item = host?.playerView.player?.currentItem,
+              item.asset === range.asset else { return }
+        item.audioMix = range.audioMix(for: audio)
+    }
+
+    /// The added file's asset; nil without one, or when its copy is gone
+    /// (the log says so: the rest plays, and export names the video).
+    private static func addedAsset(for audio: VideoAudio, in store: AudioFileStore?) -> AVURLAsset? {
+        do {
+            return try VideoSound.addedAsset(for: audio, in: store)
+        } catch {
+            log.error("A video's added audio file is missing from the library")
+            return nil
         }
     }
 
@@ -520,7 +568,7 @@ final class VideoLoupeCoordinator {
             video.cancelTrimming()
         }
         if let host { host.window?.makeFirstResponder(host) }
-        show(video.trim, picture: video.picture)
+        show(video.trim, picture: video.picture, audio: video.audio)
     }
 
     /// The stored trim changed under trim mode, or review began: trim mode
@@ -529,7 +577,7 @@ final class VideoLoupeCoordinator {
         trimToken += 1
         isTrimming = false
         host?.replacePlayerView()
-        if let video = model?.video { show(video.trim, picture: video.picture) }
+        if let video = model?.video { show(video.trim, picture: video.picture, audio: video.audio) }
     }
 
     func tearDown() {

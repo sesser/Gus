@@ -77,6 +77,9 @@ public struct ExportSummary: Sendable, Hashable {
             case unreadableEdits
             /// A video the encoder could not convert or write, with no reason given.
             case encodingFailed
+            /// A video whose added audio file's copy is not in the library
+            /// (issue #370): it is not exported without its sound.
+            case missingAudioFile
 
             /// One of the two HDR failures: the photo can still be exported in
             /// SDR (design §9).
@@ -136,6 +139,10 @@ public struct ExportJob: Sendable {
     /// Where a video's look reads its look-up table (issue #369): the photo
     /// renderer's, so a video's table is the one its photos use.
     public var lookTables: LookTableStore?
+    /// Where a video's added audio file is read (issue #370): the library's
+    /// store. Without one, a video with an added file fails rather than be
+    /// written without it.
+    public var audioFiles: AudioFileStore?
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "export")
 
@@ -272,6 +279,7 @@ public struct ExportJob: Sendable {
 
         let renderer = self.renderer
         let lookTables = self.lookTables
+        let audioFiles = self.audioFiles
         let settings = request.settings
         let video = request.video
         // Include HDR on and available (issue #286, R1, R7); each photo then follows its own choice.
@@ -291,7 +299,8 @@ public struct ExportJob: Sendable {
                 group.addTask {
                     if item.isVideo {
                         let outcome = await Self.exportVideo(item, to: destination, metadata: settings.metadata,
-                                                             video: video, lookTables: lookTables) { report(index, $0) }
+                                                             video: video, lookTables: lookTables,
+                                                             audioFiles: audioFiles) { report(index, $0) }
                         return (index, outcome)
                     }
                     return (index, Self.export(item, to: destination, settings: settings, writesHDR: writesHDR,
@@ -375,7 +384,7 @@ public struct ExportJob: Sendable {
     /// One video with its stored edits (issue #368): offline, or edits this
     /// build can't read, fail without writing anything.
     static func exportVideo(_ item: ExportItem, to destination: ExportDestination, metadata: ExportSettings.Metadata,
-                            video: VideoExportSettings, lookTables: LookTableStore?,
+                            video: VideoExportSettings, lookTables: LookTableStore?, audioFiles: AudioFileStore? = nil,
                             progress: @escaping @Sendable (Double) -> Void) async -> Outcome {
         let name = item.reportName
         guard case .write(let url, let replacing) = destination else { return .skipped }
@@ -387,7 +396,7 @@ public struct ExportJob: Sendable {
             return .failed(.init(fileName: name, reason: .unreadableEdits))
         }
         do {
-            try await VideoExporter(lookTables: lookTables).export(source: item.sourceURL, edits: edits, values: item.values, settings: video,
+            try await VideoExporter(lookTables: lookTables, audioFiles: audioFiles).export(source: item.sourceURL, edits: edits, values: item.values, settings: video,
                                              metadata: metadata, to: url, replacing: replacing, progress: progress)
             return .written(url, nil)
         } catch VideoExporter.Failure.noVideoTrack {
@@ -395,6 +404,8 @@ public struct ExportJob: Sendable {
         } catch VideoExporter.Failure.failed(let reason) {
             log.error("Export of \(name, privacy: .public) failed: \(reason ?? "", privacy: .public)")
             return .failed(.init(fileName: name, reason: reason.map(ExportSummary.Failure.Reason.writeFailed) ?? .encodingFailed))
+        } catch VideoExporter.Failure.missingAudioFile {
+            return .failed(.init(fileName: name, reason: .missingAudioFile))
         } catch VideoExporter.Failure.unsupported, VideoExporter.Failure.emptyRange {
             return .failed(.init(fileName: name, reason: .encodingFailed))
         } catch {

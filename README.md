@@ -39,6 +39,9 @@ I built this with Claude. AI did the work, I did the orchestration.
 - Give a video the look of your photos with a preset (its color and tone
   parts) or a look-up table, on one clip or a whole selection. It plays and
   exports that way, and Show Original compares
+- Keep, remove or turn down a video's own sound, and add one audio file, music
+  or a voiceover, to replace it or play along with it. The added file starts
+  and stops with the trim, and you hear it as it will be exported
 - A film strip under the photo in the loupe, to see and click through the
   photos around it
 - Compare two photos side by side in the loupe (S), with zoom and position
@@ -296,9 +299,9 @@ videos or HDR (#312), publishing from `photocli`, importing videos or Immich's
 own edits, HDR export as HEIC (#313) or TIFF, HDR export of HLG, PQ and
 floating-point DNG photos (#314), and a control for how strong a gain-map
 photo's HDR is (#288), help in other languages, and help buttons that open a
-topic from a window (#341), removing or adding a video's sound (#370), and MKV
-or AV1 video export (#371). Gus is not a video editor and isn't meant to become
-one. Metadata is never written into original files; it goes to XMP sidecars.
+topic from a window (#341), and MKV or AV1 video export (#371). Gus is not a
+video editor and isn't meant to become one. Metadata is never written into
+original files; it goes to XMP sidecars.
 
 ## Requirements
 

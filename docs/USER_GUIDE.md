@@ -244,8 +244,9 @@ Control-click on it shows the rating, flag, label, keyword and album commands,
 Grid**). They
 take ratings, keywords, albums and sidecars, can be trimmed (see
 [Trimming a video](#trimming-a-video)), given a look (see
-[Video looks](#video-looks)), duplicated and exported. There are no sliders
-or sound changes for videos yet.
+[Video looks](#video-looks)), given other sound (see
+[Video sound](#video-sound)), duplicated and exported. There are no
+adjustment sliders for videos.
 
 ### Trimming a video
 
@@ -345,6 +346,58 @@ change is one step of **Edit ▸ Undo** and an entry in History ("Apply Preset"
 and the preset's name, "Look-Up Table", "Remove Look"). A busy look (Clarity,
 Dehaze, Shadows and Highlights) may drop frames while a 4K video plays, never
 the look; a paused frame is always the full picture.
+
+### Video sound
+
+A video's sound can be kept, removed, replaced or mixed with one audio file.
+Like a trim it is kept in the library and the original is never changed; the
+loupe plays the sound as it will be exported. The Adjust tab's **Audio**
+section, under **Trim**, has two controls:
+
+- **Original Sound** (also **Adjust ▸ Video ▸ Original Sound**) plays and
+  exports the video's own sound; uncheck it to remove that sound. Its
+  **Volume** slider sets its level, from 0 to 100%. A video with several sound
+  tracks has them all at that one level, as QuickTime Player plays them. A
+  video without sound says "This video has no sound."
+- **Add Audio File…** (also in **Adjust ▸ Video ▸**) adds one audio file
+  (WAV, AIFF, M4A, MP3 or another file macOS can play). A new file starts at
+  100% and leaves **Original Sound** and its volume as you set them: the two
+  play together unless you have unchecked it, so uncheck it to hear only the
+  file. The file has its own **Volume** slider; **Replace…** (**Adjust ▸ Video
+  ▸ Replace Audio File…**) swaps it for another, and **Remove** (**Adjust ▸
+  Video ▸ Remove Audio File**) takes it away. The file starts at the in point
+  and stops at the out point; a file shorter than the trim is followed by the
+  original sound only, or silence when that is off. There is no start offset,
+  looping or fade.
+
+| Original Sound | Added file | Result |
+|---|---|---|
+| on | none | the video's own sound (the default) |
+| off | none | no sound: the export has no sound track |
+| off | yes | only the file |
+| on | yes | both, each at its own level |
+
+The library keeps its own copy of an added file, as it does for look-up
+tables, so moving, renaming or deleting the file, or ejecting its drive,
+changes nothing. A file that can't be used is refused with the reason, and the
+video is unchanged: one that can't be opened, one that isn't sound macOS can
+read, one with no sound, one whose sound stops before its end, one whose sound
+is kept in other files (a QuickTime reference movie), or one larger than 2 GB.
+If the library's copy itself is gone (deleted from the library's folder), the
+Audio section says "This file is missing from the library. Replace or remove
+it to export the video."; the loupe plays without it, and adding the same file
+again with **Replace…** puts it back. The controls wait while a file is being
+copied; if you move to another item before it is ready, it isn't added and
+Activity says so.
+
+The player's own volume and mute buttons are for listening only: they never
+change the levels kept for the video or its export. While the trim handles are
+up (**Trim…**) the loupe plays the video's own sound without the added file,
+since its start is what is being moved. Each change is one step of **Edit ▸
+Undo** and an entry in History ("Original Sound", "Original Volume", "Add
+Audio", "Replace Audio", "Added Volume", "Remove Audio"); a slider makes one
+step per drag. The grid's mark after the length says "Audio changed" in its
+tooltip and to VoiceOver (after "Trimmed" and "look applied" when they apply).
 
 <!-- /book -->
 
@@ -1588,7 +1641,8 @@ library window sets:
   720p, where the number is the shorter side and videos are never enlarged (a
   vertical phone video at 1080p is 1080 × 1920); **Quality** High, Medium or
   Small. The last choices are remembered. A video is exported from its in point
-  to its out point, to the frame, with its sound in step, keeping a phone
+  to its out point, to the frame, with its sound in step and as set in its
+  Audio section (see [Video sound](#video-sound)), keeping a phone
   video's varying frame rate and its rotation. Videos are always written in
   standard dynamic range (SDR), in 8-bit Rec. 709 color, and an HDR video (as
   an iPhone records by default) is converted to SDR on the way; the sheet says

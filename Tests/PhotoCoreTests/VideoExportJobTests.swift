@@ -145,7 +145,7 @@ struct VideoExportJobTests {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await makeLibrary(root)
             let clip = try await library.item("c.mov")
-            let later = EditStack(operations: [EditOperation(kind: "videoAudio", parameters: ["volume": .number(0.5)])])
+            let later = EditStack(operations: [EditOperation(kind: "videoLater", parameters: ["volume": .number(0.5)])])
             try await library.catalog.setEditStack(later, forVersion: clip.versionID, historyLabel: "Audio")
             let ids = ExportTargets.resolveIncludingVideos(try await library.items()).versionIDs
             let summary = await library.job.run(Self.request(ids, to: library.output))

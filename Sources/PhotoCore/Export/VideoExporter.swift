@@ -16,8 +16,10 @@ import VideoToolbox
 /// the source's frame
 /// timing (`sourceTrackIDForFrameTiming`), so a variable frame rate stays as
 /// it is.
-/// The sound is every enabled audio track mixed, as QuickTime Player plays
-/// it, re-encoded as AAC.
+/// The sound is the video's audio edit (`VideoSound`, issue #370, the
+/// loupe's): the original's enabled audio tracks mixed, as QuickTime Player
+/// plays them, and the added file, each at its level, re-encoded as AAC; no
+/// audio track when nothing is heard.
 ///
 /// The file is written under a hidden name beside its destination and moved
 /// into place when complete; a failure or Stop leaves nothing (R24).
@@ -31,17 +33,26 @@ public struct VideoExporter: Sendable {
         case unsupported
         /// AVFoundation could not read or write it; its reason, when it gave one.
         case failed(String?)
+        /// The added audio file's copy is not in the library (issue #370).
+        case missingAudioFile
     }
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "export")
 
     /// Renders looks; its look-up tables are the library's.
     public let looks: VideoLookRenderer
+    /// Where an added audio file's copy is read (the library's store).
+    public let audioFiles: AudioFileStore?
 
-    /// - Parameter lookTables: Where a look's table is read (the library's
-    ///   store); without one a look renders without its table, as a photo's does.
-    public init(lookTables: LookTableStore? = nil) {
+    /// - Parameters:
+    ///   - lookTables: Where a look's table is read (the library's store);
+    ///     without one a look renders without its table, as a photo's does.
+    ///   - audioFiles: Where an added audio file is read (the library's
+    ///     store); without one a video with an added file fails
+    ///     (`missingAudioFile`) rather than be written without it.
+    public init(lookTables: LookTableStore? = nil, audioFiles: AudioFileStore? = nil) {
         looks = VideoLookRenderer(lookTables: lookTables)
+        self.audioFiles = audioFiles
     }
 
     /// Writes `source` with `edits` to `url` (replacing what is there only
@@ -65,11 +76,13 @@ public struct VideoExporter: Sendable {
         }
         let frameRate = try await videoTrack.load(.nominalFrameRate)
         let outputSize = settings.outputSize(for: composition.renderSize)
-        var audioTracks: [AVAssetTrack] = []
-        for track in tracks where track.mediaType == .audio {
-            if try await track.load(.isEnabled) { audioTracks.append(track) }
+        let sound: VideoSound.Export?
+        do {
+            sound = try await VideoSound.export(of: asset, range: range, audio: edits.audio, store: audioFiles)
+        } catch VideoSound.Failure.missingAddedFile {
+            throw Failure.missingAudioFile
         }
-        let audioFormat = try await Self.audioFormat(of: audioTracks)
+        let audioFormat = try await Self.audioFormat(of: sound?.tracks ?? [])
         let items = await ExportVideoMetadata.items(source: sourceMetadata, creationDate: creationDate, values: values,
                                                     level: metadata, format: settings.format)
         try Task.checkCancellation()
@@ -81,7 +94,7 @@ public struct VideoExporter: Sendable {
         defer { Self.removeLeftovers(of: temporary) }
 
         let session = try Transcode(asset: asset, range: range, videoTrack: videoTrack, composition: composition,
-                                    audioTracks: audioTracks, audioFormat: audioFormat, outputSize: outputSize,
+                                    sound: sound, audioFormat: audioFormat, outputSize: outputSize,
                                     frameRate: Double(frameRate), settings: settings, metadata: items,
                                     fileType: settings.format == .mp4 ? .mp4 : .mov, to: temporary)
         try await withTaskCancellationHandler {
@@ -138,30 +151,48 @@ public struct VideoExporter: Sendable {
     }
 
     /// The channel count and sample rate the sound is mixed to: stereo at
-    /// most, at the first track's rate. Nil without sound.
+    /// most, at `writtenRate` of the first track's rate (the original's,
+    /// else the added file's). Nil without sound.
     static func audioFormat(of tracks: [AVAssetTrack]) async throws -> (channels: Int, sampleRate: Double)? {
         guard let first = tracks.first else { return nil }
         var channels = 1
-        var rate = 48_000.0
+        var firstRate: Double?
         for track in tracks {
             for description in try await track.load(.formatDescriptions) {
                 guard let basic = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee else { continue }
                 channels = max(channels, Int(basic.mChannelsPerFrame))
-                if track == first, basic.mSampleRate >= 8_000 { rate = basic.mSampleRate }
+                if track == first { firstRate = basic.mSampleRate }
             }
         }
-        return (min(channels, 2), min(rate, 48_000))
+        return (min(channels, 2), writtenRate(for: firstRate))
+    }
+
+    /// The rate the export's AAC is written at for a first track at `rate`:
+    /// 44.1 kHz for 44.1 kHz, else 48 kHz. Below 44.1 kHz the encoder
+    /// refuses the bit rates `VideoExportSettings.audioBitRate` asks for
+    /// (256 kbps stereo or 128 kbps mono at High, 64 kbps mono at Small at
+    /// 16 kHz: "Cannot Encode Media", QA Q1, issue #370). Between 44.1 and
+    /// 48 kHz (47.952 kHz from a pulled-down recording, say) AAC has no such
+    /// rate, and `AVAssetWriterInput` raises an Objective-C exception for it
+    /// that no Swift code can catch (code review C5). The reader's output
+    /// resamples, so no source loses anything.
+    static func writtenRate(for rate: Double?) -> Double {
+        rate == 44_100 ? 44_100 : 48_000
     }
 }
 
-/// One export's reader and writer. AVFoundation's reader, writer and their
-/// inputs and outputs are not `Sendable`; this object owns them, and each
-/// output-input pair is only touched on its own serial queue (the writer's
-/// `requestMediaDataWhenReady`), except for `cancel`, whose calls
-/// (`cancelReading`, `cancelWriting`) AVFoundation allows from any thread.
-/// That is the whole of the sharing, hence `@unchecked Sendable`.
+/// One export's readers and writer. The picture is read from the source,
+/// the sound from `VideoSound`'s composition, which holds it at the
+/// source's own times, so both start at the in point. AVFoundation's
+/// readers, writer and their inputs and outputs are not `Sendable`; this
+/// object owns them, and each output-input pair is only touched on its own
+/// serial queue (the writer's `requestMediaDataWhenReady`), except for
+/// `cancel`, whose calls (`cancelReading`, `cancelWriting`) AVFoundation
+/// allows from any thread. That is the whole of the sharing, hence
+/// `@unchecked Sendable`.
 final class Transcode: @unchecked Sendable {
     private let reader: AVAssetReader
+    private let soundReader: AVAssetReader?
     private let writer: AVAssetWriter
     private let video: (output: AVAssetReaderOutput, input: AVAssetWriterInput)
     private let audio: (output: AVAssetReaderOutput, input: AVAssetWriterInput)?
@@ -169,7 +200,7 @@ final class Transcode: @unchecked Sendable {
     private let cancelled = OSAllocatedUnfairLock(initialState: false)
 
     init(asset: AVAsset, range: CMTimeRange, videoTrack: AVAssetTrack, composition: AVVideoComposition,
-         audioTracks: [AVAssetTrack], audioFormat: (channels: Int, sampleRate: Double)?, outputSize: CGSize,
+         sound: VideoSound.Export?, audioFormat: (channels: Int, sampleRate: Double)?, outputSize: CGSize,
          frameRate: Double, settings: VideoExportSettings, metadata: [AVMetadataItem], fileType: AVFileType,
          to url: URL) throws {
         self.range = range
@@ -211,12 +242,15 @@ final class Transcode: @unchecked Sendable {
         writer.add(videoInput)
         video = (videoOutput, videoInput)
 
-        if let audioFormat, !audioTracks.isEmpty {
-            let audioOutput = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: [
+        if let audioFormat, let sound, !sound.tracks.isEmpty {
+            let soundReader = try AVAssetReader(asset: sound.asset)
+            soundReader.timeRange = range
+            let audioOutput = AVAssetReaderAudioMixOutput(audioTracks: sound.tracks, audioSettings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
                 AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
                 AVSampleRateKey: audioFormat.sampleRate, AVNumberOfChannelsKey: audioFormat.channels,
             ])
+            audioOutput.audioMix = sound.mix
             audioOutput.alwaysCopiesSampleData = false
             let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: audioFormat.sampleRate,
@@ -224,20 +258,23 @@ final class Transcode: @unchecked Sendable {
                 AVEncoderBitRateKey: audioFormat.channels > 1 ? settings.audioBitRate : settings.audioBitRate / 2,
             ])
             audioInput.expectsMediaDataInRealTime = false
-            guard reader.canAdd(audioOutput), writer.canAdd(audioInput) else {
+            guard soundReader.canAdd(audioOutput), writer.canAdd(audioInput) else {
                 throw VideoExporter.Failure.unsupported
             }
-            reader.add(audioOutput)
+            soundReader.add(audioOutput)
             writer.add(audioInput)
             audio = (audioOutput, audioInput)
+            self.soundReader = soundReader
         } else {
             audio = nil
+            soundReader = nil
         }
     }
 
     func cancel() {
         cancelled.withLock { $0 = true }
         reader.cancelReading()
+        soundReader?.cancelReading()
     }
 
     private var isCancelled: Bool { cancelled.withLock { $0 } }
@@ -247,6 +284,11 @@ final class Transcode: @unchecked Sendable {
         guard reader.startReading() else {
             writer.cancelWriting()
             throw failure(reader.error)
+        }
+        if let soundReader, !soundReader.startReading() {
+            reader.cancelReading()
+            writer.cancelWriting()
+            throw failure(soundReader.error)
         }
         writer.startSession(atSourceTime: range.start)
         let start = range.start.seconds
@@ -261,7 +303,7 @@ final class Transcode: @unchecked Sendable {
             writer.cancelWriting()
             throw CancellationError()
         }
-        if reader.status == .failed {
+        for reader in [reader, soundReader].compactMap(\.self) where reader.status == .failed {
             writer.cancelWriting()
             throw failure(reader.error)
         }

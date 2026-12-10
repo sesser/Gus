@@ -2,8 +2,8 @@ import Foundation
 
 /// What the loupe's video editor knows of its video's stored edits
 /// (issue #368; video-editing-export design §3 to §5, §10): the stack as last
-/// read or written, the trim and look read from it, the clip's frame times,
-/// and how far the read has come.
+/// read or written, the trim, look and sound read from it, the clip's frame
+/// times, and how far the read has come.
 ///
 /// The catalog's stack is the source of truth. Opening a video starts one
 /// read (stack, then frame times) off the main actor; a write that lands while
@@ -28,6 +28,10 @@ public struct VideoEditState: Hashable, Sendable {
     public private(set) var trim: VideoTrim?
     /// The stored look; nil for none (issue #369).
     public private(set) var look: VideoLook?
+    /// The stored sound; `.original` for no audio edit (issue #370).
+    public private(set) var audio = VideoAudio.original
+    /// The clip has sound of its own (an enabled audio track), once read.
+    public private(set) var hasSound = false
     /// Where the clip's frames are; nil until read.
     public private(set) var frames: VideoFrameTimes?
     /// The stack as last read or written; nil until known.
@@ -49,6 +53,8 @@ public struct VideoEditState: Hashable, Sendable {
     public mutating func open(trim: VideoTrim?, reading: Bool) {
         self.trim = trim
         look = nil
+        audio = .original
+        hasSound = false
         frames = nil
         stack = nil
         isHDR = false
@@ -62,10 +68,11 @@ public struct VideoEditState: Hashable, Sendable {
 
     /// The loupe may give its player the clip now (code review C3): once the
     /// stack is read, or while it is read for a clip the catalog says has
-    /// no look. A clip with a look waits for it, so no frame plays without
-    /// the look (R13, design §10.4); one without plays at once, as before.
-    public func playsNow(itemHasLook: Bool) -> Bool {
-        phase != .loading || !itemHasLook
+    /// no look and no audio edit. A clip with either waits for it, so no
+    /// frame plays without the look and no sound plays but the edited one
+    /// (R13, design §10.4, §11); one without plays at once, as before.
+    public func playsNow(itemHasLook: Bool, itemHasAudioEdit: Bool = false) -> Bool {
+        phase != .loading || !(itemHasLook || itemHasAudioEdit)
     }
 
     /// Show Original can be turned on: the video is read and has a look.
@@ -97,14 +104,17 @@ public struct VideoEditState: Hashable, Sendable {
 
     /// The read finished with `stack`, taken when it began, and the clip's
     /// frames. A stack adopted since is newer and stays.
-    public mutating func loaded(_ stack: EditStack, frames: VideoFrameTimes, isHDR: Bool = false) {
+    public mutating func loaded(_ stack: EditStack, frames: VideoFrameTimes, isHDR: Bool = false,
+                                hasSound: Bool = false) {
         guard phase == .loading else { return }
         self.frames = frames
         self.isHDR = isHDR
+        self.hasSound = hasSound
         let newest = self.stack ?? stack
         phase = .ready
         trim = nil
         look = nil
+        audio = .original
         adopt(newest)
     }
 
@@ -113,6 +123,7 @@ public struct VideoEditState: Hashable, Sendable {
         guard phase == .loading else { return }
         trim = nil
         look = nil
+        audio = .original
         phase = .unreadable(failure)
     }
 
@@ -123,8 +134,8 @@ public struct VideoEditState: Hashable, Sendable {
     }
 
     /// A stack written for this video (a save, its undo or redo, a History
-    /// entry), while loading or ready. Returns true when the trim or the
-    /// look changed.
+    /// entry), while loading or ready. Returns true when the trim, the look
+    /// or the sound changed.
     @discardableResult
     public mutating func adopt(_ stack: EditStack) -> Bool {
         guard phase == .ready || phase == .loading else { return false }
@@ -133,11 +144,12 @@ public struct VideoEditState: Hashable, Sendable {
             phase = .unreadable(Self.failure(of: stack))
             trim = nil
             look = nil
+            audio = .original
             showsOriginal = false
             note = nil
             return true
         }
-        guard read.trim != trim || read.look != look else { return false }
+        guard read.trim != trim || read.look != look || read.audio != audio else { return false }
         if read.look != look {
             // The caption speaks of the look it was made for (design §10.3);
             // a new look is shown, as a change to a photo ends Show Original.
@@ -146,6 +158,7 @@ public struct VideoEditState: Hashable, Sendable {
         }
         trim = read.trim
         look = read.look
+        audio = read.audio
         return true
     }
 

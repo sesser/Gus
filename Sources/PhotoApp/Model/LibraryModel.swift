@@ -183,6 +183,8 @@ final class LibraryModel {
     @ObservationIgnored var copySheetRead: Task<Void, Never>?
     var adjustmentPresets: [AdjustmentPreset] = []
     let lookTables: LookTableStore
+    /// Copies of the audio files added to videos (issue #370), in the library.
+    let audioFiles: AudioFileStore
     /// Stored detection results of mask components, as the renderer reads them (issue #88).
     let maskRasters: MaskRasterStore
 
@@ -835,6 +837,7 @@ final class LibraryModel {
         self.importer = importer
         self.previews = previews
         self.lookTables = lookTables
+        audioFiles = AudioFileStore(locations: locations)
         self.maskRasters = maskRasters
         let defaults = UserDefaults.standard
         let size = defaults.double(forKey: Self.thumbnailSizeKey)

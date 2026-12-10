@@ -56,6 +56,17 @@
       },
       "comment" : "Import report: a tool of a preset pack, then the app's controls it was approximated with"
     },
+    "%@ can't read it as audio." : {
+      "comment" : "Why an audio file can't be added: not a sound file the system reads; %@ is the app's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ can't read it as audio."
+          }
+        }
+      }
+    },
     "%@ EV" : {
       "comment" : "Info tab: exposure compensation; the argument is a signed number such as +0.7",
       "localizations" : {
@@ -327,6 +338,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: it was deleted on the server during the import."
+          }
+        }
+      }
+    },
+    "%@: its added audio file is missing from the library." : {
+      "comment" : "Activity: a video whose added audio file's library copy is gone was not exported",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: its added audio file is missing from the library."
           }
         }
       }
@@ -2195,6 +2217,39 @@
         }
       }
     },
+    "Add an audio file that plays with this video" : {
+      "comment" : "Help tag of the Audio section's Add Audio File… button",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add an audio file that plays with this video"
+          }
+        }
+      }
+    },
+    "Add Audio" : {
+      "comment" : "Undo name and History entry: an audio file added to a video",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Audio"
+          }
+        }
+      }
+    },
+    "Add Audio File…" : {
+      "comment" : "Inspector button and Adjust ▸ Video ▸ item: adds an audio file to the video",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Audio File…"
+          }
+        }
+      }
+    },
     "Add Background Mask" : {
       "comment" : "Undo action name",
       "localizations" : {
@@ -2688,6 +2743,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add to this mask from the photo: Subject, People or Background"
+          }
+        }
+      }
+    },
+    "Added Audio" : {
+      "comment" : "Inspector, Audio section: the heading of the added audio file's rows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added Audio"
+          }
+        }
+      }
+    },
+    "Added audio volume" : {
+      "comment" : "VoiceOver: the slider of a video's added audio level",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added audio volume"
+          }
+        }
+      }
+    },
+    "Added Volume" : {
+      "comment" : "Undo name and History entry: the level of a video's added audio file",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added Volume"
+          }
+        }
+      }
+    },
+    "Adding it was stopped." : {
+      "comment" : "Why an audio file can't be added: the add was stopped",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding it was stopped."
           }
         }
       }
@@ -3363,6 +3462,39 @@
         }
       }
     },
+    "Audio" : {
+      "comment" : "Inspector, Adjust tab: the video's Audio section heading",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio"
+          }
+        }
+      }
+    },
+    "Audio changed" : {
+      "comment" : "Grid badge tooltip and VoiceOver: the video's sound is changed (original off or at another level, or a file added), first or alone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio changed"
+          }
+        }
+      }
+    },
+    "audio changed" : {
+      "comment" : "Grid badge tooltip and VoiceOver (grid and video loupe): the video's sound is changed, after another part (“Trimmed, audio changed”)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "audio changed"
+          }
+        }
+      }
+    },
     "Auto" : {
       "comment" : "White balance; also a lens correction Source choice: the camera's table in the file",
       "localizations" : {
@@ -3822,6 +3954,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Checking the server…"
+          }
+        }
+      }
+    },
+    "Choose another audio file in place of this one" : {
+      "comment" : "Help tag of the Audio section's Replace… button",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose another audio file in place of this one"
           }
         }
       }
@@ -4700,6 +4843,61 @@
         }
       }
     },
+    "It couldn't be copied into the library. %@" : {
+      "comment" : "Why an audio file can't be added: writing the library's copy failed; the system's reason",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It couldn't be copied into the library. %@"
+          }
+        }
+      }
+    },
+    "It couldn't be read. %@" : {
+      "comment" : "Why an audio file can't be added: opening or reading it failed; the system's reason",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It couldn't be read. %@"
+          }
+        }
+      }
+    },
+    "It has no sound." : {
+      "comment" : "Why an audio file can't be added: it holds no audio track",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It has no sound."
+          }
+        }
+      }
+    },
+    "It is damaged or incomplete: its sound stops before its end." : {
+      "comment" : "Why an audio file can't be added: decoding fails or stops early",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is damaged or incomplete: its sound stops before its end."
+          }
+        }
+      }
+    },
+    "It is larger than %@." : {
+      "comment" : "Why an audio file can't be added; the size limit",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is larger than %@."
+          }
+        }
+      }
+    },
     "It is no longer the certificate you trusted for “%@”. That is expected if the certificate was renewed, but it can also mean that someone is intercepting the connection. Nothing was sent to the server." : {
       "comment" : "Server check: certificate changed, detail; the server's name",
       "localizations" : {
@@ -4711,6 +4909,17 @@
         }
       }
     },
+    "It isn't a file." : {
+      "comment" : "Why an audio file can't be added: a folder or package, or it is gone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It isn't a file."
+          }
+        }
+      }
+    },
     "It runs version %@. Importing needs version %@ or newer." : {
       "comment" : "Server check: too old, detail; both versions",
       "localizations" : {
@@ -4718,6 +4927,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "It runs version %1$@. Importing needs version %2$@ or newer."
+          }
+        }
+      }
+    },
+    "Its sound is kept in other files, so the library can't keep a copy of it." : {
+      "comment" : "Why an audio file can't be added: a reference movie whose samples are in other files",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its sound is kept in other files, so the library can't keep a copy of it."
           }
         }
       }
@@ -5229,6 +5449,39 @@
         }
       }
     },
+    "Original Sound" : {
+      "comment" : "Inspector check box, Adjust ▸ Video ▸ item and undo name: the video's own sound plays and is exported",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original Sound"
+          }
+        }
+      }
+    },
+    "Original sound volume" : {
+      "comment" : "VoiceOver: the slider of a video's own sound level",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original sound volume"
+          }
+        }
+      }
+    },
+    "Original Volume" : {
+      "comment" : "Undo name and History entry: the level of a video's own sound",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original Volume"
+          }
+        }
+      }
+    },
     "Paste the key here" : {
       "comment" : "Server sheet: the key field's prompt when adding",
       "localizations" : {
@@ -5291,6 +5544,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Photos with HDR on are written with a gain map, so they show in HDR where it's supported and in SDR elsewhere."
+          }
+        }
+      }
+    },
+    "Play and export the video without the added audio" : {
+      "comment" : "Help tag of the Audio section's Remove button",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play and export the video without the added audio"
+          }
+        }
+      }
+    },
+    "Play and export the video's own sound" : {
+      "comment" : "Help tag of the Audio section's Original Sound check box",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play and export the video's own sound"
           }
         }
       }
@@ -5394,6 +5669,28 @@
         }
       }
     },
+    "Remove Audio" : {
+      "comment" : "Undo name and History entry: a video's added audio file removed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Audio"
+          }
+        }
+      }
+    },
+    "Remove Audio File" : {
+      "comment" : "Adjust ▸ Video ▸ item: removes the video's added audio file",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Audio File"
+          }
+        }
+      }
+    },
     "Remove Server…" : {
       "comment" : "Import window: File menu and the Server sheet",
       "localizations" : {
@@ -5423,6 +5720,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove “%@”…"
+          }
+        }
+      }
+    },
+    "Replace Audio" : {
+      "comment" : "Undo name and History entry: a video's added audio file replaced",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace Audio"
+          }
+        }
+      }
+    },
+    "Replace Audio File…" : {
+      "comment" : "Adjust ▸ Video ▸ item while the video has an added audio file",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace Audio File…"
+          }
+        }
+      }
+    },
+    "Replace…" : {
+      "comment" : "Inspector, Audio section: chooses another audio file in place of the added one",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace…"
           }
         }
       }
@@ -5777,6 +6107,17 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Starts at the in point and stops at the out point." : {
+      "comment" : "Inspector, Audio section: under the added audio file",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts at the in point and stops at the out point."
           }
         }
       }
@@ -6255,6 +6596,17 @@
         }
       }
     },
+    "This file is missing from the library. Replace or remove it to export the video." : {
+      "comment" : "Inspector, Audio section: the added audio file's copy in the library is gone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is missing from the library. Replace or remove it to export the video."
+          }
+        }
+      }
+    },
     "This Immich server is too old" : {
       "comment" : "Server check: too old",
       "localizations" : {
@@ -6317,6 +6669,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This server's certificate isn't trusted"
+          }
+        }
+      }
+    },
+    "This video has no sound." : {
+      "comment" : "Inspector, Audio section: the video has no audio track",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This video has no sound."
           }
         }
       }
@@ -18830,6 +19193,17 @@
         }
       }
     },
+    "“%@” can't be added." : {
+      "comment" : "Alert title: an audio file could not be added to a video",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” can't be added."
+          }
+        }
+      }
+    },
     "“%@” is a video. Only photos can be compared." : {
       "comment" : "Alert: Compare Side by Side on a video; its file name",
       "localizations" : {
@@ -19834,6 +20208,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "An album with this name already exists. A second one will be made."
+          }
+        }
+      }
+    },
+    "“%@” wasn't added to “%@” because you left the video before the file was ready. Add it again." : {
+      "comment" : "Activity warning: an audio file finished copying after the person moved away from the video; the file's name, then the video's",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” wasn't added to “%@” because you left the video before the file was ready. Add it again."
           }
         }
       }

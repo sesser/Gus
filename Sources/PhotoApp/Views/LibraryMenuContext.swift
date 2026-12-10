@@ -121,6 +121,15 @@ struct LibraryMenuState: Equatable {
     var canApplyPreset: Bool
     /// Adjust ▸ Video ▸ Remove Look (`LibraryModel.canRemoveLookFromTargets`).
     var canRemoveLook: Bool
+    /// Adjust ▸ Video ▸ Original Sound (design §11): the loupe's video has
+    /// sound and its audio can change; `keepsOriginalSound` is the check.
+    var canChangeOriginalSound: Bool
+    var keepsOriginalSound: Bool
+    /// Add Audio File… (Replace Audio File… while `hasAddedAudio`).
+    var canAddAudio: Bool
+    var hasAddedAudio: Bool
+    /// Remove Audio File: the loupe's video has an added file it can remove.
+    var canRemoveAudioFile: Bool
     /// View ▸ Show Original / Show Adjustments (`\`): the loupe's photo can
     /// be compared, or its video has a look (design §10.4).
     var canShowOriginal: Bool
@@ -267,6 +276,12 @@ struct LibraryMenuState: Equatable {
         canEditLoupePhoto = showsLoupePhoto && model.editor.state == .ready
         isCropping = model.editor.cropSession != nil
         canRemoveLook = model.canRemoveLookFromTargets
+        canChangeOriginalSound = showsLoupeVideo && model.video.canChangeOriginalSound
+        // A video without sound has no original to keep: no check mark (video-audio review F5).
+        keepsOriginalSound = showsLoupeVideo && model.video.hasSound && model.video.audio.keepsOriginal
+        canAddAudio = showsLoupeVideo && model.video.canChangeAudio
+        hasAddedAudio = showsLoupeVideo && model.video.audio.added != nil
+        canRemoveAudioFile = showsLoupeVideo && model.video.canRemoveAudioFile
         canShowOriginal = showsLoupeVideo ? model.video.canShowOriginal : canEditLoupePhoto && !isCropping
         canResetCrop = canEditLoupePhoto && model.editor.canResetCrop
         canAddMask = canEditLoupePhoto && !isCropping && MaskLimits.canAddMask(to: model.editor.adjustments.local)
