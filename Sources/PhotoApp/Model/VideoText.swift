@@ -60,6 +60,8 @@ enum VideoText {
             case .look where index == 0:
                 String(localized: "Look applied", comment: "Grid badge tooltip and VoiceOver: the video has a look (a preset's or a look-up table's), first or alone")
             case .look: lookValue
+            case .audio where index == 0: editedAudio
+            case .audio: audioValue
             }
         })
     }
@@ -151,6 +153,105 @@ enum VideoText {
     static func unreadableLeftAlone(_ count: Int) -> String {
         String(localized: "\(count) videos were left unchanged: their edits can't be changed in this version.",
                comment: "Activity, after a preset or Remove Look: video stacks this build cannot read")
+    }
+
+    // MARK: Audio (issue #370, design §11)
+
+    static var audioSection: String { String(localized: "Audio", comment: "Inspector, Adjust tab: the video's Audio section heading") }
+    /// The check box, the Adjust ▸ Video ▸ item and the undo name.
+    static var originalSound: String {
+        String(localized: "Original Sound", comment: "Inspector check box, Adjust ▸ Video ▸ item and undo name: the video's own sound plays and is exported")
+    }
+    static var volume: String { String(localized: "Volume") }
+    static var noSound: String {
+        String(localized: "This video has no sound.", comment: "Inspector, Audio section: the video has no audio track")
+    }
+    static var addedAudio: String {
+        String(localized: "Added Audio", comment: "Inspector, Audio section: the heading of the added audio file's rows")
+    }
+    static var addAudioFile: String {
+        String(localized: "Add Audio File…", comment: "Inspector button and Adjust ▸ Video ▸ item: adds an audio file to the video")
+    }
+    static var replaceAudioFile: String {
+        String(localized: "Replace Audio File…", comment: "Adjust ▸ Video ▸ item while the video has an added audio file")
+    }
+    static var removeAudioFile: String {
+        String(localized: "Remove Audio File", comment: "Adjust ▸ Video ▸ item: removes the video's added audio file")
+    }
+    static var replace: String {
+        String(localized: "Replace…", comment: "Inspector, Audio section: chooses another audio file in place of the added one")
+    }
+    static var remove: String { String(localized: "Remove") }
+    static var addedAudioCaption: String {
+        String(localized: "Starts at the in point and stops at the out point.",
+               comment: "Inspector, Audio section: under the added audio file")
+    }
+    /// Undo names and History entries (design §11).
+    static var addAudioUndo: String { String(localized: "Add Audio", comment: "Undo name and History entry: an audio file added to a video") }
+    static var replaceAudioUndo: String { String(localized: "Replace Audio", comment: "Undo name and History entry: a video's added audio file replaced") }
+    static var removeAudioUndo: String { String(localized: "Remove Audio", comment: "Undo name and History entry: a video's added audio file removed") }
+    static var originalVolumeUndo: String { String(localized: "Original Volume", comment: "Undo name and History entry: the level of a video's own sound") }
+    static var addedVolumeUndo: String { String(localized: "Added Volume", comment: "Undo name and History entry: the level of a video's added audio file") }
+    /// VoiceOver names of the two sliders (design §14).
+    static var originalVolumeLabel: String {
+        String(localized: "Original sound volume", comment: "VoiceOver: the slider of a video's own sound level")
+    }
+    static var addedVolumeLabel: String {
+        String(localized: "Added audio volume", comment: "VoiceOver: the slider of a video's added audio level")
+    }
+    static var originalSoundHelp: String {
+        String(localized: "Play and export the video's own sound", comment: "Help tag of the Audio section's Original Sound check box")
+    }
+    static var addAudioHelp: String {
+        String(localized: "Add an audio file that plays with this video", comment: "Help tag of the Audio section's Add Audio File… button")
+    }
+    static var replaceAudioHelp: String {
+        String(localized: "Choose another audio file in place of this one", comment: "Help tag of the Audio section's Replace… button")
+    }
+    static var removeAudioHelp: String {
+        String(localized: "Play and export the video without the added audio", comment: "Help tag of the Audio section's Remove button")
+    }
+    /// The open panel's button (design §11).
+    static var addPrompt: String { String(localized: "Add") }
+    static var replacePrompt: String {
+        String(localized: "Replace", comment: "Open panel button: the chosen audio file replaces the video's added one")
+    }
+    /// The grid's tooltip and VoiceOver, and the video loupe's VoiceOver
+    /// value: the sound is changed (design §17.11's pattern).
+    static var editedAudio: String {
+        String(localized: "Audio changed", comment: "Grid badge tooltip and VoiceOver: the video's sound is changed (original off or at another level, or a file added), first or alone")
+    }
+    static var audioValue: String {
+        String(localized: "audio changed", comment: "Grid badge tooltip and VoiceOver (grid and video loupe): the video's sound is changed, after another part (“Trimmed, audio changed”)")
+    }
+
+    /// The alert after a file was refused (design §11): "“name” can't be added."
+    static func cantAdd(_ name: String) -> String {
+        String(localized: "“\(name)” can't be added.", comment: "Alert title: an audio file could not be added to a video")
+    }
+
+    /// Why a file was refused (R6), the alert's message.
+    static func reason(_ failure: AudioFileStore.AddFailure) -> String {
+        switch failure {
+        case .notAFile:
+            String(localized: "It isn't a file.", comment: "Why an audio file can't be added: a folder or package, or it is gone")
+        case .tooLarge(let limit):
+            String(localized: "It is larger than \(ByteCountFormatter.string(fromByteCount: limit, countStyle: .file)).",
+                   comment: "Why an audio file can't be added; the size limit")
+        case .unreadable:
+            String(localized: "\(AppBranding.displayName) can't read it as audio.",
+                   comment: "Why an audio file can't be added: not a sound file the system reads; %@ is the app's name")
+        case .noSound:
+            String(localized: "It has no sound.", comment: "Why an audio file can't be added: it holds no audio track")
+        case .damaged:
+            String(localized: "It is damaged or incomplete: its sound stops before its end.",
+                   comment: "Why an audio file can't be added: decoding fails or stops early")
+        case .copyFailed(let reason):
+            String(localized: "It couldn't be copied into the library. \(reason)",
+                   comment: "Why an audio file can't be added: writing the library's copy failed; the system's reason")
+        case .cancelled:
+            String(localized: "Adding it was stopped.", comment: "Why an audio file can't be added: the add was stopped")
+        }
     }
 
     // MARK: Inspector

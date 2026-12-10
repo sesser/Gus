@@ -605,6 +605,17 @@ struct LibraryCommands: Commands {
             // Looks (design §2, §10.2): every targeted video, one undo step.
             Button(VideoText.removeLook) { model?.removeLookFromTargets() }
                 .disabled(!can { $0.canRemoveLook })
+            Divider()
+            // Audio (design §11): the loupe's video only.
+            Toggle(VideoText.originalSound, isOn: Binding(get: { menu?.state.keepsOriginalSound == true },
+                                                          set: { model?.video.setKeepsOriginal($0) }))
+                .disabled(!can { $0.canChangeOriginalSound })
+            Button(menu?.state.hasAddedAudio == true ? VideoText.replaceAudioFile : VideoText.addAudioFile) {
+                model?.video.chooseAudioFile()
+            }
+            .disabled(!can { $0.canAddAudio })
+            Button(VideoText.removeAudioFile) { model?.video.removeAudioFile() }
+                .disabled(!can { $0.canRemoveAudioFile })
         }
     }
 

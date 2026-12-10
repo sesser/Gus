@@ -1,5 +1,7 @@
+import AppKit
 import AVFoundation
 import Observation
+import UniformTypeIdentifiers
 import OSLog
 import PhotoCore
 import PhotoUI
@@ -38,6 +40,15 @@ final class VideoEditor {
     var picture: VideoLoupePicture { edits.picture }
     /// What the last preset left out of this video (design §10.3).
     var note: VideoLook.Note? { edits.note }
+    /// The sound as it plays: the stored one, or a level being dragged
+    /// (design §11), which the loupe follows before it is saved.
+    var audio: VideoAudio { draggedAudio ?? edits.audio }
+    /// The clip has sound of its own.
+    var hasSound: Bool { edits.hasSound }
+    /// A level while its slider is dragged; nil otherwise.
+    private(set) var draggedAudio: VideoAudio?
+    /// An added file is being copied and checked: the Audio buttons wait.
+    private(set) var isAddingAudio = false
     /// AVKit's trim mode is on (design §4): every key and click is AVKit's.
     var isTrimming = false
     /// Bumped to ask the loupe to start trim mode (⌘T, the menu, the inspector).
@@ -83,10 +94,10 @@ final class VideoEditor {
             let read = await Self.read(versionID: id, catalog: catalog, url: url)
             guard !Task.isCancelled, let self, versionID == id else { return }
             switch read {
-            case .ready(let stack, let frames, let isHDR):
+            case .ready(let stack, let frames, let isHDR, let hasSound):
                 // A stack written while this read ran (an Undo pressed as the
                 // video opened) is newer than `stack` and stays (C1).
-                edits.loaded(stack, frames: frames, isHDR: isHDR)
+                edits.loaded(stack, frames: frames, isHDR: isHDR, hasSound: hasSound)
                 if trimsWhenReady == id {
                     trimsWhenReady = nil
                     if canBeginTrimming { trimRequest += 1 }
@@ -109,12 +120,13 @@ final class VideoEditor {
         self.versionID = nil
         url = nil
         edits.close()
+        draggedAudio = nil
         isTrimming = false
         trimsWhenReady = nil
     }
 
     private enum Read: Sendable {
-        case ready(EditStack, VideoFrameTimes, isHDR: Bool)
+        case ready(EditStack, VideoFrameTimes, isHDR: Bool, hasSound: Bool)
         case unreadable(EditStack.ReadFailure)
         case failed
     }
@@ -131,7 +143,8 @@ final class VideoEditor {
         guard VideoEdits.read(stack) != nil else { return .unreadable(VideoEditState.failure(of: stack)) }
         do {
             let frames = try await VideoFrameTimes.load(url)
-            return .ready(stack, frames, isHDR: await VideoFrames.isHDR(url))
+            let hasSound = try await VideoSound.hasSound(AVURLAsset(url: url))
+            return .ready(stack, frames, isHDR: await VideoFrames.isHDR(url), hasSound: hasSound)
         } catch {
             log.error("Reading a video's frames failed: \(error.localizedDescription, privacy: .public)")
             return .failed
@@ -254,6 +267,118 @@ final class VideoEditor {
             try? await VideoFrames.poster(of: url, longEdge: 720, trim: trim)
         }.value
         return image.map(DecodedImage.init)
+    }
+
+    // MARK: Audio (issue #370, design §11)
+
+    /// The sound can be changed: the video is read and not in review.
+    var canChangeAudio: Bool { canEdit && !isAddingAudio }
+    /// Original Sound can be turned on or off: the clip has sound.
+    var canChangeOriginalSound: Bool { canChangeAudio && hasSound }
+    var canRemoveAudioFile: Bool { canChangeAudio && edits.audio.added != nil }
+
+    /// Original Sound on or off (the check box, Adjust ▸ Video ▸ Original Sound).
+    func setKeepsOriginal(_ on: Bool) {
+        guard canChangeOriginalSound else { return }
+        var changed = edits.audio
+        changed.keepsOriginal = on
+        saveAudio(changed, actionName: VideoText.originalSound)
+    }
+
+    /// The Original level: followed live while `phase` is `.changing`,
+    /// saved as one undo step when it is `.committed` (one per drag).
+    func setOriginalVolume(_ percent: Int, phase: EditPhase) {
+        guard canChangeOriginalSound else { return }
+        var changed = edits.audio
+        changed.originalVolume = min(max(percent, 0), 100)
+        level(changed, phase: phase, actionName: VideoText.originalVolumeUndo)
+    }
+
+    /// The added file's level, as `setOriginalVolume`.
+    func setAddedVolume(_ percent: Int, phase: EditPhase) {
+        var changed = edits.audio
+        guard canChangeAudio, changed.added != nil else { return }
+        changed.added?.volume = min(max(percent, 0), 100)
+        level(changed, phase: phase, actionName: VideoText.addedVolumeUndo)
+    }
+
+    private func level(_ changed: VideoAudio, phase: EditPhase, actionName: String) {
+        switch phase {
+        case .changing:
+            draggedAudio = changed
+        case .committed:
+            draggedAudio = nil
+            saveAudio(changed, actionName: actionName)
+        }
+    }
+
+    /// Remove (the Audio section), Adjust ▸ Video ▸ Remove Audio File.
+    func removeAudioFile() {
+        guard canRemoveAudioFile else { return }
+        var changed = edits.audio
+        changed.added = nil
+        saveAudio(changed, actionName: VideoText.removeAudioUndo)
+    }
+
+    /// Add Audio File… or Replace…: an open panel as a sheet on the window,
+    /// limited to audio files (design §11), then `addAudioFile(at:)`.
+    func chooseAudioFile() {
+        guard canChangeAudio else { return }
+        let replacing = edits.audio.added != nil
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.audio]
+        panel.prompt = replacing ? VideoText.replacePrompt : VideoText.addPrompt
+        Task { [weak self] in
+            guard await WindowModal.run(panel), let url = panel.url, let self else { return }
+            await addAudioFile(at: url)
+        }
+    }
+
+    /// Copies `url` into the library, checks it and makes it the video's
+    /// added file: one undo step, "Add Audio" or "Replace Audio". A file that
+    /// can't be added changes nothing and gets a sheet alert with the reason
+    /// (R6). Returns the failure, if any (tests, the debug script).
+    @discardableResult
+    func addAudioFile(at url: URL, alerts: Bool = true) async -> AudioFileStore.AddFailure? {
+        guard canChangeAudio, let versionID, let store = library?.audioFiles else { return nil }
+        isAddingAudio = true
+        let seconds = clipSeconds
+        let result: Result<VideoAudio.AddedFile, AudioFileStore.AddFailure>
+        do {
+            result = .success(try await store.add(url, checkedSeconds: seconds))
+        } catch {
+            result = .failure(error)
+        }
+        isAddingAudio = false
+        switch result {
+        case .success(let file):
+            // The person may have moved to another video meanwhile: the copy is kept, nothing is changed.
+            guard self.versionID == versionID, canChangeAudio else { return nil }
+            let replacing = edits.audio.added != nil
+            saveAudio(edits.audio.adding(file, replacing: replacing),
+                      actionName: replacing ? VideoText.replaceAudioUndo : VideoText.addAudioUndo)
+            return nil
+        case .failure(let failure):
+            Self.log.error("An audio file was refused: \(String(describing: failure), privacy: .public)")
+            if alerts, failure != .cancelled {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = VideoText.cantAdd(url.lastPathComponent)
+                alert.informativeText = VideoText.reason(failure)
+                _ = await WindowModal.run(alert)
+            }
+            return failure
+        }
+    }
+
+    private func saveAudio(_ audio: VideoAudio, actionName: String) {
+        guard let before = stack else { return }
+        var changed = VideoEdits.read(before) ?? .none
+        changed.audio = audio
+        save(changed, actionName: actionName)
     }
 
     /// AVKit's Cancel, Escape, or trim mode ended under it: nothing is saved.

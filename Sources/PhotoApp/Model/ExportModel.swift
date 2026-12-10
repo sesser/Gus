@@ -139,10 +139,12 @@ final class ExportModel {
 
     private var job: ExportJob? {
         guard let library else { return nil }
-        return ExportJob(catalog: library.catalog,
-                         renderer: ExportRenderer(generator: library.previews.generator, watermarks: watermarks,
-                                                  hdrFault: hdrFault),
-                         copyNaming: PhotoName.naming)
+        var job = ExportJob(catalog: library.catalog,
+                            renderer: ExportRenderer(generator: library.previews.generator, watermarks: watermarks,
+                                                     hdrFault: hdrFault),
+                            copyNaming: PhotoName.naming)
+        job.audioFiles = library.audioFiles
+        return job
     }
 
     /// The header's line about HDR (issue #286, design §5.1), from the
@@ -567,6 +569,9 @@ final class ExportModel {
         case .encodingFailed:
             return String(localized: "\(name): the video could not be converted.",
                           comment: "Activity: the encoder failed on a video with no reason given")
+        case .missingAudioFile:
+            return String(localized: "\(name): its added audio file is missing from the library.",
+                          comment: "Activity: a video whose added audio file's library copy is gone was not exported")
         }
     }
 }
