@@ -414,3 +414,119 @@ findings.** Ready for qa-tester to confirm the browser changes.
 **Verdict after the fifth pass:** Q1 is fixed in the grid and the loupe.
 There are no new findings, and C1 to C5 stay fixed. Ready for qa-tester to
 re-check Q1.
+
+### Sixth pass: `3f3827c` (CI fix: a preset test under Swift 6.2.4)
+
+2026-12-09. Reviewed `3f3827c` (signed) only: `VideoLookTests.swift`
+(+5 −1) and the account in `status.md` ("CI failure: a preset test under
+Swift 6.2.4").
+
+**What I ran** (scratch copies under the session scratchpad; the
+repository was not touched):
+- The unfixed test (`3f3827c` with `VideoLookTests.swift` from `3f3827c~1`),
+  built with Xcode 26.3 (Swift 6.2.4) in its own scratch path:
+  `aPresetReachesPhotosAndVideosAsOneChange` fails at the photo check,
+  `photo.exposure.ev == 1 && photo.sharpen.amount == 40 → false`, as on CI.
+  The failure is decided at compile time (one function emitted for two
+  closures), so one failing run of the unfixed binary shows it.
+- A standalone probe package (the status.md probe) under both compilers:
+  `second` is 1 under 6.2.4 and 6.4.2. The same closure built outside
+  `#require` gives 2, and so does the same code with no enclosing closure.
+  An `#expect` whose argument holds the closure in a call
+  (`#expect(f(make { … }))`) collides too. `#expect(make { … } == 1)` does
+  not, because the operator expansion numbers its closures differently.
+- An independent mechanical check: raw SIL (`-emit-silgen -wmo` with
+  `-sil-print-debuginfo`, using each module's own swiftc arguments from the
+  6.2.4 build), with every `function_ref` to an explicit closure (symbol
+  ending `fU…_`) grouped per calling function and per source location. A
+  closure referenced from two different source locations in one function is
+  the collision. On the unfixed `PhotoCoreTests` it finds exactly one:
+  `closure #2 (inout Adjustments) -> () in closure #1 … aPresetReachesPhotosAndVideosAsOneChange()`,
+  referenced from `VideoLookTests.swift:264` and from the `#require`
+  expansion buffer. At `3f3827c` it finds 0 in all 12 modules (`PhotoCore`,
+  `PhotoFixtures`, `PhotoUI`, `PhotoApp`, `PhotoImporter`, `PhotoCLI`,
+  `PhotoBench`, `HelpBook`, `HelpBookCompiler`, `AppIconCompiler`,
+  `StringCatalogCompiler`, `PhotoCoreTests`). This agrees with the
+  engineer's table for 6.2.4. I did not repeat the 6.4.2 count. 6.4.2 builds
+  through Swift Build, which records no swiftc arguments to reuse.
+- `grep` of `Sources/` (Swift only) for freestanding macros: `#selector`,
+  `#available`, `#isolation` (takes no argument), and `#` words inside
+  strings and comments only. No `#Preview`, `#Predicate`, `#expect` or other
+  expression macro that takes an argument, so the trigger can't occur in
+  product code under either compiler.
+- `.github/workflows/release.yml` selects Xcode 26.3, so the SIL check
+  above covers the toolchain shipped builds use.
+- At `3f3827c`: `swift build --build-tests` clean under 6.4.2 and 6.2.4
+  (`--scratch-path .build-xcode26.3`). `swift test --filter VideoLookTests`
+  passed 3 of 3 runs on each, 23 tests each time. This commit changes no
+  timing, shared state or pool order. The test's only known flake source is
+  video work (C1, serialized by `.videoWork`), which the commit doesn't
+  touch, so the structural argument holds without a larger count.
+
+**Findings:**
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C6 | Should fix | `Tests/PhotoCoreTests/VideoLookTests.swift:273`; `docs/features/video-looks/status.md:588-590` | The new guard `#expect(look != old)` compares whole `VideoLook`s, and `VideoLook`'s synthesized equality includes `name` (`VideoLook.swift:28`). The two presets are named "Old" and "New", so the guard passes even when both carry the same adjustments, which is exactly the failure it was added for. `status.md` says it "fails at once" in that case, and it doesn't. | Shown, not reasoned: I added `#expect(look != old)` to the unfixed test (`#require` inline, so the collision is still there) and built it with 6.2.4. The guard passed and only the photo check failed. With `#expect(look.adjustments != old.adjustments)` in its place, the same build fails at the guard (line 269 there) and at the photo check. Fix: compare `look.adjustments` with `old.adjustments`, and correct the status.md sentence. That is one line in each file. | `docs/WORKFLOW.md` **Determinism claims** / the reviewer's "Tests" check: a check that is claimed to catch a failure must fail without the fix |
+
+**Checked and fine:**
+- **The explanation holds.** The cause is a closure-name collision between
+  a closure written in a macro argument and a later closure of the same
+  type, both inside an enclosing closure. It is a compiler naming bug, so
+  one body runs for both call sites. The probe, the unfixed test and the SIL
+  count all agree, and the photo's stack really is Old's tone curve.
+- **The fix does not weaken the test.** Old's preset has the same values
+  as before, now in its own statement. `old`, the before-stacks, the write,
+  the video and photo checks and the undo checks are unchanged. Under 6.2.4
+  the photo check, which failed, passes because New's closure now runs its
+  own body. Apart from C6, the test is as strong as before.
+- **"Shipping code is not affected"** is supported for the release
+  toolchain by my own SIL check (0 collisions in every product module), and
+  for both compilers by the grep: product code has no expression macro that
+  takes an argument, and every collision seen needs one.
+- **The comment in the test** is accurate and points to `status.md`.
+- **Ship's record:** the commit changes no behavior or scope, so Ship
+  doesn't need to run again (`docs/WORKFLOW.md` step 6). It changes no
+  behavior, so it doesn't go back to qa-tester or the owner either.
+
+**Not filed (sixth pass):**
+- About 220 test closures sit inside `#expect`/`#require` within a closure.
+  None collides today (0 in the SIL count), but a new one could fail the
+  same way. A CI guard would be new test infrastructure for a bug seen
+  once, and the comment in the test names the pattern.
+- `status.md`'s "`#expect` instead of `#require` does the same" is true
+  only for some argument shapes (probe above). It is a side remark in an
+  account, not a claim the fix rests on.
+- Reporting the compiler bug upstream is the owner's call (as `status.md`
+  says). Nothing in this repository depends on it.
+
+**Verdict after the sixth pass:** the CI fix is correct. The diagnosis and
+the "product code is not affected" claim both check out independently. One
+Should fix (C6): the added guard can't catch the failure it was added for,
+because it compares the looks' names too. That is a one-line fix in the
+test and one sentence in `status.md`. C1 to C5 stay fixed.
+
+### Follow-up (sixth pass): `2594440`
+
+2026-12-09. Reviewed `2594440` (signed, good signature) only.
+
+- **C6: Fixed** in `2594440`. `VideoLookTests.swift:273` now reads
+  `#expect(look.adjustments != old.adjustments)`. That is the exact
+  expectation I built into the colliding (unfixed) layout under 6.2.4 in the
+  sixth pass, where it failed at the guard as well as at the photo check.
+  The engineer reports the same result, so I did not rebuild it.
+  `Adjustments` is `Equatable` (the test already compares it with
+  `photoBefore`), so the guard compares values only. The `status.md`
+  sentence now describes the guard correctly and records the first version
+  and C6. Nothing else changed.
+- At `2594440`: `swift test --filter VideoLookTests` passed (23 tests, 2
+  suites) under Swift 6.4.2 and under Swift 6.2.4
+  (`DEVELOPER_DIR=/Applications/Xcode-26.3.0.app/Contents/Developer`,
+  `--scratch-path .build-xcode26.3`), one run each. Determinism: this is the
+  structural argument from the sixth pass. The commit changes only a
+  comparison between two values already computed, with no timing or shared
+  state, so one run per toolchain is enough.
+
+**Verdict after the follow-up:** C1 to C6 are fixed, and there are no open
+findings. The CI fix is complete. The commit changes no behavior, so it
+doesn't go back to qa-tester or the owner.
