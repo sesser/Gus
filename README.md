@@ -22,12 +22,12 @@ I built this with Claude. AI did the work, I did the orchestration.
 
 ## Download
 
-Get the latest release, 0.1.1, from the
+Get the latest release, 0.2.0, from the
 [releases page](https://github.com/sesser/Gus/releases/latest). It needs an
 Apple silicon Mac (Intel Macs are not supported) with macOS 15 or later.
 
-- `Gus-0.1.1.zip`: Gus, the photo library app.
-- `Gus-Importer-0.1.1.zip`: Gus Importer, a separate, optional app that copies
+- `Gus-0.2.0.zip`: Gus, the photo library app.
+- `Gus-Importer-0.2.0.zip`: Gus Importer, a separate, optional app that copies
   photos from a card or folder without a library. You don't need it to use Gus.
 
 Unzip it and move the app to Applications.
@@ -52,16 +52,9 @@ xattr -dr com.apple.quarantine "/Applications/Gus Importer.app"
 
 ## What works today
 
-This list describes the latest code, on the `develop` branch. **Not in 0.1.1
-yet** (build from source to get them):
-
-- Trimming videos, giving them a look, changing their sound and exporting them.
-  In 0.1.1 you can catalog and play videos, but not edit or export them
-- The 4K, HD and SD marks on videos in the grid, and the format and HDR details
-  on the Info tab
-- Camera masks from iPhone Portrait photos
-
-The command-line tool, `photocli`, isn't part of the download either.
+This list describes the latest code, on the `develop` branch, which can be
+ahead of the latest release. The command-line tool, `photocli`, isn't part of
+the download.
 
 **Library and culling**
 
