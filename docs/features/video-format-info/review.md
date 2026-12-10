@@ -6,9 +6,28 @@ Reviewed: `feature/video-format-info` at `c16c1df`, against
 
 ## Verdict
 
-**Two small fixes, nothing blocking.** The build matches the design. F1 is a
-brief flicker when moving between offline videos; F2 implements the ruling on
-Dolby Vision codec names (design §11.1).
+**Pass (re-check of `4262ee1`, 2026-12-10).** F1, F2, N1, N2 and the ruling in
+design §11.2 are done. Nothing is left for the engineer from design review; the
+manual checks below are still open.
+
+The first review's verdict, at `c16c1df`, was two small fixes, nothing
+blocking: F1, a brief flicker when moving between offline videos, and F2, the
+ruling on Dolby Vision codec names (design §11.1).
+
+## Re-check at `4262ee1`
+
+| Item | Result | What is there now |
+|---|---|---|
+| F1 | Done | `VideoFormatRows.rows` returns `.hidden` for an offline focus before it tests for a trailing section. `rowStates` covers a trailing section with an offline focus, with no read and with the previous video's read. |
+| F2 | Done | `dva1` and `dvav` read `H.264`, `dav1` reads `AV1`; all three are in `codecNames`. |
+| N1 | Done | The guide says "in the bottom-left corner of its thumbnail". |
+| N2 | Done | The guide says an iPhone's HDR clips "are usually Dolby Vision". |
+| §11.2 | Done | The rate is formatted with the user's locale set to `latn` digits, for whole and fractional rates. Tests cover `de_DE` (`29,97p`), `ar_SA` and `fa_IR`, and the whole line under `ar_SA`. Audio track counts still come from the String Catalog. |
+
+Checked by reading the source, tests and user guide in the worktree at that
+commit. I did not run the app or the tests.
+
+## First review
 
 How this was checked: by reading the source, the tests and the user guide, and
 by looking at the engineer's grid snapshots (dark appearance; 80 pt, 110 pt
@@ -17,6 +36,8 @@ not run the app or the tests. No snapshot shows the Info tab, so its look has
 not been seen in review (M1, M2).
 
 ## Fixes for the engineer
+
+All done in `4262ee1` (see the re-check above). Kept as first written.
 
 ### F1 (Minor): the Format row flashes when moving between offline videos
 
@@ -55,12 +76,13 @@ In `VideoFormatText.names`, add `dva1` and `dvav` as `H.264` and `dav1` as
 | §2 | Format and HDR are plain `InfoRow`s under Size; Size unchanged; first row without a Size; focused video's | | Pass in code; look is M1 |
 | §3.1 | 4K, 1080, 720 by name in either orientation, else `W×H` as shown | AC1, AC2, AC6 | Pass |
 | §3.2 | `p` suffix; four fractional rates with the locale's separator, tight match; others whole; no `p` when interlaced | AC7 | Pass; real slow-motion file is M6 |
-| §3.3 | Codec names; unknown code shown trimmed; unprintable code treated as unreadable | AC8 | Pass as first specified; **F2** for §11.1 |
+| §11.2 | Frame rate in digits 0 to 9 in every locale, with the locale's decimal separator for them | AC7 | Pass |
+| §3.3, §11.1 | Codec names, Dolby Vision codes included; unknown code shown trimmed; unprintable code treated as unreadable | AC8 | Pass |
 | §3.4 | No audio, one, several | AC9 | Pass |
 | §3.5 | Each missing part leaves with its separator; "No audio" only when tracks were read; no row when nothing | AC8 | Pass |
 | §3.5 | Line wraps, never truncated or shrunk | | Needs manual check (M2) |
 | §4 | HDR row: HLG, HDR10 or Dolby Vision as plain text; none for SDR or unknown | AC3 | Pass; real camera files are M6 |
-| §5 | Offline: neither row | AC5 | **Fail (F1)** for the moment between two offline videos; pass once settled |
+| §5 | Offline: neither row | AC5 | Pass in code (F1 fixed); M4 |
 | §5 | Empty value while reading; removed when nothing is found or the read fails; no spinner or error | AC5 | Pass in code; M3 |
 | §5 | Own task, cancelled on focus change; result shown only on its own video; failure not remembered | AC4, AC5, AC11 | Pass in code; M3, M4, M5 |
 | §5 | Describes the original, whatever the edits | AC10 | Pass |
@@ -71,7 +93,7 @@ In `VideoFormatText.names`, add `dva1` and `dvav` as `H.264` and `dav1` as
 | §6.5 | Not in film strip, loupe, comparison or import; tooltip unchanged | | Pass |
 | §7 | Grid VoiceOver label has the size after "video"; loupe and film strip unchanged; no color or motion meaning | AC16 | Pass |
 | §8 | Catalog keys, plurals, extended comments; names and units not translated | | Pass |
-| §9 | User guide: both rows, the mark, offline behavior | | Pass; N1, N2 |
+| §9 | User guide: both rows, the mark, offline behavior | | Pass (N1, N2 fixed) |
 
 ## User guide terms
 
@@ -102,9 +124,9 @@ Book doesn't describe a grid mark or Info tab it doesn't have.
 - **M3.** Hold an arrow key through several videos: the Format label stays put
   with a briefly empty value, the rows below don't jump (an HDR row coming and
   going is expected), and the line always matches the selected clip.
-- **M4.** An offline video has no Format row and no error. After F1, arrowing
-  between two offline videos shows no flash of a Format row. Connect the drive,
-  select it again: the row appears.
+- **M4.** An offline video has no Format row and no error. Arrowing between two
+  offline videos shows no flash of a Format row. Connect the drive, select it
+  again: the row appears.
 - **M5.** Arrow through videos on a slow network drive: the app stays
   responsive.
 - **M6.** Real files: an iPhone HDR clip says Dolby Vision; a camera's HLG and

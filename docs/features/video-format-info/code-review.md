@@ -119,4 +119,30 @@ For the designer (apple-ui-designer); it does not block QA.
 
 ## Follow-up
 
-(Second pass: confirmations of fixes.)
+Second pass, 2026-12-10: `8e86e2f..4262ee1` (one commit, signed). Build and
+tests: `swift build --build-tests` clean; `swift test --filter
+'VideoFormat|Localization|Branding'` 33 tests in 4 suites passed; full
+`swift test` 2119 tests in 270 suites passed, 1 known issue (pre-existing, RAW
+decode settings), 128 s.
+
+| # | Result | Commit | Notes |
+|---|---|---|---|
+| C1 (= review.md F2) | Fixed | 4262ee1 | `names` maps `dva1` and `dvav` to `H.264` and `dav1` to `AV1`, as design §3.3 and §11.1 say; `codecNames` covers all three. Before the fix `dvav` gave `dvav`, so the test fails on the old code. |
+| Q1 (design §11.2) | Fixed | 4262ee1 | `rate` formats with `latinDigits(locale)`, which is the locale with its numbering system set to `latn`. Checked with Foundation on this Mac: `ar_SA`, `fa_IR`, `ar_SA@numbers=arab` and `hi_IN@numbers=deva` give `29.97`, `de_DE` gives `29,97`, and a region override (`en_US@rg=dezzzz` gives `29,97`) is kept. A positive number gets no bidi marks, so `rates` can safely check `count == 6`. Before the fix `ar_SA` gave `٦٠p`. |
+| review.md F1 | Fixed | 4262ee1 | `focusedIsOnline` is now tested before the trailing-section guard. The inspector computes it from `model.focusedItem` (`InspectorView.swift:145`), not from the trailing `details`, so it describes the new focus. Traced cases: offline to offline is `.hidden` throughout (was `.reading` for a moment); online to offline is `.hidden` at once (was `.reading` until the details arrived, then `.hidden`); offline to online is unchanged (`.reading`); an empty selection is `.hidden` (was `.reading`). `rowStates` tests the first case with and without a read, and the old code returned `.reading` for both. |
+| S1 (security review) | Fixed | 4262ee1 | `rate` returns nil above `maximumRate` (10 000) before the guard on `Int(whole)`, so the conversion only gets values from 1 to 10 000. The fractional path never converts. `rates` covers 1e30, `Float.greatestFiniteMagnitude`, infinity, 10 000 (`10000p`, no grouping) and 10 001; 1e30 reached the trapping conversion on the old code. This closes the `Int(whole)` item under Not filed above. |
+| review.md N1, N2 | Fixed | 4262ee1 | Guide wording only. The Help Book build passes in the full run. |
+
+No new findings. Determinism: the new expectations are pure value checks with
+no shared state or timing (structural argument; no run count claimed).
+
+Not filed (second pass):
+
+- `latinDigits` rebuilds the locale from its components, which drops a custom
+  decimal separator set in Language & Region. This is not a regression: the old
+  `.locale(Locale.current)` format style ignored it too (with
+  `-AppleICUNumberSymbols` setting `,` on `en_US`, both gave `29.97`), and the
+  Size row has the same limit.
+- A file that claims more than 10 000 frames a second has its rate left out of
+  the line, as any unreadable part is (design §3.5). Design §3.2 doesn't name the
+  limit. No camera or phone file stores a playback rate near it.
