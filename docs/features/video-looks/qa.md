@@ -454,6 +454,19 @@ lutwindow print; lutwindow click 91 534; wait 1; print adjustments; lutwindow cl
 Sheet points used: QA Mono's tile 98,145; Apply 710,534; Cancel 636,534;
 Remove Look 72,534; Remove from Photo 91,534 (from `lutwindow snapshot`).
 
+### Owner's sign-off (2026-12-09)
+
+Asked "Do you sign off #369, or did you find a problem in your checks?", the
+owner replied "Sign off".
+
+- Commit signed off: `acab030`.
+- Date: 2026-12-09.
+- Checks left open: the owner named none.
+- P1 to P11: the owner reported no results for individual checks, so none is
+  recorded here as passed by the owner.
+- The owner's sign-off copy (`~/gus-looks-qa/Gus.app`) was built before the Q1
+  fix `f40e625`; P1 to P11 don't depend on that fix.
+
 ## Summary for the issue
 
 Model: claude-sonnet-5-5 (Q1 re-check; earlier passes claude-opus-5-5) · tier: hard
