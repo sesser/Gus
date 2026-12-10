@@ -1,10 +1,12 @@
 #!/bin/zsh
 # Tests Scripts/hooks/pre-push with a stand-in `swift` that records how it was
-# called, in a throwaway repository. Run it after changing the hook:
+# called, and Scripts/install-hooks.sh, in a throwaway repository. Run it after
+# changing either:
 #   Scripts/test-pre-push.sh
 
 set -u
 hook="${0:A:h}/hooks/pre-push"
+installer="${0:A:h}/install-hooks.sh"
 work=$(mktemp -d -t test-pre-push) || exit 1
 trap 'rm -rf "$work"' EXIT
 failures=0
@@ -80,6 +82,28 @@ rm "new file.swift"
 mkdir -p docs; echo n > "docs/a note.md"
 check "an untracked note doesn't stop the push" 0 2 $one $two
 rm "docs/a note.md"
+
+# expect <name> <actual> <wanted>
+expect() {
+  if [[ "$2" == "$3" ]]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: '$2' (want '$3')"
+    failures=$((failures + 1))
+  fi
+}
+
+# The installer reads only this repository's settings here, not the user's.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+"$installer" > /dev/null
+expect "installing sets the hooks path" "$(git config core.hooksPath)" "Scripts/hooks"
+expect "installing keeps the connection alive" "$(git config core.sshCommand)" "ssh -o ServerAliveInterval=30"
+"$installer" > /dev/null
+expect "installing twice changes nothing" "$(git config --get-all core.sshCommand)" "ssh -o ServerAliveInterval=30"
+git config core.sshCommand "ssh -i key"
+"$installer" > "$work/out"
+expect "an ssh command of your own is kept" "$(git config core.sshCommand)" "ssh -i key"
+expect "and you're told what to add" "$(grep -c 'ServerAliveInterval=30 to it' "$work/out")" "1"
 
 [[ "$failures" -eq 0 ]] && echo "all passed"
 exit $((failures > 0))
