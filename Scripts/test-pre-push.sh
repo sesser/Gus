@@ -28,11 +28,13 @@ commit() { git add -A && git -c user.name=t -c user.email=t@example.com -c commi
 echo a > code.swift; commit one; one=$(git rev-parse HEAD)
 echo b > code.swift; commit two; two=$(git rev-parse HEAD)
 echo c > docs/note.md; commit three; three=$(git rev-parse HEAD)
+git mv code.swift docs/code.swift; commit four; four=$(git rev-parse HEAD)
 
 # check <name> <expected exit> <expected swift calls> <base> <head> [VAR=value ...]
 check() {
   local name=$1 want_rc=$2 want_calls=$3 base=$4 head=$5
   shift 5
+  git checkout -q "${CHECKOUT:-$head}"
   : > "$work/calls"
   echo "refs/heads/x $head refs/heads/x $base" |
     env -u PRE_PUSH_TEST_COMMAND -u SKIP_PRE_PUSH_TESTS \
@@ -62,6 +64,19 @@ check "a signal 11 crash is retried" 0 3 $one $two FAIL_CALL=1 CRASH=1
 check "a missing Xcode 26.3 stops the push" 1 0 $one $two PRE_PUSH_XCODE26="$work/missing.app"
 check "skipping runs nothing" 0 0 $one $two SKIP_PRE_PUSH_TESTS=1
 check "an override runs once" 0 1 $one $two PRE_PUSH_TEST_COMMAND="swift only"
+check "a failed retry stops the push" 1 2 $one $two PRE_PUSH_TEST_COMMAND="swift only; false" CRASH=1 FAIL_CALL=1
+check "moving code into docs/ is tested" 0 2 $three $four
+CHECKOUT=$three check "a commit that isn't checked out stops the push" 1 0 $one $two
+git checkout -q $two
+echo dirty > code.swift
+check "an uncommitted code change stops the push" 1 0 $one $two
+git checkout -q -- code.swift
+echo new > "new file.swift"
+check "an untracked source file stops the push" 1 0 $one $two
+rm "new file.swift"
+mkdir -p docs; echo n > "docs/a note.md"
+check "an untracked note doesn't stop the push" 0 2 $one $two
+rm "docs/a note.md"
 
 [[ "$failures" -eq 0 ]] && echo "all passed"
 exit $((failures > 0))

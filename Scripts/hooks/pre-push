@@ -7,6 +7,10 @@
 # Markdown files, .claude/ and the root .gitignore. Install with
 # Scripts/install-hooks.sh.
 #
+# The tests run on the files in the working tree, so the push also stops when
+# those aren't what is being pushed: a pushed commit that changes code isn't
+# the one checked out, or code has uncommitted or untracked changes.
+#
 #   SKIP_PRE_PUSH_TESTS=1 git push     skip once (so does git push --no-verify)
 #   PRE_PUSH_TEST_COMMAND='...'        run only this instead of both test runs
 #   PRE_PUSH_XCODE26=/path/X.app       where Xcode 26.3 is, if not
@@ -29,19 +33,28 @@ is_code() {
 }
 
 changes_code=0
+not_checked_out=()
+head=$(git rev-parse HEAD)
 while read -r local_ref local_sha remote_ref remote_sha; do
   [[ "$local_sha" == "$zero" ]] && continue
   base="$remote_sha"
   if [[ "$base" == "$zero" ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
     base=$(git merge-base "$local_sha" origin/develop 2>/dev/null) || base=""
   fi
+  ref_changes_code=0
   if [[ -z "$base" ]]; then
-    changes_code=1
-    break
+    ref_changes_code=1
+  else
+    # --no-renames lists both ends of a move, so moving a file out of the code
+    # counts as code.
+    for f in ${(f)"$(git diff --no-renames --name-only "$base" "$local_sha")"}; do
+      if is_code "$f"; then ref_changes_code=1; break; fi
+    done
   fi
-  for f in ${(f)"$(git diff --name-only "$base" "$local_sha")"}; do
-    if is_code "$f"; then changes_code=1; break 2; fi
-  done
+  if [[ "$ref_changes_code" == 1 ]]; then
+    changes_code=1
+    [[ "$(git rev-parse "$local_sha^{commit}")" == "$head" ]] || not_checked_out+=("$local_ref")
+  fi
 done
 
 if [[ "$changes_code" == 0 ]]; then
@@ -50,6 +63,23 @@ if [[ "$changes_code" == 0 ]]; then
 fi
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
+
+if (( $#not_checked_out )); then
+  echo "pre-push: not checked out, so it can't be tested: $not_checked_out"
+  echo "pre-push: push stopped. Check it out first, or SKIP_PRE_PUSH_TESTS=1 skips."
+  exit 1
+fi
+
+uncommitted=()
+for entry in ${(0)"$(git status --porcelain -z --no-renames --untracked-files=all)"}; do
+  is_code "${entry[4,-1]}" && uncommitted+=("${entry[4,-1]}")
+done
+if (( $#uncommitted )); then
+  echo "pre-push: these differ from the commit being pushed:"
+  print -rl -- "  "$^uncommitted
+  echo "pre-push: push stopped. Commit or remove them, or SKIP_PRE_PUSH_TESTS=1 skips."
+  exit 1
+fi
 
 xcode26="${PRE_PUSH_XCODE26:-/Applications/Xcode_26.3.app}"
 if [[ -z "${PRE_PUSH_TEST_COMMAND:-}" && ! -d "$xcode26/Contents/Developer" ]]; then
