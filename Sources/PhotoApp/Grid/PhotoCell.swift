@@ -123,9 +123,10 @@ final class PhotoCellView: NSView {
     static let markCornerRadius: CGFloat = 4
     static let markBacking = NSColor(white: 0, alpha: 0.55)
     static let copySymbol = "square.on.square"
-    /// Space either side of the size mark's text, should a translation be
-    /// wider than `markSize` allows.
-    static let sizeMarkTextInset: CGFloat = 4
+    /// The least space either side of the size mark's text: 4K, HD and SD
+    /// fit `markSize` (16 pt of text at most), so their marks line up; a
+    /// wider translation widens its mark (design §6.2).
+    static let sizeMarkTextInset: CGFloat = 3
 
     override init(frame: NSRect) {
         super.init(frame: frame)
