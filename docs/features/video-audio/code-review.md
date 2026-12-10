@@ -353,3 +353,16 @@ Not filed (fourth pass):
   files, but no exported sound is lost, and the reader resamples.
 - An 88.2 kHz source goes to 48 kHz rather than 44.1 kHz (an exact halving).
   The difference can't be heard, and `develop` did the same.
+
+Fifth pass, 2026-12-09: `4a88be2` only, a confirmation of C5. Build and
+tests: `swift test --filter VideoAudio` 25 tests in 2 suites passed; the full
+suite was not rerun here (the engineer reports 2096 tests in 268 suites passed
+on the default and the Xcode 26.3 toolchains, 1 known issue #346). Commit
+signed (`G`).
+
+| # | Result | Commit | Note |
+|---|---|---|---|
+| C5 | Fixed | `4a88be2` | `writtenRate` is now `rate == 44_100 ? 44_100 : 48_000`, its only caller is `audioFormat`, and the doc comment says what it does. Probe4, rebuilt against this commit, exports the 47.952 kHz stereo PCM `.mov` at High, Medium and Small without a crash: each written as 48 kHz stereo AAC (`ffprobe`). The other six sources from the fourth pass's table, at all three qualities, are written as before: 44.1 kHz mono stays 44.1 kHz mono, and 22.05, 32, 48 (5.1), 88.2 (mono) and 96 kHz are written at 48 kHz with their channels (5.1 as stereo). `theExportWritesSoundAt44To48kHz` now checks 44 101, 46 000 and 47 952 Hz. Under the old rule it would fail on all three, because the old rule returned each one unchanged. |
+
+**Verdict of this pass: C5 is closed and there are no open findings.** The
+branch is ready for QA's re-check.
