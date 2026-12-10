@@ -1790,9 +1790,55 @@ plays in HDR (built to, never confirmed: on the owner's monitor in HDR mode
 every HDR video was overexposed on screen, though not in screenshots), in #82
 and `docs/features/video-trim-export/qa.md`.
 
+Video looks (`docs/features/video-looks/`, issue #369, branch
+`feature/video-looks`; slice 2 of #100, design §10 and §17.10 to §17.13 in
+`docs/features/video-editing-export/design.md`). A video has at most one look:
+the color and tone parts of one preset (relative white balance, Light, Presence
+with Clarity and Dehaze, tone curve, Color Mixer, Black & White, color grading
+and its look-up table at the preset's strength), or one look-up table at full
+strength. Applying either replaces the whole look and keeps the trim; there are
+no sliders. Sharpening, noise reduction, vignette, grain, lens corrections and
+Kelvin, named-light or Auto white balance are skipped and named ("Videos
+skipped: …") in Activity, the Look section and to VoiceOver, only when a video
+took the look. A preset with nothing for video changes no video and makes no
+undo step for one. A video whose stored edits this build can't read is left
+untouched and counted. A preset on a selection reaches photos and videos as one
+undo step, offline videos included (owner, 2026-12-08); a look-up table reaches
+a selection only through a preset. Controls: a Look section in the Adjust tab
+(the look's name, Choose Look-Up Table…, Remove Look, Show Original), the
+Presets section (for a video always a list, with no hover preview and no
+Save…), the look-up table browser for the loupe's video, Adjust ▸ Apply Preset,
+Adjust ▸ Video ▸ Remove Look (every targeted video, one step) and the context
+menus. The loupe, trim mode, thumbnails and export show the look; the grid
+tooltip and VoiceOver say "Look applied" or "Trimmed, look applied". Show
+Original (`\`, View menu, toolbar item) shows the clip without its look in
+standard range, keeps the trim and position, works in review, and ends when
+trim mode starts or the look changes. An HDR clip with a look shows and exports
+in standard range; without one it still plays in HDR. Loupe, posters and export
+share one composition that runs the photo renderer on each frame (HDR frames
+converted first by #373's compositor). Stored in the video's edit stack as a
+`videoLook` operation plus the photo modules it sets (no migration, no pipeline
+bump); a build with trim only refuses such a stack whole and never writes over
+it. The same branch changed the look-up table browser for photos too: a
+double-click now picks the table it applies (before, Apply afterwards could put
+on the one clicked earlier, the owner's finding), closing the sheet clears the
+pick so every opening starts with Apply dimmed (§17.13), and the pick follows
+changes made on the Manage page. Known limits: a look with Dehaze and Shadows
+or Highlights renders 4K at about 30 fps on an M4 Pro, so playback may drop
+frames (never the look) on 60 fps clips or slower Macs; Dehaze measures each
+frame, so its strength can shift slightly as the picture changes; a look whose
+look-up table is missing from the library renders without it and says nothing;
+the grid's context menu has no Remove Look; a preset on only unreadable videos
+leaves an undo step that changes nothing; `photocli develop --reset` or `--set`
+on a video with a look can leave it uneditable. Shipped; the owner signed off
+2026-12-09 at `acab030` and named no check as left open. They reported no
+results for the on-screen checks P1 to P11 (smooth 4K playback, HDR dimming,
+keys, menus, layout), so those rest on tests and scripted runs
+(`docs/features/video-looks/qa.md`).
+
 ## Not yet
 
-Not yet: presets and look-up tables on videos (#369), keeping or removing a
+Not yet: keeping or removing a
 video's sound or adding an audio file (#370), MKV and AV1 export through ffmpeg
 and videos in `photocli export` (#371), HDR or 10-bit video output, video
 adjustment sliders, crop, joining or cutting from the middle, a timeline or log

@@ -56,7 +56,7 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 
 ## Now (maximum three)
 
-1. [#100](https://github.com/sesser/Gus/issues/100) `video-editing-export`: Videos can be trimmed and exported but take no looks or added audio, and no MKV or AV1 ([folder](features/video-editing-export/))
+1. [#100](https://github.com/sesser/Gus/issues/100) `video-editing-export`: Videos can be trimmed, given a look and exported, but take no added audio, and no MKV or AV1 ([folder](features/video-editing-export/))
    Jumps Next: the owner picked it (2026-12-08).
 
 ## Next
