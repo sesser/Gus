@@ -13,7 +13,7 @@ mkdir -p "$work/bin" "$work/Xcode 26.app/Contents/Developer" "$work/repo/docs"
 cat > "$work/bin/swift" <<'STUB'
 #!/bin/zsh
 echo "${DEVELOPER_DIR:-default} $*" >> "$CALLS"
-[[ -n "${GIT_DIR:-}" ]] && exit 99
+[[ -n "${GIT_DIR:-}${SDKROOT:-}" ]] && exit 99
 n=$(wc -l < "$CALLS")
 if [[ "$n" -eq "${FAIL_CALL:-0}" ]]; then
   [[ -n "${CRASH:-}" ]] && echo "unexpected signal code 11"
@@ -60,6 +60,7 @@ if ! grep -qx "default test" "$work/calls" ||
 fi
 check "a docs push tests nothing" 0 0 $two $three
 check "the tests don't inherit git's GIT_DIR" 0 2 $one $two GIT_DIR="$work/repo/.git"
+check "the tests don't inherit git's SDKROOT" 0 2 $one $two SDKROOT=/selected.sdk
 check "a first failure stops before the second run" 1 1 $one $two FAIL_CALL=1
 check "a second-run failure stops the push" 1 2 $one $two FAIL_CALL=2
 check "a signal 11 crash is retried" 0 3 $one $two FAIL_CALL=1 CRASH=1

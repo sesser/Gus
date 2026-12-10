@@ -110,6 +110,10 @@ run_tests() {
 # dependencies, which would then look for them in this repository and fail in a
 # checkout that hasn't resolved them yet.
 unset $(git rev-parse --local-env-vars)
+# Apple's /usr/bin/git also sets SDKROOT, to the selected Xcode's SDK, which the
+# Xcode 26.3 compiler can't read. Without it each run finds its own Xcode's SDK,
+# as in a shell.
+unset SDKROOT CPATH LIBRARY_PATH
 
 echo "pre-push: running the tests (SKIP_PRE_PUSH_TESTS=1 or --no-verify skips)."
 if [[ -n "${PRE_PUSH_TEST_COMMAND:-}" ]]; then
