@@ -14,8 +14,8 @@ AC3) and [`../video-editing-export/design.md`](../video-editing-export/design.md
 owns is built and tested; the inspector's Audio section, the menu items, the
 loupe's sound, the export's sound, the library's copies of added files, the
 strings and `docs/USER_GUIDE.md` ("Video sound") are in. Every finding of the
-design review (F1 to F7), the code review (C1, C2) and the security review
-(S1, S2) is fixed: see "Review findings". What only a person can check is
+design review (F1 to F7), the code review (C1 to C4) and the security review
+(S1, S2) is fixed: see "Review findings" (C3 reopened S1 on the second pass). What only a person can check is
 under "Manual checks".
 
 ## Answers to the PRD's open questions
@@ -137,6 +137,7 @@ filed).
 | AC5 (R6): file moved or drive gone, playback and export unchanged | `theAddedFileCanGoAway` (original deleted: export level unchanged, the loupe's range still has the file's track) | Pass |
 | R6: refused with the reason | `filesThatCanNotBeReadAreRefused` (text named .mp3, empty file, folder, missing path, video without sound, over the limit, AAC cut in half; nothing left in the store), `aFileThatCanNotBeOpenedGivesTheSystemsReason` (C2), `referenceMoviesAreRefused` (S1); scripted launch 1 (`fake.mp3`: "“fake.mp3” can't be added." / "‹app› can't read it as audio.") | Pass |
 | R6: nothing left behind | `abandonedTemporaryCopiesAreRemoved` (S2) | Pass |
+| R6: no sound from other files | `referenceMoviesAreRefused` (S1), `referenceMoviesBehindAnEditListAreRefused` (C3) | Pass |
 | R6: one copy per content | `aFileIsCopiedOnceUnderItsContent` | Pass |
 | R13: the loupe plays what export writes | `theLoupePlaysTheSoundTheExportWrites`: the loupe's composition and mix and the export's give the same samples (largest difference under 1e-4) for a mix over a trim and a replace without one | Pass |
 | R14: an edited video can be recognized | `VideoAudioTests.theItemKnowsItsSound`; scripted launch: grid word "Audio changed", "Trimmed, audio changed", VoiceOver "…, audio changed" | Pass |
@@ -150,14 +151,15 @@ filed).
   `swift test` 2071 tests in 266 suites passed, 1 known issue (#346).
 - First pass, both toolchains: 2089 tests in 268 suites passed, 1 known issue
   (#346).
-- Latest (after the review fixes), Xcode 26 default toolchain: `swift build
-  --build-tests` clean (the same two warnings only); `swift test`: **2092
+- After the first review fixes: 2092 tests on both toolchains.
+- Latest (after C3 and C4), Xcode 26 default toolchain: `swift build
+  --build-tests` clean (the same two warnings only); `swift test`: **2093
   tests in 268 suites passed**, 126.8 s, 1 known issue (#346).
 - CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
-  swift build --build-tests --scratch-path .build-xcode26.3`: clean (the same
-  two warnings). `DEVELOPER_DIR=/Applications/Xcode-26.3.0.app/Contents/Developer
-  swift test --scratch-path .build-xcode26.3`: **2092 tests in 268 suites
-  passed**, 125.7 s, 1 known issue (#346).
+  swift build --build-tests --scratch-path .build-xcode26.3`: clean.
+  `DEVELOPER_DIR=/Applications/Xcode-26.3.0.app/Contents/Developer
+  swift test --scratch-path .build-xcode26.3`: **2093 tests in 268 suites
+  passed**, 131.1 s, 1 known issue (#346).
 - `Scripts/build-app.sh`: built, 56 help topics (the new "Video sound" among
   them).
 
@@ -167,7 +169,8 @@ temporary folder, shares no state, waits on nothing by time (reads that can
 hang go through `Deadline`), and measures decoded samples with tolerances
 derived from the levels (a linear gain within 5 %, measured within 1 %). Runs:
 10 of 10 clean in a row (18 tests each), 20 more by the code reviewer, 10 of
-10 again after the review fixes (21 tests each), and twice with a one-thread
+10 again after the review fixes (21 tests each), 10 more after C3 (22 tests
+each), and twice with a one-thread
 cooperative pool (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`, with
 `VideoExportJobTests`), which would deadlock any blocking on the pool. That
 rules out a flake rate of about 1 in 10 at roughly 95 %; the claim rests on
@@ -269,11 +272,18 @@ Design review (`review.md`, rulings R1 to R8) and code review
 | F7 (R8) | An add left behind said nothing | Activity warning with "Add Audio" or "Replace Audio": "“file” wasn't added to “video” because you left the video before the file was ready. Add it again." (names taken when the add began) | Scripted launch 5 |
 | C2 | Open or read failures were worded "can't read it as audio" | New `AddFailure.readFailed(reason)`: "It couldn't be read." and the system's reason | `aFileThatCanNotBeOpenedGivesTheSystemsReason` (mode 000) |
 
+Second pass of the code review (`code-review.md`, Follow-up):
+
+| # | Finding | Fix | Check |
+|---|---|---|---|
+| C3 (reopens S1) | A reference movie whose edit list cuts out its own samples passed: the walk went in decode order and stopped at the heard length, while playback follows the track's segments, so it saw only the file's own (never played) chunks | `ChunkWalk` walks **every** chunk of every enabled audio track, with no time limit (the reviewer's simpler option, which no edit list can get around). It also stops if a step doesn't move the cursor forward. Cost measured with the real `add`, release build, `checkedSeconds` 10: an hour of WAV 0.27 s, M4A 0.02 s, MP3 2.35 s, ADTS AAC 2.52 s, copy included | `referenceMoviesBehindAnEditListAreRefused`: new fixture `SyntheticAudio.writeEditedReferenceMovie` (6 s of its own 1 kHz samples, then 4 s of another file's 3 kHz by reference, the first 6 s cut from the edit list). The test checks that it plays only the other file, then that `add` refuses it with `checkedSeconds` nil and 2. Before the fix it was accepted both times (the test failed) |
+| C4 (nit) | The comment said MP3 and ADTS report no chunk storage | The comment now says what was seen. On macOS 27.2 most formats report their own file. One MP3 written by ffmpeg reported none in an early experiment. A chunk with no storage after one that had storage now refuses the file. A track whose first chunk reports none passes only when the file is not a QuickTime or MPEG-4 movie (`AVMovie` opens it with tracks), since those are the formats that can point at other files | Real formats accepted by `add` in the probe above (ffmpeg MP3, ADTS, WAV, M4A, FLAC). The unreported branch has no test: no fixture in the package makes a file that reports no storage |
+
 Security review (relayed by the main session, not in a file):
 
 | # | Finding | Fix | Check |
 |---|---|---|---|
-| S1 (medium-low) | No reference restrictions: a reference movie named `.m4a` could pull samples from other local files into an export, and break R6 | **`AVURLAssetReferenceRestrictionsKey: forbidAll` alone does not stop it on macOS 27.2.** The fixture (`SyntheticAudio.writeReferenceMovie`: an `AVMutableMovie` whose track points at another file's samples, 1.3 kB on disk) is followed with and without `forbidAll` by `AVAssetReader`, directly and through a composition; with the other file moved away it plays nothing, so it really is a reference. So: both opening points use `AudioFileStore.assetOptions` (`forbidAll`, kept for systems that honor it), **and** `check` walks the copy's sample chunks (`AVSampleCursor.currentChunkStorageURL`, over the part that can be heard) and refuses any chunk stored outside the copy (`AddFailure.refersToOtherFiles`, "Its sound is kept in other files, so the library can't keep a copy of it."). Formats with no chunk storage (MP3, ADTS) report none and pass: a stream of frames can't point elsewhere | `referenceMoviesAreRefused`: shows the fixture is followed and needs its other file, the store refuses it and keeps nothing, and the store's assets carry `forbidAll`. With the chunk check turned off (a throwaway edit) the add succeeded and the test failed, so the test catches the hole |
+| S1 (medium-low) | No reference restrictions: a reference movie named `.m4a` could pull samples from other local files into an export, and break R6 | **`AVURLAssetReferenceRestrictionsKey: forbidAll` alone does not stop it on macOS 27.2.** The fixture (`SyntheticAudio.writeReferenceMovie`: an `AVMutableMovie` whose track points at another file's samples, 1.3 kB on disk) is followed with and without `forbidAll` by `AVAssetReader`, directly and through a composition; with the other file moved away it plays nothing, so it really is a reference. So: both opening points use `AudioFileStore.assetOptions` (`forbidAll`, kept for systems that honor it), **and** `check` walks the copy's sample chunks (`AVSampleCursor.currentChunkStorageURL`, over the part that can be heard) and refuses any chunk stored outside the copy (`AddFailure.refersToOtherFiles`, "Its sound is kept in other files, so the library can't keep a copy of it."). How formats that report no chunk storage are handled is under C4 | `referenceMoviesAreRefused`: shows the fixture is followed and needs its other file, the store refuses it and keeps nothing, and the store's assets carry `forbidAll`. With the chunk check turned off (a throwaway edit) the add succeeded and the test failed, so the test catches the hole. The first version of the walk was bounded by time and missed an edit list: see C3 |
 | S2 (low) | `.incoming-*` temporaries from a crash or force quit were never removed | `removeStaleIncoming` runs at the start of every add's copy and removes `.incoming-*` files last written over an hour ago (an add in progress writes its copy continuously) | `abandonedTemporaryCopiesAreRemoved` (an old one goes; a fresh one and an unrelated hidden file stay) |
 
 Rulings R1 to R5 confirmed what was built (the grid words, the invented
@@ -287,6 +297,11 @@ Nothing: no change to requirements, build commands or the repository layout
 its own catalog folder).
 
 ## Not filed
+
+- The chunk walk grows with the file: a 2 GB MP3 (days of sound) would take
+  about two to three minutes to check, with that video's Audio controls dimmed
+  and no progress shown (review R7 ruled out an indicator for typical files).
+  Real added files are minutes long.
 
 - A master video that is itself a reference movie is played and exported as
   before (masters are the person's own files, and slices 1 and 2 open them

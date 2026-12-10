@@ -406,6 +406,38 @@ struct VideoAudioExportTests {
         }
     }
 
+    /// Code review C3: a reference movie whose edit list cuts out its own
+    /// samples and plays only the other file's. Decode order starts with its
+    /// own samples, so a walk that stops at the heard length in decode order
+    /// sees none of the other file; every chunk is walked instead.
+    @Test func referenceMoviesBehindAnEditListAreRefused() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let elsewhere = root.appending(path: "Elsewhere/private.m4a")
+            try FileManager.default.createDirectory(at: elsewhere.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try SyntheticAudio.write(to: elsewhere, options: .init(seconds: 4))
+            let local = root.appending(path: "local.m4a")
+            try SyntheticAudio.write(to: local, options: .init(seconds: 6, frequency: Self.originalTone))
+            let song = root.appending(path: "song.m4a")
+            try await SyntheticAudio.writeEditedReferenceMovie(to: song, local: local, referencing: elsewhere)
+            let played = try #require(try await Self.sound(of: song))
+            #expect(Self.level(played, Self.addedTone, from: 0.2, to: 1.8) > 0.05, "it plays the other file")
+            #expect(Self.level(played, Self.originalTone, from: 0.2, to: 1.8) < 0.01, "and none of its own samples")
+
+            let store = AudioFileStore(directory: root.appending(path: "Audio", directoryHint: .isDirectory))
+            for checked in [nil, 2.0] as [Double?] {
+                var failure: AudioFileStore.AddFailure?
+                do {
+                    _ = try await store.add(song, checkedSeconds: checked)
+                } catch let error as AudioFileStore.AddFailure {
+                    failure = error
+                }
+                #expect(failure == .refersToOtherFiles, "checked \(String(describing: checked))")
+            }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: store.directory.path).isEmpty)
+        }
+    }
+
     /// Security review S2: temporary copies an add left behind (a crash, a
     /// force quit) are removed by a later add once they are an hour old;
     /// a fresh one, maybe an add in progress, stays.

@@ -263,7 +263,7 @@ public final class AudioFileStore: Sendable {
         guard duration.isNumeric, duration > .zero else { throw .damaged }
         let expected = min(duration.seconds, checkedSeconds ?? .infinity)
         do {
-            guard try await keepsItsSamples(url, tracks: tracks, upTo: expected) else { throw AddFailure.refersToOtherFiles }
+            guard try await keepsItsSamples(url, tracks: tracks) else { throw AddFailure.refersToOtherFiles }
         } catch let failure as AddFailure {
             throw failure
         } catch is CancellationError {
@@ -296,26 +296,49 @@ public final class AudioFileStore: Sendable {
         return enabled
     }
 
-    /// Every chunk of samples `tracks` play in their first `seconds` is
-    /// stored in `url` itself, as the sample cursors report it. A format
-    /// with no chunk storage to report (MP3, ADTS: a stream of frames, which
-    /// can't point elsewhere) passes at its first sample. Walked on a
-    /// Dispatch thread; a QuickTime file has a few chunks a second at most.
-    private static func keepsItsSamples(_ url: URL, tracks: [AVAssetTrack], upTo seconds: Double) async throws -> Bool {
+    /// Every chunk of samples in `tracks` is stored in `url` itself, as
+    /// the sample cursors report it. Every chunk, not only those of the
+    /// part that is heard: a track's edit list can play any of its media,
+    /// so a walk bounded by time in decode order can miss what is played
+    /// (code review C3). It is cheap: about 0.04 s for an hour of WAV, about
+    /// 1 s for an hour of MP3 (one chunk per frame).
+    ///
+    /// A chunk that reports no storage after one that did refuses the file.
+    /// A track whose first chunk reports none (an MP3 written by ffmpeg did,
+    /// on macOS 27.2; most formats report their own file) passes only when
+    /// the file is not a QuickTime or MPEG-4 movie, the formats that can
+    /// point at other files (code review C4). Walked on a Dispatch thread.
+    private static func keepsItsSamples(_ url: URL, tracks: [AVAssetTrack]) async throws -> Bool {
         let own = url.resolvingSymlinksInPath().standardizedFileURL.path
         var cursored: [AVAssetTrack] = []
         for track in tracks where try await track.load(.canProvideSampleCursors) {
             cursored.append(track)
         }
-        let walk = ChunkWalk(tracks: cursored, own: own, seconds: seconds)
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
+        let walk = ChunkWalk(tracks: cursored, own: own)
+        let result = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ChunkWalk.Result, any Error>) in
                 DispatchQueue(label: "audio.check.chunks", qos: .userInitiated).async {
                     continuation.resume(with: Result { try walk.run() })
                 }
             }
         } onCancel: {
             walk.cancel()
+        }
+        switch result {
+        case .own: return true
+        case .elsewhere: return false
+        case .unreported: return try await !isMovie(url)
+        }
+    }
+
+    /// `url` opens as a QuickTime or MPEG-4 movie with tracks.
+    private static func isMovie(_ url: URL) async throws -> Bool {
+        do {
+            return try await !AVMovie(url: url, options: assetOptions).load(.tracks).isEmpty
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return false
         }
     }
 
@@ -350,33 +373,48 @@ public final class AudioFileStore: Sendable {
 /// from any thread stops it. `@unchecked`: the tracks and cursors are used
 /// only by `run`, and the flag is locked.
 private final class ChunkWalk: @unchecked Sendable {
+    enum Result: Sendable {
+        /// Every chunk is in the file itself.
+        case own
+        /// A chunk is elsewhere, or stopped saying where it is.
+        case elsewhere
+        /// A track's first chunk says nothing about where it is.
+        case unreported
+    }
+
     let tracks: [AVAssetTrack]
     let own: String
-    let seconds: Double
     private let cancelled = OSAllocatedUnfairLock(initialState: false)
 
-    init(tracks: [AVAssetTrack], own: String, seconds: Double) {
+    init(tracks: [AVAssetTrack], own: String) {
         self.tracks = tracks
         self.own = own
-        self.seconds = seconds
     }
 
     func cancel() { cancelled.withLock { $0 = true } }
 
-    func run() throws -> Bool {
+    func run() throws -> Result {
+        var result = Result.own
         for track in tracks {
             guard let cursor = track.makeSampleCursorAtFirstSampleInDecodeOrder() else { continue }
+            var first = true
             while true {
                 if cancelled.withLock({ $0 }) { throw CancellationError() }
-                guard let storage = cursor.currentChunkStorageURL else { break }
-                guard storage.resolvingSymlinksInPath().standardizedFileURL.path == own else { return false }
-                let time = cursor.decodeTimeStamp
-                if time.isNumeric, time.seconds > seconds { break }
+                guard let storage = cursor.currentChunkStorageURL else {
+                    if !first { return .elsewhere }
+                    result = .unreported
+                    break
+                }
+                first = false
+                guard storage.resolvingSymlinksInPath().standardizedFileURL.path == own else { return .elsewhere }
                 let step = max(1, cursor.currentChunkInfo.chunkSampleCount - cursor.currentSampleIndexInChunk)
-                guard cursor.stepInDecodeOrder(byCount: step) == step else { break }
+                let before = cursor.copy() as! AVSampleCursor
+                // The last chunk: fewer samples to step over than asked, or no move at all.
+                guard cursor.stepInDecodeOrder(byCount: step) == step,
+                      before.comparePositionInDecodeOrder(withPositionOf: cursor) == .orderedAscending else { break }
             }
         }
-        return true
+        return result
     }
 }
 

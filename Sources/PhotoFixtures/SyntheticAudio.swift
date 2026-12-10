@@ -83,4 +83,32 @@ extension SyntheticAudio {
                                   copySampleData: false)
         try movie.makeMovieHeader(fileType: .mov).write(to: url)
     }
+
+    /// A movie at `url` whose one audio track holds `local` (a QuickTime or
+    /// MPEG-4 file) in the file itself, then `source`'s samples by
+    /// reference, with the local part cut out of its edit list: what plays
+    /// is only `source`'s sound, though decode order starts with the file's
+    /// own samples (code review C3, issue #370).
+    public static func writeEditedReferenceMovie(to url: URL, local: URL, referencing source: URL) async throws {
+        try? FileManager.default.removeItem(at: url)
+        // AVMutableMovie opens a `.mov` copy for editing, not an `.m4a` one.
+        let work = url.deletingPathExtension().appendingPathExtension("work.mov")
+        try? FileManager.default.removeItem(at: work)
+        try FileManager.default.copyItem(at: local, to: work)
+        let precise = [AVURLAssetPreferPreciseDurationAndTimingKey: true]
+        let movie = try AVMutableMovie(url: work, options: precise)
+        let localDuration = try await movie.load(.duration)
+        // Held while its track is inserted: a track whose asset is gone can't be.
+        let sourceMovie = AVMovie(url: source, options: precise)
+        guard let track = try await movie.loadTracks(withMediaType: .audio).first,
+              let other = try await sourceMovie.loadTracks(withMediaType: .audio).first else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try track.insertTimeRange(try await other.load(.timeRange), of: other, at: track.timeRange.end,
+                                  copySampleData: false)
+        track.removeTimeRange(CMTimeRange(start: .zero, duration: localDuration))
+        try movie.writeHeader(to: work, fileType: .mov, options: .addMovieHeaderToDestination)
+        withExtendedLifetime(sourceMovie) {}
+        try FileManager.default.moveItem(at: work, to: url)
+    }
 }
