@@ -587,8 +587,11 @@ function) leaves those out and still finds the test's collision.
 
 **Fix** (test only). Old's preset is built in its own statement, outside
 `#require`, with a comment saying why; and the test now checks
-`look != old`, so if the two presets were ever the same again it fails
-at once instead of passing its video checks vacuously.
+`look.adjustments != old.adjustments`, so if the two presets' values were
+ever the same again it fails at that line instead of passing its video
+checks vacuously. (The first version compared `look != old`, which also
+compares the looks' names, "New" and "Old", and so passed on the colliding
+build too: code review C6.)
 
 **Fails without the fix**: 31 of 31 runs with Xcode 26.3 (the main
 session's count); it is a compile-time naming, not timing, so any run of the

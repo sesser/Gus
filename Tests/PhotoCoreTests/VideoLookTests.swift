@@ -270,7 +270,7 @@ struct VideoLookTests {
                 $0.sharpen.amount = 40
             }
             let look = try #require(VideoLook.from(preset).look)
-            #expect(look != old)
+            #expect(look.adjustments != old.adjustments)
             let change = try await catalog.changeEditStacks(
                 ofVersions: [a, b, c], historyLabel: "Apply Preset New",
                 stacks: BatchEdit.stackChange(videos: [a, b], video: { VideoLook.replacing(in: $0, with: look) },
