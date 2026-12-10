@@ -1692,8 +1692,7 @@ by identifier and version, so a rebuild or update that keeps the version can
 show stale pages until `helpd` and Help Viewer are quit and the cached book's
 folder under `~/Library/Group Containers/group.com.apple.helpviewer.content/Library/Caches/`
 is deleted (`hiutil -P` does not clear it; no fix asked); no contextual help
-buttons that open a topic from a window (#341); the guide has no topic for the
-Adjust tab's basic controls (#340); the long Immich topics (importing from, and
+buttons that open a topic from a window (#341); the long Immich topics (importing from, and
 publishing to, a server) stay single pages (`design.md` §14). Two nits left
 unfixed by the owner's choice: a link error cites the paragraph's first line
 rather than the link's (Q1), and the `build` doc comment's Throws list omits
@@ -1782,8 +1781,8 @@ so a re-imported MP4 export has no place. A MOV re-imports with both, though its
 header also holds the export time. The owner was offered a follow-up on MP4
 re-import and did not take it up. A source whose
 metadata AVFoundation does not report as QuickTime keys (seen with one ffmpeg
-option) exports without date, location or camera. `photocli export` still leaves
-videos out (R27, #371); Publish stays photo-only. Shipped, checks pending: the
+option) exports without date, location or camera. `photocli export` leaves
+videos out (R27, dropped with #371); Publish stays photo-only. Shipped, checks pending: the
 owner signed off 2026-12-08 at `096447e` with their own iPhone HLG clips (a low
 light and a Cinematic one included); open is P5, that a trimmed HDR clip still
 plays in HDR (built to, never confirmed: on the owner's monitor in HDR mode
@@ -1895,12 +1894,10 @@ runs; HDR kinds were checked on generated files only
 
 ## Not yet
 
-Not yet: MKV and AV1 export through ffmpeg
-and videos in `photocli export` (#371), HDR or 10-bit video output, video
+Not yet: HDR or 10-bit video output, video
 adjustment sliders, crop, joining or cutting from the middle, more than one added
 audio file, fades, looping or a start offset for it, a timeline or log
-grading (non-goals of #100), help in other languages, contextual help buttons (#341), a guide
-topic for the Adjust tab's basics (#340), albums in Apple Photos (full access), replacing a photo there, finding
+grading (non-goals of #100), help in other languages, contextual help buttons (#341), albums in Apple Photos (full access), replacing a photo there, finding
 out whether a published photo is still in Photos, Apple Photos' caption and
 keywords from the macOS 27 calls (waiting for CI on Xcode 27), publishing to
 servers other than Immich,
@@ -1943,4 +1940,6 @@ selection or app-wide, gain maps in raws (iPhone ProRAW included) or other file
 types, hierarchical
 keywords, PTP cameras, a second backup destination. Writing metadata into
 originals was dropped (2026-11-04, `docs/roadmap.md`): originals are never
-written.
+written. MKV and AV1 export through ffmpeg, and videos in `photocli export`,
+were dropped (2026-12-10, #371; the owner has no use for them now and would
+revive it if someone else wants it).

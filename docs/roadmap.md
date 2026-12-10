@@ -56,8 +56,7 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 
 ## Now (maximum three)
 
-1. [#100](https://github.com/sesser/Gus/issues/100) `video-editing-export`: Videos can be trimmed, given a look and other sound, and exported, but not as MKV or AV1 ([folder](features/video-editing-export/))
-   Jumps Next: the owner picked it (2026-12-08).
+Nothing at the moment.
 
 ## Next
 
@@ -82,6 +81,7 @@ The rest, in their earlier order (owner, 2026-12-07).
 
 | Slug | Date | Reason |
 |------|------|--------|
+| video-ffmpeg-export ([#371](https://github.com/sesser/Gus/issues/371)) | 2026-12-10 | Owner: "I don't really have a need/use for it at this time. If someone else wants it along the way, we can resurrect it." MKV and AV1 export through ffmpeg, and videos in `photocli export`; the last slice of [#100](https://github.com/sesser/Gus/issues/100), whose other three shipped |
 | film-strip-size-slider | 2026-11-04 | Owner revision: the slider pushed the centered thumbnail off the photo's center; replaced by a drag handle with fixed steps. Issue #25 still asks for a slider. `UI_REDESIGN.md` §11 decision 3 |
 | write-metadata-to-originals | 2026-11-04 | Owner: conflicts with the referenced-masters principle (originals are never written). Sidecars carry the library's metadata. Was on CLAUDE.md "Not yet" and README "Not there yet" |
 | dcp-profiles ([#89](https://github.com/sesser/Gus/issues/89)) | 2026-11-18 | Owner: the spike showed a profile's look after the system decoder matches Lightroom only for the Canon; the owner prefers a few generic built-in looks plus LUTs. Replaced by [#216](https://github.com/sesser/Gus/issues/216) (`builtin-looks`), itself dropped the same day. The spike is kept on branch `feature/dcp-profiles` |

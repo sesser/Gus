@@ -16,11 +16,52 @@ Gus catalogs photos where they already are and never changes them. Edits
 are stored in the library as a list of steps and applied when a photo is
 shown or exported, so the original file stays exactly as the camera wrote
 it. It's a native Mac app (SwiftUI and AppKit, Core Image for rendering),
-and it is still in development: there is no release yet.
+and it is still in development.
 
 I built this with Claude. AI did the work, I did the orchestration.
 
+## Download
+
+Get the latest release, 0.1.1, from the
+[releases page](https://github.com/sesser/Gus/releases/latest). It needs an
+Apple silicon Mac (Intel Macs are not supported) with macOS 15 or later.
+
+- `Gus-0.1.1.zip`: Gus, the photo library app.
+- `Gus-Importer-0.1.1.zip`: Gus Importer, a separate, optional app that copies
+  photos from a card or folder without a library. You don't need it to use Gus.
+
+Unzip it and move the app to Applications.
+
+**The app is unsigned.** It isn't signed with a Developer ID or notarized, so
+macOS blocks it the first time. To open it:
+
+1. Try to open the app, then dismiss the warning.
+2. Open System Settings, then Privacy & Security, scroll to the message about
+   the app and choose Open Anyway.
+
+Or remove the quarantine flag in Terminal before the first launch (use the line
+for each app you downloaded):
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Gus.app"
+```
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Gus Importer.app"
+```
+
 ## What works today
+
+This list describes the latest code, on the `develop` branch. **Not in 0.1.1
+yet** (build from source to get them):
+
+- Trimming videos, giving them a look, changing their sound and exporting them.
+  In 0.1.1 you can catalog and play videos, but not edit or export them
+- The 4K, HD and SD marks on videos in the grid, and the format and HDR details
+  on the Info tab
+- Camera masks from iPhone Portrait photos
+
+The command-line tool, `photocli`, isn't part of the download either.
 
 **Library and culling**
 
@@ -150,9 +191,8 @@ I built this with Claude. AI did the work, I did the orchestration.
 - Those raws now open fast: Gus demosaics them on the GPU with its own code
   (an X-E3 file is ready at 100% in about 0.6 s, where LibRaw's own took
   about 8 s) and applies a fixed, light color noise cleanup, so there is no
-  control for it. Detail is a little softer than LibRaw's on a few files, and
-  a sharper version is planned (#199). If the GPU can't do it, Gus falls back
-  to LibRaw and says so in the log
+  control for it. Detail is a little softer than LibRaw's on a few files. If
+  the GPU can't do it, Gus falls back to LibRaw and says so in the log
 - Presets show as a compact list of names (the default) or as thumbnails, with
   a switch at the right of the Presets buttons; hovering a preset previews it
   on the photo in either view, and Gus remembers your choice
@@ -188,7 +228,7 @@ I built this with Claude. AI did the work, I did the orchestration.
   leaves the file. Merging JPEGs works but is rougher than raws, because the
   camera's own tone curve isn't undone. Merges of the same frames are
   separate photos. In very dark areas of a wide bracket the reference's noise
-  can still be read as movement (#257)
+  can still be read as movement
 
 **Metadata and export**
 
@@ -204,7 +244,7 @@ I built this with Claude. AI did the work, I did the orchestration.
   range, HDR clips included. MOV is the default; an MP4 keeps no keywords or
   camera model (made on macOS 26, no software name either), some apps date it by
   the export, and imported back into Gus it keeps its capture date but has no
-  location
+  location. A video export can crash or hang while the Mac is busy (#376)
 - Export a gain-map photo's HDR edit (macOS 26 or later): turn on Include HDR,
   and each photo with HDR on is written as a JPEG (sRGB or Display P3) that
   shows in HDR in viewers that support gain maps and as the ordinary export
@@ -251,7 +291,7 @@ I built this with Claude. AI did the work, I did the orchestration.
 `photocli` renders photos, queries a library with smart-album rules, changes
 adjustments, ratings, flags and labels, adds masks (including Subject, People
 and Background, and the camera's Portrait Subject, Skin, Hair, Teeth and
-Glasses), runs exports and merges brackets to HDR (`merge`, with
+Glasses), exports photos (not videos) and merges brackets to HDR (`merge`, with
 `--reference`, `--no-align` and `--no-deghost`). Every command
 prints JSON. It can read a library at any time, but only writes to one the
 app doesn't have open.
@@ -292,27 +332,29 @@ Removing larger objects (a remove brush) and automatic dust detection,
 automatic lens corrections from other makers' tables (Sony, Panasonic,
 Olympus) and lens profiles, DNG
 export of your own photos (only an HDR merge can write a DNG), recovering a
-camera's tone curve for JPEG merges, sky and named-object masks, DCP camera profiles, hand-made and
-burst stacks, black and white for part of a photo (through a mask), mapping of Lightroom black and white settings on import,
-hierarchical keywords, importing straight from a camera over USB, a second
-backup destination on import, importing from or publishing to servers other
-than Immich, albums in Apple Photos or replacing a photo there, finding what you've published or changed since (#298), publishing
-videos or HDR (#312), publishing from `photocli`, importing videos or Immich's
-own edits, HDR export as HEIC (#313) or TIFF, HDR export of HLG, PQ and
-floating-point DNG photos (#314), and a control for how strong a gain-map
-photo's HDR is (#288), help in other languages, and help buttons that open a
-topic from a window (#341), and MKV or AV1 video export (#371). Gus is not a
-video editor and isn't meant to become one. Metadata is never written into
-original files; it goes to XMP sidecars.
+camera's tone curve for JPEG merges, sky and named-object masks, hand-made and
+burst stacks, panorama merge, finding photos of a person, black and white for
+part of a photo (through a mask), mapping of Lightroom black and white settings
+on import, hierarchical keywords, importing straight from a camera over USB, a
+second backup destination on import, importing from or publishing to servers
+other than Immich, albums in Apple Photos or replacing a photo there, finding
+what you've published or changed since (#298), publishing videos or HDR,
+publishing from `photocli`, importing videos or edits from Immich, HDR export
+as HEIC or TIFF, HDR export of HLG, PQ and floating-point DNG photos (#314), a
+control for how strong a gain-map photo's HDR is, help in other languages, and
+help buttons that open a topic from a window.
+
+Gus is not a video editor and isn't meant to become one, and MKV or AV1 export
+isn't planned. Metadata is never written into original files; it goes to XMP
+sidecars.
 
 ## Requirements
 
 - macOS 15 or later on Apple Silicon. Development and testing happen on the
   newest macOS. VoiceOver, macOS 15 and macOS 26 are largely untested by a
   person, but should work in theory.
-- Xcode 26 or later to build the app (the build script checks for the
-  macOS 26 SDK). `swift build` and `swift test` on their own need only a
-  Swift 6 toolchain.
+- To build from source, Xcode 26 or later (the code needs the macOS 26 SDK;
+  26.3 is the oldest it's tested with).
 - Optional: [ExifTool](https://exiftool.org) on `PATH` or in `/opt/homebrew/bin`
 
 ## Building
@@ -351,6 +393,20 @@ swift build
 swift test
 ```
 
+To have the tests run before each push that changes code, install the pre-push
+hook once per clone:
+
+```bash
+Scripts/install-hooks.sh
+```
+
+It runs `swift test` twice, with your selected Xcode and then with Xcode 26.3,
+and stops the push if Xcode 26.3 isn't at `/Applications/Xcode_26.3.app`
+(`PRE_PUSH_XCODE26` names another place; `git push --no-verify` skips the
+hook). CI builds and tests every push to `develop` and `master` and pull
+requests from other people. It skips my own pull requests, which the hook has
+already tested.
+
 The build also turns `docs/USER_GUIDE.md` into each bundle's Help Book
 (`Help.help` in `Contents/Resources`) and needs `/usr/bin/hiutil`, which macOS
 provides; it fails with a message if the guide can't be turned into a book. A
@@ -365,7 +421,10 @@ macOS raw decoder can't.
 ## Documentation
 
 - [User guide](docs/USER_GUIDE.md)
-- [Roadmap](docs/roadmap.md): what's planned, what shipped and what was dropped
+- [Roadmap](docs/roadmap.md): what's planned and what was dropped
+  ([closed issues](https://github.com/sesser/Gus/issues?q=is%3Aissue+is%3Aclosed)
+  are the record of what shipped)
+- [Scope](docs/SCOPE.md): each feature in detail, with its known limits
 - [Workflow](docs/WORKFLOW.md): how a feature goes from idea to merge
 - [Profiling](docs/PROFILING.md)
 - Earlier design notes, from before the workflow: one per phase of work in
@@ -376,7 +435,7 @@ macOS raw decoder can't.
 
 | Path | Contents |
 |---|---|
-| `Sources/PhotoCore` | Catalog (GRDB), import, metadata, edits, masks and rendering, camera color (`CameraColor/`), presets, previews, sidecars, export, server connections for Immich import and publishing (`Remote/`), publishing to Apple Photos (`PhotoLibrary/`), the Help Book declaration (`Help/`) |
+| `Sources/PhotoCore` | Catalog (GRDB), import, metadata, edits, masks and rendering, camera color (`CameraColor/`), presets, previews, video (`Video/`), sidecars, export, server connections for Immich import and publishing (`Remote/`), publishing to Apple Photos (`PhotoLibrary/`), the Help Book declaration (`Help/`) |
 | `Sources/PhotoUI` | UI shared by both apps: the import window, the About window, the Help menu item (`Help/`), grid pieces, palette, String Catalog |
 | `Sources/PhotoApp` | The library app: window and toolbar, grid, loupe, inspector, sidebar, sheets |
 | `Sources/PhotoImporter` | The standalone importer |
@@ -392,7 +451,8 @@ macOS raw decoder can't.
 
 ## Branches
 
-`develop` has the latest work. `master` will hold releases.
+`develop` has the latest work. `master` holds releases, each tagged with its
+version.
 
 ## License
 
