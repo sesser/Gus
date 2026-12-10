@@ -1836,12 +1836,44 @@ results for the on-screen checks P1 to P11 (smooth 4K playback, HDR dimming,
 keys, menus, layout), so those rest on tests and scripted runs
 (`docs/features/video-looks/qa.md`).
 
+Video audio (`docs/features/video-audio/`, issue #370, branch
+`feature/video-audio`; slice 3 of #100, design §11 in
+`docs/features/video-editing-export/design.md`, rulings in
+`docs/features/video-audio/review.md`). A video's own sound can be kept or
+removed, and one audio file added that replaces it or mixes with it, each at 0
+to 100%. A clip with several enabled sound tracks has them all at the one
+Original Sound level, and the export has one sound track. The added file starts
+at the in point and stops at the out point; a shorter one is followed by the
+original sound or silence. No start offset, looping or fades. A new file starts
+at 100% and leaves Original Sound and its level as they were. The library keeps
+its own copy, once per content, in `Audio/<sha256>.<ext>` beside `LUTs`, never
+deleted. Refused with the reason, nothing added: a file that can't be opened or
+read as audio, has no sound, is damaged, keeps its sound in other files (a
+reference movie) or is over 2 GB. Controls: an Audio section in the Adjust tab
+and Adjust ▸ Video ▸ Original Sound, Add (or Replace) Audio File… and Remove
+Audio File, for the loupe's video only. The loupe plays the sound as exported;
+trim mode plays the original sound without the added file. Each change is one
+undo step, shows in History, and the grid tooltip and VoiceOver say "Audio
+changed". If the library's copy is gone, the section says so, the loupe plays
+without it and that video fails to export. Stored in the video's edit stack as a
+`videoAudio` operation (no migration, no pipeline bump); a build without it
+refuses such a stack whole and never writes over it. The same branch fixed two
+export bugs that videos had since #368, with no audio edit needed: sound
+recorded below 44.1 kHz could fail with "Cannot Encode Media", and a rate
+between 44.1 and 48 kHz (47.952 kHz, say) crashed the app. Exported sound is now
+44.1 kHz when the source's is, and 48 kHz otherwise. Known limits: mixing both
+at 100% can clip; a very large added file takes minutes to check, with no
+progress shown. Shipped; the owner signed off 2026-12-10 at `98b21b7` and named
+no check as left open. They reported no results for the on-screen and listening
+checks P1 to P7, so those rest on tests and scripted runs
+(`docs/features/video-audio/qa.md`).
+
 ## Not yet
 
-Not yet: keeping or removing a
-video's sound or adding an audio file (#370), MKV and AV1 export through ffmpeg
+Not yet: MKV and AV1 export through ffmpeg
 and videos in `photocli export` (#371), HDR or 10-bit video output, video
-adjustment sliders, crop, joining or cutting from the middle, a timeline or log
+adjustment sliders, crop, joining or cutting from the middle, more than one added
+audio file, fades, looping or a start offset for it, a timeline or log
 grading (non-goals of #100), help in other languages, contextual help buttons (#341), a guide
 topic for the Adjust tab's basics (#340), albums in Apple Photos (full access), replacing a photo there, finding
 out whether a published photo is still in Photos, Apple Photos' caption and
