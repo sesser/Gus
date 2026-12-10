@@ -7,7 +7,7 @@ import Testing
 
 /// Videos in File ▸ Export… and Duplicate (issue #368: R1, R12, R16, R24;
 /// AC1, AC8, AC13).
-@Suite("Video export job")
+@Suite("Video export job", .videoWork)
 struct VideoExportJobTests {
     struct Library {
         let folder: URL

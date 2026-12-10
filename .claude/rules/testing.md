@@ -16,6 +16,7 @@ RAF_SAMPLE=path/to/file.RAF swift test --filter LibRawFallbackTests
 RAW_CONTEXT_SOAK=12000 swift test --filter RAWContextSoakTests
 XTRANS_SAMPLES=a.RAF:b.RAF swift test --filter DemosaicXTransSampleTests
 BAYER_SAMPLES=a.RW2:b.CR2 swift test --filter DemosaicTruthTests
+LUT_SAMPLE_MONO=path/to/black-and-white.cube swift test --filter LookTableBrowserTests
 ```
 
 `RAWEdgeSmearTests` must run on every new macOS (see Rendering in `CLAUDE.md`).

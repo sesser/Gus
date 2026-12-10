@@ -49,25 +49,81 @@ extension LibraryModel {
         }
     }
 
+    /// Photos merge the preset's groups; videos take its color and tone parts
+    /// as their whole look (issue #369: R8 to R11), in the same write, so one
+    /// undo step. What videos can't take is said in Activity and the Look
+    /// section (design §10.3); a preset with nothing for video leaves them
+    /// unchanged with no step of their own.
+    ///
     /// - Parameter targets: The command's photos when it asked first (code review C11).
     private func applyingAdjustmentPreset(_ preset: AdjustmentPreset, targets: [CatalogItem]? = nil) {
+        let actionName = String(localized: "Apply Preset \(preset.name)", comment: "Undo action name")
+        let selection = batchSelection(action: actionName, targets: targets, videos: .include)
+        let videos = presetLook(preset, videoIDs: selection.videoIDs)
+        if let videos, videos.change == nil, selection.versionIDs.isEmpty {
+            // Only videos, and nothing for them: no write to wait for (R9).
+            reportVideoNote(videos, written: [], action: actionName)
+            return
+        }
+        let noteLoupeVideo: @MainActor (Set<Int64>) -> Void = { [weak self] written in
+            // After the write only: a Stop during measuring writes and says nothing (code review C4).
+            self?.reportVideoNote(videos, written: written, action: actionName)
+        }
         if preset.groups.contains(.colorAlignment), preset.adjustments.needsAlignmentMeasurement {
             // Measured on each photo it reaches (chromatic-aberration R16).
             let toolbarTitle = ToolbarMetrics.statusLine(name: preset.name) {
                 String(localized: "Apply Preset \($0)", comment: "Undo action name")
             }
-            changeAdjustmentsMeasuringAlignment(actionName: String(localized: "Apply Preset \(preset.name)",
-                                                                   comment: "Undo action name"),
-                                                toolbarTitle: toolbarTitle, targets: targets) {
-                preset.applied(onto: $0)
+            changeAdjustmentsMeasuringAlignment(actionName: actionName, toolbarTitle: toolbarTitle, targets: targets,
+                                                videos: videos?.change, then: noteLoupeVideo) { _, values in
+                preset.applied(onto: values)
             }
             return
         }
-        changeAdjustments(ofVersions: batchSelection(action: String(localized: "Apply Preset \(preset.name)", comment: "Undo action name"),
-                                                     targets: targets).versionIDs,
-                          actionName: String(localized: "Apply Preset \(preset.name)", comment: "Undo action name")) {
-            preset.applied(onto: $0)
+        changeAdjustments(ofVersions: selection.versionIDs, actionName: actionName, videos: videos?.change,
+                          then: noteLoupeVideo) { _, values in
+            preset.applied(onto: values)
         }
+    }
+
+    /// What a preset does to `videoIDs`: the change to write (nil: nothing
+    /// reaches them, R9) and what they can't take.
+    private func presetLook(_ preset: AdjustmentPreset,
+                            videoIDs: [Int64]) -> (change: VideoStackChange?, note: VideoLook.Note?, ids: [Int64])? {
+        guard !videoIDs.isEmpty else { return nil }
+        let result = VideoLook.from(preset)
+        guard let look = result.look else { return (nil, result.note, videoIDs) }
+        let change = VideoStackChange(ids: videoIDs) { VideoLook.replacing(in: $0, with: look) }
+        return (change, result.note, videoIDs)
+    }
+
+    /// Says what a preset left out of the videos (design §10.3): in
+    /// Activity, to VoiceOver (nothing on screen may change), and in the
+    /// loupe's video's Look section, once its write (if any) has landed;
+    /// only when it concerns a video the preset changed or could have
+    /// (`VideoLook.Note.isSaid`, QA Q1). Videos whose edits can't be changed
+    /// are counted as left unchanged when no write took them (a preset with
+    /// nothing for video). `written`: the versions the write changed.
+    private func reportVideoNote(_ videos: (change: VideoStackChange?, note: VideoLook.Note?, ids: [Int64])?,
+                                 written: Set<Int64>, action actionName: String) {
+        guard let videos else { return }
+        let unchangeable = unchangeableVideos(videos.ids)
+        if videos.change == nil, !unchangeable.isEmpty {
+            // No write took the videos, so none counted these: said as a write leaving them out says it (QA Q1).
+            report(VideoText.unreadableLeftAlone(unchangeable.count), action: actionName, warning: true)
+        }
+        guard let note = videos.note, note.isSaid(videos: videos.ids, written: written, unchangeable: unchangeable)
+        else { return }
+        report(VideoText.note(note), action: actionName)
+        AccessibilityText.announce(VideoText.note(note), priority: .medium)
+        guard mode == .loupe, let id = video.versionID, videos.ids.contains(id) else { return }
+        video.noted(note, forVersion: id)
+    }
+
+    /// The videos among `ids` whose edits this build can't read: every
+    /// command leaves them as they are and only counts them.
+    private func unchangeableVideos(_ ids: [Int64]) -> Set<Int64> {
+        Set(ids.filter { item(versionID: $0)?.videoEditsAreUnreadable ?? false })
     }
 
     /// Shows the photo in the loupe with the preset, without saving it.
@@ -376,6 +432,14 @@ enum PresetText {
         if preset.includesEveryGroup { return String(localized: "All settings") }
         if preset.groups.isEmpty { return String(localized: "No settings") }
         return Adjustments.Group.presetGroups.filter(preset.groups.contains).map(AdjustText.title).joined(separator: ", ")
+    }
+
+    /// The groups of `preset` a video takes (issue #369, R8), as `groups`
+    /// names them: "No settings" when none.
+    static func videoGroups(_ preset: AdjustmentPreset) -> String {
+        let taken = Adjustments.Group.presetGroups.filter { preset.groups.contains($0) && VideoLook.groups.contains($0) }
+        if taken.isEmpty { return String(localized: "No settings") }
+        return taken.map(AdjustText.title).joined(separator: ", ")
     }
 }
 

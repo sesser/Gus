@@ -51,7 +51,10 @@ struct PresetsSection: View {
 
     private var saveButton: some View {
         AppKitButton(title: String(localized: "Save…", comment: "Save a preset"), style: .push,
-                     help: String(localized: "Save this photo's adjustments as a preset"),
+                     help: model.focusedItem?.isVideo == true
+                        ? String(localized: "Videos can't be saved as presets.",
+                                 comment: "Presets section: help tag of the dimmed Save… button while a video is focused")
+                        : String(localized: "Save this photo's adjustments as a preset"),
                      isEnabled: model.canSaveAdjustmentPreset) {
             model.promptForAdjustmentPreset()
         }
@@ -74,17 +77,24 @@ struct PresetsSection: View {
     }
 
     /// Thumbnails or List, app-wide (design §2). Shown and enabled in every
-    /// state: the choice is useful before the first import too.
+    /// state: the choice is useful before the first import too. For a
+    /// focused video it shows List, dimmed, and the stored choice is kept
+    /// (video looks design review I2: a video has no preset pictures).
     private var viewSwitch: some View {
         let choices = PresetsViewChoice.segments
+        let forVideo = PresetItemRules.listsForVideo(model)
+        let videoHelp = String(localized: "Presets are listed by name for videos.",
+                               comment: "Presets view switch's help tag, dimmed while a video is focused")
         return AppKitSegmented(labels: [String(localized: "Thumbnails", comment: "Presets view switch: VoiceOver name of the thumbnails segment"),
                                         String(localized: "List", comment: "Presets view switch: VoiceOver name of the list segment")],
                                symbols: ["square.grid.2x2", "list.bullet"],
-                               selection: choices.firstIndex(of: model.presetsView) ?? 0,
-                               toolTips: [String(localized: "Show presets as thumbnails"),
-                                          String(localized: "Show presets as a list")],
-                               accessibilityLabel: String(localized: "Presets view")) { index in
-            if choices.indices.contains(index) { model.presetsView = choices[index] }
+                               selection: choices.firstIndex(of: PresetItemRules.shownView(model)) ?? 0,
+                               toolTips: forVideo ? [videoHelp, videoHelp]
+                                   : [String(localized: "Show presets as thumbnails"),
+                                      String(localized: "Show presets as a list")],
+                               accessibilityLabel: String(localized: "Presets view"),
+                               enabledSegments: forVideo ? [false, false] : []) { index in
+            if !forVideo, choices.indices.contains(index) { model.presetsView = choices[index] }
         }
         .fixedSize()
     }
@@ -154,7 +164,7 @@ private struct PresetItems: View {
     let textInset: CGFloat
 
     var body: some View {
-        switch model.presetsView {
+        switch PresetItemRules.shownView(model) {
         case .list: PresetList(model: model, presets: presets, textInset: textInset)
         case .thumbnails: PresetGrid(model: model, presets: presets)
         }
@@ -164,9 +174,30 @@ private struct PresetItems: View {
 /// What a preset's thumbnail and its list row share, so the two views can't
 /// drift: the tooltip, the applied mark and the context menu.
 enum PresetItemRules {
-    /// The tooltip: the name and the groups the preset sets.
-    static func help(_ preset: AdjustmentPreset) -> String {
-        "\(preset.name)\n\(PresetText.groups(preset))"
+    /// The tooltip: the name and the groups the preset sets; for a video,
+    /// only those a video takes (video looks design review N7).
+    static func help(_ preset: AdjustmentPreset, forVideo: Bool = false) -> String {
+        "\(preset.name)\n\(forVideo ? PresetText.videoGroups(preset) : PresetText.groups(preset))"
+    }
+
+    /// A video is focused: presets show as a list, whatever the stored
+    /// choice, which is kept (design review I2).
+    @MainActor static func listsForVideo(_ model: LibraryModel) -> Bool {
+        model.focusedItem?.isVideo == true
+    }
+
+    /// The view the presets show in now.
+    @MainActor static func shownView(_ model: LibraryModel) -> PresetsViewChoice {
+        listsForVideo(model) ? .list : model.presetsView
+    }
+
+    /// The name of the preset the loupe's video took its look from, to
+    /// mark that row (design review N7); nil elsewhere. Every preset of
+    /// that name is marked: names are unique only within a collection.
+    @MainActor static func videoLookPreset(_ model: LibraryModel) -> String? {
+        guard model.mode == .loupe, model.focusedItem?.isVideo == true,
+              let look = model.video.look, look.source == .preset else { return nil }
+        return look.name
     }
 
     /// The photo's saved values to mark presets against: in the loupe with

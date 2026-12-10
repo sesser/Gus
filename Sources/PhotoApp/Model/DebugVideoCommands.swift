@@ -14,6 +14,13 @@ import PhotoUI
 ///     video handles <in> <out>    (in trim mode: AVKit's handles at those source seconds, `-` for an end)
 ///     video press Trim|Cancel     (in trim mode: AVKit's button, through accessibility; waits for the end)
 ///     video replace               (in trim mode: the player view replaced, as Undo under it does)
+///     video look                  (issue #369: the Look section's text, captions and buttons, Show
+///                                  Original, the picture, the player's composition, the look menus)
+///     video lut <name>            (the look-up table browser's Apply on the loupe's video)
+///     video removelook            (Adjust ▸ Video ▸ Remove Look: the menu item's action)
+///     video original              (View ▸ Show Original / Show Adjustments: the menu item's action)
+///     video frame <png>           (the player's frame at its time through the item's composition, as shown)
+///     video items                 (each item: its grid tooltip words and VoiceOver label, and its stack hash)
 ///
 /// Keys a scripted launch posts go to the window, not through the local event
 /// monitor (`.claude/rules/ui-checks.md`): `key` reaches AVKit in trim mode,
@@ -22,7 +29,7 @@ import PhotoUI
 enum DebugVideoCommands {
     /// The commands that change a video (an undo group each).
     static func changesVideo(_ words: [String]) -> Bool {
-        words.first == "video" && ["in", "out", "reset", "press"].contains(words.dropFirst().first ?? "")
+        words.first == "video" && ["in", "out", "reset", "press", "lut", "removelook"].contains(words.dropFirst().first ?? "")
     }
 
     static func run(_ words: [String], model: LibraryModel) async {
@@ -82,6 +89,32 @@ enum DebugVideoCommands {
         case "replace":
             host?.replacePlayerView()
             try? await Task.sleep(for: .milliseconds(300))
+        case "lut":
+            let name = words.dropFirst().joined(separator: " ")
+            await model.lookTableLibrary.reload()
+            guard let entry = model.lookTableLibrary.collections.lazy.flatMap(\.entries).first(where: { $0.name == name }) else {
+                print("debug-script: video lut: no look-up table named \(name)")
+                return
+            }
+            model.lookTableLibrary.apply(entry, to: LookTableTarget(model))
+            await settle(model)
+        case "removelook":
+            model.removeLookFromTargets()
+            await settle(model)
+        case "original":
+            model.video.toggleOriginal()
+            await settle(model)
+        case "look":
+            await settle(model)
+            print(describeLook(model, host: host))
+        case "frame":
+            await writeFrame(words.dropFirst().joined(separator: " "), host: host)
+        case "items":
+            await settle(model)
+            for item in model.items {
+                print("debug-script: video item \(item.baseName) edited '\(VideoText.edited(item.videoEditParts) ?? "")'"
+                      + " voiceover '\(PhotoAccessibility.label(for: item))' hash \(item.editStackHash.prefix(8))")
+            }
         default:
             await settle(model)
             print(describe(model, host: host))
@@ -118,13 +151,68 @@ enum DebugVideoCommands {
                 item.shownDuration.map { VideoText.trimmedBadge($0, of: whole) }
             } ?? "" : ""
             lines.append("debug-script: video item badge '\(FileKindText.badge(for: item) ?? "")'"
-                         + " edited \(item.videoIsEdited) caption '\(badge)'")
+                         + " edited \(item.videoIsEdited) '\(VideoText.edited(item.videoEditParts) ?? "")' caption '\(badge)'")
             lines.append("debug-script: video voiceover '\(PhotoAccessibility.label(for: item))'"
                          + " value '\((host?.accessibilityValue() as? String) ?? "")'")
             let actions = (host?.accessibilityCustomActions() ?? []).map(\.name)
             lines.append("debug-script: video actions \(actions.joined(separator: ", "))")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// The Look section, Show Original, the player's picture and the look menus.
+    static func describeLook(_ model: LibraryModel, host: VideoLoupeHostView?) -> String {
+        let video = model.video
+        let state = LibraryMenuState(model)
+        let name = video.look.map { VideoText.lookName($0, tableName: model.lookTableLibrary.displayName(for: $0.adjustments.lookTable)) }
+            ?? VideoText.noLook
+        let picture = switch video.picture {
+        case .source: "source"
+        case .look: "look"
+        case .original: "original"
+        }
+        var lines = ["debug-script: video look '\(name)' hdr \(video.isHDR) hdrCaption \(video.look != nil && video.isHDR)"
+                     + " note '\(video.note.map(VideoText.note) ?? "")' announced '\(AccessibilityText.lastAnnouncement ?? "")'"]
+        lines.append("debug-script: video look buttons choose \(video.canChangeLook) remove \(video.canRemoveLook)"
+                     + " original '\(video.showsOriginal ? VideoText.showAdjustments : VideoText.showOriginal)' \(video.canShowOriginal)"
+                     + " picture \(picture)")
+        lines.append("debug-script: video look menus applyPreset \(state.canApplyPreset) removeLook \(state.canRemoveLook)"
+                     + " showOriginal '\(state.showsOriginal ? "Show Adjustments" : "Show Original")' \(state.canShowOriginal)")
+        // The compositor's class, and the transfer function AVFoundation converts to (none: the app converts).
+        let composition = host?.playerView.player?.currentItem?.videoComposition
+        let kind = composition.map { composition in
+            (composition.customVideoCompositorClass.map { NSStringFromClass($0) } ?? "AVFoundation")
+                + " transfer \(composition.colorTransferFunction ?? "none")"
+        } ?? "none"
+        lines.append("debug-script: video player composition \(kind) shown \(host?.coordinator?.shownPictureDescription ?? "-")")
+        if let item = model.focusedItem {
+            lines.append("debug-script: video item edited '\(VideoText.edited(item.videoEditParts) ?? "")'"
+                         + " caption '\(state.showsOriginal && item.isVideo ? "Original" : "")'")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The frame on screen as the player's composition draws it.
+    private static func writeFrame(_ path: String, host: VideoLoupeHostView?) async {
+        guard let player = host?.playerView.player, let item = player.currentItem else {
+            print("debug-script: video frame needs the video loupe")
+            return
+        }
+        let generator = AVAssetImageGenerator(asset: item.asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        generator.videoComposition = item.videoComposition
+        do {
+            let image = try await generator.image(at: player.currentTime()).image
+            let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+            guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+            CGImageDestinationAddImage(destination, image, nil)
+            CGImageDestinationFinalize(destination)
+            print("debug-script: video frame \(image.width)x\(image.height) to \(url.lastPathComponent)")
+        } catch {
+            print("debug-script: video frame failed: \(error.localizedDescription)")
+        }
     }
 
     static func host(in view: NSView) -> VideoLoupeHostView? {

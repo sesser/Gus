@@ -12999,17 +12999,6 @@
         }
       }
     },
-    "Open a photo in the loupe to preview look-up tables on it." : {
-      "comment" : "Look-up table window",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open a photo in the loupe to preview look-up tables on it."
-          }
-        }
-      }
-    },
     "Open in Loupe" : {
       "comment" : "VoiceOver action on a grid photo",
       "localizations" : {
@@ -23973,6 +23962,271 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Play and export the whole clip again"
+          }
+        }
+      }
+    },
+    "Look applied" : {
+      "comment" : "Grid badge tooltip and VoiceOver: the video has a look (a preset's or a look-up table's), first or alone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Look applied"
+          }
+        }
+      }
+    },
+    "look applied" : {
+      "comment" : "Grid badge tooltip and VoiceOver (grid and video loupe): the video has a look, after another part (“Trimmed, look applied”)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "look applied"
+          }
+        }
+      }
+    },
+    "Look" : {
+      "comment" : "Inspector, Adjust tab: the video's Look section heading",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Look"
+          }
+        }
+      }
+    },
+    "No Look" : {
+      "comment" : "Inspector, Look section: the video has no look",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Look"
+          }
+        }
+      }
+    },
+    "Preset: %@" : {
+      "comment" : "Inspector, Look section: the video's look came from this preset",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preset: %@"
+          }
+        }
+      }
+    },
+    "LUT: %@" : {
+      "comment" : "Inspector, Look section: the video's look is this look-up table",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUT: %@"
+          }
+        }
+      }
+    },
+    "Choose Look-Up Table…" : {
+      "comment" : "Inspector, Look section: opens the look-up table browser for the video",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Look-Up Table…"
+          }
+        }
+      }
+    },
+    "Remove Look" : {
+      "comment" : "Inspector button, look-up table browser button, menu item and undo name: removes a video's look",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Look"
+          }
+        }
+      }
+    },
+    "Shown and exported in SDR while it has a look." : {
+      "comment" : "Inspector, Look section, under an HDR video's look: why the picture dims",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shown and exported in SDR while it has a look."
+          }
+        }
+      }
+    },
+    "Showing the video without its look. Press \\ to show it again." : {
+      "comment" : "Help tag of the loupe caption's Original badge for a video",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Showing the video without its look. Press \\ to show it again."
+          }
+        }
+      }
+    },
+    "White Balance (Kelvin)" : {
+      "comment" : "Skipped preset part for a video: Kelvin or named-light white balance",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "White Balance (Kelvin)"
+          }
+        }
+      }
+    },
+    "White Balance (Auto)" : {
+      "comment" : "Skipped preset part for a video: Auto white balance",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "White Balance (Auto)"
+          }
+        }
+      }
+    },
+    "Videos skipped: %@." : {
+      "comment" : "Activity and the Look section, after a preset on videos: the preset's parts that don't reach video, by the inspector's names",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos skipped: %@."
+          }
+        }
+      }
+    },
+    "“%@” has nothing that applies to video." : {
+      "comment" : "Activity and the Look section: a preset with no color or tone part left a video unchanged",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” has nothing that applies to video."
+          }
+        }
+      }
+    },
+    "%lld videos were left unchanged: their edits can't be changed in this version." : {
+      "comment" : "Activity, after a preset or Remove Look: video stacks this build cannot read",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld video was left unchanged: its edits can't be changed in this version."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld videos were left unchanged: their edits can't be changed in this version."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Open a photo or video in the loupe to preview look-up tables on it." : {
+      "comment" : "Look-up table browser, when no photo or video is ready in the loupe",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open a photo or video in the loupe to preview look-up tables on it."
+          }
+        }
+      }
+    },
+    "Applied to this video" : {
+      "comment" : "Look-up table browser: the mark on the table that is the video's look",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applied to this video"
+          }
+        }
+      }
+    },
+    "Choose a look-up table as this video's look" : {
+      "comment" : "Help tag of the Look section's Choose Look-Up Table… button",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a look-up table as this video's look"
+          }
+        }
+      }
+    },
+    "Play and export the video without a look" : {
+      "comment" : "Help tag of the Look section's Remove Look button",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play and export the video without a look"
+          }
+        }
+      }
+    },
+    "Presets are listed by name for videos." : {
+      "comment" : "Presets view switch's help tag, dimmed while a video is focused",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Presets are listed by name for videos."
+          }
+        }
+      }
+    },
+    "Videos can't be saved as presets." : {
+      "comment" : "Presets section: help tag of the dimmed Save… button while a video is focused",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos can't be saved as presets."
+          }
+        }
+      }
+    },
+    "Show the video with its look again (\\)" : {
+      "comment" : "Help tag of the Look section's Show Adjustments button, while a video shows its original",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the video with its look again (\\)"
+          }
+        }
+      }
+    },
+    "showing original" : {
+      "comment" : "VoiceOver: part of the video loupe's value, after the position, while Show Original is on",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "showing original"
           }
         }
       }

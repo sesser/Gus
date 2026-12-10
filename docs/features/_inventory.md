@@ -112,6 +112,10 @@ Trim and Export rows under Video, and the Virtual copies, Edit history, Export
 sheet and `photocli` Commands rows), from its `status.md`, `review.md`,
 `code-review.md` and `qa.md`.
 
+Updated 2026-12-09 (Ship pass) for video-looks (#369, slice 2 of #100: the Look
+row under Video, and the LUT browser row), from its `status.md`,
+`design-review.md`, `code-review.md` and `qa.md`.
+
 Markers:
 
 - **[inferred from code]**: no document states it; the claim rests on code alone.
@@ -286,7 +290,7 @@ Abbreviations: P1–P6 = `docs/archive/PHASE1_PLAN.md` … `PHASE6_PLAN.md`; UIR
 | Luminar preset pack import | `.lnpc` packs (several at once) through Import Presets…; one preset collection and one look-up table collection per pack; approximate conversion with named assumed scales; Import Report page (mapped, approximated, left out, not recognized, not imported); re-import replaces by name; no Finder registration | `luminar-preset-import` (#203); `Presets/Luminar/`, `Support/ZipArchive.swift` |
 | Manage Presets sheet | Rename, move, export, delete, change groups | P3; UIR §8 |
 | Look-up tables | `.cube` import into flat collections, copied into `Library/LUTs/`; built-ins generated in code; per-table color space | P3 Look-up tables |
-| LUT hover preview and browser | Hover in the menu previews; browser sheet with Import and Manage pages; Apply closes, double-click applies and stays | P3; issue #1; UIR §8 Other sheets |
+| LUT hover preview and browser | Hover in the menu previews; browser sheet with Import and Manage pages; Apply closes, double-click picks and applies and stays; each opening starts with nothing picked. Works on the loupe's video too (Video, Look row) | P3; issue #1; UIR §8 Other sheets; `video-looks/` (#369) |
 
 ## Export
 
@@ -345,7 +349,8 @@ Abbreviations: P1–P6 = `docs/archive/PHASE1_PLAN.md` … `PHASE6_PLAN.md`; UIR
 | Catalogued and played | MOV, MP4, M4V; poster frames; duration badge; `AVPlayerView` loupe; culling, keywords, albums, sidecars; View ▸ Play / Pause (Space) | P2 §8; `Import/FileScanner.swift:9`; `ui-redesign/status.md` E8 |
 | Trim | One in and one out point per video, to the frame (⌘T for AVKit's trim handles, I and O at the playhead, Reset Trim); the loupe and review play only that range; thumbnail, duration badge and edited mark follow; undo, History and Duplicate. Stored as the `videoTrim` edit-stack operation, original untouched. Open check: HDR playback of a trimmed clip (#82) | `video-trim-export/` (#368); UG |
 | Export | Videos, edited or not, through Export (⇧⌘E): MOV (default) or MP4, H.264 or H.265, Original to 720p, three qualities, 8-bit SDR, photo export's naming, master protection and metadata levels. MP4 loses keywords and camera model (made on macOS 26, the software field too); apps that read only the movie header show the export time (re-imported here: capture date, no place) | `video-trim-export/` (#368); UG |
-| Not yet | Looks (#369), audio (#370), MKV and AV1 and `photocli` video export (#371). Not a video editor (owner, 2026-12-08) | #100 |
+| Look | One look per video: a preset's color and tone parts (skipped parts named) or one look-up table; applying replaces it; no sliders. A preset on a mixed selection is one undo step, offline videos included. The loupe, thumbnails and export show it; Show Original (`\`) compares; Remove Look. An HDR clip with a look is shown and exported in SDR. Stored as the `videoLook` edit-stack operation. On-screen checks not reported by a person | `video-looks/` (#369); UG "Video looks" |
+| Not yet | Audio (#370), MKV and AV1 and `photocli` video export (#371). Not a video editor (owner, 2026-12-08) | #100 |
 
 ## Rendering and previews
 

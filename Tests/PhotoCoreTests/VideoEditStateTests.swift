@@ -53,7 +53,7 @@ struct VideoEditStateTests {
         var state = VideoEditState()
         state.open(trim: trimmed, reading: true)
         state.loaded(trimmedStack, frames: frames)
-        let later = EditStack(operations: [EditOperation(kind: "videoLook", parameters: [:])])
+        let later = EditStack(operations: [EditOperation(kind: "videoAudio", parameters: [:])])
         let changed5 = state.adopt(later)
         #expect(changed5)
         #expect(state.phase == .unreadable(.newerVersion(EditStack.currentSchemaVersion)))

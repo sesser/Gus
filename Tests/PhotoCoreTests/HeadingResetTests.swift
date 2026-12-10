@@ -125,8 +125,8 @@ struct HeadingResetTests {
                         "the reset at \(place) has isEnabled: \(isEnabled) but its modifiers carry \(disabled), not .disabled(!\(isEnabled))")
             }
         }
-        // Crop, Spots, the seven `AdjustSection` headings (one view), Black & White and a video's Trim.
-        #expect(found.count == 5, "found \(found)")
+        // Crop, Spots, the seven `AdjustSection` headings (one view), Black & White, a video's Trim and Look.
+        #expect(found.count == 6, "found \(found)")
     }
 
     @Test("The source scanner ties .disabled to the button's own modifier chain")

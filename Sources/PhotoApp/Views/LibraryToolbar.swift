@@ -146,11 +146,15 @@ struct LibraryToolbar: CustomizableToolbarContent {
                 .disabled(state.mode == .grid ? !state.targetsIncludePhoto : !state.canEditLoupePhoto)
         }
         ToolbarItem(id: "original", showsByDefault: false) {
-            Toggle(isOn: Binding(get: { state.showsOriginal }, set: { _ in model.editor.toggleOriginal() })) {
+            // The loupe's photo or video, as View ▸ Show Original (video looks design review I3).
+            Toggle(isOn: Binding(get: { state.showsOriginal && (state.showsLoupePhoto || state.showsLoupeVideo) },
+                                 set: { _ in
+                                     if state.showsLoupeVideo { model.video.toggleOriginal() } else { model.editor.toggleOriginal() }
+                                 })) {
                 Label("Original", systemImage: "square.split.2x1")
             }
             .toggleStyle(.button)
-            .disabled(!state.canEditLoupePhoto || state.isCropping)
+            .disabled(!state.canShowOriginal)
         }
         ToolbarItem(id: "auto", showsByDefault: false) {
             Button { model.autoTone() } label: { Label("Auto Tone", systemImage: "wand.and.sparkles") }

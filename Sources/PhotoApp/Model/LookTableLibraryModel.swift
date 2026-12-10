@@ -44,8 +44,9 @@ final class LookTableLibraryModel {
     }
     /// Expanded panes in the browser: only these render previews.
     var expanded: Set<String> = []
-    /// The table picked in the browser, waiting for Apply.
-    var selection: LookTableEntry?
+    /// The table picked in the browser, waiting for Apply (`LookTableBrowserChoice`).
+    private(set) var choice = LookTableBrowserChoice()
+    var selection: LookTableEntry? { choice.selection }
     /// Nil: the tables.
     var page: Page?
     private(set) var isScanning = false
@@ -81,6 +82,8 @@ final class LookTableLibraryModel {
             Self.log.error("Loading look-up tables failed: \(error.localizedDescription, privacy: .public)")
             collections = [builtIn]
         }
+        // The chosen table as listed now, or none (code review C5).
+        choice.refresh(from: collections.flatMap(\.entries))
         if browsedCollection != Self.allCollections, !collections.contains(where: { $0.uuid == browsedCollection }) {
             browsedCollection = builtIn.uuid
         }
@@ -113,6 +116,52 @@ final class LookTableLibraryModel {
         editor.change(String(localized: "Look-Up Table"), phase: .committed) { $0.lookTable = table }
     }
 
+    /// A click on a tile: it is chosen, waiting for Apply.
+    func click(_ entry: LookTableEntry) {
+        choice.click(entry)
+    }
+
+    /// A double-click on a tile: it is chosen and applied at once, so Apply
+    /// after it applies the same table (owner's finding on #369).
+    func doubleClick(_ entry: LookTableEntry, to target: LookTableTarget) {
+        apply(choice.doubleClick(entry), to: target)
+    }
+
+    /// The sheet closed (Apply, Cancel, Escape): nothing chosen at the next
+    /// opening (design §17.13). Import and Manage are pages of the same
+    /// opening and don't call it.
+    func sheetClosed() {
+        choice.reset()
+        page = nil
+    }
+
+    /// The Apply button (and Return): the last table chosen.
+    func applyChoice(to target: LookTableTarget) {
+        guard let entry = choice.applying else { return }
+        apply(entry, to: target)
+    }
+
+    /// The browser's Apply on what it targets; nothing when that can't take it.
+    func apply(_ entry: LookTableEntry, to target: LookTableTarget) {
+        guard target.canApply else { return }
+        switch target {
+        case .photo(let editor): apply(entry, editor: editor)
+        case .video(let video): apply(entry, video: video)
+        case .none: break
+        }
+    }
+
+    /// Makes a table the whole look of the loupe's video, at full strength
+    /// (PRD R7, R10; design §10.2).
+    func apply(_ entry: LookTableEntry, video: VideoEditor) {
+        guard isAvailable(entry) else {
+            library?.report(String(localized: "\(entry.name) is missing from the library."), action: ActivityTitle.lookTable(entry.name),
+                            warning: true)
+            return
+        }
+        video.applyLookTable(entry.lookTable(intensity: 100))
+    }
+
     /// Shows a table on the photo being edited without applying it.
     func preview(_ entry: LookTableEntry, editor: AdjustmentEditor) {
         guard isAvailable(entry) else {
@@ -142,19 +191,18 @@ final class LookTableLibraryModel {
         "\(entry.identifier)-\(entry.colorSpace.rawValue)"
     }
 
-    /// Renders the previews of a collection's tables on the photo being edited,
-    /// unless they were rendered for this photo and edit already.
-    func renderPreviews(of collection: LookTableCollection, editor: AdjustmentEditor) async {
-        guard let library else { return }
+    /// Renders the previews of a collection's tables on the item being
+    /// edited (`target`), unless they were rendered for it already.
+    func renderPreviews(of collection: LookTableCollection, target: LookTableTarget) async {
+        guard let library, let key = target.previewKey else { return }
         let store = library.lookTables
-        let key = editor.lookTablePreviewKey
         if key != previewKey {
             previewKey = key
             previews = [:]
             previewBase = nil
         }
         if previewBase == nil {
-            guard let rendered = await editor.lookTablePreviewBase(), previewKey == key else { return }
+            guard let rendered = await target.previewBase(), previewKey == key else { return }
             let engine = library.previews.interactiveGenerator.engine
             // Every preview starts from one small copy.
             previewBase = await Task.detached(priority: .userInitiated) {
@@ -286,7 +334,7 @@ final class LookTableLibraryModel {
 
     func deleteEntry(_ entry: LookTableEntry) {
         guard let id = entry.rowID else { return }
-        if selection?.rowID == id { selection = nil }
+        choice.removed(rowID: id)
         change { try await $0.deleteLookTableEntry(id: id) }
     }
 
@@ -303,6 +351,66 @@ final class LookTableLibraryModel {
                                 action: ActivityTitle.saveChanges, warning: true)
             }
             await reload()
+        }
+    }
+}
+
+/// What the look-up table browser previews tables on and applies them to:
+/// the loupe's photo, the loupe's video (issue #369, design §10.2), or
+/// nothing ready.
+@MainActor
+enum LookTableTarget {
+    case photo(AdjustmentEditor)
+    case video(VideoEditor)
+    case none
+
+    init(_ model: LibraryModel) {
+        if model.mode == .loupe, model.focusedItem?.isVideo == true {
+            self = model.video.state == .ready ? .video(model.video) : .none
+        } else {
+            self = model.editor.state == .ready ? .photo(model.editor) : .none
+        }
+    }
+
+    var isVideo: Bool {
+        if case .video = self { true } else { false }
+    }
+
+    var previewKey: String? {
+        switch self {
+        case .photo(let editor): editor.lookTablePreviewKey
+        case .video(let video): video.lookTablePreviewKey
+        case .none: nil
+        }
+    }
+
+    /// The picture the previews start from: the photo without its effects,
+    /// or the video's thumbnail frame without its look.
+    func previewBase() async -> DecodedImage? {
+        switch self {
+        case .photo(let editor): await editor.lookTablePreviewBase()
+        case .video(let video): await video.lookTablePreviewBase()
+        case .none: nil
+        }
+    }
+
+    /// Apply (and a double-click on a table) can act.
+    var canApply: Bool {
+        switch self {
+        case .photo: true
+        case .video(let video): video.canChangeLook
+        case .none: false
+        }
+    }
+
+    /// The table is the item's own: the photo's table, or the video's look
+    /// when it is this one table.
+    func isApplied(_ entry: LookTableEntry) -> Bool {
+        switch self {
+        case .photo(let editor): editor.adjustments.lookTable.identifier == entry.identifier
+        case .video(let video):
+            video.look?.source == .lookTable && video.look?.adjustments.lookTable.identifier == entry.identifier
+        case .none: false
         }
     }
 }

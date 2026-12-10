@@ -61,11 +61,11 @@ enum DebugLookTableCommands {
                 library.expanded.insert(collection.uuid)
             }
         case "select":
-            library.selection = entry(named: argument, in: library)
+            if let entry = entry(named: argument, in: library) { library.click(entry) }
         case "apply":
             // As the sheet's Apply button.
-            guard let selection = library.selection else { return }
-            library.apply(selection, editor: model.editor)
+            guard library.selection != nil else { return }
+            library.applyChoice(to: LookTableTarget(model))
             model.showsLookTableSheet = false
             try? await Task.sleep(for: .milliseconds(400))
         case "manage":
@@ -95,6 +95,42 @@ enum DebugLookTableCommands {
             case nil: "tables"
             }
             print("debug-script: lutwindow sheet \(model.showsLookTableSheet) attached \(NSApp.windows.contains { $0.attachedSheet != nil }) page \(page)")
+        case "click", "doubleclick":
+            // Through the event queue into the sheet's own window, in its points from the top left:
+            // the tiles' tap gestures and the Apply and Cancel buttons as a pointer reaches them.
+            guard let sheet = NSApp.windows.compactMap(\.attachedSheet).first,
+                  words.count == 3, let x = Double(words[1]), let y = Double(words[2]) else {
+                print("debug-script: lutwindow \(words.first ?? "") needs the sheet open and <x> <y>")
+                return
+            }
+            let point = NSPoint(x: x, y: sheet.frame.height - y)
+            let clicks = words.first == "doubleclick" ? [1, 2] : [1]
+            var number = 0
+            for count in clicks {
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    number += 1
+                    guard let event = NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: sheet.windowNumber, context: nil, eventNumber: number, clickCount: count,
+                        pressure: type == .leftMouseDown ? 1 : 0) else { continue }
+                    NSApp.postEvent(event, atStart: false)
+                }
+            }
+            // Past the double-click interval, so a single tap waiting on a second one has fired.
+            try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval + 0.3))
+        case "colorspace":
+            // The Manage page's Color space pop-up on the chosen table (code review C5).
+            guard let entry = library.selection, let space = LookTable.ColorSpace(rawValue: argument) else {
+                print("debug-script: lutwindow colorspace needs a chosen table and a color space")
+                return
+            }
+            library.setColorSpace(space, for: entry)
+            try? await Task.sleep(for: .milliseconds(500))
+        case "print":
+            // Apply's enabled state, as the sheet's button computes it.
+            let applies = LookTableTarget(model).canApply && library.selection != nil
+            print("debug-script: lutwindow sheet \(model.showsLookTableSheet) selection '\(library.selection?.name ?? "")'"
+                  + " colorSpace \(library.selection?.colorSpace.rawValue ?? "-") apply \(applies ? "enabled" : "dimmed")")
         case "snapshot":
             // A sheet on the library window; the snapshot shows the sheet.
             guard let window = NSApp.windows.first(where: { $0.attachedSheet != nil }) else {

@@ -5,7 +5,7 @@ import Testing
 @testable import PhotoCore
 
 /// Writing videos with their edits (issue #368: R16, R17, R20, R21, R23 to R25).
-@Suite("Video export")
+@Suite("Video export", .videoWork)
 struct VideoExportTests {
     static let exporter = VideoExporter()
 

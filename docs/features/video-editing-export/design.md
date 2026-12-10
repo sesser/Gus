@@ -446,3 +446,66 @@ This is what Crop does from the grid, and it is deliberate: the grid's item does
 not record whether a video's stack is readable. "Edited with no trim" is not a
 test for it, since from slice 2 a video with only a look is exactly that. Confirmed
 at the second review pass (2026-12-08, code review C3): no change.
+
+Slice 2 (looks, #369), design questions before the app layer (2026-12-09):
+
+**17.10 A skipped Auto white balance is named "White Balance (Auto)"** in the
+"Videos skipped: …" row and in the Look section's caption, beside §10.3's
+"White Balance (Kelvin)". Reason: §10.3 names a skip by the inspector's heading
+plus the control that carried it, and the White Balance Mode pop-up's item is
+"Auto" (`AdjustView`); the preset-import wording "Auto white balance and auto
+tone" is a different thing (a Camera Raw feature, sentence case) and is not reused.
+
+**17.11 Grid tooltip and VoiceOver for a video with a look.** The text says what is
+edited, as "Trimmed" does, in parts the grid joins with a comma:
+
+- trim only: **Trimmed** (unchanged);
+- look only: **Look applied**;
+- both: **Trimmed, look applied** (the look part is lowercase after another part,
+  as `PhotoAccessibility.text(_:midSentence:)` lowercases "no rating");
+- a stack this version can't read stays **Edited** alone (§17.4), whatever else
+  is stored.
+
+Reasons: "Trimmed" is a past participle that names the edit, so the look's part is
+too ("Look" is the app's term, §13; "applied" is the verb the app already uses,
+"Apply Preset", "Machine learning not applied"); a bare "Look" would not read as
+a state in VoiceOver, and "Has a look" breaks the participle pattern and cannot
+be joined ("Trimmed, has a look"). Each part is its own catalog string (the
+tooltip and the VoiceOver label share them), so audio (#370) adds a part
+(its wording is for that slice to rule) instead of multiplying combined strings.
+
+Slice 2 (looks, #369), design review rulings (2026-12-09, `docs/features/video-looks/design-review.md`):
+
+**17.12 Look controls: what the review settled.** (a) Show Original is dimmed while
+trim mode is on, and starting trim mode ends it, so trim mode shows the look (§10.4).
+Show Original is a way of looking, not an edit: it works in review mode as a photo's
+does. Applying a preset or table and Remove Look stay enabled in trim mode. (b) The
+Look section's header has a reset (Remove Look), as the Trim section's has. (c) With a
+video focused the Presets section lists by name whatever the stored view choice (kept,
+not overwritten), the view switch is dimmed with the help "Presets are listed by name
+for videos.", and Save… is dimmed with "Videos can't be saved as presets." (d) The
+video loupe's context menu leaves out Show Original / Show Adjustments and Remove Look
+when they can't act (as §17.6); Apply Preset is in the context menus whenever Adjust ▸
+Apply Preset is enabled. The toolbar's Original item, the View item and `\` act on a
+video as on a photo. (e) The video loupe's VoiceOver value ends "look applied" or
+"showing original", and its custom actions include Show Original / Show Adjustments and
+Remove Look when they can act. (f) Undo and History names: a table on a video is
+"Look-Up Table" (the photo's name), removal "Remove Look", a preset "Apply Preset
+Name".
+
+**17.13 The look-up table browser starts each opening with nothing picked.** Closing
+the sheet by any route (Apply, Cancel, Escape) clears the table picked in it, so on the
+next opening, for the same or another photo or video, Apply is dimmed until a tile is
+chosen. Applies to photos and videos alike; Import and Manage pages do not clear it
+(they are pages of the same opening). The collection pop-up and expanded panes are view
+state and are kept, as today. Rejected: (a) keeping it, because Apply is the sheet's
+default button, so Return on reopening would apply a table chosen for a different item
+that is nowhere on screen; (c) starting on the item's own table, because that makes
+Return a re-apply of what is already there (for a video, a rewrite that replaces a
+preset's look with its table) and the applied tile already carries its own mark
+(`checkmark.circle.fill`, "Applied to this photo" / "Applied to this video"). A
+default button that acts on a stale choice breaks the HIG rule that the default action
+is the one the person expects now, and no other sheet here carries a pending pick over:
+Merge and Export reset their per-opening state in `begin()`, and what Export and
+Publish remember is a setting (format, folder, preset), which is a different thing from
+a target chosen but not yet applied.

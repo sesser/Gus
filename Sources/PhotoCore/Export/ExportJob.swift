@@ -133,6 +133,9 @@ public struct ExportJob: Sendable {
     public var mountedVolumes: @Sendable () -> [VolumeDescriptor] = { VolumeAvailability.mountedVolumes() }
     /// Whether this Mac offers HDR export (`HDRExportRule.isOffered`). Tests inject it.
     public var hdrOffered = HDRExportRule.isOffered
+    /// Where a video's look reads its look-up table (issue #369): the photo
+    /// renderer's, so a video's table is the one its photos use.
+    public var lookTables: LookTableStore?
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "export")
 
@@ -142,6 +145,7 @@ public struct ExportJob: Sendable {
         self.renderer = renderer
         self.maxConcurrentRenders = max(1, maxConcurrentRenders)
         self.copyNaming = copyNaming
+        lookTables = (renderer.generator.renderer as? AdjustmentRenderer)?.lookTables
     }
 
     /// The versions with what export needs to know about them, in order.
@@ -267,6 +271,7 @@ public struct ExportJob: Sendable {
         progress(0, total)
 
         let renderer = self.renderer
+        let lookTables = self.lookTables
         let settings = request.settings
         let video = request.video
         // Include HDR on and available (issue #286, R1, R7); each photo then follows its own choice.
@@ -286,7 +291,7 @@ public struct ExportJob: Sendable {
                 group.addTask {
                     if item.isVideo {
                         let outcome = await Self.exportVideo(item, to: destination, metadata: settings.metadata,
-                                                             video: video) { report(index, $0) }
+                                                             video: video, lookTables: lookTables) { report(index, $0) }
                         return (index, outcome)
                     }
                     return (index, Self.export(item, to: destination, settings: settings, writesHDR: writesHDR,
@@ -370,7 +375,8 @@ public struct ExportJob: Sendable {
     /// One video with its stored edits (issue #368): offline, or edits this
     /// build can't read, fail without writing anything.
     static func exportVideo(_ item: ExportItem, to destination: ExportDestination, metadata: ExportSettings.Metadata,
-                            video: VideoExportSettings, progress: @escaping @Sendable (Double) -> Void) async -> Outcome {
+                            video: VideoExportSettings, lookTables: LookTableStore?,
+                            progress: @escaping @Sendable (Double) -> Void) async -> Outcome {
         let name = item.reportName
         guard case .write(let url, let replacing) = destination else { return .skipped }
         guard item.isOnline else { return .failed(.init(fileName: name, reason: .offline(volumeName: item.details.volume.name))) }
@@ -381,7 +387,7 @@ public struct ExportJob: Sendable {
             return .failed(.init(fileName: name, reason: .unreadableEdits))
         }
         do {
-            try await VideoExporter().export(source: item.sourceURL, edits: edits, values: item.values, settings: video,
+            try await VideoExporter(lookTables: lookTables).export(source: item.sourceURL, edits: edits, values: item.values, settings: video,
                                              metadata: metadata, to: url, replacing: replacing, progress: progress)
             return .written(url, nil)
         } catch VideoExporter.Failure.noVideoTrack {

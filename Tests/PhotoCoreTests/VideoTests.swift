@@ -3,7 +3,7 @@ import PhotoFixtures
 import Testing
 @testable import PhotoCore
 
-@Suite("Videos")
+@Suite("Videos", .videoWork)
 struct VideoTests {
     static let options = SyntheticVideo.Options(width: 320, height: 240, seconds: 2, seed: 7,
                                                 creationDate: "2024-05-01T10:00:00+02:00", make: "Canon", model: "EOS R5")

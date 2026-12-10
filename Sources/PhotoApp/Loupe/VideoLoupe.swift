@@ -1,4 +1,5 @@
 import AVKit
+import OSLog
 import PhotoCore
 import PhotoUI
 import SwiftUI
@@ -16,7 +17,10 @@ import SwiftUI
 /// The player holds only the trimmed range (design §3): a composition of the
 /// source's tracks over that range, so its timeline, times and duration are
 /// the export's. Trim mode swaps in the whole clip with AVKit's handles at the
-/// stored points.
+/// stored points. A video with a look plays through the look's composition,
+/// the one the export reads frames through (design §10.4, PRD R13); Show
+/// Original plays the look-less export's SDR picture; with no look the frames
+/// play as decoded, HDR included.
 struct VideoLoupe: NSViewRepresentable {
     let model: LibraryModel
     let item: CatalogItem
@@ -92,6 +96,11 @@ struct VideoLoupe: NSViewRepresentable {
         let plain = event.modifierFlags.intersection([.command, .option, .control]).isEmpty
         if event.keyCode == 49, plain {
             model.playback.toggle()
+            return true
+        }
+        // \ : Show Original / Show Adjustments for a video with a look (design §10.4).
+        if plain, event.charactersIgnoringModifiers == "\\" {
+            if !event.isARepeat { model.video.toggleOriginal() }
             return true
         }
         // I and O (design §5): one press is one step; key repeat is ignored.
@@ -208,9 +217,17 @@ final class VideoLoupeHostView: NSView {
         guard let model, let item, let index = model.focusIndex else { return nil }
         let value = PhotoAccessibility.loupeValue(for: item, offline: model.isOffline(item), index: index,
                                                   count: model.items.count)
-        // "Trimmed to 4 of 10 seconds" (design §14).
-        guard item.videoTrim != nil, let whole = item.duration, let shown = item.shownDuration else { return value }
-        return [value, VideoText.trimmedValue(shown, of: whole)].joined(separator: ", ")
+        // "Trimmed to 4 of 10 seconds" (design §14), then the look, or the original while it shows.
+        var parts = [value]
+        if item.videoTrim != nil, let whole = item.duration, let shown = item.shownDuration {
+            parts.append(VideoText.trimmedValue(shown, of: whole))
+        }
+        if model.video.showsOriginal {
+            parts.append(VideoText.showingOriginalValue)
+        } else if item.videoHasLook {
+            parts.append(VideoText.lookValue)
+        }
+        return AccessibilityText.list(parts)
     }
 
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
@@ -229,6 +246,14 @@ final class VideoLoupeHostView: NSView {
         }
         if video.canResetTrim {
             trimActions.append(PhotoAccessibility.action(VideoText.resetTrim) { [weak model] in model?.video.resetTrim() })
+        }
+        // The look's, when they can act (video looks design review I5).
+        if video.canShowOriginal {
+            let title = video.showsOriginal ? VideoText.showAdjustments : VideoText.showOriginal
+            trimActions.append(PhotoAccessibility.action(title) { [weak model] in model?.video.toggleOriginal() })
+        }
+        if video.canRemoveLook {
+            trimActions.append(PhotoAccessibility.action(VideoText.removeLook) { [weak model] in model?.video.removeLook() })
         }
         return PhotoAccessibility.cullingActions(forVersion: item.versionID, model: model) + trimActions + [
             PhotoAccessibility.action(playTitle) { [weak model] in model?.playback.toggle() },
@@ -257,6 +282,13 @@ final class VideoLoupeCoordinator {
     var session: Int?
     let versionID: Int64
     private let asset: AVURLAsset
+    /// Builds the look's composition: the export's, with the library's tables.
+    private let looks: VideoLookRenderer
+    /// What the player's item shows, and the asset it plays (the trimmed
+    /// range, or the whole clip in trim mode); nil before the first.
+    private var shownPicture: VideoLoupePicture?
+    private var shownRange: VideoLoupeAsset.Range?
+    private var picturing: Task<Void, Never>?
     /// AVKit's trim mode is on for this view, or about to be.
     private(set) var isTrimming = false
     /// AVKit has been asked to trim and has not answered yet.
@@ -276,6 +308,7 @@ final class VideoLoupeCoordinator {
         self.model = model
         self.versionID = versionID
         asset = AVURLAsset(url: url)
+        looks = VideoLookRenderer(lookTables: model.lookTables)
         trimRequestSeen = model.video.trimRequest
         interruptionSeen = model.video.trimInterruption
     }
@@ -297,6 +330,7 @@ final class VideoLoupeCoordinator {
         guard let model else { return }
         let video = model.video
         let trim = video.trim
+        let picture = video.picture
         let request = video.trimRequest
         let interruption = video.trimInterruption
         let reviewing = model.isReviewing
@@ -313,56 +347,95 @@ final class VideoLoupeCoordinator {
             trimRequestSeen = request
             beginTrimming()
         }
-        guard !isTrimming, !hasShown || trim != shownTrim else { return }
+        // A clip with a look gets no item before its look is read (code review C3).
+        let item = model.focusedItem?.versionID == versionID ? model.focusedItem : nil
+        guard video.edits.playsNow(itemHasLook: item?.videoHasLook ?? true) else { return }
+        guard !isTrimming, !hasShown || trim != shownTrim else {
+            // The look changed, or Show Original: the item on screen takes the new picture.
+            if hasShown, picture != shownPicture { showPicture(picture) }
+            return
+        }
         let player = host?.playerView.player
-        show(trim, keeping: hasShown ? sourceTime : nil, playing: player?.timeControlStatus == .playing)
+        show(trim, picture: picture, keeping: hasShown ? sourceTime : nil, playing: player?.timeControlStatus == .playing)
+    }
+
+    /// What the debug script prints of the shown picture.
+    var shownPictureDescription: String {
+        switch shownPicture {
+        case nil: "-"
+        case .source: "source"
+        case .look: "look"
+        case .original: "original"
+        }
     }
 
     // MARK: The trimmed range
 
-    /// Puts the range of `trim` in the player, at `sourceTime` when it is
-    /// inside (else at the in point), playing when it was.
-    private func show(_ trim: VideoTrim?, keeping sourceTime: CMTime? = nil, playing: Bool = false) {
+    /// Puts the range of `trim` in the player with `picture`, at
+    /// `sourceTime` when it is inside (else at the in point), playing when
+    /// it was. The item has its composition before it is shown, so no frame
+    /// plays without the look.
+    private func show(_ trim: VideoTrim?, picture: VideoLoupePicture, keeping sourceTime: CMTime? = nil,
+                      playing: Bool = false) {
         building?.cancel()
+        picturing?.cancel()
         shownTrim = trim
+        shownPicture = picture
         hasShown = true
         let asset = self.asset
+        let looks = self.looks
         building = Task { [weak self] in
-            guard let built = try? await Self.playerItem(asset: asset, trim: trim), !Task.isCancelled,
-                  let self, let player = host?.playerView.player else { return }
-            rangeStart = built.start
-            player.replaceCurrentItem(with: built.item)
+            guard let range = try? await VideoLoupeAsset.range(of: asset, trim: trim), !Task.isCancelled else { return }
+            let composition = await Self.composition(looks, for: range, picture: picture)
+            guard !Task.isCancelled, let self, let player = host?.playerView.player else { return }
+            let item = AVPlayerItem(asset: range.asset)
+            item.videoComposition = composition
+            rangeStart = range.start
+            shownRange = range
+            player.replaceCurrentItem(with: item)
             var time = CMTime.zero
-            if let sourceTime, sourceTime >= built.start, sourceTime < built.start + built.duration {
-                time = sourceTime - built.start
+            if let sourceTime, sourceTime >= range.start, sourceTime < range.start + range.duration {
+                time = sourceTime - range.start
             }
             player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
             if playing { player.play() }
+            // A look that changed while the item was built.
+            if let current = shownPicture, current != picture { showPicture(current) }
         }
     }
 
-    /// The whole clip, or a composition of the source's tracks over the trim.
-    private static func playerItem(asset: AVURLAsset, trim: VideoTrim?) async throws
-        -> (item: AVPlayerItem, start: CMTime, duration: CMTime) {
-        let duration = try await asset.load(.duration)
-        guard let trim else { return (AVPlayerItem(asset: asset), .zero, duration) }
-        let range = trim.range(in: duration)
-        var sources: [(AVAssetTrack, CGAffineTransform)] = []
-        for track in try await asset.loadTracks(withMediaType: .video) {
-            sources.append((track, try await track.load(.preferredTransform)))
+    /// The item on screen takes `picture` in place: same item, same time,
+    /// playing or paused as it was (a look applied while it plays, Show
+    /// Original). A paused frame is drawn again through the new composition.
+    private func showPicture(_ picture: VideoLoupePicture) {
+        shownPicture = picture
+        guard let range = shownRange else { return }
+        picturing?.cancel()
+        let looks = self.looks
+        picturing = Task { [weak self] in
+            let composition = await Self.composition(looks, for: range, picture: picture)
+            guard !Task.isCancelled, let self, let player = host?.playerView.player,
+                  let item = player.currentItem, item.asset === range.asset else { return }
+            item.videoComposition = composition
+            if player.timeControlStatus != .playing {
+                player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
+            }
         }
-        for track in try await asset.loadTracks(withMediaType: .audio) where try await track.load(.isEnabled) {
-            sources.append((track, .identity))
-        }
-        let composition = AVMutableComposition()
-        for (track, transform) in sources {
-            guard let part = composition.addMutableTrack(withMediaType: track.mediaType,
-                                                         preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
-            try part.insertTimeRange(range, of: track, at: .zero)
-            part.preferredTransform = transform
-        }
-        return (AVPlayerItem(asset: composition), range.start, range.duration)
     }
+
+    /// `picture`'s composition on `asset`; nil (frames as decoded) when it
+    /// can't be built, which the log says.
+    private static func composition(_ looks: VideoLookRenderer, for range: VideoLoupeAsset.Range,
+                                    picture: VideoLoupePicture) async -> AVVideoComposition? {
+        do {
+            return try await looks.composition(for: range, picture: picture)
+        } catch {
+            log.error("The video's look could not be prepared: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "video")
 
     /// The playhead at a source time, paused (the debug script).
     func seek(toSource seconds: Double) async {
@@ -382,6 +455,8 @@ final class VideoLoupeCoordinator {
     /// once the item is ready (probe 3).
     private func beginTrimming() {
         guard let model, let host, let player = host.playerView.player, model.video.canBeginTrimming else { return }
+        // Trim mode shows the look (§10.4), and Show Original is dimmed there.
+        model.video.trimmingBegins()
         building?.cancel()
         player.pause()
         let trim = model.video.trim
@@ -390,6 +465,17 @@ final class VideoLoupeCoordinator {
         item.forwardPlaybackEndTime = trim?.endTime ?? .invalid
         player.replaceCurrentItem(with: item)
         rangeStart = .zero
+        // Trim mode shows the look too (design §10.4): the whole clip's range, then its picture.
+        shownRange = nil
+        let asset = self.asset
+        let picture = model.video.picture
+        picturing?.cancel()
+        picturing = Task { [weak self] in
+            guard let whole = try? await VideoLoupeAsset.range(of: asset, trim: nil), !Task.isCancelled,
+                  let self, item.asset === whole.asset else { return }
+            shownRange = whole
+            showPicture(self.model?.video.picture ?? picture)
+        }
         if let start = trim?.startTime {
             player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
         }
@@ -434,7 +520,7 @@ final class VideoLoupeCoordinator {
             video.cancelTrimming()
         }
         if let host { host.window?.makeFirstResponder(host) }
-        show(video.trim)
+        show(video.trim, picture: video.picture)
     }
 
     /// The stored trim changed under trim mode, or review began: trim mode
@@ -443,12 +529,13 @@ final class VideoLoupeCoordinator {
         trimToken += 1
         isTrimming = false
         host?.replacePlayerView()
-        show(model?.video.trim)
+        if let video = model?.video { show(video.trim, picture: video.picture) }
     }
 
     func tearDown() {
         trimToken += 1
         building?.cancel()
+        picturing?.cancel()
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         if let host, let player = host.playerView.player {

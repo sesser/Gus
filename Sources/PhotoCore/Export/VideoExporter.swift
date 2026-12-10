@@ -10,7 +10,10 @@ import VideoToolbox
 /// The picture goes through an `AVVideoComposition` with Rec. 709 color
 /// properties. An HDR source (HLG, PQ, an iPhone's Dolby Vision on HLG) goes
 /// through `VideoFrameCompositor` instead, which converts it to SDR the same
-/// way for every frame (issue #373). The composition takes the source's frame
+/// way for every frame (issue #373). A video with a look takes the loupe's
+/// composition (`VideoLookRenderer`, issue #369), which converts as this
+/// one does and then renders the look on each frame. The composition takes
+/// the source's frame
 /// timing (`sourceTrackIDForFrameTiming`), so a variable frame rate stays as
 /// it is.
 /// The sound is every enabled audio track mixed, as QuickTime Player plays
@@ -32,7 +35,14 @@ public struct VideoExporter: Sendable {
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "export")
 
-    public init() {}
+    /// Renders looks; its look-up tables are the library's.
+    public let looks: VideoLookRenderer
+
+    /// - Parameter lookTables: Where a look's table is read (the library's
+    ///   store); without one a look renders without its table, as a photo's does.
+    public init(lookTables: LookTableStore? = nil) {
+        looks = VideoLookRenderer(lookTables: lookTables)
+    }
 
     /// Writes `source` with `edits` to `url` (replacing what is there only
     /// when `replacing`). `progress` gets 0 … 1 through the range, from the
@@ -48,7 +58,11 @@ public struct VideoExporter: Sendable {
         guard range.duration > .zero else { throw Failure.emptyRange }
         try Task.checkCancellation()
 
-        let composition = try await Self.composition(for: asset, track: videoTrack)
+        let composition = if let look = edits.look {
+            try await looks.composition(for: asset, look: look.adjustments)
+        } else {
+            try await Self.composition(for: asset, track: videoTrack)
+        }
         let frameRate = try await videoTrack.load(.nominalFrameRate)
         let outputSize = settings.outputSize(for: composition.renderSize)
         var audioTracks: [AVAssetTrack] = []
@@ -110,12 +124,17 @@ public struct VideoExporter: Sendable {
             composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
             composition.sourceTrackIDForFrameTiming = track.trackID
         }
-        if composition.renderSize.width < 1 || composition.renderSize.height < 1 {
-            let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
-            let shown = size.applying(transform)
-            composition.renderSize = CGSize(width: abs(shown.width), height: abs(shown.height))
-        }
+        try await fillRenderSize(of: composition, track: track)
         return composition
+    }
+
+    /// Gives `composition` the track's upright size when AVFoundation left
+    /// its render size empty.
+    static func fillRenderSize(of composition: AVMutableVideoComposition, track: AVAssetTrack) async throws {
+        guard composition.renderSize.width < 1 || composition.renderSize.height < 1 else { return }
+        let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let shown = size.applying(transform)
+        composition.renderSize = CGSize(width: abs(shown.width), height: abs(shown.height))
     }
 
     /// The channel count and sample rate the sound is mixed to: stereo at

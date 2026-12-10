@@ -239,10 +239,13 @@ thumbnail, the grid shows their length, and the loupe plays them (Space, or
 **View ▸ Play / Pause**, plays and pauses; the arrow and culling keys still move between and rate items, a
 double-click on the picture goes back to the grid, and a right-click or
 Control-click on it shows the rating, flag, label, keyword and album commands,
-**Trim…**, **Reset Trim**, **Play** / **Pause** and **Show Grid**). They
+**Trim…**, **Reset Trim**, **Show Original** / **Show Adjustments** and
+**Remove Look** for a video with a look, **Play** / **Pause** and **Show
+Grid**). They
 take ratings, keywords, albums and sidecars, can be trimmed (see
-[Trimming a video](#trimming-a-video)), duplicated and exported. There are no
-adjustments, looks or sound changes for videos yet.
+[Trimming a video](#trimming-a-video)), given a look (see
+[Video looks](#video-looks)), duplicated and exported. There are no sliders
+or sound changes for videos yet.
 
 ### Trimming a video
 
@@ -282,6 +285,66 @@ video whose original is offline it says "Original Offline", and for one whose
 edits were made by a newer version of the app it says "Can't Edit This Video":
 the loupe plays the whole original, nothing is written over, and an export of
 it fails rather than drop the edits.
+
+### Video looks
+
+A video can have a **look**: the color and tone of a preset, or a look-up
+table. Like a trim it is kept in the library and the original is never
+changed; the loupe plays it, trim mode shows it, the thumbnail shows it, and
+the export is what the loupe shows. A video has one look at a time: a preset or
+a look-up table replaces the whole look (the trim stays), and there are no
+sliders for a video.
+
+- **Presets** (the Adjust tab's **Presets** heading, or **Adjust ▸ Apply
+  Preset**) apply to the video in the loupe, and in the grid to every selected
+  photo and video, offline ones too, as one undo step. Photos take the preset
+  as always; a video takes its White Balance (Temperature and Tint, as
+  changes), Light, Presence, Tone Curve, Color Mixer, Black & White, Color
+  Grading and Look-Up Table, at the preset's values. What a video can't take
+  is named in Activity and under the look: "Videos skipped: Sharpening,
+  Grain." (Sharpening, Noise Reduction, Lens, Vignette, Grain, a white
+  balance set in Kelvin or by a named light, **White Balance (Kelvin)**, or
+  set to Auto, **White Balance (Auto)**). A preset with nothing a video can
+  take leaves the video as it was and says so ("“Name” has nothing that
+  applies to video."); photos in the selection still change. A video whose
+  edits a newer version of the app made is left as it is, and Activity only
+  counts it ("1 video was left unchanged: its edits can't be changed in this
+  version."); what videos skipped is named only when a video took the look.
+  **Apply
+  Preset** is in the grid's and the loupe's right-click menus for videos too.
+  With a video focused the presets are listed by name (the view switch is
+  dimmed, and your choice of Thumbnails comes back with the next photo); a
+  row's tooltip lists only what a video takes, and the row of the preset the
+  video's look came from has the check mark. Hovering a preset doesn't
+  preview it on a video, and a preset can't be saved from one.
+- The Adjust tab's **Look** section, under **Presets**, names the look
+  ("Preset: Name", "LUT: Name", or **No Look**). **Choose Look-Up Table…**
+  opens the look-up table browser, which previews each table on the video's
+  thumbnail frame without its look; click a table and **Apply**, or
+  double-click it, to make it the look, at full strength. Each time the
+  browser opens, no table is picked until you click one. **Remove Look** (also the arrow at the right of the Look
+  heading, the browser, and **Adjust ▸ Video ▸ Remove Look**, which in the
+  grid acts on every selected video as one undo step) plays and exports the
+  video without a look again.
+- **Show Original** (**View ▸ Show Original**, `\`, or the section's button,
+  which then reads **Show Adjustments**) shows the video without its look,
+  with the same trim and at the same moment; the caption says **Original**.
+  It ends when the look changes, when you move to another item, and when you
+  start **Trim…**, so the trim handles show the look; it is dimmed while they
+  are up (a look can still be applied or removed then). It works in review
+  too.
+- An HDR video plays in HDR without a look; with one it is shown and exported
+  in standard dynamic range (SDR), so the picture dims when the look goes on.
+  The Look section says so: "Shown and exported in SDR while it has a look."
+  **Show Original** on an HDR video shows its SDR export without the look, so
+  the look is the only difference.
+
+The grid's mark after the length says what was done to a video in its tooltip
+and to VoiceOver: "Look applied", "Trimmed" or "Trimmed, look applied". Each
+change is one step of **Edit ▸ Undo** and an entry in History ("Apply Preset"
+and the preset's name, "Look-Up Table", "Remove Look"). A busy look (Clarity,
+Dehaze, Shadows and Highlights) may drop frames while a 4K video plays, never
+the look; a paused frame is always the full picture.
 
 <!-- /book -->
 
@@ -1152,7 +1215,8 @@ Align automatically.
 ### Presets
 
 **Presets** (the Adjust tab's first heading, and **Adjust ▸ Apply Preset**)
-apply saved adjustments to the photo in the loupe or to every selected photo.
+apply saved adjustments to the photo in the loupe or to every selected photo
+(videos take a preset's color and tone: see [Video looks](#video-looks)).
 The heading lists the presets by collection, under the collections' own
 headings (click one to open or close it; it stays as you left it). The
 **Presets view** control at the right of the **Save…**, **Import…** and
@@ -1261,7 +1325,7 @@ imports it.
 
 In the loupe, the **History** panel at the bottom of the inspector
 (under the Info and Adjust tabs) lists the changes made to the open photo's
-adjustments (or the open video's trim), newest first, each with its name ("Exposure", "Crop", "Paste
+adjustments (or the open video's trim and look), newest first, each with its name ("Exposure", "Crop", "Paste
 Adjustments"…) and the time. It is collapsed until you open it: click its
 heading, or choose **View ▸ Show History** (⌥⌘3, which also brings the
 inspector back if it is hidden and puts the keyboard in the list). The entry
@@ -1282,8 +1346,8 @@ also has a size limit, and the newest entry is always kept), and cannot be
 cleared. A copy (**File ▸ Duplicate**) starts with an empty list. History is kept in the library and is there
 after you quit and open the app again, but it begins with the first recorded change:
 there is no entry for the photo as it was before that change, so to get back to the start use **Reset All Adjustments**, **Undo** or the
-**Original** toggle (which only shows the original); for a video, **Reset Trim**
-or **Undo**. While a crop is being edited, or a video's trim handles are
+**Original** toggle (which only shows the original); for a video, **Reset Trim**,
+**Remove Look** or **Undo**. While a crop is being edited, or a video's trim handles are
 showing, the rows are dimmed and do nothing: finish cropping or trimming first. The panel
 says so instead of listing when its original is
 offline, when its adjustments were made by a newer version of the app and

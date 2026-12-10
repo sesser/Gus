@@ -2049,6 +2049,10 @@ struct LoupeCaption: View {
                 CaptionBadge(title: String(localized: "Original"),
                              help: String(localized: "Showing the photo without adjustments. Press \\ to show them again."))
                     .fixedSize()
+            } else if item.isVideo, model.video.showsOriginal, level.shows(.original) {
+                // Takes the Trimmed badge's slot while it is on (video-editing-export design §17.2).
+                CaptionBadge(title: VideoText.originalValue, help: VideoText.originalBadgeHelp)
+                    .fixedSize()
             } else if item.isVideo, item.videoTrim != nil, let whole = item.duration, let shown = item.shownDuration,
                       level.shows(.original) {
                 // In Original's slot, which a video never shows: so a short result is not

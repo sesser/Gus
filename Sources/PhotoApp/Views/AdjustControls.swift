@@ -638,9 +638,10 @@ struct SectionHeader<Check: View, Trailing: View>: View {
 extension SectionHeader where Check == Color {
     /// A heading with nothing to turn off.
     init(title: String, isExpanded: Binding<Bool>, family: InspectorFamily, reset: (() -> Void)? = nil,
-         trailingWidth: CGFloat? = InspectorMetrics.resetSlot, @ViewBuilder trailing: () -> Trailing) {
-        self.init(title: title, isExpanded: isExpanded, family: family, reset: reset, trailingWidth: trailingWidth,
-                  check: { Color.clear }, trailing: trailing)
+         resetTitle: String? = nil, trailingWidth: CGFloat? = InspectorMetrics.resetSlot,
+         @ViewBuilder trailing: () -> Trailing) {
+        self.init(title: title, isExpanded: isExpanded, family: family, reset: reset, resetTitle: resetTitle,
+                  trailingWidth: trailingWidth, check: { Color.clear }, trailing: trailing)
     }
 }
 

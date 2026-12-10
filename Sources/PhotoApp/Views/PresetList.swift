@@ -17,11 +17,14 @@ struct PresetList: View {
 
     var body: some View {
         let current = PresetItemRules.markedAgainst(model)
+        let forVideo = PresetItemRules.listsForVideo(model)
+        let videoLook = PresetItemRules.videoLookPreset(model)
         // Rows touch: moving from one to the next never leaves a gap where the preview could end.
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(presets) { preset in
-                PresetListRow(name: preset.name, isApplied: PresetItemRules.isApplied(preset, to: current),
-                          textInset: textInset, help: PresetItemRules.help(preset),
+                PresetListRow(name: preset.name,
+                          isApplied: PresetItemRules.isApplied(preset, to: current) || preset.name == videoLook,
+                          textInset: textInset, forVideo: forVideo, help: PresetItemRules.help(preset, forVideo: forVideo),
                           onHover: { previews.hover(preset, isInside: $0) }) {
                     model.applyAdjustmentPreset(preset)
                 }
@@ -68,6 +71,8 @@ struct PresetListRow: NSViewRepresentable {
     var name: String
     var isApplied: Bool
     var textInset: CGFloat
+    /// VoiceOver says "Applied to this video" for the mark.
+    var forVideo = false
     var help: String
     var onHover: (Bool) -> Void
     let action: () -> Void
@@ -84,7 +89,7 @@ struct PresetListRow: NSViewRepresentable {
     func updateNSView(_ button: PresetListRowButton, context: Context) {
         context.coordinator.action = action
         button.onHover = onHover
-        button.configure(name: name, isApplied: isApplied, textInset: textInset)
+        button.configure(name: name, isApplied: isApplied, textInset: textInset, forVideo: forVideo)
         button.toolTip = help
     }
 
@@ -114,7 +119,7 @@ final class PresetListRowButton: ImageTile.HoverButton {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func configure(name: String, isApplied: Bool, textInset: CGFloat) {
+    func configure(name: String, isApplied: Bool, textInset: CGFloat, forVideo: Bool = false) {
         guard name != self.name || isApplied != self.isApplied || textInset != self.textInset else { return }
         self.name = name
         self.isApplied = isApplied
@@ -123,8 +128,9 @@ final class PresetListRowButton: ImageTile.HoverButton {
         // can make the element of a cell-based control, takes its name from it.
         title = name
         setAccessibilityLabel(name)
-        setAccessibilityValue(isApplied ? Self.appliedValue : nil)
-        cell?.setAccessibilityValue(isApplied ? Self.appliedValue : nil)
+        let applied = forVideo ? Self.appliedToVideoValue : Self.appliedValue
+        setAccessibilityValue(isApplied ? applied : nil)
+        cell?.setAccessibilityValue(isApplied ? applied : nil)
         needsDisplay = true
     }
 
@@ -135,6 +141,11 @@ final class PresetListRowButton: ImageTile.HoverButton {
     /// VoiceOver's value for the preset the photo already has (the look-up
     /// table browser's tooltip for its applied table).
     static var appliedValue: String { String(localized: "Applied to this photo") }
+    /// The row of the preset a video's look came from (video looks design review N7).
+    static var appliedToVideoValue: String {
+        String(localized: "Applied to this video",
+               comment: "Look-up table browser: the mark on the table that is the video's look")
+    }
 
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
 

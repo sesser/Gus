@@ -96,42 +96,70 @@ public struct VideoTrim: Hashable, Sendable {
 /// What this build can do with a video's edit stack (video-editing-export
 /// design §2): read it, or refuse it as a whole.
 ///
-/// A video stack holds only operations this build knows for videos (the trim
-/// today). Anything else (a later build's look or audio, a trim of a newer
-/// kind version) makes the stack unreadable for videos: the loupe plays the
-/// whole original, editing is off and export fails for it rather than drop
-/// the edits. Photos never read video stacks through this.
+/// A video stack holds only operations this build knows for videos: the trim
+/// and the look (`VideoLook`: its own operation and the photo modules it
+/// sets). Anything else (a later build's audio, a module a look can't hold,
+/// an operation of a newer kind version) makes the stack unreadable for
+/// videos: the loupe plays the whole original, editing is off and export
+/// fails for it rather than drop the edits. Photos never read video stacks
+/// through this.
 public struct VideoEdits: Hashable, Sendable {
     public var trim: VideoTrim?
+    public var look: VideoLook?
 
-    public init(trim: VideoTrim? = nil) {
+    public init(trim: VideoTrim? = nil, look: VideoLook? = nil) {
         self.trim = trim
+        self.look = look
     }
 
     public static let none = VideoEdits()
 
     /// No edit at all: the original as it is.
-    public var isEmpty: Bool { trim?.isEmpty ?? true }
+    public var isEmpty: Bool { (trim?.isEmpty ?? true) && look == nil }
 
     public enum ReadFailure: Error, Hashable, Sendable {
         /// An operation this build does not know for videos.
         case unsupported(String)
-        /// A trim that does not read.
+        /// A trim or look that does not read.
         case invalid
     }
 
     public init(stack: EditStack) throws(ReadFailure) {
+        var header: (VideoLook.Source, String)?
+        var modules: [EditOperation] = []
         for operation in stack.operations {
-            guard operation.kind == VideoTrim.kind, operation.kindVersion == VideoTrim.kindVersion else {
+            switch (operation.kind, operation.kindVersion) {
+            case (VideoTrim.kind, VideoTrim.kindVersion):
+                guard trim == nil else { throw .unsupported(operation.kind.rawValue) }
+                guard operation.isEnabled else { continue }
+                do {
+                    trim = try VideoTrim(parameters: operation.parameters)
+                } catch {
+                    throw .invalid
+                }
+            case (VideoLook.kind, VideoLook.kindVersion):
+                guard header == nil, operation.isEnabled else { throw .unsupported(operation.kind.rawValue) }
+                do {
+                    header = try VideoLook.header(operation.parameters)
+                } catch {
+                    throw .invalid
+                }
+            case (let kind, 1) where VideoLook.moduleKinds.contains(kind):
+                guard !modules.contains(where: { $0.kind == kind }) else { throw .unsupported(kind.rawValue) }
+                modules.append(operation)
+            default:
                 throw .unsupported(operation.kind.rawValue)
             }
-            guard trim == nil else { throw .unsupported(operation.kind.rawValue) }
-            guard operation.isEnabled else { continue }
-            do {
-                trim = try VideoTrim(parameters: operation.parameters)
-            } catch {
-                throw .invalid
-            }
+        }
+        // A look is its own operation and the modules it sets, never one without the other.
+        switch (header, modules.isEmpty) {
+        case (nil, true): break
+        case (let (source, name)?, false):
+            let values = Adjustments(stack: EditStack(operations: modules)).effective
+            guard values.preserved.isEmpty, !values.isDefault else { throw .invalid }
+            look = VideoLook(source: source, name: name, adjustments: values)
+        default:
+            throw .invalid
         }
     }
 
@@ -143,8 +171,12 @@ public struct VideoEdits: Hashable, Sendable {
     /// The stack for these edits: nothing for no edits, so a reset gives
     /// back `EditStack.identity` and the original's cached poster.
     public var editStack: EditStack {
-        guard let trim, !trim.isEmpty else { return .identity }
-        return EditStack(operations: [EditOperation(kind: VideoTrim.kind, kindVersion: VideoTrim.kindVersion,
-                                                    parameters: trim.parameters)])
+        var operations: [EditOperation] = []
+        if let trim, !trim.isEmpty {
+            operations.append(EditOperation(kind: VideoTrim.kind, kindVersion: VideoTrim.kindVersion,
+                                            parameters: trim.parameters))
+        }
+        if let look, !look.adjustments.isDefault { operations += look.operations }
+        return operations.isEmpty ? .identity : EditStack(operations: operations)
     }
 }

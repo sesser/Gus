@@ -86,7 +86,8 @@ final class PresetPreviewModel {
 
     /// Shows the preset in the loupe while the pointer is on its picture.
     func hover(_ preset: AdjustmentPreset, isInside: Bool) {
-        guard let library, library.mode == .loupe else { return }
+        // No hover preview on a video (video-editing-export design §10.2).
+        guard let library, library.mode == .loupe, library.focusedItem?.isVideo != true else { return }
         let editor = library.editor
         hoverCount += 1
         if isInside {

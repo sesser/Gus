@@ -5,7 +5,7 @@ import Testing
 @testable import PhotoCore
 
 /// Trim storage, frame boundaries and the trimmed poster (issue #368).
-@Suite("Video trims")
+@Suite("Video trims", .videoWork)
 struct VideoTrimTests {
     // MARK: Storage
 

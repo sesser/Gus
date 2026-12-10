@@ -105,6 +105,15 @@ enum PhotoContextMenu {
         if model.video.canResetTrim {
             menu.addItem(ActionMenuItem(VideoText.resetTrim) { model.video.resetTrim() })
         }
+        // The look's commands, left out when they can't act, as Trim… (design review I4).
+        if model.video.canShowOriginal {
+            menu.addItem(ActionMenuItem(model.video.showsOriginal ? VideoText.showAdjustments : VideoText.showOriginal) {
+                model.video.toggleOriginal()
+            })
+        }
+        if model.video.canRemoveLook {
+            menu.addItem(ActionMenuItem(VideoText.removeLook) { model.video.removeLook() })
+        }
         menu.addItem(ActionMenuItem(state.isVideoPlaying ? String(localized: "Pause") : String(localized: "Play")) {
             model.playback.toggle()
         })
@@ -184,8 +193,8 @@ enum PhotoContextMenu {
             menu.addItem(ActionMenuItem(String(localized: "Remove from Album")) { model.removeFromCurrentAlbum() })
         }
         let adjusts = state.mode == .grid ? state.targetsIncludePhoto : state.canEditLoupePhoto && !state.isCropping
-        // Videos have no adjustments to copy.
-        if state.focusedIsPhoto || adjusts {
+        // Videos have no adjustments to copy, but take presets (issue #369).
+        if state.focusedIsPhoto || adjusts || state.canApplyPreset {
             menu.addItem(.separator())
         }
         if state.focusedIsPhoto {
@@ -195,7 +204,8 @@ enum PhotoContextMenu {
         if state.hasCopiedAdjustments && state.targetsIncludePhoto && !state.isComparing {
             menu.addItem(ActionMenuItem(String(localized: "Paste Adjustments")) { model.pasteAdjustments() })
         }
-        if !state.presetCollections.isEmpty && state.targetsIncludePhoto && !state.isComparing {
+        // As Adjust ▸ Apply Preset: photos or videos (video looks design review I4).
+        if state.canApplyPreset {
             menu.addItem(submenu(String(localized: "Apply Preset"), state.presetCollections.flatMap { collection in
                 let items = collection.presets.map { preset in
                     ActionMenuItem(preset.name) { model.applyAdjustmentPreset(preset) } as NSMenuItem

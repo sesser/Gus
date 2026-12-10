@@ -19,10 +19,11 @@ enum PhotoAccessibility {
         return AccessibilityText.list([PhotoName.display(item), AccessibilityText.fileType(kinds)])
     }
 
-    /// What is edited on a video ("Trimmed"); nil for a photo or an unedited video.
+    /// What is edited on a video ("Trimmed", "Look applied", "Trimmed, look
+    /// applied", "Edited"); nil for a photo or an unedited video
+    /// (video-editing-export design §6, §17.4, §17.11).
     static func videoEdits(of item: CatalogItem) -> String? {
-        guard item.isVideo, item.videoIsEdited else { return nil }
-        return item.videoTrim != nil ? VideoText.editedTrimmed : VideoText.editedUnknown
+        VideoText.edited(item.videoEditParts)
     }
 
     /// "3 stars, Picked, Red label, Offline"; empty for a photo nobody culled.

@@ -19,9 +19,9 @@ import VideoToolbox
 /// levels of it), into half float, so later work on a frame does not start
 /// from 8 bits. Other frames go to Core Image as they are.
 ///
-/// Each frame is turned upright, passed to its instruction's `finish` (none
-/// yet: issue #369 renders a look there), and written as 8-bit BGRA tagged
-/// Rec. 709.
+/// Each frame is turned upright, passed to its instruction's `finish` (where
+/// issue #369 renders a look), made smaller for a poster (`fit`), and
+/// written as 8-bit BGRA tagged Rec. 709.
 final class VideoFrameCompositor: NSObject, AVVideoCompositing {
     enum Failure: Error {
         /// The request has no instruction of ours.
@@ -138,7 +138,9 @@ final class VideoFrameCompositor: NSObject, AVVideoCompositing {
 
     /// Makes `composition` (one of `composition(for:track:finish:)`'s) render
     /// no larger than `longEdge` pixels, for a poster: the frame is turned
-    /// upright at full size, then made smaller here with Lanczos. Leaving it
+    /// upright and finished (a look) at full size, then made smaller here
+    /// with Lanczos, so a small poster shows the look a full-size frame has
+    /// (a look's Clarity or Dehaze measures the frame it is given). Leaving it
     /// to `AVAssetImageGenerator.maximumSize` gave tiles of cyan and white
     /// once the short side was below about 150 pixels (code review C1), and
     /// rendered the full frame for every thumbnail.
@@ -172,47 +174,55 @@ final class VideoFrameCompositor: NSObject, AVVideoCompositing {
             return
         }
         let bounds = CGRect(origin: .zero, size: context.size)
+        // The upright frame at full size: the render size before `fit`.
+        let scale = instruction.outputScale
+        let full = CGRect(x: 0, y: 0, width: bounds.width / scale.width, height: bounds.height / scale.height)
         var image: CIImage
         if let source = request.sourceFrame(byTrackID: instruction.trackID) {
             do {
-                image = try upright(standardDynamicRange(source), instruction: instruction, context: context)
+                image = try upright(standardDynamicRange(source), instruction: instruction, context: context,
+                                    height: full.height)
             } catch {
                 request.finish(with: error)
                 return
             }
-            if let finish = instruction.finish {
-                image = finish(image).cropped(to: bounds)
-            }
         } else {
             // The track has no frame here (an empty edit): black, as
             // AVFoundation's own compositor draws (code review C2).
-            image = CIImage(color: .black).cropped(to: bounds)
+            image = CIImage(color: .black).cropped(to: full)
+        }
+        // Every frame is finished, an empty edit's black too (a look that
+        // lifts black shows there as on the export's other frames), and at
+        // full size, so a poster made smaller by `fit` shows the look a
+        // full-size frame has (issue #369).
+        if let finish = instruction.finish {
+            image = finish(image).cropped(to: full)
+        }
+        if full.size != bounds.size {
+            // Edge pixels repeated, so the filter doesn't darken the border.
+            image = image.clampedToExtent()
+                .applyingFilter("CILanczosScaleTransform", parameters: [
+                    kCIInputScaleKey: scale.height, kCIInputAspectRatioKey: scale.width / scale.height,
+                ])
+                .cropped(to: bounds)
         }
         Self.context.render(image, to: target, bounds: bounds, colorSpace: Self.rec709)
         CVBufferSetAttachments(target, Self.rec709Tags, .shouldPropagate)
         request.finish(withComposedVideoFrame: target)
     }
 
-    /// `image` (a source frame) turned upright to fill the render size: at
-    /// full size, then made smaller by the instruction's `outputScale`.
+    /// `image` (a source frame) turned upright to fill the full-size frame,
+    /// `height` pixels high (the render size before `fit`), cropped to it.
     private func upright(_ image: CIImage, instruction: VideoFrameInstruction,
-                         context: AVVideoCompositionRenderContext) -> CIImage {
+                         context: AVVideoCompositionRenderContext, height: CGFloat) -> CIImage {
         let scale = instruction.outputScale
-        let size = context.size
-        let fullHeight = size.height / scale.height
         // AVFoundation's transforms have a top-left origin, Core Image's a bottom-left one.
         let flipIn = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: image.extent.height)
-        let flipOut = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: fullHeight)
+        let flipOut = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: height)
         let upright = image.transformed(by: flipIn.concatenating(instruction.transform)
             .concatenating(context.renderTransform).concatenating(flipOut))
         guard scale != CGSize(width: 1, height: 1) else { return upright }
-        let full = CGRect(x: 0, y: 0, width: size.width / scale.width, height: fullHeight)
-        // Edge pixels repeated, so the filter doesn't darken the border.
-        return upright.cropped(to: full).clampedToExtent()
-            .applyingFilter("CILanczosScaleTransform", parameters: [
-                kCIInputScaleKey: scale.height, kCIInputAspectRatioKey: scale.width / scale.height,
-            ])
-            .cropped(to: CGRect(origin: .zero, size: size))
+        return upright.cropped(to: CGRect(x: 0, y: 0, width: context.size.width / scale.width, height: height))
     }
 
     /// An HLG or PQ frame converted to Rec. 709 by VideoToolbox; any other
@@ -275,9 +285,10 @@ extension VideoFrameCompositor.Conversion {
 /// track, the transform that turns its frames upright, and what is done to
 /// each upright frame.
 final class VideoFrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
-    /// Work on each upright SDR frame (extended linear Rec. 2020, the photo
-    /// working space): its result is drawn, cropped to the frame. Issue #369
-    /// renders a look here.
+    /// Work on each upright SDR frame at full size (extended linear Rec. 2020,
+    /// the photo working space), an empty edit's black included: its result
+    /// is drawn, cropped to the frame, then made smaller for a poster.
+    /// Issue #369 renders a look here.
     typealias Finish = @Sendable (CIImage) -> CIImage
 
     let timeRange: CMTimeRange

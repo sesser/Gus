@@ -28,6 +28,16 @@ final class VideoEditor {
     var trim: VideoTrim? { edits.trim }
     /// Where the clip's frames are; nil until read.
     var frames: VideoFrameTimes? { edits.frames }
+    /// The stored look; nil for none (issue #369).
+    var look: VideoLook? { edits.look }
+    /// The clip is HDR: with a look it shows and exports in SDR (design §10.2).
+    var isHDR: Bool { edits.isHDR }
+    /// Show Original is on (design §10.4).
+    var showsOriginal: Bool { edits.showsOriginal }
+    /// What the player shows: the frames as decoded, the look, or the original.
+    var picture: VideoLoupePicture { edits.picture }
+    /// What the last preset left out of this video (design §10.3).
+    var note: VideoLook.Note? { edits.note }
     /// AVKit's trim mode is on (design §4): every key and click is AVKit's.
     var isTrimming = false
     /// Bumped to ask the loupe to start trim mode (⌘T, the menu, the inspector).
@@ -73,10 +83,10 @@ final class VideoEditor {
             let read = await Self.read(versionID: id, catalog: catalog, url: url)
             guard !Task.isCancelled, let self, versionID == id else { return }
             switch read {
-            case .ready(let stack, let frames):
+            case .ready(let stack, let frames, let isHDR):
                 // A stack written while this read ran (an Undo pressed as the
                 // video opened) is newer than `stack` and stays (C1).
-                edits.loaded(stack, frames: frames)
+                edits.loaded(stack, frames: frames, isHDR: isHDR)
                 if trimsWhenReady == id {
                     trimsWhenReady = nil
                     if canBeginTrimming { trimRequest += 1 }
@@ -104,7 +114,7 @@ final class VideoEditor {
     }
 
     private enum Read: Sendable {
-        case ready(EditStack, VideoFrameTimes)
+        case ready(EditStack, VideoFrameTimes, isHDR: Bool)
         case unreadable(EditStack.ReadFailure)
         case failed
     }
@@ -120,7 +130,8 @@ final class VideoEditor {
         }
         guard VideoEdits.read(stack) != nil else { return .unreadable(VideoEditState.failure(of: stack)) }
         do {
-            return .ready(stack, try await VideoFrameTimes.load(url))
+            let frames = try await VideoFrameTimes.load(url)
+            return .ready(stack, frames, isHDR: await VideoFrames.isHDR(url))
         } catch {
             log.error("Reading a video's frames failed: \(error.localizedDescription, privacy: .public)")
             return .failed
@@ -137,6 +148,13 @@ final class VideoEditor {
     var canBeginTrimming: Bool { canEdit && !isTrimming }
     var canSetPoints: Bool { canEdit && !isTrimming }
     var canResetTrim: Bool { canSetPoints && trim != nil }
+    /// The look can be changed (a table applied, the look removed).
+    var canChangeLook: Bool { canEdit }
+    var canRemoveLook: Bool { canEdit && look != nil }
+    /// Show Original / Show Adjustments can act: a look to compare with,
+    /// not trimming (design §10.4). Review too: it is a way of looking, not
+    /// an edit, as for a photo (owner's ruling on design review N8).
+    var canShowOriginal: Bool { state == .ready && frames != nil && !isTrimming && edits.canShowOriginal }
 
     /// The clip's whole length in seconds, once read.
     var clipSeconds: Double? { frames.map { $0.time($0.end).seconds } }
@@ -186,6 +204,58 @@ final class VideoEditor {
         save(nil, actionName: VideoText.resetTrim)
     }
 
+    // MARK: Looks (issue #369, design §10)
+
+    /// Trim mode starts (the loupe, whichever command asked): Show Original ends.
+    func trimmingBegins() {
+        edits.trimmingBegins()
+    }
+
+    /// Show Original / Show Adjustments (`\`, View menu, the Look section).
+    func toggleOriginal() {
+        guard canShowOriginal else { return }
+        edits.setShowsOriginal(!showsOriginal)
+    }
+
+    /// The browser's Apply: `table` at full strength becomes the whole look (R7, R10).
+    func applyLookTable(_ table: LookTable) {
+        guard canChangeLook else { return }
+        var changed = edits.stack.flatMap(VideoEdits.read) ?? .none
+        changed.look = VideoLook.lookTable(table)
+        save(changed, actionName: VideoText.lookTableUndo)
+    }
+
+    /// Remove Look on the loupe's video (the Look section, the browser).
+    func removeLook() {
+        guard canRemoveLook else { return }
+        var changed = edits.stack.flatMap(VideoEdits.read) ?? .none
+        changed.look = nil
+        save(changed, actionName: VideoText.removeLook)
+    }
+
+    /// A preset just reached `versionID` (after its write landed): the Look
+    /// section says what it left out (design §10.3).
+    func noted(_ note: VideoLook.Note?, forVersion versionID: Int64) {
+        guard versionID == self.versionID else { return }
+        edits.noted(note)
+    }
+
+    /// Identifies what `lookTablePreviewBase` gives (the browser's previews).
+    var lookTablePreviewKey: String {
+        "video-\(versionID ?? 0)-\(trim.map { "\($0.start ?? -1)-\($0.end ?? -1)" } ?? "whole")"
+    }
+
+    /// The video's thumbnail frame without its look, for the look-up table
+    /// browser's previews (design §10.2).
+    func lookTablePreviewBase() async -> DecodedImage? {
+        guard state == .ready, let url else { return nil }
+        let trim = self.trim
+        let image = await Task.detached(priority: .userInitiated) {
+            try? await VideoFrames.poster(of: url, longEdge: 720, trim: trim)
+        }.value
+        return image.map(DecodedImage.init)
+    }
+
     /// AVKit's Cancel, Escape, or trim mode ended under it: nothing is saved.
     func cancelTrimming() {
         isTrimming = false
@@ -211,12 +281,17 @@ final class VideoEditor {
     /// Saves `newTrim` as one undo step named `actionName`; nothing when it
     /// is the stored trim (a press that changes nothing makes no step).
     private func save(_ newTrim: VideoTrim?, actionName: String) {
-        guard let versionID, let before = stack, newTrim != trim else { return }
+        guard let before = stack, newTrim != trim else { return }
         var changed = VideoEdits.read(before) ?? .none
         changed.trim = newTrim
-        let after = changed.editStack
-        library?.applyVideoStack(after, toVersion: versionID, undoingTo: before, actionName: actionName)
+        save(changed, actionName: actionName)
         announce()
+    }
+
+    /// Saves `changed` as one undo step; nothing when it is what is stored.
+    private func save(_ changed: VideoEdits, actionName: String) {
+        guard let versionID, let before = stack, VideoEdits.read(before) != changed else { return }
+        library?.applyVideoStack(changed.editStack, toVersion: versionID, undoingTo: before, actionName: actionName)
     }
 
     /// A stack written for `versionID` (this editor's save, its undo or
@@ -227,8 +302,10 @@ final class VideoEditor {
         adopt(stack)
     }
 
+    /// Only a trim changed underneath ends trim mode (design §4); a look
+    /// applied meanwhile shows in it (§10.4).
     private func adopt(_ stack: EditStack) {
-        if edits.adopt(stack), isTrimming {
+        if edits.adoptEndsTrimming(stack), isTrimming {
             isTrimming = false
             trimInterruption += 1
         }
@@ -280,6 +357,26 @@ extension LibraryModel {
         let versionID = items[index].versionID
         openLoupe(at: index)
         video.trimWhenReady(versionID: versionID)
+    }
+
+    /// Adjust ▸ Video ▸ Remove Look (design §10.2) can act: the loupe's video
+    /// has a look it can remove, or in the grid a targeted video has a look
+    /// (offline ones too: the write needs no original, as for presets).
+    var canRemoveLookFromTargets: Bool {
+        if mode == .loupe { return focusedItem?.isVideo == true && video.canRemoveLook }
+        return actionTargets.contains { items[$0].isVideo && items[$0].videoHasLook }
+    }
+
+    /// Adjust ▸ Video ▸ Remove Look: every targeted video's look, one undo step.
+    func removeLookFromTargets() {
+        if mode == .loupe {
+            video.removeLook()
+            return
+        }
+        let ids = actionTargets.map { items[$0] }.filter { $0.isVideo && $0.videoHasLook }.map(\.versionID)
+        guard !ids.isEmpty else { return }
+        changeAdjustments(ofVersions: [], actionName: VideoText.removeLook,
+                          videos: VideoStackChange(ids: ids, transform: VideoLook.removing(from:))) { _, values in values }
     }
 
     /// Writes `stack` for a video as one undo step named `actionName`, with
