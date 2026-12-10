@@ -86,6 +86,9 @@ final class PhotoCellView: NSView {
     private let offlineLayer = CALayer()
     /// The photo is a copy made with Duplicate (virtual-copies design §6.1).
     private let copyLayer = CALayer()
+    /// A video's 4K, HD or SD at the image's bottom-leading corner (issue #381,
+    /// video-format-info design §6).
+    private let sizeLayer = CALayer()
     private let placeholderLayer = CALayer()
 
     private var item: CatalogItem?
@@ -94,6 +97,8 @@ final class PhotoCellView: NSView {
     private var kindSize = CGSize.zero
     private var shownBadgeText: String?
     private var shownBadgeSymbol: String?
+    private var shownSizeText: String?
+    private var sizeMarkWidth = PhotoCellView.markSize.width
 
     /// File name and type badge above the star strip, when the cell is wide enough.
     var showsInfo = true {
@@ -118,6 +123,9 @@ final class PhotoCellView: NSView {
     static let markCornerRadius: CGFloat = 4
     static let markBacking = NSColor(white: 0, alpha: 0.55)
     static let copySymbol = "square.on.square"
+    /// Space either side of the size mark's text, should a translation be
+    /// wider than `markSize` allows.
+    static let sizeMarkTextInset: CGFloat = 4
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -148,9 +156,15 @@ final class PhotoCellView: NSView {
             mark.cornerRadius = Self.markCornerRadius
         }
         copyLayer.isHidden = true
+        // Its text is drawn at 2× and centered, not scaled to the mark.
+        sizeLayer.contentsGravity = .center
+        sizeLayer.contentsScale = 2
+        sizeLayer.backgroundColor = Self.markBacking.cgColor
+        sizeLayer.cornerRadius = Self.markCornerRadius
+        sizeLayer.isHidden = true
 
         for sublayer in [placeholderLayer, imageLayer, ratingLayer, nameLayer, kindLayer, flagLayer, labelLayer,
-                         offlineLayer, copyLayer] {
+                         offlineLayer, copyLayer, sizeLayer] {
             sublayer.actions = Self.noActions
             layer.addSublayer(sublayer)
         }
@@ -205,7 +219,19 @@ final class PhotoCellView: NSView {
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         offlineLayer.frame = NSRect(x: rightToLeft ? trailingX : leadingX, y: markY, width: mark.width, height: mark.height)
         copyLayer.frame = NSRect(x: rightToLeft ? leadingX : trailingX, y: markY, width: mark.width, height: mark.height)
+        positionSizeMark()
         CATransaction.commit()
+    }
+
+    /// At the image's bottom-leading corner, following the layout direction,
+    /// except with the strip hidden: the flag then sits at the bottom right in
+    /// both directions, so the mark stays at the left (design §6.3).
+    private func positionSizeMark() {
+        let imageFrame = imageLayer.frame
+        let width = sizeMarkWidth
+        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft && bounds.width >= Self.minimumStripWidth
+        let x = rightToLeft ? imageFrame.maxX - Self.markInset - width : imageFrame.minX + Self.markInset
+        sizeLayer.frame = NSRect(x: x, y: imageFrame.minY + Self.markInset, width: width, height: Self.markSize.height)
     }
 
     /// The name takes the row's width minus the badge, whose width depends on its text.
@@ -283,6 +309,16 @@ final class PhotoCellView: NSView {
         }
         offlineLayer.isHidden = !offline
         copyLayer.isHidden = !item.isCopy
+        // The catalog's size of the original: offline and edited videos keep it (R18, R20).
+        let sizeText = item.videoSizeClass.map(VideoText.sizeLabel)
+        if sizeText != shownSizeText {
+            shownSizeText = sizeText
+            let mark = sizeText.flatMap(Badges.markText)
+            sizeLayer.contents = mark?.image
+            sizeMarkWidth = max(Self.markSize.width, ceil((mark?.size.width ?? 0) + 2 * Self.sizeMarkTextInset))
+            positionSizeMark()
+        }
+        sizeLayer.isHidden = sizeText == nil
         imageLayer.opacity = item.flag == .rejected ? 0.35 : 1
         // Only the label moves with the flag; a full layout pass per configured
         // cell showed up in fast-scroll profiles.
@@ -293,6 +329,11 @@ final class PhotoCellView: NSView {
     /// The copy mark is drawn, and where in the cell (debug scripts).
     var showsCopyMark: Bool { !copyLayer.isHidden }
     var copyMarkFrame: CGRect { copyLayer.frame }
+    /// The size mark's text and frame when one is drawn (debug scripts).
+    var sizeMark: (text: String, frame: CGRect)? {
+        guard !sizeLayer.isHidden, let shownSizeText else { return nil }
+        return (shownSizeText, sizeLayer.frame)
+    }
 
     func setImage(_ image: CGImage?, animated: Bool) {
         self.image = image
@@ -356,7 +397,7 @@ final class PhotoCellView: NSView {
 
     override func isAccessibilityElement() -> Bool { item != nil }
     override func accessibilityRole() -> NSAccessibility.Role? { .image }
-    override func accessibilityLabel() -> String? { item.map(PhotoAccessibility.label) }
+    override func accessibilityLabel() -> String? { item.map(PhotoAccessibility.gridLabel) }
     override func accessibilityValue() -> Any? { item.map { PhotoAccessibility.value(for: $0, offline: offline) } }
     override func isAccessibilitySelected() -> Bool { isSelected }
 

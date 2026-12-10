@@ -10107,7 +10107,7 @@
       }
     },
     "Format" : {
-      "comment" : "Export window: file format picker",
+      "comment" : "Export window: file format picker. Info tab: a video's row of resolution, frame rate and codecs",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -10303,7 +10303,7 @@
       }
     },
     "HDR" : {
-      "comment" : "Loupe info bar badge: the photo is shown in high dynamic range",
+      "comment" : "Loupe info bar badge: the photo is shown in high dynamic range. Info tab: the row naming a video's HDR kind",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24612,6 +24612,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "showing original"
+          }
+        }
+      }
+    },
+    "4K" : {
+      "comment" : "Grid mark, VoiceOver and the Info tab's Format line: a 4K video (3840 or 4096 pixels wide)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4K"
+          }
+        }
+      }
+    },
+    "HD" : {
+      "comment" : "Grid mark and VoiceOver: a high-definition video (720p to below 4K)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HD"
+          }
+        }
+      }
+    },
+    "SD" : {
+      "comment" : "Grid mark and VoiceOver: a standard-definition video (below 720p)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SD"
+          }
+        }
+      }
+    },
+    "no audio" : {
+      "comment" : "Info tab Format line, after the other parts: the video has no audio track (“4K/60p H.264, no audio”)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no audio"
+          }
+        }
+      }
+    },
+    "No audio" : {
+      "comment" : "Info tab Format line, alone: the video has no audio track and nothing else could be read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No audio"
+          }
+        }
+      }
+    },
+    "+%lld audio tracks" : {
+      "comment" : "Info tab Format line: how many audio tracks there are after the first, whose codec is shown (“+1 audio track”); plural variations",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "+%lld audio track"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "+%lld audio tracks"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld audio tracks" : {
+      "comment" : "Info tab Format line: how many audio tracks there are when the first one's codec can't be read; only 2 or more; plural variations",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld audio track"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld audio tracks"
+                }
+              }
+            }
           }
         }
       }

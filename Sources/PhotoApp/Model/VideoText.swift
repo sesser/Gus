@@ -290,4 +290,28 @@ enum VideoText {
     static var offlineTitle: String { String(localized: "Original Offline", comment: "Inspector, Adjust tab: the video's original is not connected") }
     static var offlineMessage: String { String(localized: "Connect its volume to edit this video.", comment: "Inspector, Adjust tab: the video's original is not connected") }
     static var unreadableTitle: String { String(localized: "Can't Edit This Video", comment: "Inspector, Adjust tab: the video's stored edits can't be read by this version") }
+
+    // MARK: Format and size (issue #381, video-format-info design §3, §4, §6, §8)
+
+    static var formatRow: String { String(localized: "Format", comment: "Export window: file format picker. Info tab: a video's row of resolution, frame rate and codecs") }
+    static var hdrRow: String { String(localized: "HDR", comment: "Loupe info bar badge: the photo is shown in high dynamic range. Info tab: the row naming a video's HDR kind") }
+
+    /// The grid's size mark and its VoiceOver word: "4K", "HD", "SD".
+    static func sizeLabel(_ size: VideoSizeClass) -> String {
+        switch size {
+        case .fourK: String(localized: "4K", comment: "Grid mark, VoiceOver and the Info tab's Format line: a 4K video (3840 or 4096 pixels wide)")
+        case .hd: String(localized: "HD", comment: "Grid mark and VoiceOver: a high-definition video (720p to below 4K)")
+        case .sd: String(localized: "SD", comment: "Grid mark and VoiceOver: a standard-definition video (below 720p)")
+        }
+    }
+
+    /// The translated words of the Format line.
+    static var formatWords: VideoFormatText.Words {
+        VideoFormatText.Words(
+            fourK: sizeLabel(.fourK),
+            noAudio: String(localized: "no audio", comment: "Info tab Format line, after the other parts: the video has no audio track (“4K/60p H.264, no audio”)"),
+            noAudioAlone: String(localized: "No audio", comment: "Info tab Format line, alone: the video has no audio track and nothing else could be read"),
+            moreTracks: { String(localized: "+\($0) audio tracks", comment: "Info tab Format line: how many audio tracks there are after the first, whose codec is shown (“+1 audio track”); plural variations") },
+            tracks: { String(localized: "\($0) audio tracks", comment: "Info tab Format line: how many audio tracks there are when the first one's codec can't be read; only 2 or more; plural variations") })
+    }
 }

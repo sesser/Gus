@@ -32,6 +32,9 @@ import PhotoUI
 ///     video audio addlater <path> (the same, returning while it runs: move away next, so the add
 ///                                  is left behind; grouped by event until it ends)
 ///     video audio remove          (Remove Audio File)
+///     video format                (issue #381: the focused video's Format and HDR rows as the Info tab
+///                                  shows them, read from its original now; each item's size mark and grid
+///                                  VoiceOver label; the size marks the grid's cells on screen draw)
 ///
 /// Keys a scripted launch posts go to the window, not through the local event
 /// monitor (`.claude/rules/ui-checks.md`): `key` reaches AVKit in trim mode,
@@ -132,6 +135,9 @@ enum DebugVideoCommands {
             await runAudio(Array(words.dropFirst()), model: model)
             await settle(model)
             print(await describeAudio(model, host: host))
+        case "format":
+            await settle(model)
+            print(await describeFormat(model))
         case "items":
             await settle(model)
             for item in model.items {
@@ -142,6 +148,53 @@ enum DebugVideoCommands {
             await settle(model)
             print(describe(model, host: host))
         }
+    }
+
+    /// The Info tab's Format and HDR rows for the focused item, from a read
+    /// made now through the same calls, then the grid's size marks.
+    static func describeFormat(_ model: LibraryModel) async -> String {
+        var lines: [String] = []
+        if let item = model.focusedItem {
+            let online = !model.isOffline(item)
+            let url = item.isVideo ? model.sourceURL(for: item) : nil
+            let format = if let url { await VideoFormat.read(url) } else { nil as VideoFormat? }
+            let read = url == nil ? nil : VideoFormatRows.Read(versionID: item.versionID, format: format)
+            let rows = VideoFormatRows.rows(shownVersionID: item.versionID, shownIsVideo: item.isVideo,
+                                            focusedVersionID: item.versionID, focusedIsOnline: online, read: read,
+                                            words: VideoText.formatWords)
+            let shown = switch rows {
+            case .hidden: "hidden"
+            case .reading: "reading"
+            case .shown(let line, let hdr): "line '\(line ?? "-")' hdr '\(hdr ?? "-")'"
+            }
+            lines.append("debug-script: video format \(item.baseName) online \(online) rows \(shown)")
+        } else {
+            lines.append("debug-script: video format no focus")
+        }
+        for item in model.items.prefix(20) {
+            lines.append("debug-script: video size \(item.baseName) \(item.pixelWidth)x\(item.pixelHeight)"
+                         + " mark '\(item.videoSizeClass.map(VideoText.sizeLabel) ?? "")'"
+                         + " voiceover '\(PhotoAccessibility.gridLabel(for: item))'")
+        }
+        if let window = NSApp.windows.first(where: { $0.contentView.flatMap(gridView(in:)) != nil }),
+           let grid = window.contentView.flatMap(gridView(in:)) {
+            let marks = grid.indexPathsForVisibleItems().sorted().compactMap { path -> String? in
+                guard let view = grid.item(at: path)?.view as? PhotoCellView, let mark = view.sizeMark else { return nil }
+                let frame = mark.frame, bounds = view.bounds
+                return "\(path.item):\(mark.text)@\(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))"
+                    + " in \(Int(bounds.width))x\(Int(bounds.height))"
+            }
+            lines.append("debug-script: video grid marks [" + marks.joined(separator: " ") + "]")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func gridView(in view: NSView) -> PhotoCollectionView? {
+        if let grid = view as? PhotoCollectionView { return grid }
+        for subview in view.subviews {
+            if let grid = gridView(in: subview) { return grid }
+        }
+        return nil
     }
 
     /// Waits for the write chain and the player's new item.

@@ -104,4 +104,35 @@ public enum Badges {
         cache[key] = badge
         return badge
     }
+
+    private static var markCache: [String: Badge] = [:]
+
+    /// `text` in white, 10 pt bold, on a clear ground, drawn at 2× once per
+    /// text: the glyphs of a mark whose layer draws the dark backing, the
+    /// same in every appearance (the library grid's 4K, HD and SD on videos,
+    /// issue #381). `size` is the text's, in points.
+    public static func markText(_ text: String) -> Badge? {
+        guard !text.isEmpty else { return nil }
+        if let cached = markCache[text] { return cached }
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10, weight: .bold),
+                                                         .foregroundColor: NSColor.white]
+        let string = NSAttributedString(string: text, attributes: attributes)
+        let textSize = string.size()
+        let size = CGSize(width: ceil(textSize.width), height: ceil(textSize.height))
+        let scale: CGFloat = 2
+        guard let context = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        string.draw(at: NSPoint(x: (size.width - textSize.width) / 2, y: (size.height - textSize.height) / 2))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let image = context.makeImage() else { return nil }
+        let mark = Badge(image: image, size: size)
+        markCache[text] = mark
+        return mark
+    }
 }
