@@ -96,11 +96,29 @@ struct VideoFormatTextTests {
         #expect(text(120) == "120p")
         #expect(text(239.76) == "240p")
         // The locale's decimal separator; interlaced video has no `p`.
+        // Digits 0 to 9 in every locale, with its separator for them (design §11.2).
         #expect(text(30_000.0 / 1001, locale: Locale(identifier: "de_DE")) == "29,97p")
+        #expect(text(60, locale: Locale(identifier: "ar_SA")) == "60p")
+        #expect(text(60, locale: Locale(identifier: "fa_IR")) == "60p")
+        #expect(text(120, locale: Locale(identifier: "ar_SA@numbers=arab")) == "120p")
+        let arabic = text(30_000.0 / 1001, locale: Locale(identifier: "ar_SA")) ?? ""
+        let persian = text(30_000.0 / 1001, locale: Locale(identifier: "fa_IR")) ?? ""
+        for rate in [arabic, persian] {
+            #expect(rate.hasPrefix("29") && rate.hasSuffix("97p") && rate.count == 6, "\(rate)")
+            let digits = rate.unicodeScalars.filter { CharacterSet.decimalDigits.contains($0) }
+            #expect(digits.count == 4 && digits.allSatisfy(\.isASCII), "\(rate)")
+        }
+        #expect(Self.line(Self.format(1920, 1080), locale: Locale(identifier: "ar_SA")) == "1080/60p H.264/AAC")
         #expect(text(30_000.0 / 1001, interlaced: true) == "29.97")
         #expect(Self.line(Self.format(1920, 1080, rate: 30_000.0 / 1001, interlaced: true)) == "1080/29.97 H.264/AAC")
         #expect(text(0) == nil)
         #expect(text(.nan) == nil)
+        // A crafted file's rate: never converted, never shown (security review S1).
+        #expect(text(1e30) == nil)
+        #expect(text(Double(Float.greatestFiniteMagnitude)) == nil)
+        #expect(text(.infinity) == nil)
+        #expect(text(10_000) == "10000p")
+        #expect(text(10_001) == nil)
     }
 
     @Test("R9: usual codec names; the code for any other")
@@ -108,6 +126,7 @@ struct VideoFormatTextTests {
         let expected: [String: String] = [
             "avc1": "H.264", "avc3": "H.264", "hvc1": "HEVC", "hev1": "HEVC", "dvh1": "HEVC", "dvhe": "HEVC",
             "apco": "ProRes", "apcs": "ProRes", "apcn": "ProRes", "apch": "ProRes", "ap4h": "ProRes", "ap4x": "ProRes",
+            "dva1": "H.264", "dvav": "H.264", "dav1": "AV1",
             "aprn": "ProRes RAW", "aprh": "ProRes RAW", "av01": "AV1", "vp09": "VP9", "jpeg": "Motion JPEG",
             "mp4v": "MPEG-4", "aac": "AAC", "aach": "AAC", "aacp": "AAC", "aace": "AAC", "ac-3": "AC-3",
             "ec-3": "E-AC-3", ".mp3": "MP3", "lpcm": "PCM", "alac": "Apple Lossless", "opus": "opus", "xyzw": "xyzw",
@@ -231,6 +250,10 @@ struct VideoFormatTextTests {
         // A photo, and an offline video: neither row.
         #expect(Self.rows(isVideo: false, read: nil) == .hidden)
         #expect(Self.rows(online: false, read: .init(versionID: 7, format: sdr)) == .hidden)
+        // From one offline video to another: no Format row while the section
+        // still describes the first (design review F1), nor from an online one.
+        #expect(Self.rows(shown: 6, focused: 7, online: false, read: nil) == .hidden)
+        #expect(Self.rows(shown: 6, focused: 7, online: false, read: .init(versionID: 6, format: sdr)) == .hidden)
         // Online, still reading: the label holds the place.
         #expect(Self.rows(read: nil) == .reading)
         // Another video's result is never shown, even for a moment.

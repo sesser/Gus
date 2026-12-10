@@ -117,6 +117,13 @@ silent placeholder packets), and interlaced video (no generated file).
   `/Applications/Xcode_26.3.app` is a link to `Xcode-26.3.0.app`): Build
   complete, no warnings in the changed files. The one closure the trap could
   catch (`volumes.first { … }` in `catalogedVideo`) is outside `#require`.
+- **After the review fixes** (this commit): full `swift test` 2119 tests in
+  270 suites passed, 1 known issue (pre-existing), 121 s;
+  `Scripts/build-app.sh` builds with no warnings; the Xcode 26.3 build
+  (same command as above) is complete. The new expectations live in existing
+  tests (`rates`, `codecNames`, `rowStates`), so the count is unchanged; each
+  fails on the code before the fix (`ar_SA` gave `٦٠p`, the offline case gave
+  `.reading`, `1e30` reached the `Int` conversion, `dvav` gave `dvav`).
 - **Determinism.** The value tests have no shared state or timing. The file
   tests write and read their own clip in their own temporary folder, one at a
   time under `.videoWork`, and compare what AVFoundation reports about the
@@ -167,15 +174,20 @@ run from a shell with `--library-root` each time, never activated.
 - The size mark's look in light and dark appearance and with a selected cell
   (design §6.2): white on the dark backing, same as the offline mark.
 
+## Review findings (2026-12-10)
+
+| # | From | Finding | Fix |
+|---|---|---|---|
+| C1 = F2 | code-review.md, review.md | `dva1`, `dvav` and `dav1` had no names (design §11.1) | `VideoFormatText.names`: `dva1`, `dvav` → `H.264`, `dav1` → `AV1`; `codecNames` covers them. Fixed |
+| F1 | review.md | Arrowing between two offline videos flashed an empty Format row: `rows` tested for a trailing section before the focus's online state | `VideoFormatRows.rows` checks `focusedIsOnline` first; `rowStates` adds offline focus with a trailing section (with and without a read). Fixed |
+| Q1 → §11.2 | code-review.md, design ruling | The rate's digits followed the locale (`٦٠p` in `ar_SA`) | `VideoFormatText.rate` formats with the locale's numbering system set to `latn` (`latinDigits`), so its separator goes with Latin digits; `rates` tests `de_DE` (`29,97p`), `ar_SA` and `fa_IR` (`60p`; 29.97 with four ASCII digits), `ar_SA@numbers=arab`, and a whole line in `ar_SA`. Fixed |
+| S1 (low) | security review | `Int(rate.rounded())` after only finite and > 0: a crafted file's rate near 4.6e18 is close to the conversion's trap | `rate` gives nil above `maximumRate` (10 000 frames a second); `rates` tests 1e30, `Float.greatestFiniteMagnitude`, infinity, 10 000 and 10 001. Fixed |
+| N1, N2 | review.md | Guide: "at the bottom of its picture"; "an iPhone's HDR clips are Dolby Vision" | "in the bottom-left corner of its thumbnail"; "are usually Dolby Vision". Fixed |
+
 ## Design questions
 
-- **Dolby Vision on AVC or AV1 sample entries.** `dva1`/`dvav` (Dolby Vision
-  on H.264) and `dav1` (on AV1) are not in design §3.3's table, so the Format
-  line shows the code (`dvav`) while the HDR row says Dolby Vision. Options:
-  (a) leave as specified, no cost; (b) name them `H.264` and `AV1`, as §3.3
-  does for `dvh1`/`dvhe` → `HEVC`: three entries in one table and the codec
-  test. Recommendation (b). They are rare in MOV/MP4 from cameras and phones,
-  so (a) is harmless until the designer rules.
+None open. The question on Dolby Vision on H.264 or AV1 was ruled in design
+§11.1 and is fixed (C1 above).
 
 ## Requirements issues
 

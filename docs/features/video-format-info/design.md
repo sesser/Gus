@@ -66,6 +66,7 @@ Dimensions are width×height as the video is shown (a portrait clip reads
   locale's decimal separator. Everything else is a whole number. The match for
   the four must be tight enough that a true 24 or 30 is never shown as 23.976
   or 29.97.
+- Digits are always 0 to 9 (11.2).
 - If the engineer finds interlaced video can be detected in these file types,
   drop the `p` for it (`1080/29.97`), as the PRD proposes.
 
@@ -290,3 +291,20 @@ AV1) were not in 3.3's table, so the Format line showed the raw code.
 names the HDR kind, as 3.3 already does for `dvh1` and `dvhe`. R9 asks for the
 usual name wherever there is one, and `dvav` tells a person nothing. The HDR
 row is unchanged.
+
+### 11.2 Digits in the frame rate (2026-12-10)
+
+Code review's question (Q1): the rate was formatted wholly for the user's
+locale, so under `ar_SA` the line read `1080/٦٠p H.264/AAC`, beside a
+resolution always written in 0 to 9.
+
+**Ruling: digits 0 to 9, with the locale's decimal separator for those
+digits.** `de_DE` reads `29,97p`; `ar_SA` and `fa_IR` read `60p`. The line is
+one technical label (`1080`, `2560×1440`, `H.264`, `p`), none of it translated,
+and two digit systems inside it read as a fault. This is judgment; the HIG
+says nothing about it.
+
+To build it, format the rate with the user's locale with its numbering system
+set to Latin (`latn`), which also gives the separator that goes with those
+digits, and test `ar_SA`, `fa_IR` and `de_DE`. The audio track counts are part
+of translated phrases and stay as the String Catalog formats them.

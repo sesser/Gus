@@ -85,20 +85,36 @@ public enum VideoFormatText {
     /// file's own rate for 30000/1001 is within 1e-5 (Float).
     static let fractionalTolerance = 0.005
 
+    /// The highest rate shown. The rate comes from an outside file, and a
+    /// crafted one can claim any Float; above this it is not a real frame
+    /// rate, and converting it to `Int` could trap (security review S1).
+    static let maximumRate = 10_000.0
+
     /// R7, R8: "60p", "29.97p", "240p"; without the `p` for interlaced video
-    /// ("1080/29.97"). The standard fractional rates keep their decimals, in
-    /// `locale`'s separator; anything else is rounded to a whole number.
+    /// ("1080/29.97"). The standard fractional rates keep their decimals;
+    /// anything else is rounded to a whole number. Digits are always 0 to 9,
+    /// as in the rest of the line, with the decimal separator `locale` uses
+    /// for them (design §11.2: `29,97p` in German, `60p` in Arabic).
     public static func rate(_ format: VideoFormat, locale: Locale = .current) -> String? {
-        guard let rate = format.frameRate, rate.isFinite, rate > 0 else { return nil }
+        guard let rate = format.frameRate, rate.isFinite, rate > 0, rate <= maximumRate else { return nil }
+        let latin = latinDigits(locale)
         let number: String
         if let match = fractionalRates.first(where: { abs($0.rate - rate) < fractionalTolerance }) {
-            number = match.label.formatted(.number.precision(.fractionLength(match.digits)).grouping(.never).locale(locale))
+            number = match.label.formatted(.number.precision(.fractionLength(match.digits)).grouping(.never).locale(latin))
         } else {
             let whole = rate.rounded()
             guard whole >= 1 else { return nil }
-            number = Int(whole).formatted(.number.grouping(.never).locale(locale))
+            number = Int(whole).formatted(.number.grouping(.never).locale(latin))
         }
         return format.isInterlaced ? number : number + "p"
+    }
+
+    /// `locale` with its numbering system set to Latin digits, which also
+    /// gives the decimal separator that goes with them.
+    static func latinDigits(_ locale: Locale) -> Locale {
+        var components = Locale.Components(locale: locale)
+        components.numberingSystem = Locale.NumberingSystem("latn")
+        return Locale(components: components)
     }
 
     /// R9: the usual name for a file's four-character code; the code itself
@@ -110,10 +126,11 @@ public enum VideoFormatText {
 
     private static let names: [String: String] = [
         "avc1": "H.264", "avc3": "H.264",
+        "dva1": "H.264", "dvav": "H.264",
         "hvc1": "HEVC", "hev1": "HEVC", "dvh1": "HEVC", "dvhe": "HEVC",
         "apco": "ProRes", "apcs": "ProRes", "apcn": "ProRes", "apch": "ProRes", "ap4h": "ProRes", "ap4x": "ProRes",
         "aprn": "ProRes RAW", "aprh": "ProRes RAW",
-        "av01": "AV1",
+        "av01": "AV1", "dav1": "AV1",
         "vp09": "VP9",
         "jpeg": "Motion JPEG",
         "mp4v": "MPEG-4",
@@ -189,9 +206,12 @@ public enum VideoFormatRows: Equatable, Sendable {
     public static func rows(shownVersionID: Int64, shownIsVideo: Bool, focusedVersionID: Int64?, focusedIsOnline: Bool,
                             read: Read?, words: VideoFormatText.Words, locale: Locale = .current) -> VideoFormatRows {
         guard shownIsVideo else { return .hidden }
+        // An offline focus never shows a row, even while the section still
+        // describes the previous video (design review F1: no flash between
+        // two offline videos).
+        guard focusedIsOnline else { return .hidden }
         // The section still describes the previous video: hold the place.
         guard focusedVersionID == shownVersionID else { return .reading }
-        guard focusedIsOnline else { return .hidden }
         guard let read, read.versionID == shownVersionID else { return .reading }
         guard let format = read.format else { return .hidden }
         let line = VideoFormatText.line(format, words: words, locale: locale)
