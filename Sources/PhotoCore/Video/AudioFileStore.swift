@@ -13,14 +13,32 @@ import os
 /// The store is a folder of the library's catalog folder, never beside a
 /// master. A file is checked before a video names it: it must be a regular
 /// file no larger than `maximumBytes` (2 GB), one AVFoundation opens with at least
-/// one enabled audio track, and its sound must decode for as long as it can
+/// one enabled audio track, whose samples are all in the file itself (a
+/// QuickTime reference movie that plays another file's sound is refused:
+/// security review S1), and its sound must decode for as long as it can
 /// be heard (the length of the video): a damaged or cut-off file is refused
 /// here rather than failing an export later. The check reads the copy, not
 /// the original, so what was checked is what is kept.
+///
+/// A copy is written under a hidden temporary name first; one left by a
+/// crash or a force quit is removed by a later add (security review S2).
 public final class AudioFileStore: Sendable {
     public static let folderName = "Audio"
-    /// Larger files are refused: about an hour of 48 kHz 24-bit stereo WAV is 1 GB.
-    public static let standardMaximumBytes: Int64 = 2 * 1024 * 1024 * 1024
+    /// Larger files are refused: about an hour of 48 kHz 24-bit stereo WAV is
+    /// 1 GB. Decimal, as Finder and the refusal's text count (design review F4).
+    public static let standardMaximumBytes: Int64 = 2_000_000_000
+    /// A temporary copy older than this was left by an add that never ended.
+    static let staleIncomingAge: TimeInterval = 60 * 60
+    static let incomingPrefix = ".incoming-"
+
+    /// How the store's files are opened: precise timing, and no references
+    /// to other files followed. macOS 27.2 still follows a local file's
+    /// reference with these restrictions (observed), so `check` also refuses
+    /// any file whose samples are kept elsewhere.
+    public static let assetOptions: [String: any Sendable] = [
+        AVURLAssetPreferPreciseDurationAndTimingKey: true,
+        AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue,
+    ]
 
     public let directory: URL
     /// Larger files are refused (`standardMaximumBytes`; tests use less).
@@ -46,6 +64,11 @@ public final class AudioFileStore: Sendable {
         case tooLarge(limit: Int64)
         /// Not a file AVFoundation can read as sound.
         case unreadable
+        /// The file could not be opened or read (no permission, its drive
+        /// went away), with the system's reason (code review C2).
+        case readFailed(String)
+        /// Its sound is kept in other files: a reference movie (security review S1).
+        case refersToOtherFiles
         /// A media file without an enabled audio track.
         case noSound
         /// Its sound stops decoding before its end, or fails to decode.
@@ -68,7 +91,7 @@ public final class AudioFileStore: Sendable {
         guard values?.isRegularFile == true else { throw .notAFile }
         if let size = values?.fileSize, Int64(size) > maximumBytes { throw .tooLarge(limit: maximumBytes) }
 
-        let temporary = directory.appending(path: ".incoming-\(UUID().uuidString).\(fileExtension)",
+        let temporary = directory.appending(path: "\(Self.incomingPrefix)\(UUID().uuidString).\(fileExtension)",
                                             directoryHint: .notDirectory)
         defer { try? FileManager.default.removeItem(at: temporary) }
         let directory = self.directory
@@ -76,7 +99,8 @@ public final class AudioFileStore: Sendable {
         let hash: String
         do {
             hash = try await Self.offThePool { isCancelled in
-                try Self.copy(source, to: temporary, in: directory, limit: limit, isCancelled: isCancelled)
+                Self.removeStaleIncoming(in: directory)
+                return try Self.copy(source, to: temporary, in: directory, limit: limit, isCancelled: isCancelled)
             }
         } catch let failure as AddFailure {
             throw failure
@@ -128,6 +152,25 @@ public final class AudioFileStore: Sendable {
 
     // MARK: Copying
 
+    /// Removes temporary copies in `directory` last written more than
+    /// `staleIncomingAge` before `now`: an add in progress writes its copy
+    /// at least every few seconds, so only an abandoned one is that old.
+    static func removeStaleIncoming(in directory: URL, now: Date = .now) {
+        let fileManager = FileManager.default
+        guard let names = try? fileManager.contentsOfDirectory(atPath: directory.path) else { return }
+        for name in names where name.hasPrefix(incomingPrefix) {
+            let url = directory.appending(path: name, directoryHint: .notDirectory)
+            guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+                  values.isRegularFile == true, let modified = values.contentModificationDate,
+                  now.timeIntervalSince(modified) > staleIncomingAge else { continue }
+            do {
+                try fileManager.removeItem(at: url)
+            } catch {
+                log.error("A stale audio copy could not be removed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     /// Copies `source` to `destination` in 1 MB pieces, never holding the
     /// whole file, and returns the SHA-256 of what was copied. A file that
     /// grows past `limit` bytes while it is read is refused.
@@ -137,7 +180,7 @@ public final class AudioFileStore: Sendable {
         do {
             reading = try FileHandle(forReadingFrom: source)
         } catch {
-            throw .unreadable
+            throw .readFailed(error.localizedDescription)
         }
         defer { try? reading.close() }
         let fileManager = FileManager.default
@@ -161,7 +204,7 @@ public final class AudioFileStore: Sendable {
                 guard let read = try reading.read(upToCount: 1 << 20), !read.isEmpty else { break }
                 piece = read
             } catch {
-                throw .unreadable
+                throw .readFailed(error.localizedDescription)
             }
             copied += Int64(piece.count)
             guard copied <= limit else { throw .tooLarge(limit: limit) }
@@ -199,10 +242,11 @@ public final class AudioFileStore: Sendable {
 
     // MARK: Checking
 
-    /// `url` opens as media with an enabled audio track, and its sound
-    /// decodes for its whole length, or `checkedSeconds` when shorter.
+    /// `url` opens as media with an enabled audio track whose samples are
+    /// in `url` itself, and its sound decodes for its whole length, or
+    /// `checkedSeconds` when shorter.
     static func check(_ url: URL, checkedSeconds: Double?) async throws(AddFailure) {
-        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let asset = AVURLAsset(url: url, options: assetOptions)
         let tracks: [AVAssetTrack]
         let duration: CMTime
         do {
@@ -218,6 +262,15 @@ public final class AudioFileStore: Sendable {
         guard !tracks.isEmpty else { throw .noSound }
         guard duration.isNumeric, duration > .zero else { throw .damaged }
         let expected = min(duration.seconds, checkedSeconds ?? .infinity)
+        do {
+            guard try await keepsItsSamples(url, tracks: tracks, upTo: expected) else { throw AddFailure.refersToOtherFiles }
+        } catch let failure as AddFailure {
+            throw failure
+        } catch is CancellationError {
+            throw .cancelled
+        } catch {
+            throw .unreadable
+        }
         let decoded: Double
         do {
             decoded = try await decodedSeconds(of: asset, tracks: tracks, upTo: expected)
@@ -241,6 +294,29 @@ public final class AudioFileStore: Sendable {
             enabled.append(track)
         }
         return enabled
+    }
+
+    /// Every chunk of samples `tracks` play in their first `seconds` is
+    /// stored in `url` itself, as the sample cursors report it. A format
+    /// with no chunk storage to report (MP3, ADTS: a stream of frames, which
+    /// can't point elsewhere) passes at its first sample. Walked on a
+    /// Dispatch thread; a QuickTime file has a few chunks a second at most.
+    private static func keepsItsSamples(_ url: URL, tracks: [AVAssetTrack], upTo seconds: Double) async throws -> Bool {
+        let own = url.resolvingSymlinksInPath().standardizedFileURL.path
+        var cursored: [AVAssetTrack] = []
+        for track in tracks where try await track.load(.canProvideSampleCursors) {
+            cursored.append(track)
+        }
+        let walk = ChunkWalk(tracks: cursored, own: own, seconds: seconds)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
+                DispatchQueue(label: "audio.check.chunks", qos: .userInitiated).async {
+                    continuation.resume(with: Result { try walk.run() })
+                }
+            }
+        } onCancel: {
+            walk.cancel()
+        }
     }
 
     /// Seconds of sound `tracks` decode to, reading at most `seconds`. The
@@ -267,6 +343,40 @@ public final class AudioFileStore: Sendable {
         } onCancel: {
             box.cancel()
         }
+    }
+}
+
+/// The tracks whose chunks `run` walks on one Dispatch queue; `cancel`
+/// from any thread stops it. `@unchecked`: the tracks and cursors are used
+/// only by `run`, and the flag is locked.
+private final class ChunkWalk: @unchecked Sendable {
+    let tracks: [AVAssetTrack]
+    let own: String
+    let seconds: Double
+    private let cancelled = OSAllocatedUnfairLock(initialState: false)
+
+    init(tracks: [AVAssetTrack], own: String, seconds: Double) {
+        self.tracks = tracks
+        self.own = own
+        self.seconds = seconds
+    }
+
+    func cancel() { cancelled.withLock { $0 = true } }
+
+    func run() throws -> Bool {
+        for track in tracks {
+            guard let cursor = track.makeSampleCursorAtFirstSampleInDecodeOrder() else { continue }
+            while true {
+                if cancelled.withLock({ $0 }) { throw CancellationError() }
+                guard let storage = cursor.currentChunkStorageURL else { break }
+                guard storage.resolvingSymlinksInPath().standardizedFileURL.path == own else { return false }
+                let time = cursor.decodeTimeStamp
+                if time.isNumeric, time.seconds > seconds { break }
+                let step = max(1, cursor.currentChunkInfo.chunkSampleCount - cursor.currentSampleIndexInChunk)
+                guard cursor.stepInDecodeOrder(byCount: step) == step else { break }
+            }
+        }
+        return true
     }
 }
 

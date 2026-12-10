@@ -90,7 +90,7 @@ public enum VideoSound {
     public static func addedAsset(for audio: VideoAudio, in store: AudioFileStore?) throws -> AVURLAsset? {
         guard let added = audio.added else { return nil }
         guard let url = store?.url(for: added.identifier) else { throw Failure.missingAddedFile }
-        return AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        return AVURLAsset(url: url, options: AudioFileStore.assetOptions)
     }
 
     /// The sound an export writes, read at the source's own times over

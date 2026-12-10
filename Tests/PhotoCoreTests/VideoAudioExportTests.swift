@@ -67,6 +67,17 @@ struct VideoAudioExportTests {
         return try await samples(asset, tracks: [track], mix: nil, range: nil)
     }
 
+    /// `sound(of:)`, or nil when it can't be decoded.
+    static func soundOrNil(of url: URL) async throws -> [Float]? {
+        do {
+            return try await sound(of: url)
+        } catch let exceeded as Deadline.Exceeded {
+            throw exceeded
+        } catch {
+            return nil
+        }
+    }
+
     /// `tracks` of `asset` through `mix` over `range`, as mono 48 kHz samples.
     static func samples(_ asset: AVAsset, tracks: [AVAssetTrack], mix: AVAudioMix?,
                         range: CMTimeRange?) async throws -> [Float] {
@@ -346,6 +357,100 @@ struct VideoAudioExportTests {
             #expect(again.identifier == added.identifier && again.name == "copy.WAV")
             #expect(try FileManager.default.contentsOfDirectory(atPath: store.directory.path) == [added.identifier])
             #expect(try Data(contentsOf: try #require(store.url(for: added.identifier))) == Data(contentsOf: first))
+        }
+    }
+
+    /// Security review S1: a reference movie named `.m4a` holds no sound of
+    /// its own but points at another file's samples. Followed, it would put
+    /// that file's sound in an export, and play only while that file is
+    /// there (R6). The fixture is followed (even with every reference
+    /// forbidden: observed on macOS 27.2), so the store refuses it by where
+    /// its samples are; the store's assets still forbid references.
+    @Test func referenceMoviesAreRefused() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let elsewhere = root.appending(path: "Elsewhere/private.m4a")
+            try FileManager.default.createDirectory(at: elsewhere.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try SyntheticAudio.write(to: elsewhere, options: .init(seconds: 2))
+            let reference = root.appending(path: "song.m4a")
+            try await SyntheticAudio.writeReferenceMovie(to: reference, referencing: elsewhere)
+            #expect(try FileManager.default.attributesOfItem(atPath: reference.path)[.size] as? Int ?? 0 < 10_000,
+                    "the fixture holds no samples of its own")
+            let followed = try #require(try await Self.sound(of: reference))
+            #expect(Self.level(followed, Self.addedTone, from: 0.2, to: 1.8) > 0.05,
+                    "a player that allows references plays the other file")
+            try FileManager.default.moveItem(at: elsewhere, to: elsewhere.appendingPathExtension("away"))
+            #expect(try await Self.soundOrNil(of: reference) == nil, "without the other file it plays nothing")
+            try FileManager.default.moveItem(at: elsewhere.appendingPathExtension("away"), to: elsewhere)
+
+            let clip = try await makeClip(root, seconds: 2)
+            var failure: AudioFileStore.AddFailure?
+            do {
+                _ = try await clip.store.add(reference)
+            } catch let error as AudioFileStore.AddFailure {
+                failure = error
+            }
+            #expect(failure == .refersToOtherFiles)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: clip.store.directory.path).isEmpty)
+
+            // AVFoundation is asked not to follow references (`assetOptions`);
+            // a copy planted in the store gives the loupe and the export
+            // nothing it can play only through the other file.
+            let data = try Data(contentsOf: reference)
+            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            let planted = VideoAudio.AddedFile(identifier: "\(digest).m4a", name: "song.m4a")
+            try FileManager.default.createDirectory(at: clip.store.directory, withIntermediateDirectories: true)
+            try data.write(to: clip.store.fileURL(for: planted.identifier))
+            let asset = try #require(try VideoSound.addedAsset(for: VideoAudio(added: planted), in: clip.store))
+            #expect(asset.referenceRestrictions == .forbidAll)
+        }
+    }
+
+    /// Security review S2: temporary copies an add left behind (a crash, a
+    /// force quit) are removed by a later add once they are an hour old;
+    /// a fresh one, maybe an add in progress, stays.
+    @Test func abandonedTemporaryCopiesAreRemoved() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let store = AudioFileStore(directory: root.appending(path: "Audio", directoryHint: .isDirectory))
+            try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+            let stale = store.directory.appending(path: ".incoming-OLD.wav")
+            let fresh = store.directory.appending(path: ".incoming-NEW.wav")
+            let other = store.directory.appending(path: ".something-else")
+            for url in [stale, fresh, other] { try Data("x".utf8).write(to: url) }
+            let old = Date.now.addingTimeInterval(-2 * 60 * 60)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: stale.path)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: other.path)
+
+            let music = root.appending(path: "music.wav")
+            try SyntheticAudio.write(to: music, options: .init(seconds: 1))
+            let file = try await store.add(music)
+            let left = Set(try FileManager.default.contentsOfDirectory(atPath: store.directory.path))
+            #expect(left == [file.identifier, ".incoming-NEW.wav", ".something-else"])
+        }
+    }
+
+    /// Code review C2: a file that can't be opened is refused with the
+    /// system's reason, not as "not audio".
+    @Test func aFileThatCanNotBeOpenedGivesTheSystemsReason() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let store = AudioFileStore(directory: root.appending(path: "Audio", directoryHint: .isDirectory))
+            let locked = root.appending(path: "locked.wav")
+            try SyntheticAudio.write(to: locked, options: .init(seconds: 1))
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked.path) }
+            // Root reads it anyway: nothing to check then.
+            guard !FileManager.default.isReadableFile(atPath: locked.path) else { return }
+            var failure: AudioFileStore.AddFailure?
+            do {
+                _ = try await store.add(locked)
+            } catch let error as AudioFileStore.AddFailure {
+                failure = error
+            }
+            guard case .readFailed(let reason) = failure else {
+                Issue.record("expected readFailed, got \(String(describing: failure))")
+                return
+            }
+            #expect(!reason.isEmpty)
         }
     }
 

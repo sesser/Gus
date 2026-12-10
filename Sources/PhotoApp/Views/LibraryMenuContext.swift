@@ -277,7 +277,8 @@ struct LibraryMenuState: Equatable {
         isCropping = model.editor.cropSession != nil
         canRemoveLook = model.canRemoveLookFromTargets
         canChangeOriginalSound = showsLoupeVideo && model.video.canChangeOriginalSound
-        keepsOriginalSound = showsLoupeVideo && model.video.audio.keepsOriginal
+        // A video without sound has no original to keep: no check mark (video-audio review F5).
+        keepsOriginalSound = showsLoupeVideo && model.video.hasSound && model.video.audio.keepsOriginal
         canAddAudio = showsLoupeVideo && model.video.canChangeAudio
         hasAddedAudio = showsLoupeVideo && model.video.audio.added != nil
         canRemoveAudioFile = showsLoupeVideo && model.video.canRemoveAudioFile

@@ -65,3 +65,22 @@ public enum SyntheticAudio {
         }
     }
 }
+
+extension SyntheticAudio {
+    /// A QuickTime reference movie at `url` (any extension, `.m4a` say)
+    /// holding no samples of its own: its audio track points at `source`'s
+    /// samples by path. A player that follows the reference plays `source`;
+    /// one that forbids references finds no sound (security review S1,
+    /// issue #370).
+    public static func writeReferenceMovie(to url: URL, referencing source: URL) async throws {
+        try? FileManager.default.removeItem(at: url)
+        // `source` must be a QuickTime or MPEG-4 file (`m4a`, `mov`): AVMovie doesn't read WAV.
+        let asset = AVMovie(url: source, options: nil)
+        let duration = try await asset.load(.duration)
+        let movie = try AVMutableMovie(settingsFrom: asset, options: nil)
+        movie.defaultMediaDataStorage = nil
+        try movie.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: asset, at: .zero,
+                                  copySampleData: false)
+        try movie.makeMovieHeader(fileType: .mov).write(to: url)
+    }
+}

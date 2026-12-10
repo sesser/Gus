@@ -199,7 +199,9 @@ final class VideoLoupeHostView: NSView {
     @objc private func takeFocus(_ notification: Notification) {
         let sender = notification.object as AnyObject?
         guard let window, sender === model || sender === window, model?.mode == .loupe else { return }
-        window.makeFirstResponder(self)
+        // In trim mode AVKit's player view takes the keys (Return, Escape, Space; design §4,
+        // video-audio review F2): a typed volume hands the keyboard back to it.
+        window.makeFirstResponder(coordinator?.isTrimming == true ? playerView : self)
     }
 
     private var item: CatalogItem? { model?.focusedItem }
@@ -310,6 +312,8 @@ final class VideoLoupeCoordinator {
     private var building: Task<Void, Never>?
     private var trimRequestSeen: Int
     private var interruptionSeen: Int
+    /// The editor's `restoredAudioCopies` the item was built after.
+    private var restoredSeen: Int
     /// Bumped when trim mode starts or is abandoned: a late completion is ignored.
     private var trimToken = 0
 
@@ -321,6 +325,7 @@ final class VideoLoupeCoordinator {
         audioFiles = model.audioFiles
         trimRequestSeen = model.video.trimRequest
         interruptionSeen = model.video.trimInterruption
+        restoredSeen = model.video.restoredAudioCopies
     }
 
     func attach(_ player: AVPlayer) {
@@ -344,6 +349,7 @@ final class VideoLoupeCoordinator {
         let audio = video.audio
         let request = video.trimRequest
         let interruption = video.trimInterruption
+        let restored = video.restoredAudioCopies
         let reviewing = model.isReviewing
         guard video.versionID == versionID else { return }
         if interruption != interruptionSeen {
@@ -363,7 +369,8 @@ final class VideoLoupeCoordinator {
         guard video.edits.playsNow(itemHasLook: item?.videoHasLook ?? true,
                                    itemHasAudioEdit: item?.videoHasAudioEdit ?? true) else { return }
         let sameTracks = VideoLoupeAsset.playsSameTracks(audio, as: shownAudio, trim: trim)
-        guard !isTrimming, !hasShown || trim != shownTrim || !sameTracks else {
+        // A missing copy put back (the same file added again) plays again (review F1).
+        guard !isTrimming, !hasShown || trim != shownTrim || !sameTracks || restored != restoredSeen else {
             // The look changed, or Show Original: the item on screen takes the new picture.
             if hasShown, picture != shownPicture { showPicture(picture) }
             // A level changed (a slider, its undo): the item on screen takes the new mix.
@@ -371,6 +378,7 @@ final class VideoLoupeCoordinator {
             return
         }
         let player = host?.playerView.player
+        restoredSeen = restored
         show(trim, picture: picture, audio: audio, keeping: hasShown ? sourceTime : nil,
              playing: player?.timeControlStatus == .playing)
     }

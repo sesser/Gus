@@ -225,6 +225,24 @@ enum VideoText {
         String(localized: "audio changed", comment: "Grid badge tooltip and VoiceOver (grid and video loupe): the video's sound is changed, after another part (“Trimmed, audio changed”)")
     }
 
+    /// A volume slider's number field to VoiceOver: "Original sound volume value"
+    /// (the adjustment fields' "%@ value" key; video-audio review F3).
+    static func volumeFieldLabel(_ sliderLabel: String) -> String {
+        String(localized: "\(sliderLabel) value", comment: "VoiceOver: an adjustment slider's number field")
+    }
+
+    /// Under the added file's name when its library copy is gone (video-audio review F1).
+    static var addedFileMissing: String {
+        String(localized: "This file is missing from the library. Replace or remove it to export the video.",
+               comment: "Inspector, Audio section: the added audio file's copy in the library is gone")
+    }
+
+    /// Activity, when an add finished after the person left the video (video-audio review F7).
+    static func addDropped(file: String, video: String) -> String {
+        String(localized: "“\(file)” wasn't added to “\(video)” because you left the video before the file was ready. Add it again.",
+               comment: "Activity warning: an audio file finished copying after the person moved away from the video; the file's name, then the video's")
+    }
+
     /// The alert after a file was refused (design §11): "“name” can't be added."
     static func cantAdd(_ name: String) -> String {
         String(localized: "“\(name)” can't be added.", comment: "Alert title: an audio file could not be added to a video")
@@ -241,6 +259,12 @@ enum VideoText {
         case .unreadable:
             String(localized: "\(AppBranding.displayName) can't read it as audio.",
                    comment: "Why an audio file can't be added: not a sound file the system reads; %@ is the app's name")
+        case .readFailed(let reason):
+            String(localized: "It couldn't be read. \(reason)",
+                   comment: "Why an audio file can't be added: opening or reading it failed; the system's reason")
+        case .refersToOtherFiles:
+            String(localized: "Its sound is kept in other files, so the library can't keep a copy of it.",
+                   comment: "Why an audio file can't be added: a reference movie whose samples are in other files")
         case .noSound:
             String(localized: "It has no sound.", comment: "Why an audio file can't be added: it holds no audio track")
         case .damaged:

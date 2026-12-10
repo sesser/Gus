@@ -38,7 +38,8 @@ struct VideoAudioSection: View {
                 AdjustSlider(title: VideoText.volume, value: Double(audio.originalVolume), range: 0...100,
                              defaultValue: 100, format: .percent,
                              isEnabled: video.canChangeOriginalSound && audio.keepsOriginal,
-                             accessibilityLabel: VideoText.originalVolumeLabel) { value, phase in
+                             accessibilityLabel: VideoText.originalVolumeLabel,
+                             fieldAccessibilityLabel: VideoText.volumeFieldLabel(VideoText.originalVolumeLabel)) { value, phase in
                     video.setOriginalVolume(Int(value.rounded()), phase: phase)
                 }
             }
@@ -58,9 +59,21 @@ struct VideoAudioSection: View {
                     .truncationMode(.middle)
                     .help(file.name)
                     .textSelection(.enabled)
+                if video.addedFileIsMissing {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                        Text(VideoText.addedFileMissing)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
                 AdjustSlider(title: VideoText.volume, value: Double(file.volume), range: 0...100,
                              defaultValue: 100, format: .percent, isEnabled: video.canChangeAudio,
-                             accessibilityLabel: VideoText.addedVolumeLabel) { value, phase in
+                             accessibilityLabel: VideoText.addedVolumeLabel,
+                             fieldAccessibilityLabel: VideoText.volumeFieldLabel(VideoText.addedVolumeLabel)) { value, phase in
                     video.setAddedVolume(Int(value.rounded()), phase: phase)
                 }
                 HStack(spacing: 10) {

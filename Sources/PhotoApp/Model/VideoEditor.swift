@@ -47,8 +47,22 @@ final class VideoEditor {
     var hasSound: Bool { edits.hasSound }
     /// A level while its slider is dragged; nil otherwise.
     private(set) var draggedAudio: VideoAudio?
-    /// An added file is being copied and checked: the Audio buttons wait.
-    private(set) var isAddingAudio = false
+    /// The videos an added file is being copied and checked for: their
+    /// Audio controls wait (video-audio review R7, F6). A set, so one add
+    /// ending doesn't clear another's.
+    private var addingAudio: Set<Int64> = []
+    /// This video's added file is being copied and checked.
+    var isAddingAudio: Bool {
+        guard let versionID else { return false }
+        return addingAudio.contains(versionID)
+    }
+    /// The added file whose library copy was found missing (video-audio
+    /// review F1); nil when it is there or there is none. Looked up when the
+    /// stack is read or changes, and after an add.
+    private(set) var missingAudioCopy: String?
+    /// Bumped when an add put a missing copy back: the loupe rebuilds its
+    /// item, since the stored sound (and so the stack) is unchanged.
+    private(set) var restoredAudioCopies = 0
     /// AVKit's trim mode is on (design §4): every key and click is AVKit's.
     var isTrimming = false
     /// Bumped to ask the loupe to start trim mode (⌘T, the menu, the inspector).
@@ -98,6 +112,7 @@ final class VideoEditor {
                 // A stack written while this read ran (an Undo pressed as the
                 // video opened) is newer than `stack` and stays (C1).
                 edits.loaded(stack, frames: frames, isHDR: isHDR, hasSound: hasSound)
+                lookUpAudioCopy()
                 if trimsWhenReady == id {
                     trimsWhenReady = nil
                     if canBeginTrimming { trimRequest += 1 }
@@ -121,6 +136,7 @@ final class VideoEditor {
         url = nil
         edits.close()
         draggedAudio = nil
+        missingAudioCopy = nil
         isTrimming = false
         trimsWhenReady = nil
     }
@@ -276,6 +292,23 @@ final class VideoEditor {
     /// Original Sound can be turned on or off: the clip has sound.
     var canChangeOriginalSound: Bool { canChangeAudio && hasSound }
     var canRemoveAudioFile: Bool { canChangeAudio && edits.audio.added != nil }
+    /// The stored added file's copy is missing from the library: the loupe
+    /// plays without it and an export of the video fails (video-audio review F1).
+    var addedFileIsMissing: Bool {
+        guard let missing = missingAudioCopy else { return false }
+        return missing == edits.audio.added?.identifier
+    }
+
+    /// Looks up whether the stored added file's copy is in the library (a
+    /// file-system check, no read).
+    private func lookUpAudioCopy() {
+        guard let added = edits.audio.added, let store = library?.audioFiles else {
+            missingAudioCopy = nil
+            return
+        }
+        let missing = store.url(for: added.identifier) == nil ? added.identifier : nil
+        if missing != missingAudioCopy { missingAudioCopy = missing }
+    }
 
     /// Original Sound on or off (the check box, Adjust ▸ Video ▸ Original Sound).
     func setKeepsOriginal(_ on: Bool) {
@@ -344,7 +377,9 @@ final class VideoEditor {
     @discardableResult
     func addAudioFile(at url: URL, alerts: Bool = true) async -> AudioFileStore.AddFailure? {
         guard canChangeAudio, let versionID, let store = library?.audioFiles else { return nil }
-        isAddingAudio = true
+        addingAudio.insert(versionID)
+        let videoName = library?.focusedItem.flatMap { $0.versionID == versionID ? PhotoName.display($0) : nil } ?? ""
+        let replacingAtStart = edits.audio.added != nil
         let seconds = clipSeconds
         let result: Result<VideoAudio.AddedFile, AudioFileStore.AddFailure>
         do {
@@ -352,12 +387,23 @@ final class VideoEditor {
         } catch {
             result = .failure(error)
         }
-        isAddingAudio = false
+        addingAudio.remove(versionID)
         switch result {
         case .success(let file):
-            // The person may have moved to another video meanwhile: the copy is kept, nothing is changed.
-            guard self.versionID == versionID, canChangeAudio else { return nil }
+            // The person moved to another video, closed the loupe or entered review meanwhile:
+            // the copy is kept, the video is unchanged, and Activity says so (review R8, F7).
+            guard self.versionID == versionID, canChangeAudio else {
+                library?.report(VideoText.addDropped(file: file.name, video: videoName),
+                                action: replacingAtStart ? VideoText.replaceAudioUndo : VideoText.addAudioUndo,
+                                warning: true)
+                return nil
+            }
             let replacing = edits.audio.added != nil
+            if missingAudioCopy == file.identifier {
+                // The same file again: its copy is back, and the stored sound may not change.
+                missingAudioCopy = nil
+                restoredAudioCopies += 1
+            }
             saveAudio(edits.audio.adding(file, replacing: replacing),
                       actionName: replacing ? VideoText.replaceAudioUndo : VideoText.addAudioUndo)
             return nil
@@ -425,6 +471,7 @@ final class VideoEditor {
     func catalogChanged(_ stack: EditStack, forVersion versionID: Int64) {
         guard versionID == self.versionID, state == .ready || state == .loading else { return }
         adopt(stack)
+        lookUpAudioCopy()
     }
 
     /// Only a trim changed underneath ends trim mode (design §4); a look

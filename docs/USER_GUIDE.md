@@ -380,8 +380,15 @@ section, under **Trim**, has two controls:
 The library keeps its own copy of an added file, as it does for look-up
 tables, so moving, renaming or deleting the file, or ejecting its drive,
 changes nothing. A file that can't be used is refused with the reason, and the
-video is unchanged: one that isn't sound macOS can read, one with no sound,
-one whose sound stops before its end, or one larger than 2 GB.
+video is unchanged: one that can't be opened, one that isn't sound macOS can
+read, one with no sound, one whose sound stops before its end, one whose sound
+is kept in other files (a QuickTime reference movie), or one larger than 2 GB.
+If the library's copy itself is gone (deleted from the library's folder), the
+Audio section says "This file is missing from the library. Replace or remove
+it to export the video."; the loupe plays without it, and adding the same file
+again with **Replace…** puts it back. The controls wait while a file is being
+copied; if you move to another item before it is ready, it isn't added and
+Activity says so.
 
 The player's own volume and mute buttons are for listening only: they never
 change the levels kept for the video or its export. While the trim handles are

@@ -21,6 +21,7 @@ import PhotoUI
 ///     video original              (View ▸ Show Original / Show Adjustments: the menu item's action)
 ///     video frame <png>           (the player's frame at its time through the item's composition, as shown)
 ///     video items                 (each item: its grid tooltip words and VoiceOver label, and its stack hash)
+///     video keyboard              (the first responder's type and whether trim mode is on)
 ///     video audio                 (issue #370: the Audio section, its menus, and the player's sound: its
 ///                                  asset, audio tracks and each track's level in its mix)
 ///     video audio original on|off (Original Sound)
@@ -28,6 +29,8 @@ import PhotoUI
 ///                                 (a level, saved as at the end of a drag; `drag` only moves it, as mid-drag)
 ///     video audio add <path>      (Add Audio File… or Replace… with that file, without the panel; prints
 ///                                  the reason when it is refused, as the alert says it)
+///     video audio addlater <path> (the same, returning while it runs: move away next, so the add
+///                                  is left behind; grouped by event until it ends)
 ///     video audio remove          (Remove Audio File)
 ///
 /// Keys a scripted launch posts go to the window, not through the local event
@@ -38,7 +41,8 @@ enum DebugVideoCommands {
     /// The commands that change a video (an undo group each).
     static func changesVideo(_ words: [String]) -> Bool {
         guard words.first == "video" else { return false }
-        if words.dropFirst().first == "audio" { return words.count > 2 }
+        // `addlater` returns while its add runs, for a script that then moves away: no group to wait on.
+        if words.dropFirst().first == "audio" { return words.count > 2 && words[2] != "addlater" }
         return ["in", "out", "reset", "press", "lut", "removelook"].contains(words.dropFirst().first ?? "")
     }
 
@@ -77,6 +81,11 @@ enum DebugVideoCommands {
             print("debug-script: video trim mode \(current?.coordinator?.isAVKitTrimming == true)"
                   + " editor \(video.isTrimming) responder \(current?.window?.firstResponder.map { "\(type(of: $0))" } ?? "nil")"
                   + " announcement '\(AccessibilityText.lastAnnouncement ?? "")'")
+        case "keyboard":
+            // Who has the keyboard, and whether trim mode is on (video-audio review F2).
+            let current = NSApp.windows.lazy.compactMap { $0.contentView.flatMap(Self.host(in:)) }.first
+            print("debug-script: video keyboard \(current?.window?.firstResponder.map { "\(type(of: $0))" } ?? "nil")"
+                  + " trim mode \(current?.coordinator?.isTrimming == true)")
         case "handles":
             let times = words.dropFirst().map { Double($0).map { CMTime(seconds: $0, preferredTimescale: 600) } ?? .invalid }
             guard times.count == 2, let item = host?.playerView.player?.currentItem, video.isTrimming else {
@@ -232,6 +241,15 @@ enum DebugVideoCommands {
                 print("debug-script: video audio refused '\(VideoText.cantAdd((path as NSString).lastPathComponent))'"
                       + " '\(VideoText.reason(failure))'")
             }
+        case "addlater":
+            // Starts the add and returns at once, so a script can move away while it runs (review F6, F7).
+            let path = (words.dropFirst().joined(separator: " ") as NSString).expandingTildeInPath
+            // Its save, if it lands on this video, comes outside the script's undo groups: group by event meanwhile.
+            model.undoManager.groupsByEvent = true
+            Task {
+                await video.addAudioFile(at: URL(fileURLWithPath: path), alerts: false)
+                model.undoManager.groupsByEvent = false
+            }
         case "remove":
             video.removeAudioFile()
         default:
@@ -247,7 +265,7 @@ enum DebugVideoCommands {
         var lines = ["debug-script: video audio hasSound \(video.hasSound) original \(audio.keepsOriginal)"
                      + " \(audio.originalVolume)% added '\(audio.added?.name ?? "-")' \(audio.added.map { "\($0.volume)%" } ?? "-")"
                      + " file \(audio.added.flatMap { model.audioFiles.url(for: $0.identifier)?.lastPathComponent } ?? "-")"
-                     + " result \(audio.result.rawValue) dragging \(video.draggedAudio != nil)"]
+                     + " result \(audio.result.rawValue) dragging \(video.draggedAudio != nil)" + " missing \(video.addedFileIsMissing) adding \(video.isAddingAudio)"]
         lines.append("debug-script: video audio buttons original \(video.canChangeOriginalSound) add \(video.canChangeAudio)"
                      + " remove \(video.canRemoveAudioFile)")
         lines.append("debug-script: video audio menus original \(state.canChangeOriginalSound) checked \(state.keepsOriginalSound)"

@@ -4854,6 +4854,17 @@
         }
       }
     },
+    "It couldn't be read. %@" : {
+      "comment" : "Why an audio file can't be added: opening or reading it failed; the system's reason",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It couldn't be read. %@"
+          }
+        }
+      }
+    },
     "It has no sound." : {
       "comment" : "Why an audio file can't be added: it holds no audio track",
       "localizations" : {
@@ -4916,6 +4927,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "It runs version %1$@. Importing needs version %2$@ or newer."
+          }
+        }
+      }
+    },
+    "Its sound is kept in other files, so the library can't keep a copy of it." : {
+      "comment" : "Why an audio file can't be added: a reference movie whose samples are in other files",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its sound is kept in other files, so the library can't keep a copy of it."
           }
         }
       }
@@ -6570,6 +6592,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This file has no camera correction table, so Auto isn't available. Choose Manual to set the amount by hand."
+          }
+        }
+      }
+    },
+    "This file is missing from the library. Replace or remove it to export the video." : {
+      "comment" : "Inspector, Audio section: the added audio file's copy in the library is gone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is missing from the library. Replace or remove it to export the video."
           }
         }
       }
@@ -20175,6 +20208,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "An album with this name already exists. A second one will be made."
+          }
+        }
+      }
+    },
+    "“%@” wasn't added to “%@” because you left the video before the file was ready. Add it again." : {
+      "comment" : "Activity warning: an audio file finished copying after the person moved away from the video; the file's name, then the video's",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” wasn't added to “%@” because you left the video before the file was ready. Add it again."
           }
         }
       }

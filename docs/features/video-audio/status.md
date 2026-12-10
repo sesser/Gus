@@ -10,12 +10,13 @@ AC3) and [`../video-editing-export/design.md`](../video-editing-export/design.md
 §2, §11, §13, §14 and §17. Slices 1 (`video-trim-export`, #368) and 2
 (`video-looks`, #369) are merged.
 
-**State: Done** (2026-12-09). Every criterion this slice owns is built and
-tested; the inspector's Audio section, the menu items, the loupe's sound, the
-export's sound, the library's copies of added files, the strings and
-`docs/USER_GUIDE.md` ("Video sound") are in. What only a person can check is
-under "Manual checks"; the questions for the designer and the product manager
-are at the end.
+**State: Done** (2026-12-09, after the reviews). Every criterion this slice
+owns is built and tested; the inspector's Audio section, the menu items, the
+loupe's sound, the export's sound, the library's copies of added files, the
+strings and `docs/USER_GUIDE.md` ("Video sound") are in. Every finding of the
+design review (F1 to F7), the code review (C1, C2) and the security review
+(S1, S2) is fixed: see "Review findings". What only a person can check is
+under "Manual checks".
 
 ## Answers to the PRD's open questions
 
@@ -63,7 +64,8 @@ PhotoCore (no AppKit or SwiftUI):
   operation and its strict reading.
 - `Video/AudioFileStore.swift`: the library's copies of added files, in
   `<catalog folder>/Audio/<sha256>.<ext>`, beside `LUTs`, never near a master.
-  `add` resolves links, refuses what is not a regular file or is over 2 GB,
+  `add` resolves links, refuses what is not a regular file or is over 2 GB
+  (2 000 000 000 bytes, as Finder counts),
   copies in 1 MB chunks off the cooperative pool while hashing (cancellable),
   into a hidden temporary name inside the store, checks the copy (not the
   original, which could change in between) by opening it with AVFoundation and
@@ -71,9 +73,11 @@ PhotoCore (no AppKit or SwiftUI):
   content name. A file already there is reused, so the same file added twice is
   stored once. Nothing is left behind on any failure. Copies are never deleted
   (as look-up tables), since undo, history and duplicates refer to them.
-  Refusal reasons: not a file, too large, can't be read as audio, no sound,
-  damaged (its sound stops early), couldn't be copied (with the system's
-  reason).
+  Refusal reasons: not a file, too large, couldn't be read (the system's
+  reason), can't be read as audio, its sound is kept in other files (a
+  reference movie), no sound, damaged (its sound stops early), couldn't be
+  copied (the system's reason). Temporary copies an add left behind are
+  removed by a later add once an hour old.
 - `Video/VideoSound.swift`: the one place the sound is put together, for the
   loupe and for the export: the original's enabled tracks over the range, the
   added file's enabled tracks from the in point for at most the range's length,
@@ -116,7 +120,8 @@ App:
   [drag] | add <path> | remove]`, printing the state, the buttons, the menus,
   the player's tracks and levels, and the item's words.
 
-Strings: 31 new entries in `Localizable.xcstrings`. "Volume" reuses the
+Strings: 35 new entries in `Localizable.xcstrings` (31, then 4 for the
+review fixes). "Volume" reuses the
 existing key (the Info tab's disk volume has the same English word; see Not
 filed).
 
@@ -130,7 +135,8 @@ filed).
 | AC4 (R3, R4): kept, removed, replaced, mixed at the chosen levels | `keptRemovedReplacedAndMixedSoundsAreAsChosen`: 1 kHz original and 3 kHz file measured apart (Goertzel); 50 % is 0.5 of full, mix 80/25 within 0.05; removed has no sound track; replaced has no original | Pass |
 | AC4 (R5): short file then silence or original only; long file stops at the out point | `theAddedFileStartsAtTheInPointAndStopsAtTheOutPoint` | Pass |
 | AC5 (R6): file moved or drive gone, playback and export unchanged | `theAddedFileCanGoAway` (original deleted: export level unchanged, the loupe's range still has the file's track) | Pass |
-| R6: refused with the reason | `filesThatCanNotBeReadAreRefused` (text named .mp3, empty file, folder, missing path, video without sound, over the limit, AAC cut in half; nothing left in the store); scripted launch 1 (`fake.mp3`: "“fake.mp3” can't be added." / "‹app› can't read it as audio.") | Pass |
+| R6: refused with the reason | `filesThatCanNotBeReadAreRefused` (text named .mp3, empty file, folder, missing path, video without sound, over the limit, AAC cut in half; nothing left in the store), `aFileThatCanNotBeOpenedGivesTheSystemsReason` (C2), `referenceMoviesAreRefused` (S1); scripted launch 1 (`fake.mp3`: "“fake.mp3” can't be added." / "‹app› can't read it as audio.") | Pass |
+| R6: nothing left behind | `abandonedTemporaryCopiesAreRemoved` (S2) | Pass |
 | R6: one copy per content | `aFileIsCopiedOnceUnderItsContent` | Pass |
 | R13: the loupe plays what export writes | `theLoupePlaysTheSoundTheExportWrites`: the loupe's composition and mix and the export's give the same samples (largest difference under 1e-4) for a mix over a trim and a replace without one | Pass |
 | R14: an edited video can be recognized | `VideoAudioTests.theItemKnowsItsSound`; scripted launch: grid word "Audio changed", "Trimmed, audio changed", VoiceOver "…, audio changed" | Pass |
@@ -142,14 +148,16 @@ filed).
 - Baseline (`338968d`): `swift build --build-tests` clean (two warnings of
   long standing, `SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`);
   `swift test` 2071 tests in 266 suites passed, 1 known issue (#346).
-- Latest, Xcode 26 default toolchain: `swift build --build-tests` clean (the
-  same two warnings only); `swift test`: **2089 tests in 268 suites passed**,
-  124.9 s, 1 known issue (#346).
+- First pass, both toolchains: 2089 tests in 268 suites passed, 1 known issue
+  (#346).
+- Latest (after the review fixes), Xcode 26 default toolchain: `swift build
+  --build-tests` clean (the same two warnings only); `swift test`: **2092
+  tests in 268 suites passed**, 126.8 s, 1 known issue (#346).
 - CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
   swift build --build-tests --scratch-path .build-xcode26.3`: clean (the same
-  two warnings), 80 s. `DEVELOPER_DIR=/Applications/Xcode-26.3.0.app/Contents/Developer
-  swift test --scratch-path .build-xcode26.3`: **2089 tests in 268 suites
-  passed**, 127.7 s, 1 known issue (#346).
+  two warnings). `DEVELOPER_DIR=/Applications/Xcode-26.3.0.app/Contents/Developer
+  swift test --scratch-path .build-xcode26.3`: **2092 tests in 268 suites
+  passed**, 125.7 s, 1 known issue (#346).
 - `Scripts/build-app.sh`: built, 56 help topics (the new "Video sound" among
   them).
 
@@ -158,11 +166,12 @@ filed).
 temporary folder, shares no state, waits on nothing by time (reads that can
 hang go through `Deadline`), and measures decoded samples with tolerances
 derived from the levels (a linear gain within 5 %, measured within 1 %). Runs:
-10 of 10 clean in a row (18 tests each), and once with a one-thread
+10 of 10 clean in a row (18 tests each), 20 more by the code reviewer, 10 of
+10 again after the review fixes (21 tests each), and twice with a one-thread
 cooperative pool (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`, with
 `VideoExportJobTests`), which would deadlock any blocking on the pool. That
-bounds a flake rate above about 1 in 3 only; the claim rests on the structural
-argument.
+rules out a flake rate of about 1 in 10 at roughly 95 %; the claim rests on
+the structural argument.
 
 ## Scripted UI checks
 
@@ -185,8 +194,29 @@ text file named `.mp3`), every launch with `--library-root`, none activated.
    no-sound line instead of the check box, Adjust ▸ Video ▸ Original Sound
    dimmed, Add Audio File… still available.
 
+5. Review fixes (new debug commands `video keyboard` and `video audio addlater`):
+   - F1: the WAV's copy deleted from `Library/Audio`, relaunch: `missing true`,
+     the player has the original track only; adding the same WAV again:
+     `missing false`, the player has both tracks again.
+   - F5: the video without sound: menu `checked false`.
+   - F6, F7: a 1.96 GB WAV started on `SND_00001`, then `MVI_00202` focused:
+     the first video's controls dimmed while it ran (`adding true`), the
+     second's not (`adding false`); when it finished, Activity had one warning,
+     [Add Audio] "“huge.wav” wasn't added to “SND_00001” because you left the
+     video before the file was ready. Add it again.", and `SND_00001` was
+     unchanged.
+   - F2: trim mode, `editvalue Volume`, Return: the first responder is AVKit's
+     `AVDesktopButton` inside the player view; Escape then ends trim mode.
+     Without the fix (a throwaway build) the same script left
+     `VideoLoupeHostView` with the keyboard, which reproduces the finding.
+     Return and Space in trim mode after that were not driven by script.
+
 The window snapshot does not draw the inspector, so the section's look is not
-checked by script (see Manual checks).
+checked by script (see Manual checks). A first try of `addlater` crashed the
+scripted app: the add finished on the same video and saved outside an undo
+group while the script runs with `groupsByEvent` off, and `registerUndo`
+raised inside the task. The command now groups by event while it runs; the
+app itself groups by event always.
 
 ## Manual checks (for a person)
 
@@ -198,6 +228,10 @@ checked by script (see Manual checks).
 - The open panel as a sheet lists audio files only; the refusal sheet's text.
 - An iPhone clip with sound: Original Sound at 50 % sounds half as loud in the
   loupe and the export.
+- The design review's M1 to M6 (`review.md`), in particular M3 (after a typed
+  volume in trim mode, Space plays, Escape cancels, Return trims), M5 (the
+  missing-copy line and Replace… putting the copy back) and M6 (Full Keyboard
+  Access).
 
 ## Decisions taken (within the spec; listed for review)
 
@@ -212,7 +246,8 @@ checked by script (see Manual checks).
   short video. A WAV cut short reads as a shorter, sound file (AVFoundation
   takes its length from the data) and is added.
 - A missing library copy: the loupe plays without the file (and logs it); the
-  export fails that video with the reason. The inspector still names the file.
+  export fails that video with the reason; the inspector names the file and
+  says it is missing (review F1).
 - Trim mode leaves the Audio section enabled (a level change is saved and heard
   after Trim/Cancel; the added file is not heard in trim mode, per §11).
 - The poster frame is regenerated after a sound change (the render hash covers
@@ -220,7 +255,30 @@ checked by script (see Manual checks).
 
 ## Review findings
 
-None yet.
+Design review (`review.md`, rulings R1 to R8) and code review
+(`code-review.md`):
+
+| # | Finding | Fix | Check |
+|---|---|---|---|
+| F1 (R6) | A missing library copy was silent in the inspector | `VideoEditor.missingAudioCopy` (looked up when the stack is read or changes, and after an add), the orange triangle and "This file is missing from the library. Replace or remove it to export the video." under the name; adding the same file again clears it and the loupe rebuilds (`restoredAudioCopies`), though the stored sound is unchanged; a sentence in the guide | Scripted launch 5 |
+| F2 | A typed volume in trim mode gave the keyboard to the host, not AVKit | `VideoLoupeHostView.takeFocus` gives it to `playerView` while trimming | Scripted launch 5, reproduced without the fix; M3 for Return and Space |
+| F3 | Both volume fields were "Volume value" to VoiceOver | `fieldAccessibilityLabel`: "Original sound volume value", "Added audio volume value" (the existing "%@ value" key) | By reading; M6 |
+| F4 = C1 | The limit was 2 GiB, the text said 2.15 GB | `standardMaximumBytes = 2_000_000_000` | `filesThatCanNotBeReadAreRefused` (limit from the store) |
+| F5 | Original Sound checked in the menu for a video without sound | `keepsOriginalSound` needs `hasSound` | Scripted launch 5 |
+| F6 (R7) | An add dimmed every video's Audio controls | `addingAudio: Set<Int64>`; `isAddingAudio` is true only for the loupe's video | Scripted launch 5 |
+| F7 (R8) | An add left behind said nothing | Activity warning with "Add Audio" or "Replace Audio": "“file” wasn't added to “video” because you left the video before the file was ready. Add it again." (names taken when the add began) | Scripted launch 5 |
+| C2 | Open or read failures were worded "can't read it as audio" | New `AddFailure.readFailed(reason)`: "It couldn't be read." and the system's reason | `aFileThatCanNotBeOpenedGivesTheSystemsReason` (mode 000) |
+
+Security review (relayed by the main session, not in a file):
+
+| # | Finding | Fix | Check |
+|---|---|---|---|
+| S1 (medium-low) | No reference restrictions: a reference movie named `.m4a` could pull samples from other local files into an export, and break R6 | **`AVURLAssetReferenceRestrictionsKey: forbidAll` alone does not stop it on macOS 27.2.** The fixture (`SyntheticAudio.writeReferenceMovie`: an `AVMutableMovie` whose track points at another file's samples, 1.3 kB on disk) is followed with and without `forbidAll` by `AVAssetReader`, directly and through a composition; with the other file moved away it plays nothing, so it really is a reference. So: both opening points use `AudioFileStore.assetOptions` (`forbidAll`, kept for systems that honor it), **and** `check` walks the copy's sample chunks (`AVSampleCursor.currentChunkStorageURL`, over the part that can be heard) and refuses any chunk stored outside the copy (`AddFailure.refersToOtherFiles`, "Its sound is kept in other files, so the library can't keep a copy of it."). Formats with no chunk storage (MP3, ADTS) report none and pass: a stream of frames can't point elsewhere | `referenceMoviesAreRefused`: shows the fixture is followed and needs its other file, the store refuses it and keeps nothing, and the store's assets carry `forbidAll`. With the chunk check turned off (a throwaway edit) the add succeeded and the test failed, so the test catches the hole |
+| S2 (low) | `.incoming-*` temporaries from a crash or force quit were never removed | `removeStaleIncoming` runs at the start of every add's copy and removes `.incoming-*` files last written over an hour ago (an add in progress writes its copy continuously) | `abandonedTemporaryCopiesAreRemoved` (an old one goes; a fresh one and an unrelated hidden file stay) |
+
+Rulings R1 to R5 confirmed what was built (the grid words, the invented
+wording, no reset arrow, the caption with a file only, controls enabled in
+trim mode).
 
 ## README
 
@@ -230,6 +288,10 @@ its own catalog folder).
 
 ## Not filed
 
+- A master video that is itself a reference movie is played and exported as
+  before (masters are the person's own files, and slices 1 and 2 open them
+  without restrictions). Below the bar: only an added file is copied into the
+  library on the strength of a check.
 - The catalog key "Volume" is shared by the Audio section's slider and the Info
   tab's disk volume; a translator would need two keys. Below the filing bar
   while the app is English only.
@@ -240,20 +302,13 @@ its own catalog folder).
 
 ## Design questions
 
-See the report; recorded here once ruled.
+All six were ruled in `review.md` (R1 to R6). One new one from the fixes:
 
-1. Grid and VoiceOver words for a sound change ("Audio changed", after
-   "Trimmed" and "look applied"): §17.11 left this to this slice.
-2. Words not in §11: the refusal reasons, the help tags of the buttons and the
-   check box, the open panel's prompt ("Add" / "Replace").
-3. The Audio heading has no reset arrow (Trim and Look have one).
-4. Whether the caption shows only with a file (as built) or always.
-5. Whether the Audio controls are dimmed in trim mode (built: not dimmed).
-6. A missing library copy: the inspector says nothing (built), or a line such
-   as "The added file is missing from the library."
+1. Two refusal reasons were added after the rulings, in the style R2
+   confirmed: "It couldn't be read." followed by the system's reason (C2), and
+   "Its sound is kept in other files, so the library can't keep a copy of
+   it." (S1). Please confirm the wording.
 
 ## Requirements issues
 
-1. The 2 GB limit on an added file is not in the PRD; it bounds the library's
-   growth from one add and the copy's time. The product manager may want a
-   different limit or none.
+None open. The 2 GB limit is now in the PRD (R6, AC5).
