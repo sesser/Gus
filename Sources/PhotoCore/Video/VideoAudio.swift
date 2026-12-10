@@ -90,18 +90,16 @@ public struct VideoAudio: Hashable, Sendable {
         }
     }
 
-    /// `file` added as a new one: it mixes with the original, both at full
-    /// level, so nothing disappears unasked (design §11). Replacing a file
-    /// keeps the original's choices.
-    public func adding(_ file: AddedFile, replacing: Bool) -> VideoAudio {
+    /// `file` added, or put in place of the one there, at full level.
+    /// Original Sound and its level stay as the person left them (design
+    /// review R10, replacing §11's "original stays on"): on an untouched
+    /// video that is on at 100 %, so a new file mixes; with the original
+    /// unchecked, the file replaces it.
+    public func adding(_ file: AddedFile) -> VideoAudio {
         var changed = self
         var file = file
         file.volume = 100
         changed.added = file
-        if !replacing {
-            changed.keepsOriginal = true
-            changed.originalVolume = 100
-        }
         return changed
     }
 

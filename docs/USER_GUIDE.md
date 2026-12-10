@@ -360,11 +360,11 @@ section, under **Trim**, has two controls:
   tracks has them all at that one level, as QuickTime Player plays them. A
   video without sound says "This video has no sound."
 - **Add Audio File…** (also in **Adjust ▸ Video ▸**) adds one audio file
-  (WAV, AIFF, M4A, MP3 or another file macOS can play). A new file plays with
-  the original sound, both at 100%, so nothing disappears unasked: uncheck
-  **Original Sound** to hear only the file. The file has its own **Volume**
-  slider; **Replace…** (**Adjust ▸ Video ▸ Replace Audio File…**) swaps it for
-  another, keeping your Original Sound choice, and **Remove** (**Adjust ▸
+  (WAV, AIFF, M4A, MP3 or another file macOS can play). A new file starts at
+  100% and leaves **Original Sound** and its volume as you set them: the two
+  play together unless you have unchecked it, so uncheck it to hear only the
+  file. The file has its own **Volume** slider; **Replace…** (**Adjust ▸ Video
+  ▸ Replace Audio File…**) swaps it for another, and **Remove** (**Adjust ▸
   Video ▸ Remove Audio File**) takes it away. The file starts at the in point
   and stops at the out point; a file shorter than the trim is followed by the
   original sound only, or silence when that is off. There is no start offset,

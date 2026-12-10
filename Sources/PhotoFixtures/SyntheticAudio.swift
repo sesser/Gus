@@ -96,7 +96,7 @@ extension SyntheticAudio {
         try? FileManager.default.removeItem(at: work)
         try FileManager.default.copyItem(at: local, to: work)
         let precise = [AVURLAssetPreferPreciseDurationAndTimingKey: true]
-        let movie = try AVMutableMovie(url: work, options: precise)
+        let movie = AVMutableMovie(url: work, options: precise)
         let localDuration = try await movie.load(.duration)
         // Held while its track is inserted: a track whose asset is gone can't be.
         let sourceMovie = AVMovie(url: source, options: precise)

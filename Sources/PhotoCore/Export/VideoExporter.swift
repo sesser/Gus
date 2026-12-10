@@ -151,20 +151,32 @@ public struct VideoExporter: Sendable {
     }
 
     /// The channel count and sample rate the sound is mixed to: stereo at
-    /// most, at the first track's rate (the original's, else the added
-    /// file's). Nil without sound.
+    /// most, at `writtenRate` of the first track's rate (the original's,
+    /// else the added file's). Nil without sound.
     static func audioFormat(of tracks: [AVAssetTrack]) async throws -> (channels: Int, sampleRate: Double)? {
         guard let first = tracks.first else { return nil }
         var channels = 1
-        var rate = 48_000.0
+        var firstRate: Double?
         for track in tracks {
             for description in try await track.load(.formatDescriptions) {
                 guard let basic = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee else { continue }
                 channels = max(channels, Int(basic.mChannelsPerFrame))
-                if track == first, basic.mSampleRate >= 8_000 { rate = basic.mSampleRate }
+                if track == first { firstRate = basic.mSampleRate }
             }
         }
-        return (min(channels, 2), min(rate, 48_000))
+        return (min(channels, 2), writtenRate(for: firstRate))
+    }
+
+    /// The rate the export's AAC is written at for a first track at `rate`:
+    /// that rate from 44.1 to 48 kHz, else 48 kHz. Below 44.1 kHz the
+    /// encoder refuses the bit rates `VideoExportSettings.audioBitRate` asks
+    /// for (256 kbps stereo or 128 kbps mono at High, 64 kbps mono at Small
+    /// at 16 kHz: "Cannot Encode Media", QA Q1, issue #370), and those bit
+    /// rates are meant for full-band sound anyway; the reader's output
+    /// resamples, so a 22.05 or 16 kHz source loses nothing.
+    static func writtenRate(for rate: Double?) -> Double {
+        guard let rate, rate >= 44_100, rate <= 48_000 else { return 48_000 }
+        return rate
     }
 }
 

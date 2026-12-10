@@ -14,6 +14,9 @@ anything, and have not seen the section on screen.
 the two later refusal reasons are confirmed (R9). No new findings. The manual
 checks M1 to M6 are still for a person at the bundled app.
 
+**Since then:** one change to build, from a QA design question (R10): **Add Audio
+File…** must keep the Original Sound choice.
+
 The first pass asked for changes: say when the added file's copy is missing
 (F1), keep trim mode's keys working after a typed volume (F2), give the two
 number fields different VoiceOver names (F3), make the size refusal say "2 GB"
@@ -102,6 +105,35 @@ guide's list of refusals agree.
 - **"Its sound is kept in other files, so the library can't keep a copy of
   it."**: says what is unusual about the file and why that rules it out, with
   no jargon. The guide adds the term, "a QuickTime reference movie".
+
+One more, from QA:
+
+**R10. Add Audio File… keeps the Original Sound choice, as Replace… does: change
+it.** This replaces §11's "original stays on, both 100%". The rule behind it,
+nothing disappears unasked, still holds: on an untouched video the original is on
+at 100%, so a new file mixes as before. But when the person has unchecked or
+lowered the original, they did ask, and turning it back up undoes their choice as
+a side effect of another command (user control; judgment, the HIG has nothing
+specific on this). It also makes the result depend on the order of two steps, and
+on whether the command was Add or Replace. This covers Add after **Remove** too.
+
+To build:
+
+- `VideoAudio.adding(_:replacing:)` becomes `adding(_:)`: it sets `added`, with
+  the file's volume at 100, and leaves `keepsOriginal` and `originalVolume`
+  alone. Update the doc comment.
+- `VideoEditor.addAudioFile(at:)` still uses `replacing` for the undo name,
+  "Add Audio" or "Replace Audio".
+- `theTwoControlsGiveKeepRemoveReplaceMix`: adding to a sound with the original
+  off at 30 leaves it off at 30 (result `replace`); adding to the default gives
+  `mix`, both at 100.
+- No new UI strings. In `docs/USER_GUIDE.md`, "Video sound", replace the text
+  from "A new file plays with" through "takes it away." with: "A new file starts
+  at 100% and leaves **Original Sound** and its volume as you set them: the two
+  play together unless you have unchecked it, so uncheck it to hear only the
+  file. The file has its own **Volume** slider; **Replace…** (**Adjust ▸ Video ▸
+  Replace Audio File…**) swaps it for another, and **Remove** (**Adjust ▸ Video ▸
+  Remove Audio File**) takes it away."
 
 ## Findings
 
@@ -195,7 +227,7 @@ refused file keeps its alert as it is.
 | §11: **Add Audio File…** with no file | Pass | |
 | §11: name with middle truncation and full-name tooltip, own Volume, **Replace…**, **Remove** | Pass | Layout: M1 |
 | §11: caption "Starts at the in point and stops at the out point." | Pass | R4 |
-| §11: a new file mixes at 100% / 100%; replacing keeps the original's choice | Pass | |
+| Adding or replacing a file keeps the original's choice; the file starts at 100% (R10, replaces part of §11) | Fail | Add still resets it; to be built (R10) |
 | §11: sliders 0 to 100%, one undo step per drag | Pass | |
 | §11: six undo names | Pass | |
 | §11: open panel as a sheet, audio types only | Pass | M4 |

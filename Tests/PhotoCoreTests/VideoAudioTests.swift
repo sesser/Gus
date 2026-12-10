@@ -79,23 +79,42 @@ struct VideoAudioTests {
         #expect(VideoEdits.read(removed) == VideoEdits(audio: audio))
     }
 
-    /// Design §11: two controls give keep, remove, replace and mix; a new
-    /// file mixes with the original at full levels, a replacement keeps the
-    /// original's choice.
+    /// Design §11: two controls give keep, remove, replace and mix. A file
+    /// added or replaced starts at full level and leaves Original Sound as
+    /// the person left it (design review R10): the default mixes at 100/100,
+    /// the original off at 30 stays off at 30.
     @Test func theTwoControlsGiveKeepRemoveReplaceMix() {
         #expect(VideoAudio().result == .keep)
         #expect(VideoAudio(keepsOriginal: false).result == .remove)
         #expect(VideoAudio(keepsOriginal: false, added: Self.file).result == .replace)
         #expect(VideoAudio(added: Self.file).result == .mix)
 
+        let full = VideoAudio.AddedFile(identifier: Self.identifier, name: "Song.wav")
+        let addedToDefault = VideoAudio().adding(Self.file)
+        #expect(addedToDefault == VideoAudio(keepsOriginal: true, originalVolume: 100, added: full))
+        #expect(addedToDefault.result == .mix)
+
         let removed = VideoAudio(keepsOriginal: false, originalVolume: 30)
-        let added = removed.adding(Self.file, replacing: false)
-        #expect(added == VideoAudio(keepsOriginal: true, originalVolume: 100,
-                                    added: VideoAudio.AddedFile(identifier: Self.identifier, name: "Song.wav")))
-        let replaced = removed.adding(Self.file, replacing: true)
-        #expect(replaced.keepsOriginal == false && replaced.originalVolume == 30 && replaced.added?.volume == 100)
+        let added = removed.adding(Self.file)
+        #expect(added == VideoAudio(keepsOriginal: false, originalVolume: 30, added: full))
+        #expect(added.result == .replace)
+        var quiet = full
+        quiet.volume = 40
+        let replaced = VideoAudio(originalVolume: 60, added: quiet).adding(Self.file)
+        #expect(replaced == VideoAudio(keepsOriginal: true, originalVolume: 60, added: full))
         #expect(VideoAudio(originalVolume: 140).originalVolume == 100)
         #expect(VideoAudio.AddedFile(identifier: Self.identifier, name: "a", volume: -5).volume == 0)
+    }
+
+    /// QA Q1: the export writes AAC at the first track's rate from 44.1 to
+    /// 48 kHz and at 48 kHz otherwise, never at a rate where the encoder
+    /// refuses the quality's bit rate.
+    @Test func theExportWritesSoundAt44To48kHz() {
+        #expect(VideoExporter.writtenRate(for: 44_100) == 44_100)
+        #expect(VideoExporter.writtenRate(for: 48_000) == 48_000)
+        for rate: Double? in [nil, 0, 8_000, 11_025, 16_000, 22_050, 32_000, 44_099, 88_200, 96_000] {
+            #expect(VideoExporter.writtenRate(for: rate) == 48_000, "\(String(describing: rate))")
+        }
     }
 
     /// R14: the grid knows the sound is changed, after the trim and the look.

@@ -404,7 +404,7 @@ final class VideoEditor {
                 missingAudioCopy = nil
                 restoredAudioCopies += 1
             }
-            saveAudio(edits.audio.adding(file, replacing: replacing),
+            saveAudio(edits.audio.adding(file),
                       actionName: replacing ? VideoText.replaceAudioUndo : VideoText.addAudioUndo)
             return nil
         case .failure(let failure):

@@ -10,13 +10,14 @@ AC3) and [`../video-editing-export/design.md`](../video-editing-export/design.md
 §2, §11, §13, §14 and §17. Slices 1 (`video-trim-export`, #368) and 2
 (`video-looks`, #369) are merged.
 
-**State: Done** (2026-12-09, after the reviews). Every criterion this slice
+**State: Done** (2026-12-09, after QA's findings). Every criterion this slice
 owns is built and tested; the inspector's Audio section, the menu items, the
 loupe's sound, the export's sound, the library's copies of added files, the
 strings and `docs/USER_GUIDE.md` ("Video sound") are in. Every finding of the
-design review (F1 to F7), the code review (C1 to C4) and the security review
-(S1, S2) is fixed: see "Review findings" (C3 reopened S1 on the second pass). What only a person can check is
-under "Manual checks".
+design review (F1 to F7), the code review (C1 to C4), the security review
+(S1, S2) and QA (Q1 to Q3) is fixed, and design ruling R10 is built: see
+"Review findings" (C3 reopened S1 on the second pass). What only a person can
+check is under "Manual checks".
 
 ## Answers to the PRD's open questions
 
@@ -59,9 +60,10 @@ PhotoCore (no AppKit or SwiftUI):
 
 - `Video/VideoAudio.swift`: the typed sound choice (Original Sound on or off
   and its level, an optional added file and its level), the four results (keep,
-  remove, replace, mix), adding and replacing per design §11 (a new file mixes
-  at 100/100; a replacement keeps the Original Sound choice), the stored
-  operation and its strict reading.
+  remove, replace, mix), adding and replacing (the file at 100 %, Original
+  Sound and its level left as they were: design review R10, which replaced
+  §11's "original stays on, both 100%"), the stored operation and its strict
+  reading.
 - `Video/AudioFileStore.swift`: the library's copies of added files, in
   `<catalog folder>/Audio/<sha256>.<ext>`, beside `LUTs`, never near a master.
   `add` resolves links, refuses what is not a regular file or is over 2 GB
@@ -91,7 +93,9 @@ PhotoCore (no AppKit or SwiftUI):
   playing item in place) from a change of tracks (rebuilt).
 - `VideoExporter` reads the sound through a second `AVAssetReader` over
   `VideoSound.export`'s composition with its mix, alongside the picture's
-  reader; removed sound writes no sound track. A missing library copy fails
+  reader; removed sound writes no sound track. The AAC is written at the
+  first track's rate from 44.1 to 48 kHz and at 48 kHz otherwise
+  (`writtenRate`, QA Q1). A missing library copy fails
   that video with `missingAudioFile` (`ExportJob.Reason.missingAudioFile`),
   never an export without its sound. `ExportJob.audioFiles` carries the store.
 
@@ -132,8 +136,9 @@ filed).
 | AC1 (R1): master unchanged, nothing beside it, after trim, audio, look, export | `VideoAudioExportTests.theMasterIsNeverWritten` (SHA-256, modification date, folder listing; the copy is in the store's folder); scripted launch: `Library/Audio/<sha>.wav` in the scratch library, the media folder unchanged | Pass |
 | AC1 (R1): stored, survives relaunch, removable, undoable | `VideoAudioTests.aSoundRoundTripsThroughTheStoredStack`, `theEditorFollowsTheSound`; scripted launches 1 and 2 (undo, then a relaunch shows the same sound and History "Add Audio", "Added Volume", "Original Sound", "Undo Original Sound") | Pass |
 | AC3, sound part: sound in step over a trim | slice 1's `VideoExportTests.soundStaysInStepWithThePicture`, now through the new sound path (every export reads sound through `VideoSound.export`); `theAddedFileStartsAtTheInPointAndStopsAtTheOutPoint` (a burst 0.5 s into the file is heard 0.5 s into a trimmed export, within 1/60 s) | Pass |
-| AC4 (R3, R4): kept, removed, replaced, mixed at the chosen levels | `keptRemovedReplacedAndMixedSoundsAreAsChosen`: 1 kHz original and 3 kHz file measured apart (Goertzel); 50 % is 0.5 of full, mix 80/25 within 0.05; removed has no sound track; replaced has no original | Pass |
-| AC4 (R5): short file then silence or original only; long file stops at the out point | `theAddedFileStartsAtTheInPointAndStopsAtTheOutPoint` | Pass |
+| AC4 (R3, R4): kept, removed, replaced, mixed at the chosen levels | `keptRemovedReplacedAndMixedSoundsAreAsChosen`: 1 kHz original and 3 kHz file measured apart (Goertzel); 50 % is 0.5 of full, mix 80/25 within 0.05; removed has no sound track; replaced has no original. Sound below 44.1 kHz (QA Q1): `soundBelow44kHzIsExported` (a 22.05 kHz file replacing at High and Medium, 16 kHz at High and Small, 16 kHz on a video without sound, a clip's own stereo sound at 16 and 22.05 kHz: each written at 48 kHz and heard), `theExportWritesSoundAt44To48kHz`; scripted launch 6 | Pass |
+| AC4 (R5): short file then silence or original only; long file stops at the out point | `theAddedFileStartsAtTheInPointAndStopsAtTheOutPoint` (export); `theLoupePlaysTheSoundTheExportWrites` for the loupe (QA Q3: a 20 s file on the 6 s clip, replacing with and without a trim and mixed, lasts the range) | Pass |
+| AC5 (R6): over 2 GB refused | `theLimitIsTwoGigabytes` (QA Q2: the constant is 2 000 000 000 and a default store refuses a 2 000 000 001-byte sparse file, copying nothing); QA run 5 for the wording | Pass |
 | AC5 (R6): file moved or drive gone, playback and export unchanged | `theAddedFileCanGoAway` (original deleted: export level unchanged, the loupe's range still has the file's track) | Pass |
 | R6: refused with the reason | `filesThatCanNotBeReadAreRefused` (text named .mp3, empty file, folder, missing path, video without sound, over the limit, AAC cut in half; nothing left in the store), `aFileThatCanNotBeOpenedGivesTheSystemsReason` (C2), `referenceMoviesAreRefused` (S1); scripted launch 1 (`fake.mp3`: "“fake.mp3” can't be added." / "‹app› can't read it as audio.") | Pass |
 | R6: nothing left behind | `abandonedTemporaryCopiesAreRemoved` (S2) | Pass |
@@ -162,6 +167,17 @@ filed).
   passed**, 131.1 s, 1 known issue (#346).
 - `Scripts/build-app.sh`: built, 56 help topics (the new "Video sound" among
   them).
+- After QA's findings (Q1 to Q3) and R10, Swift 6.4.2 (Xcode 26 default
+  toolchain): `swift test`: **2096 tests in 268 suites passed**, 129.8 s, 1
+  known issue (#346).
+- CI toolchain, from a fresh scratch path:
+  `DEVELOPER_DIR=/Applications/Xcode-26.3.0.app/Contents/Developer swift build
+  --build-tests --scratch-path <fresh>`: clean, the two warnings of long
+  standing only (the fixture warning `SyntheticAudio.swift:99`, a needless
+  `try` from the C3 fixture, is fixed). `DEVELOPER_DIR=/Applications/Xcode-26.3.0.app/Contents/Developer
+  swift test --scratch-path .build-xcode26.3`: **2096 tests in 268 suites
+  passed**, 126.2 s, 1 known issue (#346).
+- `Scripts/build-app.sh`: built (56 topics).
 
 **Determinism.** `VideoAudioExportTests` (`.videoWork`, 10-minute limit) and
 `VideoAudioTests`: every test writes its own synthetic sources into its own
@@ -170,8 +186,8 @@ hang go through `Deadline`), and measures decoded samples with tolerances
 derived from the levels (a linear gain within 5 %, measured within 1 %). Runs:
 10 of 10 clean in a row (18 tests each), 20 more by the code reviewer, 10 of
 10 again after the review fixes (21 tests each), 10 more after C3 (22 tests
-each), and twice with a one-thread
-cooperative pool (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`, with
+each), 10 of 10 after QA's findings (25 tests each, 2.9 s), and four times with a one-thread
+cooperative pool (twice after QA's findings) (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`, with
 `VideoExportJobTests`), which would deadlock any blocking on the pool. That
 rules out a flake rate of about 1 in 10 at roughly 95 %; the claim rests on
 the structural argument.
@@ -214,6 +230,20 @@ text file named `.mp3`), every launch with `--library-root`, none activated.
      `VideoLoupeHostView` with the keyboard, which reproduces the finding.
      Return and Space in trim mode after that were not driven by script.
 
+6. QA's findings and R10 (a copy as `me.sesser.gus.debugtest370r10`, its
+   own scratch library with copies of QA's `Tone_02` and `MVI_00004`):
+   - R10: Tone_02, Original Volume 30, Original Sound off, then Add Audio
+     File… `Voiceover.aiff`: `original false 30%`, `result replace`, the
+     player has the file's track only, undo "Add Audio". After Remove,
+     Original Sound on at 100 and Add `Voice16k.wav`: `result mix`, both
+     tracks at 100 %.
+   - Q1: that replace (22.05 kHz mono, High) exported: `ffprobe` gives AAC
+     mono 48 kHz, 3.27 s, beside 8 s of picture. `MVI_00004` (no sound) with
+     the 22.05 kHz file, and again with the 16 kHz one: exported, 48 kHz.
+     Before the fix these were "Cannot Encode Media" (QA runs 2, 3, 11).
+   - (A first try used `focus Tone_02`, which matched nothing, so the script
+     ran on `MVI_00004`; `focus 1` was used after.)
+
 The window snapshot does not draw the inspector, so the section's look is not
 checked by script (see Manual checks). A first try of `addlater` crashed the
 scripted app: the add finished on the same video and saved outside an undo
@@ -229,6 +259,10 @@ app itself groups by event always.
 - Listening: the loupe plays the mix at the levels shown; a slider drag is
   heard while dragging; trim mode plays only the original sound.
 - The open panel as a sheet lists audio files only; the refusal sheet's text.
+- R10: uncheck Original Sound, then Add Audio File…: only the file is heard,
+  and the check box stays unchecked.
+- QA's P7 with a 22.05 or 16 kHz voiceover replacing the sound: the export is
+  written and sounds as in the loupe.
 - An iPhone clip with sound: Original Sound at 50 % sounds half as loud in the
   loupe and the export.
 - The design review's M1 to M6 (`review.md`), in particular M3 (after a typed
@@ -279,6 +313,15 @@ Second pass of the code review (`code-review.md`, Follow-up):
 | C3 (reopens S1) | A reference movie whose edit list cuts out its own samples passed: the walk went in decode order and stopped at the heard length, while playback follows the track's segments, so it saw only the file's own (never played) chunks | `ChunkWalk` walks **every** chunk of every enabled audio track, with no time limit (the reviewer's simpler option, which no edit list can get around). It also stops if a step doesn't move the cursor forward. Cost measured with the real `add`, release build, `checkedSeconds` 10: an hour of WAV 0.27 s, M4A 0.02 s, MP3 2.35 s, ADTS AAC 2.52 s, copy included | `referenceMoviesBehindAnEditListAreRefused`: new fixture `SyntheticAudio.writeEditedReferenceMovie` (6 s of its own 1 kHz samples, then 4 s of another file's 3 kHz by reference, the first 6 s cut from the edit list). The test checks that it plays only the other file, then that `add` refuses it with `checkedSeconds` nil and 2. Before the fix it was accepted both times (the test failed) |
 | C4 (nit) | The comment said MP3 and ADTS report no chunk storage | The comment now says what was seen. On macOS 27.2 most formats report their own file. One MP3 written by ffmpeg reported none in an early experiment. A chunk with no storage after one that had storage now refuses the file. A track whose first chunk reports none passes only when the file is not a QuickTime or MPEG-4 movie (`AVMovie` opens it with tracks), since those are the formats that can point at other files | Real formats accepted by `add` in the probe above (ffmpeg MP3, ADTS, WAV, M4A, FLAC). The unreported branch has no test: no fixture in the package makes a file that reports no storage |
 
+QA (`qa.md`, Findings) and the design ruling on QA's question:
+
+| # | Finding | Fix | Check |
+|---|---|---|---|
+| Q1 (should fix) | An export failed ("Cannot Encode Media") when its sound started from a track below 44.1 kHz: a 22.05 or 16 kHz file replacing the sound or on a video without sound, or a clip whose own sound is that rate (the code dates from slice 1, so `develop` has it for such clips) | Root cause: `audioFormat` wrote AAC at the first track's rate, and the quality's bit rate (256 kbps stereo or 128 kbps mono at High, 64 kbps mono at Small) is more than the encoder accepts at 16 or 22.05 kHz. `VideoExporter.writtenRate`: the first track's rate from 44.1 to 48 kHz, else 48 kHz; the reader's output resamples. Capping the bit rate instead was not taken: it needs the encoder's accepted range per rate and channel count, and would write low-band sound at a "High" setting | `soundBelow44kHzIsExported`: with the old rule (a throwaway edit) it failed with "Cannot Encode Media"; `theExportWritesSoundAt44To48kHz`; scripted launch 6 |
+| Q2 | No test pinned the 2 GB value | | `theLimitIsTwoGigabytes` |
+| Q3 | No test caught the loupe's composition running past the range with a long file | Three cases in `theLoupePlaysTheSoundTheExportWrites` with a 20 s file, and checks of the loupe's sound length and composition length | With `min(length, range.duration)` replaced by the file's length (a throwaway edit) the test fails on all three |
+| R10 (design ruling on QA's question) | Add Audio File… turned Original Sound back on at 100 % | `VideoAudio.adding(_:)` sets the file at 100 % and leaves Original Sound and its level; `VideoEditor` keeps `replacing` for the undo name only; the guide's paragraph as the ruling words it | `theTwoControlsGiveKeepRemoveReplaceMix` (the default gives `mix` 100/100; off at 30 stays off at 30, `replace`; a replacement keeps 60); scripted launch 6 |
+
 Security review (relayed by the main session, not in a file):
 
 | # | Finding | Fix | Check |
@@ -297,6 +340,10 @@ Nothing: no change to requirements, build commands or the repository layout
 its own catalog folder).
 
 ## Not filed
+
+- QA Q1 also hit clips whose own sound is below 44.1 kHz with no audio edit
+  (the rule dates from slice 1, so `develop` has it). Fixed here
+  (`writtenRate`) and shipped with this branch, so no separate bug.
 
 - The chunk walk grows with the file: a 2 GB MP3 (days of sound) would take
   about two to three minutes to check, with that video's Audio controls dimmed
@@ -317,12 +364,8 @@ its own catalog folder).
 
 ## Design questions
 
-All six were ruled in `review.md` (R1 to R6). One new one from the fixes:
-
-1. Two refusal reasons were added after the rulings, in the style R2
-   confirmed: "It couldn't be read." followed by the system's reason (C2), and
-   "Its sound is kept in other files, so the library can't keep a copy of
-   it." (S1). Please confirm the wording.
+None open. R1 to R6 ruled the first ones, R9 confirmed the two later refusal
+reasons, and R10 ruled QA's question (built).
 
 ## Requirements issues
 

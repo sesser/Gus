@@ -31,28 +31,32 @@ struct VideoAudioExportTests {
             return try await store.add(url)
         }
 
-        func export(_ edits: VideoEdits, to name: String) async throws -> URL {
+        func export(_ edits: VideoEdits, to name: String,
+                    quality: VideoExportSettings.Quality = .high) async throws -> URL {
             let url = root.appending(path: "Out", directoryHint: .isDirectory).appending(path: name)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let source = self.source
             let exporter = VideoExporter(audioFiles: store)
             try await Deadline.run("exporting \(name)") {
                 try await exporter.export(source: source, edits: edits, values: SidecarValues(),
-                                          settings: VideoExportSettings(size: .original), metadata: .none, to: url,
-                                          replacing: false)
+                                          settings: VideoExportSettings(size: .original, quality: quality),
+                                          metadata: .none, to: url, replacing: false)
             }
             return url
         }
     }
 
-    /// A 6 s clip with the 1 kHz tone, in `root/Shoot`, and a store in `root/Library/Audio`.
-    func makeClip(_ root: URL, seconds: Double = 6, bursts: [Double]? = nil) async throws -> Clip {
+    /// A 6 s clip with the 1 kHz tone (stereo at `toneSampleRate`; no sound
+    /// with `sound` false), in `root/Shoot`, and a store in `root/Library/Audio`.
+    func makeClip(_ root: URL, seconds: Double = 6, bursts: [Double]? = nil, sound: Bool = true,
+                  toneSampleRate: Int = 48_000) async throws -> Clip {
         let shoot = root.appending(path: "Shoot", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: shoot, withIntermediateDirectories: true)
         let source = shoot.appending(path: "clip.mov")
         try await SyntheticVideo.write(to: source, options: .init(width: 160, height: 120, seconds: seconds,
-                                                                  framesPerSecond: 10, toneFrequency: Self.originalTone,
-                                                                  toneBursts: bursts))
+                                                                  framesPerSecond: 10,
+                                                                  toneFrequency: sound ? Self.originalTone : nil,
+                                                                  toneBursts: bursts, toneSampleRate: toneSampleRate))
         let store = AudioFileStore(directory: root.appending(path: "Library/Audio", directoryHint: .isDirectory))
         return Clip(root: root, source: source, store: store)
     }
@@ -107,6 +111,14 @@ struct VideoAudioExportTests {
     }
 
     static func seconds(_ samples: [Float]) -> Double { Double(samples.count) / 48_000 }
+
+    /// The sample rate of `url`'s first audio track.
+    static func sampleRate(of url: URL) async throws -> Double? {
+        guard let track = try await AVURLAsset(url: url).loadTracks(withMediaType: .audio).first,
+              let description = try await track.load(.formatDescriptions).first
+        else { return nil }
+        return CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee.mSampleRate
+    }
 
     // MARK: AC4
 
@@ -200,22 +212,69 @@ struct VideoAudioExportTests {
         }
     }
 
+    /// QA Q1: sound that starts from a file or a clip below 44.1 kHz is
+    /// written at 48 kHz, at the qualities whose AAC bit rates the encoder
+    /// refuses at the file's own rate ("Cannot Encode Media" before the fix):
+    /// a 22.05 or 16 kHz file replacing the sound, a 16 kHz file on a video
+    /// without sound, and a clip whose own (stereo) sound is 16 or 22.05 kHz.
+    @Test func soundBelow44kHzIsExported() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let clip = try await makeClip(root, seconds: 3)
+            let replacing: [(Double, VideoExportSettings.Quality)] = [
+                (22_050, .high), (22_050, .medium), (16_000, .high), (16_000, .small),
+            ]
+            for (rate, quality) in replacing {
+                let name = "\(Int(rate))-\(quality)"
+                let file = try await clip.added("voice-\(Int(rate)).wav", .init(seconds: 3, sampleRate: rate))
+                let url = try await clip.export(VideoEdits(audio: VideoAudio(keepsOriginal: false, added: file)),
+                                                to: "replaced-\(name).mov", quality: quality)
+                let sound = try #require(try await Self.sound(of: url), "\(name): a sound track")
+                #expect(Self.level(sound, Self.addedTone, from: 0.2, to: 2.8) > 0.05, "\(name): the file is heard")
+                #expect(abs(Self.seconds(sound) - 3) < 0.05, "\(name): \(Self.seconds(sound)) s")
+                #expect(try await Self.sampleRate(of: url) == 48_000, "\(name): written at 48 kHz")
+            }
+
+            let silent = try await makeClip(root.appending(path: "Silent", directoryHint: .isDirectory), seconds: 3,
+                                            sound: false)
+            let voice = try await silent.added("voice.wav", .init(seconds: 3, sampleRate: 16_000))
+            let onSilent = try await silent.export(VideoEdits(audio: VideoAudio(added: voice)), to: "silent.mov")
+            let added = try #require(try await Self.sound(of: onSilent), "silent video: a sound track")
+            #expect(Self.level(added, Self.addedTone, from: 0.2, to: 2.8) > 0.05)
+
+            for rate in [16_000, 22_050] {
+                let low = try await makeClip(root.appending(path: "Low\(rate)", directoryHint: .isDirectory),
+                                             seconds: 3, toneSampleRate: rate)
+                let url = try await low.export(VideoEdits(), to: "own-\(rate).mov")
+                let own = try #require(try await Self.sound(of: url), "own sound at \(rate) Hz: a sound track")
+                #expect(Self.level(own, Self.originalTone, from: 0.2, to: 2.8) > 0.05, "own sound at \(rate) Hz")
+                #expect(try await Self.sampleRate(of: url) == 48_000)
+            }
+        }
+    }
+
     /// R13: the loupe plays what the export writes. The loupe's range (at
     /// zero) and the export's sound (at the source's times) give the same
     /// samples through the same mix, for a mix over a trim and for a
-    /// replace with no trim.
+    /// replace with no trim. R5 for the loupe (QA Q3): a file longer than
+    /// the range is cut at its end, with or without a trim and the original.
     @Test func theLoupePlaysTheSoundTheExportWrites() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let clip = try await makeClip(root)
             let file = try await clip.added("music.m4a", .init(seconds: 3))
+            let long = try await clip.added("song.wav", .init(seconds: 20))
             let asset = AVURLAsset(url: clip.source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-            let added = try #require(try VideoSound.addedAsset(for: VideoAudio(added: file), in: clip.store))
-            let cases: [(VideoTrim?, VideoAudio)] = [
-                (VideoTrim(timescale: 600, start: 900, end: 3_300), VideoAudio(originalVolume: 60, added: file)),
+            let trim = VideoTrim(timescale: 600, start: 900, end: 3_300)   // 1.5 … 5.5 s
+            // The trim, the sound, and the loupe's length in seconds.
+            let cases: [(VideoTrim?, VideoAudio, Double)] = [
+                (trim, VideoAudio(originalVolume: 60, added: file), 4),
                 (nil, VideoAudio(keepsOriginal: false, added: VideoAudio.AddedFile(identifier: file.identifier,
-                                                                                   name: file.name, volume: 70))),
+                                                                                   name: file.name, volume: 70)), 3),
+                (trim, VideoAudio(keepsOriginal: false, added: long), 4),
+                (nil, VideoAudio(keepsOriginal: false, added: long), 6),
+                (nil, VideoAudio(originalVolume: 50, added: long), 6),
             ]
-            for (trim, audio) in cases {
+            for (trim, audio, seconds) in cases {
+                let added = try #require(try VideoSound.addedAsset(for: audio, in: clip.store))
                 let range = try await VideoLoupeAsset.range(of: asset, trim: trim, audio: audio, added: added)
                 let composition = try #require(range.asset as? AVComposition)
                 let ids = try #require(range.sound?.tracks)
@@ -229,8 +288,11 @@ struct VideoAudioExportTests {
                 let written = try await Self.samples(export.asset, tracks: export.tracks, mix: export.mix,
                                                      range: exportRange)
                 #expect(abs(loupe.count - written.count) <= 48, "lengths \(loupe.count) and \(written.count)")
+                #expect(abs(Self.seconds(loupe) - seconds) < 0.05, "the loupe's sound lasts \(Self.seconds(loupe)) s")
+                let lasts = try await composition.load(.duration).seconds
+                #expect(abs(lasts - exportRange.duration.seconds) < 0.05, "the loupe's composition lasts \(lasts) s")
                 let largest = zip(loupe, written).map { abs($0 - $1) }.max() ?? 1
-                #expect(largest < 1e-4, "\(trim == nil ? "replace" : "mix"): largest difference \(largest)")
+                #expect(largest < 1e-4, "\(audio.result) \(seconds) s: largest difference \(largest)")
                 #expect(Self.level(loupe, Self.addedTone, from: 0.2, to: 1.8) > 0.03)
             }
         }
@@ -483,6 +545,30 @@ struct VideoAudioExportTests {
                 return
             }
             #expect(!reason.isEmpty)
+        }
+    }
+
+    /// AC5 (R6), QA Q2: the library's limit is 2 GB as Finder counts it
+    /// (design review F4), and a file one byte over it (sparse, so the test
+    /// writes nothing) is refused before anything is copied.
+    @Test func theLimitIsTwoGigabytes() async throws {
+        #expect(AudioFileStore.standardMaximumBytes == 2_000_000_000)
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let store = AudioFileStore(directory: root.appending(path: "Audio", directoryHint: .isDirectory))
+            #expect(store.maximumBytes == 2_000_000_000)
+            let huge = root.appending(path: "huge.wav")
+            #expect(FileManager.default.createFile(atPath: huge.path, contents: nil))
+            let handle = try FileHandle(forWritingTo: huge)
+            try handle.truncate(atOffset: 2_000_000_001)
+            try handle.close()
+            var failure: AudioFileStore.AddFailure?
+            do {
+                _ = try await store.add(huge)
+            } catch let error as AudioFileStore.AddFailure {
+                failure = error
+            }
+            #expect(failure == .tooLarge(limit: 2_000_000_000))
+            #expect(!FileManager.default.fileExists(atPath: store.directory.path), "nothing copied")
         }
     }
 
