@@ -3,7 +3,8 @@
 Owner: qa-tester. Date: 2026-12-09. Step 4 of `docs/WORKFLOW.md`.
 Tested: `feature/video-audio` at `c46f600` (last source change `91d3557`; the
 commit after it touches only `docs/`), on an M4 Pro Mac, macOS 27.2.1, SDK
-27.2, Swift 6.4.2.
+27.2, Swift 6.4.2. Re-checked at `aec1a69` (last source change `4a88be2`:
+Q1 to Q3, R10 and C5), same Mac: see **Follow-up**.
 Issue #370 (Complexity: Hard). Requirements: PRD #100, R3 to R6, and R1, R13
 and R14 for sound; criteria AC1, AC4, AC5 (with the 2 GB limit) and the sound
 part of AC3. Design: `../video-editing-export/design.md` §11 and §14, and the
@@ -11,12 +12,16 @@ rulings and manual checks in `review.md`.
 
 ## Verdict
 
-Does not pass yet, because of one finding. Every criterion holds by test and by
-a scripted run of the bundled app for 44.1 and 48 kHz sound. **Q1:** an export
-fails ("Cannot Encode Media") when the sound it writes starts from a file below
-44.1 kHz. That happens when a 22.05 or 16 kHz voiceover replaces the original
-sound, or is added to a video with no sound. Q2 and Q3 are missing tests (one
-line each). What needs ears and eyes is P1 to P7.
+**Re-check at `aec1a69`: passes.** Q1, Q2 and Q3 are fixed. Each new test
+fails without its fix. Exports of 11.025, 16, 22.05 and 47.952 kHz sound from
+the bundled app are written at 48 kHz, and they sound as loud as the 48 kHz
+file. R10 holds by script. The full `swift test` passed. What needs ears and
+eyes is P1 to P7, on `~/gus-audio-qa`.
+
+First pass (`c46f600`): did not pass, because of one finding. Every criterion
+held by test and by a scripted run of the bundled app for 44.1 and 48 kHz
+sound. **Q1:** an export failed ("Cannot Encode Media") when the sound it
+writes starts from a file below 44.1 kHz. Q2 and Q3 were missing tests.
 
 ## Builds and test runs
 
@@ -53,10 +58,11 @@ against the checkout was empty.
 | AC1 (R1): after trim, audio, look and export the master's SHA-256 and modification time are unchanged, nothing beside it | Test, Script | `VideoAudioExportTests.theMasterIsNeverWritten`. Runs 1 to 11: the masters' SHA-256 and modification times before the later runs equal those after the last run. The first three video masters match the files they were copied from, so they are unchanged since import. Shoot-001's listing is unchanged. Every copy is in `lib/Library/Audio/<sha256>.<ext>` | Pass |
 | R1: stored, survives relaunch, each part removable, Undo and Redo | Test, Script | `VideoAudioTests.aSoundRoundTripsThroughTheStoredStack`, `theEditorFollowsTheSound`, `aSoundThisBuildCanNotReadIsRefusedNotDropped`. Run 1: one undo step per action with §11's names ("Add Audio", "Added Volume", "Original Volume", "Original Sound"); a drag makes no step until its release; Undo of Original Sound gives the mix back, Redo offered. Run 2 (relaunch): the same sound, and History lists the five steps. Run 2: Remove, then Original Sound back on, gives the clip's own sound | Pass |
 | AC3, sound part: sound in step over a trim | Test, Script | `VideoExportTests.soundStaysInStepWithThePicture` (now through `VideoSound.export`), `theAddedFileStartsAtTheInPointAndStopsAtTheOutPoint` (a burst 0.5 s into the file is heard 0.5 s into the trimmed export, within 1/60 s). Run 2: Counting_01 trimmed 2.00 to 7.03 s: picture and sound both 5.033 s in every export with sound | Pass |
-| AC4 (R3, R4): kept, removed, replaced and mixed exports carry the expected sound at the chosen levels | Test, Script | `keptRemovedReplacedAndMixedSoundsAreAsChosen`. Run 4, Tone_02 (440 Hz) with Tone3k.wav (3 kHz), band levels measured with ffmpeg: Original at 50 % is −6.02 dB from 100 % (0.50); Added at 40 % is −7.96 dB from 100 % (0.40); the original at 0 % is −84 dB. The iPhone clip (IMG_0628, AAC stereo) at 50 % is −6.02 dB from its 100 % export. Run 2: removed gives no sound track; replaced gives the file only (mono) | **Fail (Q1)**: holds for 44.1 and 48 kHz sound; a file below 44.1 kHz that replaces the sound, or is added to a silent video, fails the export |
-| AC4 (R5): a short file ends in silence or the original only; a long one stops at the out point | Test, Script | `theAddedFileStartsAtTheInPointAndStopsAtTheOutPoint`. Run 2: Voiceover (3.27 s) mixed into the 5.03 s trim: sound track 5.03 s. Run 3: Voiceover replacing (Small quality): sound track 3.27 s, picture 8.0 s. Run 5: Music.m4a (30 s) on the 6 s silent video: sound 6.0 s. The loupe's player: the file's track ends at 3.27 s, Tone3k's at the range's end | Pass (Q3 for the loupe's cut) |
+| AC4 (R3, R4): kept, removed, replaced and mixed exports carry the expected sound at the chosen levels | Test, Script | `keptRemovedReplacedAndMixedSoundsAreAsChosen`. Run 4, Tone_02 (440 Hz) with Tone3k.wav (3 kHz), band levels measured with ffmpeg: Original at 50 % is −6.02 dB from 100 % (0.50); Added at 40 % is −7.96 dB from 100 % (0.40); the original at 0 % is −84 dB. The iPhone clip (IMG_0628, AAC stereo) at 50 % is −6.02 dB from its 100 % export. Run 2: removed gives no sound track; replaced gives the file only (mono). Re-check: `soundBelow44kHzIsExported`, `theExportWritesSoundAt44To48kHz`; run R2 (11.025 to 47.952 kHz, every case written at 48 kHz and heard) | Pass at `aec1a69` (Q1 fixed); failed at `c46f600` |
+| AC4 (R5): a short file ends in silence or the original only; a long one stops at the out point | Test, Script | `theAddedFileStartsAtTheInPointAndStopsAtTheOutPoint`. Run 2: Voiceover (3.27 s) mixed into the 5.03 s trim: sound track 5.03 s. Run 3: Voiceover replacing (Small quality): sound track 3.27 s, picture 8.0 s. Run 5: Music.m4a (30 s) on the 6 s silent video: sound 6.0 s. The loupe's player: the file's track ends at 3.27 s, Tone3k's at the range's end. Re-check: `theLoupePlaysTheSoundTheExportWrites` now has a 20 s file on the 6 s clip | Pass (Q3 fixed) |
 | AC5 (R6): the added file moved or its drive gone: playback and export unchanged | Test, Script | `theAddedFileCanGoAway`. Run 5: Tone3k.wav moved out of its folder, relaunch: the player still has both tracks, and the 3 kHz level of the export is −18.075 dB before and after the move | Pass |
-| AC5 (R6): a file over 2 GB is refused as too large; video and library unchanged | Script, Test (smaller limit only) | Run 5: a 2 000 000 001-byte file (`huge.wav`, sparse): "“huge.wav” can't be added." / "It is larger than 2 GB."; Tone_02's stored stack identical, no undo step, nothing new in `Library/Audio`. `filesThatCanNotBeReadAreRefused` checks the refusal with a 400 kB limit. No test pins the 2 GB value (Q2) | Pass (Q2) |
+| AC5 (R6): a file over 2 GB is refused as too large; video and library unchanged | Script, Test (smaller limit only) | Run 5: a 2 000 000 001-byte file (`huge.wav`, sparse): "“huge.wav” can't be added." / "It is larger than 2 GB."; Tone_02's stored stack identical, no undo step, nothing new in `Library/Audio`. `filesThatCanNotBeReadAreRefused` checks the refusal with a 400 kB limit. Re-check: `theLimitIsTwoGigabytes` pins 2 000 000 000 and refuses a 2 000 000 001-byte sparse file | Pass (Q2 fixed) |
+| Design review R10: Add Audio File… leaves Original Sound and its level as they were; the file starts at 100 % | Test, Script | `VideoAudioTests.theTwoControlsGiveKeepRemoveReplaceMix`. Run R1: untouched Tone_02, add: mix at 100/100; original 30 % and file 40 %, Replace…: original 30 %, file 100 %; original off and Remove, then add: stays off at 30 % (replace, one track); Undo and Redo; Counting_01 at 50 %, add: mix at 50 %; all kept after a relaunch | Pass |
 | R6: refused with the reason, nothing added | Test, Script | `filesThatCanNotBeReadAreRefused`, `aFileThatCanNotBeOpenedGivesTheSystemsReason`, `referenceMoviesAreRefused`, `referenceMoviesBehindAnEditListAreRefused`, `abandonedTemporaryCopiesAreRemoved`. Run 1: "Not really audio.mp3": "“Not really audio.mp3” can't be added." / "Gus can't read it as audio."; nothing changed, store empty. The sheet itself is P4 | Pass |
 | R6: one copy per content | Test, Script | `aFileIsCopiedOnceUnderItsContent`. Run 6: the same file added again reuses its name | Pass |
 | R6, design review F1: a missing library copy | Test, Script | `aMissingCopyFailsTheVideo`, `theExportJobReadsTheLibrarysCopies`. Run 6: copy deleted, relaunch: `missing true`, the player has the original track only; export: "1 video could not be written." with "Tone_02.mov: its added audio file is missing from the library.", nothing written; adding the same file again: `missing false`, both tracks, export written. The line on screen is P5 | Pass |
@@ -69,14 +75,16 @@ against the checkout was empty.
 | Design review F2: a typed volume in trim mode | Script, Person | Run 8: Trim…, `editvalue Volume`, typed 70, Return: the keyboard is AVKit's `AVDesktopButton` in the player, trim mode still on, level 70 % saved and heard after Cancel. Space, Escape and Return in trim mode need a key window: P3 | Pass (scripted); P3 open |
 | §14: slider names, Full Keyboard Access | Reading, Person | The labels and field labels are in the catalog and code ("Original sound volume", "Added audio volume", and "… value"); VoiceOver itself is not asked of the owner (standing ruling). Full Keyboard Access is P6 | P6 open (optional) |
 
-Counts: of the four criteria this slice owns, AC1, AC3's sound part and AC5
-pass by test and by script. AC4 fails for files below 44.1 kHz (Q1). The
-requirement rows pass by test, by script or both. Seven checks are left for a
+Counts at `aec1a69`: the four criteria this slice owns (AC1, AC3's sound
+part, AC4 and AC5) pass by test and by script. None fail. The requirement rows,
+R10 among them, pass by test, by script or both. Seven checks are left for a
 person (P1 to P7, P6 optional).
 
 ## Findings
 
-**Q1 (should fix). An export fails when its sound starts from a file below
+All three are fixed at `aec1a69` (see **Follow-up**). Left as found:
+
+**Q1 (should fix; fixed). An export fails when its sound starts from a file below
 44.1 kHz.**
 Steps (runs 2, 3 and 11):
 1. In the loupe, on a video with sound, choose **Add Audio File…** and pick a
@@ -117,7 +125,7 @@ to cap the bit rate at what the encoder accepts for the rate. Either is a few
 lines. Add a test that replaces the sound with a 22.05 kHz mono file and
 exports at High.
 
-**Q2 (missing test, minor). No test pins the 2 GB limit (AC5).**
+**Q2 (missing test, minor; fixed). No test pins the 2 GB limit (AC5).**
 `filesThatCanNotBeReadAreRefused` checks the refusal with an injected 400 kB
 limit. Changing `standardMaximumBytes` to 2 GiB, the value the design review's
 F4 removed, fails no test. The scripted run shows the limit and the wording.
@@ -125,7 +133,7 @@ Add a check that `AudioFileStore.standardMaximumBytes == 2_000_000_000`, or that
 an `AudioFileStore(locations:)` store refuses a 2 000 000 001-byte sparse file.
 That is a one-line test or a short one.
 
-**Q3 (missing test, minor). The cut of a long file at the out point is not
+**Q3 (missing test, minor; fixed). The cut of a long file at the out point is not
 tested for the loupe (R5, R13).**
 With `min(length, range.duration)` in `VideoSound.insert` replaced by the file's
 whole length, every test passes. The export is also cut by its reader's time
@@ -136,6 +144,9 @@ range would catch this: the length check there compares the loupe's samples
 with the export's.
 
 ## Design questions
+
+Answered: the designer ruled R10 in `review.md` (Add Audio File… keeps the
+Original Sound choice). Built in `49252d7`, and checked by script (run R1).
 
 1. **A new file turns Original Sound back on at 100 %.** §11 says a newly added
    file mixes ("original stays on, both 100%"). As built, and tested
@@ -302,6 +313,111 @@ copy's preferences were deleted. The owner's sign-off copy
 running throughout and was not touched. The large WAVs and their store copies
 were deleted from the scratch area afterwards.
 
+### Re-check runs (`aec1a69`)
+
+Setup: a new scratch library, `R=/private/tmp/claude-501/s/426908648982/scratchpad/qa370b`,
+`A=$R/audio`. The bundle is from `Scripts/build-app.sh` at `aec1a69`, copied
+to `$R/app/Gus.app` as `me.sesser.gus.debugtest370qa2` and re-signed ad hoc.
+`photobench import --library-root $R/lib --source $R/media/Shoot-001`, with
+Counting_01, Tone_02, MVI_00003 and MVI_00004 (no sound), one JPEG, and
+`Low16k_05.mov` and `Low22k_06.mov` (ffmpeg: 5 s, 440 Hz, AAC mono at 16 and
+22.05 kHz). The audio files are Tone3k.wav and Voice48k.wav (48 kHz),
+Voiceover.aiff (22.05 kHz), Voice16k.wav, and, made with ffmpeg from
+Voice48k.wav, Voice11k.wav (11.025 kHz) and Voice47952.wav (47.952 kHz, C5).
+Launches are as in the first pass: from a shell, never activated, always
+with `--library-root`. On a new library the first launch needs `wait 5`: with
+`wait 3`, `focus Tone_02` ran before the grid was filled, and the loupe opened
+on the JPEG.
+
+**Run R1, R10** (Tone_02, untouched):
+```
+wait 5; print items; sort fileName; focus Tone_02; print selection; loupe; wait 6; video audio;
+video audio add $A/Tone3k.wav; video audio; print undo; video audio volume added 40;
+video audio volume original 30; video audio; video audio add $A/Voice48k.wav; video audio; print undo;
+video audio original off; video audio remove; video audio; video audio add $A/Tone3k.wav; video audio;
+print undo; undo; video audio; redo; video audio; quit
+```
+| Step | Original Sound | File | Result, player |
+|---|---|---|---|
+| Untouched | on 100 % | none | keep, the clip |
+| Add Tone3k ("Add Audio") | on 100 % | 100 % | mix `[2:100% 3:100%]` |
+| Original 30, file 40 | on 30 % | 40 % | mix `[2:30% 3:40%]` |
+| Replace with Voice48k ("Replace Audio") | **on 30 %** | **100 %** | mix `[2:30% 3:100%/3.27s]` |
+| Original off, Remove | off 30 % | none | remove, no track |
+| Add Tone3k ("Add Audio") | **off 30 %** | 100 % | **replace** `[2:100%]` |
+| Undo, then Redo | off 30 % | none, then 100 % | remove, then replace |
+
+An earlier launch on Counting_01 had set Original to 50 % and then added
+Tone3k: `original true 50%`, mix `[2:50% 3:100%]`, "Add Audio". A relaunch
+(`focus Tone_02; … video audio; focus Counting_01; … video audio`) showed
+both as stored: Tone_02 off at 30 % with Tone3k (replace), and Counting_01 on
+at 50 % with Tone3k (mix). Before R10 the add with the original off turned it
+back on at 100 %.
+
+**Run R2, Q1 and C5 by export:** H.264, original size, High unless named.
+Counting_01's own sound was turned off and the file replaced it (Add, then
+Replace… for each next file). MVI_00004 has no sound, so the file is its only
+sound. Low16k_05 and Low22k_06 had no edit.
+```
+wait 5; project all; sort fileName; focus Counting_01; loupe; wait 5; video audio remove; video audio original off;
+video audio add $A/Voiceover.aiff; video audio; export window; export set $E dest=$R/out/c-22k-high; export run;
+[the same with vquality=medium c-22k-medium]; video audio add $A/Voice16k.wav; [vquality=small c-16k-small; c-16k-high;
+vformat=mp4 c-16k-high-mp4]; video audio add $A/Voice11k.wav; [c-11k-high]; video audio add $A/Voice47952.wav;
+[c-47952-high]; video audio add $A/Voice48k.wav; [c-48k-high]; focus MVI_00004; wait 5; video audio add $A/Voice16k.wav;
+[m4-16k-high]; focus Low16k_05; wait 5; [low16k-high]; focus Low22k_06; wait 5; [low22k-high]; print messages; quit
+```
+Each export: "Exported 1 video.", `failed 0`. Measured with ffprobe and with
+ffmpeg `astats` over the first 2.5 s:
+
+| Export | Source rate | Written | Sound length | RMS |
+|---|---|---|---|---|
+| c-22k-high, c-22k-medium | 22.05 kHz | AAC 48 kHz mono | 3.27 s | −16.4 dB |
+| c-16k-small, c-16k-high, c-16k-high-mp4 | 16 kHz | AAC 48 kHz mono | 3.27 s | −16.5 dB |
+| c-11k-high | 11.025 kHz | AAC 48 kHz mono | 3.27 s | −16.5 dB |
+| c-47952-high (C5) | 47.952 kHz | AAC 48 kHz mono | 3.27 s | −16.4 dB |
+| c-48k-high (for comparison) | 48 kHz | AAC 48 kHz mono | 3.27 s | −16.4 dB |
+| m4-16k-high (video without sound) | 16 kHz | AAC 48 kHz mono | 3.27 s | −16.5 dB |
+| low16k-high, low22k-high (own sound) | 16, 22.05 kHz | AAC 48 kHz mono | 5.0 s | −21.1 dB |
+
+At `c46f600` every 22.05 and 16 kHz case here failed ("Cannot Encode
+Media"). I did not try 11.025 or 47.952 kHz then. By code review C5, a
+47.952 kHz file crashed the app there.
+
+**Run R3, the owner's library still opens:** on a copy of
+`~/gus-audio-qa/library` (`ditto` to `$R/ownercopy`), not the folder itself:
+```
+wait 5; print items; sort fileName; focus Counting_01; loupe; wait 6; video audio; quit
+wait 5; sort fileName; focus Counting_01; loupe; wait 6; video seek 2; video in; video seek 7; video out;
+video audio add ~/gus-audio-qa/audio/Music.m4a; video audio volume added 50; video audio; export window;
+export set $E dest=$R/out/o-mix; export run; video audio original off;
+video audio add ~/gus-audio-qa/audio/Voiceover 22 kHz.aiff; video audio; print undo; export window;
+export set $E dest=$R/out/o-voice22; export run; quit
+```
+The six items listed, and Counting_01's sound untouched. P7 as scripted: the
+mix is stereo 48 kHz, 5.03 s, the same length as the picture. The 22.05 kHz
+voiceover, with the original off, was put in place by Replace Audio and
+stayed a replace (R10). Written at 48 kHz mono, 3.27 s, beside a 5.03 s
+picture.
+
+**Mutations at `aec1a69`** (the scratch copy from the first pass, synced to
+`HEAD`; baseline 25 of 25 `VideoAudio` tests passed; `Sources/` identical to
+the checkout afterwards):
+
+| Mutation | Tests that failed |
+|---|---|
+| `writtenRate` back to the first pass's rule (the first track's rate, at most 48 kHz): Q1 without its fix | `soundBelow44kHzIsExported` ("Cannot Encode Media"), `theExportWritesSoundAt44To48kHz` |
+| Rates from 44.1 to 48 kHz passed through (C5 without its fix) | `theExportWritesSoundAt44To48kHz` |
+| The limit is 2 GiB | `theLimitIsTwoGigabytes` |
+| The added file not cut at the range's length | `theLoupePlaysTheSoundTheExportWrites` |
+| `adding` turns Original Sound on at 100 % again (R10 undone) | `theTwoControlsGiveKeepRemoveReplaceMix` |
+
+After the re-check: no test instance running (only the owner's two instances
+of `~/gus-looks-qa/Gus.app` on `~/gus-hdr373-qa/library`, untouched). Nothing
+in the owner's `~/Library/Application Support/Gus/Library` is newer than the
+session's start, and `me.sesser.gus.plist` is from 8 December. The test copy's
+preferences were deleted. In `~/gus-audio-qa`, the only new file is `audio/Voiceover
+22 kHz.aiff`. The library itself was not opened.
+
 ## For a person
 
 Everything here is in the bundled app on `~/gus-audio-qa`, a library I built
@@ -313,8 +429,9 @@ for this from synthetic clips and a copy of your iPhone clip:
 - **NoSound_03** and **NoSound_04**: no sound.
 - Two photos.
 - Files to add, in `~/gus-audio-qa/audio`: **Music.m4a** (30 s of notes),
-  **Voiceover.m4a** (3 s, a voice), a long-named copy of the music, and **Not
-  really audio.mp3** (a text file).
+  **Voiceover.m4a** (3 s, a voice), **Voiceover 22 kHz.aiff** (the same voice
+  at the low rate speech apps write), a long-named copy of the music, and
+  **Not really audio.mp3** (a text file).
 
 Paste this block, then use the app (it starts with your typing going to it):
 
@@ -346,12 +463,13 @@ tab's **Audio** section under **Trim**):
 
 - **P1 (M1, and M5's look).** Look at the Audio section, in light and dark
   and with the inspector at its narrowest. On Counting_01: the Original Sound
-  check box and its Volume slider, dimmed when you uncheck it. Add the
+  check box and its Volume slider, dimmed when you uncheck it (check it
+  again afterwards: a file you add now leaves it as you set it). Add the
   long-named music file: the name is shortened in the middle and shows in full
   when you hover; **Replace…**, **Remove** and the caption "Starts at the in
   point and stops at the out point." On NoSound_03: "This video has no sound."
-- **P2 (M2).** On Counting_01, **Add Audio File…** ▸ Music.m4a and play: you
-  hear the voice and the notes together. Drag the music's Volume down while
+- **P2 (M2).** On Counting_01, with Original Sound checked, **Replace…** (or
+  **Add Audio File…**) ▸ Music.m4a and play: you hear the voice and the notes together. Drag the music's Volume down while
   it plays: it gets quieter as you drag. Lower the player's own volume
   control: the sliders don't move. On IMG_0628, set Original Sound's Volume
   to 50 %: it sounds about half as loud.
@@ -379,8 +497,9 @@ tab's **Audio** section under **Trim**):
   "two" to "seven"), keep the music mixed at a lower level, and **File ▸
   Export…** it to `~/gus-audio-qa/out`. Play the file in QuickTime Player:
   it sounds as it did in the app, and the music starts with the first word
-  and stops at the end. Use Music.m4a or Voiceover.m4a, both 48 kHz: a
-  22.05 kHz file fails the export (Q1).
+  and stops at the end. Then uncheck Original Sound, **Replace…** ▸
+  Voiceover 22 kHz.aiff, and export again: only the voice is heard, from the
+  start, then silence. It sounds clear, not muffled or sped up.
 
 Not on the list: VoiceOver reading the slider names (standing ruling); the
 names were checked by reading.
@@ -393,17 +512,47 @@ names were checked by reading.
 - The debug script's `video audio` printed the previous video's state once,
   right after `focus`, before the new video loaded. This is a tooling quirk; a
   `wait` avoids it.
+- On the first launch with a new library, `focus` 3 s after start can run
+  before the grid is filled, and the commands after it then act on the first
+  item. This is a script timing issue; `wait 5` avoids it (re-check, run R1).
 - `print undo` after the scripted add shows `''`: that is the script's own
   undo group, not the app's.
 
 ## Follow-up
 
-(None yet.)
+**Re-check, 2026-12-09, at `aec1a69`** (fixes `49252d7` for Q1 to Q3 and R10,
+and `4a88be2` for code review C5; all commits since `c46f600` signed `G`):
+
+| Item | Status | Evidence |
+|---|---|---|
+| Q1 | **Fixed** | `writtenRate` writes 44.1 kHz for 44.1 kHz and 48 kHz for anything else. `soundBelow44kHzIsExported` failed with "Cannot Encode Media" under the first pass's rule (mutation). Run R2: 11.025, 16 and 22.05 kHz files replacing the sound at High, Medium and Small, as MOV and MP4, on a video without sound, and two clips whose own sound is 16 and 22.05 kHz: all written, at 48 kHz, as loud as the 48 kHz file |
+| Q2 | **Fixed** | `theLimitIsTwoGigabytes`; fails with the limit at 2 GiB |
+| Q3 | **Fixed** | `theLoupePlaysTheSoundTheExportWrites` has three cases with a 20 s file on the 6 s clip and checks the composition's length; fails with the cut removed |
+| Design question (R10) | **Built as ruled** | Run R1 and `theTwoControlsGiveKeepRemoveReplaceMix` (fails if `adding` turns the original back on). The user guide's new wording matches what the app does |
+| C5 (code review, not mine) | Confirmed | Run R2: a 47.952 kHz file is written at 48 kHz, with no crash; `theExportWritesSoundAt44To48kHz` fails if 44.1 to 48 kHz rates pass through |
+
+- **Full `swift test`** at `aec1a69`: 2096 tests in 268 suites passed,
+  128.1 s, 1 known issue (`RAWDecodeTests`, #346, not this branch).
+- **`Scripts/build-app.sh`** from the worktree: built and signed, Help Book
+  56 topics, `vtool -show-build` minos 15.0, sdk 27.2.
+- **The owner's command block** (under **For a person**) still holds: its
+  `cd` is this worktree, now at `aec1a69`, and `Scripts/build-app.sh` builds
+  it there (rebuilt this session). `~/gus-audio-qa/Gus.app` does not exist
+  yet, so the block has not been run. A copy of `~/gus-audio-qa/library` opens
+  with this build (run R3).
+- **For a person:** P1 now asks you to check Original Sound again after
+  unchecking it. Without that, P2's music would replace the voice instead of
+  mixing with it (R10). P7 now also exports the new 22.05 kHz voiceover in
+  place of the original sound. P1 to P7 stay open.
 
 ## Summary for the issue
 
 Model: claude-opus-5-5 · tier: hard
-QA does not pass yet. AC1, AC3's sound part and AC5 (2 GB refusal included) hold by test and by scripted runs of the bundle: master hashes, a relaunch, levels measured in exports (50 % = −6.02 dB, 40 % = −7.96 dB, iPhone clip at 50 % = −6.02 dB), trim mode, a moved source, a missing copy, an add left behind, and a duplicate. Full `swift test` passed 2093 tests (1 known issue, #346). The audio suites passed 10 of 10 times.
+Re-check at `aec1a69`: **QA passes.** Q1 is fixed: 11.025, 16, 22.05 and 47.952 kHz sound now exports from the bundled app at 48 kHz, as loud as a 48 kHz file. Q2 and Q3 have their tests, and each new test fails without its fix. R10 (Add Audio File… keeps Original Sound as set) holds by script and test. Full `swift test`: 2096 tests passed, 1 known issue (#346).
+Open for the owner: P1 to P7 on `~/gus-audio-qa`, with P1, P2 and P7 updated for R10 and the new `Voiceover 22 kHz.aiff`. Then sign-off.
+Details: docs/features/video-audio/qa.md
+
+First pass (`c46f600`): QA did not pass yet. AC1, AC3's sound part and AC5 (2 GB refusal included) hold by test and by scripted runs of the bundle: master hashes, a relaunch, levels measured in exports (50 % = −6.02 dB, 40 % = −7.96 dB, iPhone clip at 50 % = −6.02 dB), trim mode, a moved source, a missing copy, an add left behind, and a duplicate. Full `swift test` passed 2093 tests (1 known issue, #346). The audio suites passed 10 of 10 times.
 Q1 (should fix): an export fails with "Cannot Encode Media" when its sound starts from a file below 44.1 kHz, for example a 22.05 or 16 kHz voiceover replacing the sound or added to a silent video. AC4 holds for 44.1 and 48 kHz sound only.
 Q2 and Q3 (missing tests): no test pins the 2 GB value; no test checks the loupe's cut of a long file at the out point. Six other mutations were each caught.
 Design question: Add Audio File… turns Original Sound back on at 100 % even after the person turned it off.
