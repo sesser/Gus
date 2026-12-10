@@ -32,6 +32,8 @@ I built this with Claude. AI did the work, I did the orchestration.
 - Photos on a disconnected drive stay in the library, with their previews,
   until the drive comes back
 - MOV, MP4 and M4V videos, catalogued and played alongside photos
+- See which videos are 4K, HD or SD right in the grid, and a video's
+  resolution, frame rate, codecs and kind of HDR on the Info tab
 - Trim the start and end off a video, to the frame, with the system's trim
   handles (⌘T) or I and O at the playhead. The original is never touched, and
   Undo, History and Duplicate work for videos too, so one clip can give two
