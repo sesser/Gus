@@ -214,3 +214,12 @@ Optional, already checked by script: to see an offline video come back, run
 ## Follow-up
 
 (Reruns after fixes and the owner's sign-off.)
+
+**Owner's sign-off, 2026-12-10**, on `b5ee8f4` (the code tested above at
+`354a6ab`; the commit since adds only this file). After being given P1 to P4
+(P4 optional) and the build command for `~/gus-info-qa`, the owner replied:
+"Sign off".
+
+No results were reported check by check, so none of P1 to P4 is recorded as
+seen or passed, and the responsiveness half of AC11 has no result of its own.
+The owner named no check as left open. No follow-up issues were proposed.
