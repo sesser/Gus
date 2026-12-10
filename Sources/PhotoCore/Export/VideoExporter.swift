@@ -168,15 +168,16 @@ public struct VideoExporter: Sendable {
     }
 
     /// The rate the export's AAC is written at for a first track at `rate`:
-    /// that rate from 44.1 to 48 kHz, else 48 kHz. Below 44.1 kHz the
-    /// encoder refuses the bit rates `VideoExportSettings.audioBitRate` asks
-    /// for (256 kbps stereo or 128 kbps mono at High, 64 kbps mono at Small
-    /// at 16 kHz: "Cannot Encode Media", QA Q1, issue #370), and those bit
-    /// rates are meant for full-band sound anyway; the reader's output
-    /// resamples, so a 22.05 or 16 kHz source loses nothing.
+    /// 44.1 kHz for 44.1 kHz, else 48 kHz. Below 44.1 kHz the encoder
+    /// refuses the bit rates `VideoExportSettings.audioBitRate` asks for
+    /// (256 kbps stereo or 128 kbps mono at High, 64 kbps mono at Small at
+    /// 16 kHz: "Cannot Encode Media", QA Q1, issue #370). Between 44.1 and
+    /// 48 kHz (47.952 kHz from a pulled-down recording, say) AAC has no such
+    /// rate, and `AVAssetWriterInput` raises an Objective-C exception for it
+    /// that no Swift code can catch (code review C5). The reader's output
+    /// resamples, so no source loses anything.
     static func writtenRate(for rate: Double?) -> Double {
-        guard let rate, rate >= 44_100, rate <= 48_000 else { return 48_000 }
-        return rate
+        rate == 44_100 ? 44_100 : 48_000
     }
 }
 

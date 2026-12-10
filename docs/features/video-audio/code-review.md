@@ -278,3 +278,78 @@ Not filed (third pass):
   fixture to write. It is not an acceptance criterion.
 - `status.md`'s S1 row still says the walk is "over the part that can be
   heard". It goes on to point at C3, so it reads as history.
+
+Fourth pass, 2026-12-09: `49252d7` only (QA's Q1 to Q3 and design ruling
+R10; `a3363b2` only commits `qa.md`). Build and tests: `swift build
+--build-tests` clean; full `swift test` 2096 tests in 268 suites passed, 1
+known issue (#346); `--filter Video` (116 tests, 17 suites) passed;
+`--filter VideoAudio` (25 tests, 2 suites) 10 of 10 clean; the guide,
+localization and branding suites passed. Commit signed (`G`). The export rule
+was probed with the real `VideoExporter` from a throwaway package outside the
+repository (`/private/tmp/claude-501/s/426908648982/scratchpad/probe4`, built
+against this worktree, sources made with ffmpeg), and the AAC encoder's
+accepted bit rates were read with `AudioConverter`
+(`/private/tmp/claude-501/s/426908648982/scratchpad/ratecheck`), on macOS 27.2.
+
+**Verdict of this pass: ready for QA's re-check once C5 is fixed** (one line
+and a test case). Q1's cases are fixed, and so are 32 kHz, which QA did not
+try, and rates above 48 kHz. One gap is left in the same rule: a rate between
+44.1 and 48 kHz that AAC can't use crashes the app. Q2, Q3 and R10 are
+correct.
+
+| # | Result | Commit | Note |
+|---|---|---|---|
+| Q1 | Fixed, except C5 | `49252d7` | `writtenRate` writes 48 kHz below 44.1 kHz and above 48 kHz. The encoder's ranges explain the failures: its maximum is 48 kbps mono and 96 kbps stereo at 16 kHz, 64 and 128 kbps at 22.05 kHz, 96 and 192 kbps at 32 kHz, and 256 and 320 kbps at 44.1 and 48 kHz. So 32 kHz sound at High (256 kbps stereo, 128 kbps mono) failed too, and the new rule covers it. `soundBelow44kHzIsExported` fails under the old rule by reading (22.05 kHz mono at High asks for 128 kbps, over the 64 kbps maximum), as the engineer's throwaway edit showed. |
+| Q2 | Fixed | `49252d7` | `theLimitIsTwoGigabytes` pins the constant and refuses a 2 000 000 001-byte sparse file, with the store folder never created. |
+| Q3 | Fixed | `49252d7` | Without the `min(length, range.duration)` cut, the loupe's composition holds the 20 s track. The three long-file cases then fail both the new length check (`loupe` reads the whole composition, `range: nil`) and the composition-duration check. |
+| R10 | Built as ruled | `49252d7` | `adding(_:)` sets the file at 100 and leaves `keepsOriginal` and `originalVolume` alone. `VideoEditor` is its only caller and keeps `replacing` only for the undo name. The test covers the default (mix 100/100), off at 30 (stays off, `replace`), and a replacement at 60 (kept, the file back to 100). The guide's paragraph is word for word the ruling's. No new strings. A silent video is unaffected: `keepsOriginal` is true by default there, as before. |
+
+The rate rule against the other cases it now affects, each exported by the
+real `VideoExporter` at High, Medium and Small (`ffprobe` of the result):
+
+| Source sound | Before (`338968d`) | Now |
+|---|---|---|
+| 22.05 kHz stereo AAC | High and Medium fail | 48 kHz stereo, all three written |
+| 32 kHz stereo AAC | 32 kHz (fails at High by the encoder's range) | 48 kHz stereo, all three written |
+| 44.1 kHz mono AAC | 44.1 kHz | 44.1 kHz mono, all three written (unchanged) |
+| 48 kHz 5.1 AAC | 48 kHz stereo | 48 kHz stereo, all three written (unchanged) |
+| 88.2 kHz mono PCM | 48 kHz | 48 kHz mono, all three written (unchanged) |
+| 96 kHz stereo 24-bit PCM | 48 kHz | 48 kHz stereo, all three written (unchanged) |
+| **47.952 kHz stereo PCM** | **crash** | **crash (C5)** |
+
+New finding:
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C5 | Should fix | `Sources/PhotoCore/Export/VideoExporter.swift:177-180` (`writtenRate`), used at `:254-258` | `writtenRate` passes through every rate from 44 100 to 48 000. AAC accepts only 44.1 and 48 kHz in that span. For any other rate there, `AVAssetWriterInput(mediaType:outputSettings:)` raises an Objective-C exception, which Swift can't catch. | A `.mov` whose sound is 47.952 kHz PCM (48 kHz pulled down for NTSC, as some field recorders and conform workflows write), exported at any quality, kills the process: "47952 Hz is not a valid sample rate for Format ID 'aac '", uncaught `NSInvalidArgumentException` (probe4, all three qualities; `AVAssetWriterInput` alone reproduces it in `ratecheck/w.swift`). In the app that ends the whole export batch and the app. With this slice it is also reachable by **Add Audio File…** with such a WAV (the store's check decodes it fine) and Original Sound unchecked, since the added file is then the first track. `develop` has it too (`min(rate, 48_000)`), but this rule was just rewritten to keep the encoder from refusing a rate, and it still lets this through. Fix: `rate == 44_100 ? 44_100 : 48_000` (any rate other than 44.1 kHz goes to 48 kHz, since the reader's output resamples). Add `47_952` and, say, `46_000` to `theExportWritesSoundAt44To48kHz`, and correct the doc comment ("that rate from 44.1 to 48 kHz"). | Correctness (a video that can't be exported fails with a reason, as R16's batch rule expects, never a crash); QA Q1 |
+
+Also checked in `49252d7`, and fine:
+
+- **Fixtures.** `SyntheticVideo.Options.toneSampleRate` defaults to 48 000 at
+  128 kbps, so every existing caller (tests, `photobench`) writes what it did
+  before. The 48 kbps used below 44.1 kHz is inside the encoder's range at
+  16 kHz stereo (96 kbps maximum). The `try` removed from
+  `AVMutableMovie(url:options:)` resolves to the non-throwing initializer on
+  both SDKs (the 26.3 SDK's `AVMovie.h` declares the same two), and the
+  engineer's Xcode 26.3 build from a fresh scratch path is clean.
+- **Channels.** These are still the widest track's, at most 2, so 5.1 is
+  mixed to stereo as before, and mono gets half the quality's bit rate. The
+  rate is taken from the first track only, so a mono 16 kHz original with a
+  stereo added file is written as 48 kHz stereo at 256 kbps, inside the range.
+- **No pipeline bump needed.** Video exports aren't cached, and photos don't
+  go through this path.
+- **Determinism of the new and extended tests.** The structural argument
+  holds: each test has its own temporary folder, and the sources are built in
+  the test. `theExportWritesSoundAt44To48kHz` is pure. The 2 GB file is
+  sparse, so nothing is written and nothing is timed. Runs: 10 by the engineer
+  (plus 2 with a one-thread cooperative pool) and 10 here, 20 clean. That
+  rules out a flake rate of about 1 in 7 at roughly 95 %. The claim rests on
+  the structure.
+
+Not filed (fourth pass):
+
+- A 32 kHz or 24 kHz original is now written at 48 kHz, where `develop`
+  wrote its own rate (or failed at High). That is a change to exported
+  files, but no exported sound is lost, and the reader resamples.
+- An 88.2 kHz source goes to 48 kHz rather than 44.1 kHz (an exact halving).
+  The difference can't be heard, and `develop` did the same.

@@ -93,9 +93,9 @@ PhotoCore (no AppKit or SwiftUI):
   playing item in place) from a change of tracks (rebuilt).
 - `VideoExporter` reads the sound through a second `AVAssetReader` over
   `VideoSound.export`'s composition with its mix, alongside the picture's
-  reader; removed sound writes no sound track. The AAC is written at the
-  first track's rate from 44.1 to 48 kHz and at 48 kHz otherwise
-  (`writtenRate`, QA Q1). A missing library copy fails
+  reader; removed sound writes no sound track. The AAC is written at
+  44.1 kHz when the first track is 44.1 kHz and at 48 kHz otherwise
+  (`writtenRate`, QA Q1, code review C5). A missing library copy fails
   that video with `missingAudioFile` (`ExportJob.Reason.missingAudioFile`),
   never an export without its sound. `ExportJob.audioFiles` carries the store.
 
@@ -178,6 +178,12 @@ filed).
   swift test --scratch-path .build-xcode26.3`: **2096 tests in 268 suites
   passed**, 126.2 s, 1 known issue (#346).
 - `Scripts/build-app.sh`: built (56 topics).
+- After C5: default toolchain `swift test` **2096 tests in 268 suites
+  passed**, 124.5 s, 1 known issue (#346); CI toolchain
+  (`DEVELOPER_DIR=/Applications/Xcode-26.3.0.app/Contents/Developer`)
+  `swift build --build-tests --scratch-path .build-xcode26.3` clean, `swift
+  test --scratch-path .build-xcode26.3` **2096 tests in 268 suites passed**,
+  123.5 s, 1 known issue (#346).
 
 **Determinism.** `VideoAudioExportTests` (`.videoWork`, 10-minute limit) and
 `VideoAudioTests`: every test writes its own synthetic sources into its own
@@ -320,6 +326,7 @@ QA (`qa.md`, Findings) and the design ruling on QA's question:
 | Q1 (should fix) | An export failed ("Cannot Encode Media") when its sound started from a track below 44.1 kHz: a 22.05 or 16 kHz file replacing the sound or on a video without sound, or a clip whose own sound is that rate (the code dates from slice 1, so `develop` has it for such clips) | Root cause: `audioFormat` wrote AAC at the first track's rate, and the quality's bit rate (256 kbps stereo or 128 kbps mono at High, 64 kbps mono at Small) is more than the encoder accepts at 16 or 22.05 kHz. `VideoExporter.writtenRate`: the first track's rate from 44.1 to 48 kHz, else 48 kHz; the reader's output resamples. Capping the bit rate instead was not taken: it needs the encoder's accepted range per rate and channel count, and would write low-band sound at a "High" setting | `soundBelow44kHzIsExported`: with the old rule (a throwaway edit) it failed with "Cannot Encode Media"; `theExportWritesSoundAt44To48kHz`; scripted launch 6 |
 | Q2 | No test pinned the 2 GB value | | `theLimitIsTwoGigabytes` |
 | Q3 | No test caught the loupe's composition running past the range with a long file | Three cases in `theLoupePlaysTheSoundTheExportWrites` with a 20 s file, and checks of the loupe's sound length and composition length | With `min(length, range.duration)` replaced by the file's length (a throwaway edit) the test fails on all three |
+| C5 (code review, fourth pass) | Q1's rule passed any rate from 44.1 to 48 kHz through, but AAC has only 44.1 and 48 kHz there, and `AVAssetWriterInput` raises an uncatchable Objective-C exception for another (47.952 kHz crashed the app) | `writtenRate`: 44.1 kHz for 44.1 kHz, else 48 kHz | `theExportWritesSoundAt44To48kHz` now also checks 44 101, 46 000 and 47 952 Hz |
 | R10 (design ruling on QA's question) | Add Audio File… turned Original Sound back on at 100 % | `VideoAudio.adding(_:)` sets the file at 100 % and leaves Original Sound and its level; `VideoEditor` keeps `replacing` for the undo name only; the guide's paragraph as the ruling words it | `theTwoControlsGiveKeepRemoveReplaceMix` (the default gives `mix` 100/100; off at 30 stays off at 30, `replace`; a replacement keeps 60); scripted launch 6 |
 
 Security review (relayed by the main session, not in a file):

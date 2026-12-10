@@ -14,8 +14,9 @@ anything, and have not seen the section on screen.
 the two later refusal reasons are confirmed (R9). No new findings. The manual
 checks M1 to M6 are still for a person at the bundled app.
 
-**Since then:** one change to build, from a QA design question (R10): **Add Audio
-File…** must keep the Original Sound choice.
+**R10**, from a QA design question after that re-check (**Add Audio File…** keeps
+the Original Sound choice), is built as ruled (commit `49252d7`; checked by
+reading the code, the test and the user guide, not run).
 
 The first pass asked for changes: say when the added file's copy is missing
 (F1), keep trim mode's keys working after a typed volume (F2), give the two
@@ -227,7 +228,7 @@ refused file keeps its alert as it is.
 | §11: **Add Audio File…** with no file | Pass | |
 | §11: name with middle truncation and full-name tooltip, own Volume, **Replace…**, **Remove** | Pass | Layout: M1 |
 | §11: caption "Starts at the in point and stops at the out point." | Pass | R4 |
-| Adding or replacing a file keeps the original's choice; the file starts at 100% (R10, replaces part of §11) | Fail | Add still resets it; to be built (R10) |
+| Adding or replacing a file keeps the original's choice; the file starts at 100% (R10, replaces part of §11) | Pass | Built as R10 rules, with its test and guide text |
 | §11: sliders 0 to 100%, one undo step per drag | Pass | |
 | §11: six undo names | Pass | |
 | §11: open panel as a sheet, audio types only | Pass | M4 |

@@ -106,13 +106,14 @@ struct VideoAudioTests {
         #expect(VideoAudio.AddedFile(identifier: Self.identifier, name: "a", volume: -5).volume == 0)
     }
 
-    /// QA Q1: the export writes AAC at the first track's rate from 44.1 to
-    /// 48 kHz and at 48 kHz otherwise, never at a rate where the encoder
-    /// refuses the quality's bit rate.
+    /// QA Q1, code review C5: the export writes AAC at 44.1 kHz for a first
+    /// track at 44.1 kHz and at 48 kHz otherwise: never at a rate where the
+    /// encoder refuses the quality's bit rate, nor one AAC has no rate for.
     @Test func theExportWritesSoundAt44To48kHz() {
         #expect(VideoExporter.writtenRate(for: 44_100) == 44_100)
         #expect(VideoExporter.writtenRate(for: 48_000) == 48_000)
-        for rate: Double? in [nil, 0, 8_000, 11_025, 16_000, 22_050, 32_000, 44_099, 88_200, 96_000] {
+        for rate: Double? in [nil, 0, 8_000, 11_025, 16_000, 22_050, 32_000, 44_099, 44_101, 46_000, 47_952,
+                              88_200, 96_000] {
             #expect(VideoExporter.writtenRate(for: rate) == 48_000, "\(String(describing: rate))")
         }
     }
