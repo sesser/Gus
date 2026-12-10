@@ -10,11 +10,30 @@ anything, and have not seen the section on screen.
 
 ## Verdict
 
-**Changes requested, all small.** The section, menus, undo names and strings
-match §11. Six fixes: say when the added file's copy is missing (F1), keep trim
-mode's keys working after a typed volume (F2), give the two number fields
-different VoiceOver names (F3), make the size refusal say "2 GB" (F4), dim only
-the video an add is running for (F6), and say when an add wasn't applied (F7).
+**Approved** (re-check, 2026-12-09, commit `fcad21b`). F1 to F7 are fixed and
+the two later refusal reasons are confirmed (R9). No new findings. The manual
+checks M1 to M6 are still for a person at the bundled app.
+
+The first pass asked for changes: say when the added file's copy is missing
+(F1), keep trim mode's keys working after a typed volume (F2), give the two
+number fields different VoiceOver names (F3), make the size refusal say "2 GB"
+(F4), dim only the video an add is running for (F6), and say when an add wasn't
+applied (F7).
+
+## Re-check
+
+By reading the code, the String Catalog and the user guide. I did not build or
+run anything; "scripted" below is the engineer's run in `status.md`.
+
+| Finding | Result | What I confirmed |
+|---|---|---|
+| F1 | Fixed | The orange triangle (hidden from VoiceOver) and the specified words, wrapping in the caption style, under the name; the other controls stay. Adding the same file again clears the line and makes the loupe rebuild. Catalog entry and guide sentence match. Scripted; look is M5 |
+| F2 | Fixed | `takeFocus` gives the keyboard to `playerView` while trimming, otherwise to the host. Scripted for Escape; Space and Return are M3 |
+| F3 | Fixed | The fields are "Original sound volume value" and "Added audio volume value", through the existing "%@ value" key. Heard in VoiceOver: not checked |
+| F4 | Fixed | The limit is 2,000,000,000 bytes, which the `.file` style writes as "2 GB", as the guide does |
+| F5 | Fixed | The menu item is checked only when the video has sound. Scripted |
+| F6 | Fixed | A set of version IDs; `isAddingAudio` is true only for the loupe's video. Scripted |
+| F7 | Fixed | A warning in Activity under "Add Audio" or "Replace Audio", with the specified words and both names taken when the add began; no alert. Refusals keep theirs. Scripted |
 
 ## Rulings on the design questions
 
@@ -70,9 +89,24 @@ looks like success. The app reports results like this in Activity, not in an
 alert (HIG, Feedback: show people when a command can't be carried out and help
 them understand why) (F7).
 
+One more, from the fixes:
+
+**R9. The two later refusal reasons: confirmed as built.** Both complete the
+title "“name” can't be added." (R2), and the code, the String Catalog and the
+guide's list of refusals agree.
+
+- **"It couldn't be read."** and the system's reason: the same shape as "It
+  couldn't be copied into the library." It keeps a file that can't be opened
+  (no permission, its drive gone) apart from one that isn't audio, so the
+  person knows where to look. The guide: "one that can't be opened".
+- **"Its sound is kept in other files, so the library can't keep a copy of
+  it."**: says what is unusual about the file and why that rules it out, with
+  no jargon. The guide adds the term, "a QuickTime reference movie".
+
 ## Findings
 
-F1 to F5 are most severe first; F6 and F7 follow from R7 and R8.
+As found in the first pass; all are fixed (see Re-check). F1 to F5 are most
+severe first; F6 and F7 follow from R7 and R8.
 
 ### F1. A missing added file is silent in the inspector (R6)
 
@@ -165,22 +199,22 @@ refused file keeps its alert as it is.
 | §11: sliders 0 to 100%, one undo step per drag | Pass | |
 | §11: six undo names | Pass | |
 | §11: open panel as a sheet, audio types only | Pass | M4 |
-| §11: sheet alert with title and reason, nothing changes | Fail | F4 (the size reason only) |
-| §2, §11: Adjust ▸ Video items, checked item, title becomes **Replace Audio File…**, loupe video only | Pass | F5 is a nit |
+| §11: sheet alert with title and reason, nothing changes | Pass | F4 fixed; R9; M4 |
+| §2, §11: Adjust ▸ Video items, checked item, title becomes **Replace Audio File…**, loupe video only | Pass | F5 fixed |
 | §11: player volume and mute never stored; user guide says so | Pass | |
 | §11: trim mode plays the original sound, not the added file | Pass | M3 |
-| §4: the player view keeps the keyboard in trim mode | Fail | F2 |
+| §4: the player view keeps the keyboard in trim mode | Pass | F2 fixed; Space and Return: M3 |
 | §11: export carries the choices with no new sheet controls | Pass | |
 | §13: strings in the catalog, app terms | Pass | |
-| §14: slider names and percent values | Fail | Sliders pass; their fields, F3 |
+| §14: slider names and percent values | Pass | F3 fixed |
 | §14: video loupe VoiceOver value includes the audio | Pass | |
 | §14: every command in the menu bar | Pass | Levels are inspector sliders, as for photos |
 | §14: buttons reachable with Full Keyboard Access | Needs manual check | M6 |
 | §17.11: the edited mark's tooltip and VoiceOver name the change | Pass | R1 |
-| A missing library copy is visible where the file is named | Fail | F1 (new, R6) |
-| An add dims only its own video's controls | Fail | F6 (new, R7) |
-| An add that isn't applied is reported | Fail | F7 (new, R8) |
-| `docs/USER_GUIDE.md` "Video sound": terms match the UI | Pass | Add F1's sentence; "2 GB" is right after F4 |
+| A missing library copy is visible where the file is named | Pass | R6, F1 fixed; M5 |
+| An add dims only its own video's controls | Pass | R7, F6 fixed |
+| An add that isn't applied is reported | Pass | R8, F7 fixed |
+| `docs/USER_GUIDE.md` "Video sound": terms match the UI | Pass | Includes the missing-file line, the refusals, 2 GB and an add left behind |
 
 ## Manual checks
 
@@ -194,13 +228,13 @@ sound.
   no fill, like the app's other sliders that start at 100.
 - **M2.** Add a file and listen: both sounds at the levels shown, a drag heard
   while dragging, and the player's own volume leaves the sliders alone.
-- **M3.** After F2: **Trim…** with a file added plays only the original sound.
+- **M3.** **Trim…** with a file added plays only the original sound.
   Type a value in a Volume field and press Return, then check that Space plays,
   Escape cancels and (after moving a handle) Return trims.
 - **M4.** The open panel is a sheet, offers audio files only, and its button
   reads **Add** or **Replace**. A text file renamed `.mp3` gets the refusal
   sheet.
-- **M5.** After F1: quit, delete the file in the scratch library's `Audio`
+- **M5.** Quit, delete the file in the scratch library's `Audio`
   folder, relaunch. The line shows; **Replace…** with the original file clears
   it and the file is heard again.
 - **M6.** With Full Keyboard Access on, Tab reaches the check box, both sliders

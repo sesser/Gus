@@ -129,4 +129,81 @@ among them.
 
 ## Follow-up
 
-(Filled in on the second pass.)
+Second pass, 2026-12-09: `fcad21b` (the fixes; `e6c4086` only commits the
+review files). Build and tests: `swift build --build-tests` clean; full
+`swift test` 2092 tests in 268 suites passed, 1 known issue (#346);
+`--filter VideoAudio` (21 tests, 2 suites) 10 of 10 clean in a row. The S1
+guard was probed with the real `AudioFileStore.add` from a throwaway package
+outside the repository (`/private/tmp/claude-501/s/426908648982/scratchpad/probe`,
+`swift run probe editlist`), on macOS 27.2.
+
+**Verdict of this pass: not ready for QA.** C1, C2 and S2 are fixed. S1 is
+reopened as C3: a reference movie with an edit list still gets in, and its
+sound comes from the other file.
+
+| # | Result | Commit | Note |
+|---|---|---|---|
+| C1 | Fixed | `fcad21b` | `standardMaximumBytes = 2_000_000_000`; `ByteCountFormatter` `.file` now gives "2 GB", so the guide, the alert and the limit agree. |
+| C2 | Fixed | `fcad21b` | `AddFailure.readFailed(localizedDescription)` on open and read failures; "It couldn't be read." plus the system's reason; `aFileThatCanNotBeOpenedGivesTheSystemsReason` (mode 000, skipped when root). |
+| S1 | **Reopened (C3)** | `fcad21b` | The plain reference movie (the engineer's fixture) is refused, but the guard checks the wrong part of the media. See C3. |
+| S2 | Fixed | `fcad21b` | Checked that the sweep can delete nothing else. It reads only the store folder (`contentsOfDirectory` of `directory`, not recursive). It takes only names starting `.incoming-`, which a store name (64 hex digits) never does. It needs `isRegularFile`, which is false for a symlink (checked: a `.incoming-` link to a file and one to a folder, both two years old, read `regular false symlink true`, so they are skipped; `removeItem` would only unlink anyway). It also needs an mtime over an hour old. One edge case is harmless: an add stalled for over an hour (say, on a hung network read) can lose its temporary copy to another add. Its open handle keeps writing to the unlinked file, and the check then fails it as unreadable. Nothing wrong is kept. |
+
+New findings:
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C3 | Should fix (reopens S1) | `Sources/PhotoCore/Video/AudioFileStore.swift:366-380` (`ChunkWalk.run`), `:264-266` | The walk starts at the first sample in **media decode order** and stops when the decode time passes `seconds`. What is heard is the track's **presentation** range `[0, seconds]`, which a track's edit list can map to any media time. So the check reads chunks that are never played, and skips the ones that are. | Reproduced with the real `add`. `song.m4a` (82 kB) has one audio track. Its media is 6 s of a 1 kHz tone stored in the file itself (12 chunks), then 4 s that reference `Elsewhere/private.m4a` (a 3 kHz tone, 5 chunks, `copySampleData: false`). The first 6 s are removed from the edit list (`AVMutableMovieTrack.removeTimeRange`). Its one segment is media 6.0–10.1 s → presentation 0–4.1 s. `add(song, checkedSeconds: nil / 2 / 4)` is **accepted** each time: the walk sees only own chunks before it stops at decode time > `seconds`. The store copy, read the way `VideoSound.insert` reads it (`assetOptions` with `forbidAll`, enabled tracks over `[0, min(length, range)]`), plays the other file: 3 kHz level 0.246, 1 kHz 0.000. So the export and the loupe carry another local file's sound, and they lose it when that file moves (R6). The `.m4a` name passes the open panel's `.audio` filter. Fix: walk the media that is heard. For each track, map `[0, seconds]` through `track.segments` (each non-empty segment's `timeMapping.source`) and walk the chunks of those media ranges (a cursor at the segment's media start, `makeSampleCursor(presentationTimeStamp:)` or a decode-order step, until its media end). Simpler: walk every chunk of the track with no time limit. That is cheap: in the probe (debug build, extra per-chunk work) a 1 h file took 0.04 s as WAV (7 200 chunks) and about 1 s as MP3 or ADTS (150 000 to 169 000 chunks, one per frame). Add a test with this fixture: `SyntheticAudio.writeReferenceMovie` plus a local part and `removeTimeRange`, built from a `.mov` working copy, since `AVMutableMovie(url:)` refused an `.m4a` (-11838). | S1; `docs/WORKFLOW.md` risk area (parser of outside files) |
+| C4 | Nit | `AudioFileStore.swift:299-303` (doc comment), `:371` (`guard let storage … else { break }`), `status.md` S1 row | The comment and `status.md` say MP3 and ADTS report no chunk storage and pass at their first sample. On macOS 27.2 they do report it. | Every format tried reported its own file for every chunk, and none gave a nil storage URL: `a.mp3` 210 chunks, an ID3-tagged MP3 too, `a.aac` (ADTS) 236, WAV, AIFF, AIFC (IMA4), CAF, FLAC, AAC and ALAC `.m4a`, an `afconvert` `.m4a`, and a fragmented `.m4a` (10). So the "nil passes" branch has no known legitimate user. Correct the comment, and consider refusing a nil storage URL after a chunk that reported one: a track that stops saying where its samples are partway through would then not pass unchecked. | S1 |
+
+Also checked in `fcad21b`, and fine:
+
+- **Ordinary files are not wrongly refused.** All 12 formats above were
+  accepted by the real `add` and play their own 1 kHz tone (level 0.12 to
+  0.125). The walk compares `resolvingSymlinksInPath().standardizedFileURL.path`
+  on both sides, so the `/private/tmp` form matches, as the suite's temporary
+  folders show.
+- **The engineer's observation holds.** `forbidAll` is not honored on
+  macOS 27.2: the copy opened with `AudioFileStore.assetOptions` still played
+  the referenced file in the C3 probe. Keeping the option for systems that
+  honor it costs nothing.
+- **Tracks.** The check and the sound (`VideoSound.insert`, loupe and export)
+  both use `enabledAudioTracks`, so a disabled track that references elsewhere
+  is never played, and several enabled tracks are each walked. Every format
+  tried had `canProvideSampleCursors` true, so no track was skipped for that.
+- **Other routes in.** No code path copies a `videoAudio` operation to
+  another, longer video without an add: duplicates keep the length, and
+  presets and looks don't carry sound. Each add re-checks its temporary copy
+  against its own video's length, even when the content's copy already
+  exists. The open panel's `.audio` does not admit `.m3u8`, `.m3u` or `.pls`
+  playlists, `.mov` or `.mp4`, but it does admit `.m4a`, `.m4b`, `.m4r`,
+  `.m4p` and `.qta`, all of which can hold a QuickTime reference. So C3 is
+  reachable from the panel.
+- **F1 to F7, code side** (the designer re-checks the UI):
+  - F1: `missingAudioCopy` is looked up on load and in `catalogChanged`, which
+    the persist chain calls after every save, undo and History revert. A
+    same-file add bumps `restoredAudioCopies`, so the loupe rebuilds even when
+    the save is a no-op. While trimming, the rebuild waits and runs after.
+  - F2: `takeFocus` hands the keyboard to `playerView` while trimming.
+  - F3: distinct field labels through the existing "%@ value" key.
+  - F5: `keepsOriginalSound` needs `hasSound`.
+  - F6: `addingAudio` is a per-version `Set` on the `@Observable` editor, and
+    `canChangeAudio` reads it.
+  - F7: the names are taken when the add starts, and the warning names the
+    action.
+  - New strings are in the catalog (`LocalizationTests` pass).
+- **The `addlater` debug command** flips `groupsByEvent` for the length of the
+  add. This is debug-only and documented.
+- **Determinism of the three new tests.** The structural argument holds: each
+  test has its own temporary folder, and there is no time dependence (the S2
+  test's stale file is set 2 h back against a 1 h threshold). Runs: 10 by the
+  engineer and 10 here, 20 clean. That rules out a flake rate of about 1 in 7
+  at roughly 95 %. The claim rests on the structure.
+
+Not filed (second pass):
+
+- A missing copy put back by an add on another video (same file) leaves the
+  first video's missing line until it is opened again. The line is right
+  again on the next load, and it only says less than it could.
+- `AudioFileStore.add` accepts any extension and relies on the caller (the
+  open panel's `.audio`, or the debug script) to keep out playlists and
+  movies. No path from a user reaches it otherwise.
