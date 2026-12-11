@@ -394,6 +394,7 @@ Scripts/install-hooks.sh
 ```
 
 It runs `swift test` twice, with your selected Xcode and then with Xcode 26.3,
+then builds for Intel (as CodeQL does),
 and stops the push if Xcode 26.3 isn't at `/Applications/Xcode_26.3.app`
 (`PRE_PUSH_XCODE26` names another place; `git push --no-verify` skips the
 hook). CI builds and tests every push to `develop` and `master` and pull

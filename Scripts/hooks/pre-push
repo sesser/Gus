@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Runs `swift test` on this Mac before a push that changes code, twice: with
 # the selected Xcode, then with Xcode 26.3, whose older compiler (Swift 6.2.4)
-# has rejected and miscompiled code that newer ones accept. CI no longer builds
+# has rejected and miscompiled code that newer ones accept. Then builds for
+# Intel. CI no longer builds
 # the owner's pull requests, so this is the check before a merge. Skipped when
 # the push touches only what CI skips: docs/ (but not docs/USER_GUIDE.md),
 # Markdown files, .claude/ and the root .gitignore. Install with
@@ -101,7 +102,7 @@ run_tests() {
   fi
   rm -f "$log"
   if [[ "$rc" -ne 0 ]]; then
-    echo "pre-push: tests failed, push stopped."
+    echo "pre-push: failed, push stopped."
     exit "$rc"
   fi
 }
@@ -122,5 +123,9 @@ else
   run_tests "swift test"
   echo "pre-push: running the tests again with Xcode 26.3."
   run_tests "DEVELOPER_DIR=${(q)xcode26}/Contents/Developer swift test --scratch-path .build-xcode26.3"
+  # The apps are Apple silicon only, but CodeQL builds for Intel, where some
+  # things don't exist (Float16).
+  echo "pre-push: building for Intel, as CodeQL does."
+  run_tests "swift build --triple x86_64-apple-macosx15.0 --scratch-path .build-intel"
 fi
 exit 0
