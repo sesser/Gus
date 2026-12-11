@@ -53,24 +53,26 @@ check() {
   fi
 }
 
-check "a code push tests twice" 0 2 $one $two
+check "a code push tests twice, then builds for Intel" 0 3 $one $two
 if ! grep -qx "default test" "$work/calls" ||
-  ! grep -qx "$work/Xcode 26.app/Contents/Developer test --scratch-path .build-xcode26.3" "$work/calls"; then
-  echo "FAIL the two runs use the selected Xcode, then Xcode 26.3"
+  ! grep -qx "$work/Xcode 26.app/Contents/Developer test --scratch-path .build-xcode26.3" "$work/calls" ||
+  ! grep -qx "default build --triple x86_64-apple-macosx15.0 --scratch-path .build-intel" "$work/calls"; then
+  echo "FAIL the runs use the selected Xcode, then Xcode 26.3, then build for Intel"
   cat "$work/calls"
   failures=$((failures + 1))
 fi
 check "a docs push tests nothing" 0 0 $two $three
-check "the tests don't inherit git's GIT_DIR" 0 2 $one $two GIT_DIR="$work/repo/.git"
-check "the tests don't inherit git's SDKROOT" 0 2 $one $two SDKROOT=/selected.sdk
+check "the tests don't inherit git's GIT_DIR" 0 3 $one $two GIT_DIR="$work/repo/.git"
+check "the tests don't inherit git's SDKROOT" 0 3 $one $two SDKROOT=/selected.sdk
 check "a first failure stops before the second run" 1 1 $one $two FAIL_CALL=1
 check "a second-run failure stops the push" 1 2 $one $two FAIL_CALL=2
-check "a signal 11 crash is retried" 0 3 $one $two FAIL_CALL=1 CRASH=1
+check "a failed Intel build stops the push" 1 3 $one $two FAIL_CALL=3
+check "a signal 11 crash is retried" 0 4 $one $two FAIL_CALL=1 CRASH=1
 check "a missing Xcode 26.3 stops the push" 1 0 $one $two PRE_PUSH_XCODE26="$work/missing.app"
 check "skipping runs nothing" 0 0 $one $two SKIP_PRE_PUSH_TESTS=1
 check "an override runs once" 0 1 $one $two PRE_PUSH_TEST_COMMAND="swift only"
 check "a failed retry stops the push" 1 2 $one $two PRE_PUSH_TEST_COMMAND="swift only; false" CRASH=1 FAIL_CALL=1
-check "moving code into docs/ is tested" 0 2 $three $four
+check "moving code into docs/ is tested" 0 3 $three $four
 CHECKOUT=$three check "a commit that isn't checked out stops the push" 1 0 $one $two
 git checkout -q $two
 echo dirty > code.swift
@@ -80,7 +82,7 @@ echo new > "new file.swift"
 check "an untracked source file stops the push" 1 0 $one $two
 rm "new file.swift"
 mkdir -p docs; echo n > "docs/a note.md"
-check "an untracked note doesn't stop the push" 0 2 $one $two
+check "an untracked note doesn't stop the push" 0 3 $one $two
 rm "docs/a note.md"
 
 # expect <name> <actual> <wanted>
