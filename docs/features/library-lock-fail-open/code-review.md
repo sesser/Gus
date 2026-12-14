@@ -98,3 +98,86 @@ The rest of the commit:
 Remaining findings: none open.
 
 Verdict (second pass): ready for qa-tester.
+
+### Third pass
+
+Date: 2026-12-14. Reviewed: the QA fixes `8de5c3b` and `51355d1` (`git diff e934c96..HEAD -- Sources Tests`, head `980dac7`; `980dac7` and `96cb915` are docs only). They change `Catalog.swift` (`openForReading`, `UnwritableFolder`, `createEmptyWALIfMissing`, `isWALDatabase`), one `catch` in `CommandRegistry.swift`, and `LibraryLockFailOpenTests.swift`.
+
+Build and tests:
+- `swift build --build-tests` after touching both changed files gave no new warnings (Swift 6 language mode, tools 6.0).
+- `swift test --filter "LibraryLockFailOpenTests|RenderOutputProtectionTests|CommandTests|MaskCommand|CameraMatteCommand|DetectionMaskCommand|RenderInputLibrary|BatchCommand|LensCommand|HermeticCommand|CommandLine|CatalogTests"` passed: 107 tests in 20 suites.
+- `swift test --skip-build --filter LibraryLockFailOpenTests` passed 13 of 13 in each of 20 runs (load average 3 to 10).
+- I did not run the full suite, and I did not launch the app.
+
+Scripted checks with `.build/debug/photocli` on a `photobench` library under the scratchpad (`cr3/`). Each case copies only `catalog.sqlite` unless the case says otherwise:
+
+| Case | Result |
+|---|---|
+| A. Catalog at 0664, umask 022, no `-wal` | exit 0. The `-wal` ends up 0 bytes and **0664**: SQLite's `robust_open` resets the mode of an empty journal or WAL it opens to the catalog's mode, so our umask-masked `open` is corrected in the same call, and when run as root SQLite `fchown`s it too. "With the catalog's permissions" holds. |
+| B. `chmod 555` folder, empty `-wal`, no `-shm` | exit 1, `UnwritableFolder` ("… (Permission denied) …"). |
+| C. `chmod 555` folder, `-shm` present, no `-wal` | exit 1, the same message. |
+| D. `-wal` is a directory | `O_EXCL` gives `EEXIST`. Nothing is created. The open retries once and then reports the raw "SQLite error 14". Acceptable for a damaged folder. |
+| E. `-wal` is a dangling symlink | `O_CREAT\|O_EXCL` fails on any symlink with `EEXIST`, so nothing is created at the target. Then the raw error 14. Nothing is written outside the folder. |
+| F. `catalog.sqlite` is a symlink to a file in another folder | exit 1 (raw error 14), and an empty `catalog.sqlite-wal` is left beside the **link**. See C4. |
+| G. A stale `-shm` whose header claims 12 KB of WAL frames (copied from a live connection), no `-wal` | exit 0. SQLite takes the exclusive dead-man lock on the `-shm`, resets it and recovers from the empty `-wal`, so it reads the catalog file (ratings 0, the state the file holds). The catalog's sha-256 is unchanged. |
+| H. Race: `photocli rate` (a writer) and `photocli query images` started together on a catalog with no `-wal`, 40 times | 40 of 40: both exit 0, the rating is 5, and `integrity_check` is ok. |
+
+#### Q2: SQLite's WAL rules, checked against SQLite's documented behavior and its source, not the summary in `status.md`
+
+- **A zero-length `-wal` is a state SQLite makes itself.** It is valid and holds no frames. The WAL format reads a WAL with no valid 32-byte header as empty. `wal_checkpoint(TRUNCATE)` leaves a file like this, and on this Mac so does every close: `photobench import` left a 0-byte `-wal` (Apple's persistent WAL). A reader or writer that opens it runs recovery, finds `mxFrame = 0` and reads the catalog file. A writer starts the WAL by writing its header with new salts. A checkpoint of it has nothing to copy. So the empty `-wal` cannot make anyone see a stale or truncated database. It cannot lose a committed transaction either, because a commit lives in the `-wal` and we never open an existing one.
+- **Creating at the same moment as a writer.** SQLite opens the `-wal` with `O_RDWR|O_CREAT`, without `O_EXCL`, and never truncates it on open. Our `O_EXCL` means exactly one side creates the file. If we create it first, the writer opens our empty file, which is the same state it would have made. If the writer creates it first, we get `EEXIST` and touch nothing, even if frames are already in it. We open with `O_WRONLY` and write nothing, and `O_EXCL` excludes truncating a file someone else made. Case H exercised this.
+- **The last writer closes and removes the `-wal`** (SQLite without persistent WAL; not macOS's own build, as case A's seed shows). `sqlite3WalClose` deletes the file only while it holds an EXCLUSIVE lock on the catalog. That lock is available only when no other connection holds SHARED, and a WAL-mode connection holds SHARED for as long as its WAL is open. Two orders are possible:
+  - We create the file, the closer deletes it, and then our first statement opens the WAL. Our open's first statement (GRDB's `PRAGMA synchronous`, which reads the schema) fails with `SQLITE_CANTOPEN` inside `DatabaseQueue.init`. That is caught at `Catalog.swift:96`, and the retry creates the file again.
+  - We have already opened the WAL. Then the closer cannot get EXCLUSIVE, so it does not delete it.
+
+  A second closer in the retry window would need another writer, which the library lock excludes. The single retry is enough. If it is not, the raw error is reported, not a wrong read.
+- **A hot `-wal` is absent but a `-shm` is present.** The `-wal` can be absent while a connection is open only if someone deleted a hot WAL, and that corrupts the copy whatever we do. Otherwise no connection holds the `-shm`. The first connection opens it read-write (a read-only connection still does), takes the dead-man lock and truncates it, and recovers from the empty `-wal`. Case G showed this.
+- **The header check** (`Catalog.swift:129-134`) is bounds-safe:
+  - `read(upToCount: 20)` returns a new `Data` that starts at index 0, and its count must be 20 before `[18]` and `[19]` are read.
+  - A shorter file returns false. So does an empty file, a directory (the read throws `EISDIR`, and `try?` makes that false), an unreadable file (`FileHandle` throws) and a file that is not a database (the magic does not match).
+
+  #222's guarantee holds. `RenderOutputProtectionTests.unreadableStandardLibraryIsNotRead` passes, and its garbage catalog gets nothing beside it. The `||` treats a file with only byte 18 = 2 as WAL, although SQLite takes the WAL path on byte 19 alone. The worst case is an empty, harmless `-wal` beside an odd file (see Not filed).
+- **Read-only folder.** SQLite's WAL page, "Read-Only Databases", says that since 3.22.0 a read-only WAL database opens only if the `-shm` and `-wal` exist or can be created, or with `immutable`. So the folder really is unreadable without both files, and cases B and C showed it. The message says SQLite "has to create its -wal and -shm files". In case B only the `-shm` is missing, but the sentence is still true of what SQLite needs, and its advice (make the folder writable, or copy the library) fixes both cases. `UnwritableFolder` is raised only when the open failed with `SQLITE_CANTOPEN` and either our create failed or `access(W_OK)` fails, so a writable folder never gets it.
+- **CLAUDE.md rules.** The only file created is `Library/catalog.sqlite-wal`, inside the library's catalog folder, far from any master. `O_EXCL` refuses every symlink, so nothing is created elsewhere. The catalog file is opened read-only for the header and by a `readonly` connection, and its sha-256 was unchanged in cases A to G. No migration, rendering, sidecar, pair, network or dependency change.
+- **Doc comment and guide.** The `openForReading` doc comment (`Catalog.swift:65-85`) now matches what I saw: an empty `-wal` only for a WAL-mode header with none, the catalog's permissions, the `-shm` written by every read, nothing beside a damaged file, and `UnwritableFolder` in a folder that can't be written. `docs/USER_GUIDE.md:2402-2408` says reads open the catalog "read-only", never update an older library, and stop with `incompatibleCatalog`. All of that is still true, and the guide says nothing about the folder being left untouched, so nothing there is now wrong. The `status.md` paragraph "What a read touches" matches cases A and G.
+
+#### Q1: the busy test (`LibraryLockFailOpenTests.swift:293-369`)
+
+- **Sendability.** `Thread(block:)` takes a `@Sendable` closure. Everything it captures is `Sendable`: `Catalog`, `DispatchSemaphore`, `CheckedContinuation`, `Int64`, and `Flag` (a final class whose only stored property is a `let` `Mutex<Bool>`). The language mode is Swift 6, and the file compiles with no warning. There is no `@unchecked` or `nonisolated(unsafe)`.
+- **The continuation is resumed exactly once.** Only the writer thread resumes it, and it does so as its last statement (`:366`), with no early return or `throw` before it. Every wait on that path is bounded: `held` at 30 s, the write by the 5 s busy timeout, and `holderDone` at 30 s. So it is always reached, and the holder thread never resumes. If the holder fails before taking the lock, it signals `held` itself, and the writer reports `HolderDidNotTakeTheLock` through the flag. The flag is set before `held.signal()`, so the writer never reads a stale value.
+- **It still fails without the fix**, deterministically. With `.immediateError`, the `busyMode` check at `:298-302` records "No busy timeout configured" whatever the scheduling. The behavioral half fails too unless the writer thread is delayed more than 0.5 s after the signal. The engineer showed it failing with `SQLite error 5` with `busyMode` set back, which `status.md` records.
+- **Determinism: the structural argument holds.**
+  - The holder and the writer are new kernel threads, so neither waits for a worker of the Dispatch or cooperative pool, which was the cause of Q1.
+  - GRDB's synchronous `write` runs on the calling thread (`dispatch_sync` on the connection's serial queue).
+  - The semaphore orders the write after the lock is held.
+  - The only timing left is the 0.5 s hold against the 5 s busy timeout. The test could fail only if the holder thread were descheduled for more than about 4.5 s while it holds the lock. A late writer just writes uncontended and passes.
+
+  Evidence: the structural argument, plus 20 of 20 suite runs here and the engineer's 5 full runs under load. Twenty runs alone bound a flake rate only to about 1 in 7; the argument is the claim.
+- **The new tests.**
+  - `readCommandReadsCatalogWithoutWAL` checks exit 0, the catalog's bytes unchanged and an empty `-wal`. On `e934c96` it would fail with error 14 (QA's U5, and the engineer's run).
+  - `readCommandInReadOnlyFolderWithoutWAL` is skipped for root, and its `defer` restores 0755 before the temporary folder is removed.
+  - `keepOnlyCatalogFile` checkpoints with `TRUNCATE` before it removes the WAL files, so the catalog file is complete.
+
+#### Third-pass findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C4 | Nit | `Sources/PhotoCore/Catalog/Catalog.swift:118-121` | `createEmptyWALIfMissing` reads the header and creates the `-wal` at `url.path`, the symlink when `catalog.sqlite` is one. SQLite resolves the symlink and looks for the `-wal` beside the target (checked: system `sqlite3` on a symlinked catalog created `-wal` and `-shm` in the target's folder). | Case F: a `catalog.sqlite` symlink whose target has no `-wal`. `photocli query projects` exits 1 with raw "SQLite error 14", and leaves an empty `catalog.sqlite-wal` beside the link. On `develop` the same read worked, because a writer created the `-wal` beside the target. This is rare: it takes a symlink to the catalog file itself, not to a folder, and a target never opened by the app, since any open leaves a `-wal` behind. It harms nothing, because the stray file is empty. Fix: use `url.resolvingSymlinksInPath()` for the header check and the `-wal` path. | Correctness (Q2's case, not covered) |
+
+#### Third-pass Not filed
+
+- `isWALDatabase` accepts byte 18 = 2 alone, but SQLite reads the WAL only when byte 19 = 2. A file with only byte 18 set (no SQLite writes one) would get a harmless empty `-wal`.
+- A catalog that can't be read (mode 000) in a folder that can't be written gets the `UnwritableFolder` message, which names the folder and not the file. This needs two faults at once, and the message still names a real one.
+- In a writable folder, a `-wal` that is a directory or a dangling symlink gives the raw "SQLite error 14" after one retry. These are damaged folders, and the result is a clear failure, not a wrong read.
+
+#### `/security-review`
+
+Not warranted for these commits:
+- **Parser of outside files.** The only reading is a fixed 20-byte compare of the catalog's header, with its count checked first. It allocates nothing that depends on the file and passes nothing on.
+- **File writing outside the library.** Nothing is written outside it. The one file created is `catalog.sqlite-wal` inside the library's catalog folder, `O_EXCL` refuses symlinks (case E), and with C4 fixed the file goes beside the real catalog.
+
+There is no subprocess or network code.
+
+Remaining findings: C4 (Nit, the engineer fixes or drops it). Q1 and Q2 are fixed as far as code review can tell.
+
+Verdict (third pass): ready for the QA rerun.
