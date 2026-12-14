@@ -47,23 +47,76 @@ public final class Catalog: Sendable {
         return try Catalog(database: pool)
     }
 
+    /// A catalog folder a read-only open can't use: the catalog has no `-wal`
+    /// (or `-shm`) file and the folder can't be written, so SQLite can't make
+    /// them (a read-only volume, or a folder without write permission).
+    public struct UnwritableFolder: Error, Equatable, Sendable, CustomStringConvertible {
+        public var folder: String
+        /// The system's reason (`strerror`), such as "Permission denied".
+        public var reason: String
+
+        public var description: String {
+            "The catalog in \(folder) can't be read: SQLite has to create its -wal and -shm files beside it, "
+                + "and the folder can't be written (\(reason)). Make the folder writable, or copy the library "
+                + "to a disk you can write to."
+        }
+    }
+
     /// Opens an existing catalog for reading only: no catalog or folder is
-    /// created, no migration runs, nothing in the catalog is written, and any
-    /// write throws. SQLite may create the catalog's `-wal` and `-shm` files
-    /// if they are absent (a closed WAL database), and every reader writes the
-    /// `-shm` file (the WAL index), so the folder is not left untouched (#222).
-    /// The read commands (`query`, `mask list`, `render`, `export`, `--dry-run`)
-    /// open with it and take no library lock (#234). Reads assume the schema
-    /// this build knows, so a catalog that is not exactly at this build's
-    /// migrations throws `IncompatibleSchema` (`newer` or `older`).
+    /// created, no migration runs, nothing in the catalog file is written, and
+    /// any write throws. The read commands (`query`, `mask list`, `render`,
+    /// `export`, `--dry-run`) open with it and take no library lock (#234).
+    ///
+    /// What it touches beside the catalog (#222, #392 Q2): a WAL database is
+    /// read through its `-wal` file and the `-shm` WAL index, and a read-only
+    /// connection can't create the `-wal` (SQLite fails with error 14). So
+    /// when there is no `-wal` (only `catalog.sqlite` was copied or restored)
+    /// this creates an empty one, with the catalog's permissions, which is the
+    /// state SQLite itself leaves; SQLite then creates the `-shm` and every
+    /// read writes it. Both stay after the read. An empty `-wal` holds no
+    /// transactions, so the catalog's contents are unchanged. In a folder that
+    /// can't be written and lacks either file it throws `UnwritableFolder`.
+    ///
+    /// Reads assume the schema this build knows, so a catalog that is not
+    /// exactly at this build's migrations throws `IncompatibleSchema`
+    /// (`newer` or `older`).
     public static func openForReading(at url: URL) throws -> Catalog {
         var configuration = makeConfiguration()
         configuration.readonly = true
-        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
-        if let mismatch = try queue.read({ db in try schemaMismatch(db, requiringAll: true) }) {
-            throw mismatch
+        var attempt = 0
+        while true {
+            attempt += 1
+            let walFailure = createEmptyWALIfMissing(for: url)
+            let queue: DatabaseQueue
+            do {
+                queue = try DatabaseQueue(path: url.path, configuration: configuration)
+            } catch let error as DatabaseError where error.resultCode == .SQLITE_CANTOPEN {
+                let folder = url.deletingLastPathComponent().path
+                if let code = walFailure ?? (access(folder, W_OK) == 0 ? nil : errno) {
+                    throw UnwritableFolder(folder: folder, reason: String(cString: strerror(code)))
+                }
+                // The last writer closing can remove the -wal between its
+                // creation and the open (persistent WAL is off); once more.
+                guard attempt < 2 else { throw error }
+                continue
+            }
+            if let mismatch = try queue.read({ db in try schemaMismatch(db, requiringAll: true) }) {
+                throw mismatch
+            }
+            return Catalog(unmigrated: queue)
         }
-        return Catalog(unmigrated: queue)
+    }
+
+    /// Creates an empty `-wal` file beside the catalog when there is none,
+    /// with the catalog's permissions. Returns `errno` when it couldn't
+    /// (nil when it made one or one was there).
+    private static func createEmptyWALIfMissing(for url: URL) -> Int32? {
+        var info = stat()
+        let mode = stat(url.path, &info) == 0 ? mode_t(info.st_mode & 0o777) : 0o644
+        let descriptor = Darwin.open(url.path + "-wal", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)
+        guard descriptor >= 0 else { return errno == EEXIST ? nil : errno }
+        Darwin.close(descriptor)
+        return nil
     }
 
     /// Why this build can't use the catalog as it is, if it can't. A newer

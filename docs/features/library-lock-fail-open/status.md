@@ -172,12 +172,15 @@ evidence E1 (the unfixed bundle opening a locked library).
   as another process's would. No child process, no timing: deterministic by
   construction. (`launchRefusedWhileLocked` gives `open` a 100 ms wait,
   which only bounds how long it retries a lock that is certainly held.)
-- **Busy test.** One catalog takes the write lock on a dispatch queue,
-  signals a semaphore and keeps the lock 0.5 s; the other writes after the
-  signal. With the fix the write waits (timeout 10x the hold), so it passes
+- **Busy test** (rebuilt for Q1). The holder and the writer each run on a
+  `Thread` of their own; the test awaits a continuation. The holder takes
+  the write lock, sets a flag, signals a semaphore and keeps the lock 0.5 s;
+  the writer waits for the signal (bounded, 30 s), checks the flag, and
+  writes. With the fix the write waits (timeout 10x the hold), so it passes
   whatever the scheduling. The 0.5 s is how long the lock is held, not a
-  wait for an event. Without the fix it fails unless the writer is delayed
-  more than 0.5 s after the signal.
+  wait for an event. Without the fix it fails unless the writer thread is
+  delayed more than 0.5 s after the signal (checked: with `busyMode` set
+  back to `.immediateError` it fails with `SQLite error 5`).
 
 ## Verification
 
@@ -273,6 +276,27 @@ one commit after it.
 | F3 | design review, Minor | `message(for:)` mapped every `.incompatibleCatalog` to the newer-version text. | Matches `.incompatibleCatalog(.newer)` explicitly; `.older` (which a launch never gives, since `Catalog.open` migrates) is an `assertionFailure` that falls back to the English description. |
 | F4 | design review, Minor | `docs/USER_GUIDE.md` Data locations must use the alert's terms. | Reworded: "another copy of the app or a command-line tool", "wait for it to finish", "mark the library as in use", "update the app". |
 | Optional | design review | Abbreviate the folder path with a tilde. | Done (`abbreviatingWithTildeInPath`, one line). |
+
+Second round: `qa.md` (commit `96cb915`).
+
+| # | From | Finding | Cause | Fix |
+|---|---|---|---|---|
+| Q1 | QA, Must fix | `busyTimeoutWaitsOutAnotherWriter` failed in 2 of 3 full `swift test` runs with `HolderDidNotTakeTheLock` (and took 14 s when it passed). | The holder was a block on `DispatchQueue.global()`, a concurrent queue whose worker pool is shared by the whole test process and capped. In a full parallel run other tests' blocking work (synchronous GRDB writes, semaphores, renders) occupies its workers, so the holder's block waited in the queue past the 10 s bound. Shown in isolation: with 200 blocking blocks queued on `global()`, a newly queued block started after 5.9 s and a new `Thread` after 1 ms (scratch program, 14-core M4 Pro). Blocking a cooperative thread on the semaphore was not the cause but was also removed. | Holder and writer each on a dedicated `Thread`; GRDB's synchronous `write` runs on the calling thread (`dispatch_sync` on its serial queue), so neither depends on a shared pool. The test awaits a `CheckedContinuation`. Bounds 30 s; a holder that failed is reported, not passed uncontended. Still fails without the busy timeout (above). |
+| Q2 | QA, Should fix | `photocli` reads failed with "SQLite error 14: unable to open database file - while executing PRAGMA synchronous = NORMAL" on a catalog with only `catalog.sqlite`. | Not the pragma: a read-only SQLite connection can't create the `-wal` of a WAL database, and every statement fails without it. Checked with `sqlite3 -readonly` (3.54, the system's): no `-wal` fails with error 14 whatever the statement, an empty `-wal` reads (SQLite creates the `-shm`); in a read-only folder it reads only when both `-wal` and `-shm` exist. The pragma is simply GRDB's first statement. macOS's SQLite keeps the `-wal` when the last connection closes (persistent WAL), which is why the app and `photocli` writes leave one and the case needs a copy of the catalog file alone. | `Catalog.openForReading` creates an empty `-wal` (with the catalog's permissions, `O_CREAT \| O_EXCL`) when there is none, then opens read-only. A zero-length `-wal` holds no transactions: it is the state SQLite itself creates and leaves, and the catalog file is not written. In a folder that can't be written (and lacks a file), the open throws `Catalog.UnwritableFolder`, which `photocli` reports with code `failed`: "The catalog in ‹folder› can't be read: SQLite has to create its -wal and -shm files beside it, and the folder can't be written (Permission denied). Make the folder writable, or copy the library to a disk you can write to." If the `-wal` vanishes between its creation and the open (the last writer closing), it tries once more. Not `immutable=1`. Doc comment corrected. |
+
+**What a read touches in the library folder** (owner's sign-off): never
+`catalog.sqlite` itself (sha-256 and modification time unchanged, check
+Q2-C below). If `catalog.sqlite-wal` is missing, the read creates it empty
+(0 bytes, the catalog's permissions); SQLite then creates
+`catalog.sqlite-shm` (32 KB, the WAL index) if it is missing, and every read
+writes the `-shm`, as before (#222). Both files stay after the read. On
+`develop` the same read went through a writer, which created both files
+too and could migrate.
+
+Tests that fail without the fix: `readCommandReadsCatalogWithoutWAL` (exit
+1, "SQLite error 14 … PRAGMA synchronous = NORMAL", no `-wal`) and
+`readCommandInReadOnlyFolderWithoutWAL` (the raw SQLite error instead of the
+folder message), both run against the branch before this change.
 
 The design review's M2 (a unit test of the ID-unknown message) is not
 added: `AppLauncher` is in the `PhotoApp` executable, which the test target

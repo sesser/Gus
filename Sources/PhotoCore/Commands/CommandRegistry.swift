@@ -247,6 +247,8 @@ public struct CommandEnvironment: Sendable {
             return OpenLibrary(locations: locations, catalog: catalog)
         } catch let mismatch as Catalog.IncompatibleSchema {
             throw CommandError(.incompatibleCatalog, mismatch.description)
+        } catch let unwritable as Catalog.UnwritableFolder {
+            throw CommandError(.failed, unwritable.description)
         } catch {
             throw CommandError(.failed, "Could not open the catalog: \(error)")
         }
