@@ -7,12 +7,14 @@ Owner: swift-macos-engineer. Task (Type `Task`; no PRD or design) for issue
 `feature/app-layer-tests`, cut from `origin/develop` at `66d34d1` (after
 PRs 393 and 394).
 
-**Status: Done (layer 1), code review findings C1 to C5 and QA finding Q1 fixed** (see
-"Review findings"). Layer 2, the deterministic debug script, is not
-started: the owner sees layer 1 first (see "Left for layer 2"). Three code
-review passes and QA with its rerun are done, with no open findings (C6
-and C7, wording only, fixed after the third pass). Next: the owner's
-sign-off. No UI changed, so no design review.
+**Status: Layer 1 shipped (PR 405, merged as `194c49d`). Layer 2 Done**
+on branch `feature/debug-script-harness` (see "Layer 2: a deterministic
+debug script", at the end). Next for layer 2: code review (it touches the
+write chain, a risk area, and adds a step to the pre-push hook), then QA. No UI changed, so no design review.
+
+Layer 1's record follows unchanged: it was Done with code review findings
+C1 to C5 and QA finding Q1 fixed (see "Review findings"), three code
+review passes and QA with its rerun, and the owner's sign-off.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -451,3 +453,318 @@ None blocking. For the main session:
 - The editor reports `isRaw` false for `SyntheticDNG`'s 96 x 64 file (the
   system decoder gives it no `RawDefaults`); which decoder reads it was not
   looked into. Test 13's claim (edits are per file) doesn't depend on it.
+
+---
+
+# Layer 2: a deterministic debug script
+
+Branch `feature/debug-script-harness`, cut from `origin/develop` at
+`194c49d` (layer 1 merged). **Status: Done.**
+
+The goal: make `--debug-script` usable as a deterministic end-to-end check
+of the real app, and run a small suite of such scripts against the built
+bundle from the pre-push hook (owner's decision, 2026-12-14). Not in CI in
+this pass (CI's paravirtualized GPU has the known signal-11 problem); a
+possible later step.
+
+## What was added
+
+**Commands** (both apps; the library app's conditions and queries are in
+`Sources/PhotoApp/Model/DebugCheckCommands.swift`, the shared ones and the
+runner in `Sources/PhotoUI/DebugScriptChecks.swift`, the parsing,
+comparison, polling and failures in
+`Sources/PhotoCore/Launch/DebugScriptCheck.swift`):
+
+    await <condition> [<argument>] [<seconds>]   default 30 s, polled every 20 ms
+    expect <query> [<argument>] <value>          the rest of the command is the value, spaces kept
+    print <query> [<argument>]                   the value expect reads ("debug-script: <query> = <value>")
+
+| Condition | Holds when |
+|---|---|
+| `grid` | the model has started, the list has loaded and no reload is under way, and the grid's collection view lists as many items as the model |
+| `keyboard` | the grid, the loupe or the video loupe is first responder (`browserHasKeyboard`), so `key` reaches it |
+| `writes` | the write chain has nothing queued or running (`WriteChain.isIdle`) and no reload of the list is under way |
+| `loupe` | the loupe is open and shows a picture of the focused photo: a rendition (preview or better) of its current edit hash, or the editor's live frames |
+| `render` | the editor is not loading, measuring or rendering, nothing is waiting to render, and a live frame on screen is a full-quality frame of the values on screen |
+| `import` | no folder import and no import-window copy is running |
+| `export` | no export is being asked for or running |
+| `publish` | no publish is running |
+| `file <path>` | a file or folder is at the path (shared; the importer has `import` and `file`) |
+
+| Query | Value |
+|---|---|
+| `items` | photos the grid lists |
+| `library` | photos in the library (the count the sidebar shows) |
+| `projects` | projects in the sidebar |
+| `selection` | photos selected |
+| `focus` | the focused photo's name as the grid shows it, `-` for none |
+| `mode` | `grid` or `loupe` |
+| `undo`, `redo` | Edit ▸ Undo's or Redo's action name, `-` when there is none |
+| `rating <photo>` | 0–5; a photo by its index or its name (one word), as `focus` takes it |
+| `flag <photo>` | `picked`, `rejected` or `none` |
+| `label <photo>` | 0–7 (0 none, 1 red … 7 gray) |
+| `adjust <name>` | the open photo's value on screen, by the names `adjust` takes (`exposure`, `contrast`, …) |
+| `preview` | `yes` when the focused photo has a preview of its current edit, in memory or on disk |
+| `file <path>` | `yes` or `no` (shared) |
+| `files <folder>` | entries in the folder, hidden ones left out (shared) |
+
+Values compare as numbers when both sides read as finite numbers (within a
+millionth of the expected value, or of 1 below 1), otherwise as exact text.
+
+**Failures end the run at once** (chosen over running on: a failed check
+leaves state that makes later checks meaningless, and failing fast keeps a
+failed push short). The process writes one `debug-script: FAILED …` line to
+standard error and exits with `_exit` (no quit question, no atexit handlers
+racing the renderer's threads):
+
+| Failure | Status |
+|---|---|
+| an `expect` found another value (expected and actual named) | 1 |
+| an `await` did not hold within its time limit (condition and limit named) | 2 |
+| an unknown command, an unknown condition or query, missing arguments, a bad time limit, a photo that isn't in the list | 64 (`EX_USAGE`) |
+
+A passing `expect` prints `debug-script: ok …` on standard output. A script
+with no failure exits 0 at `quit`, as before. `wait <seconds>` is unchanged.
+
+**Changed behavior: unknown commands.** Before, an unknown top-level
+command printed `debug-script: unknown command <verb>` on standard output
+and the run went on (exit 0). Now it ends the run with status 64, in both
+apps. Unknown subcommands (`activity`, `import`, `adjust mask` …) still
+print their own message and go on, as before: not silent, and changing
+each dispatcher was out of scope.
+
+Also: a script may break its lines after a `;` (commands are trimmed of
+line breaks as well as spaces), which the suite's long scripts use.
+
+**Production changes** (all read-only state for the conditions, plus the
+dispatch):
+
+- `WriteChain.isIdle` (PhotoCore): a count of writes queued and not yet
+  finished, decremented at the end of each write's task.
+- `LibraryModel.itemsAreLoaded`: reloads started and the newest one ended
+  (a reload a newer one cancelled doesn't count as the end).
+- `AdjustmentEditor.isRenderSettled`, `LoupeController.showsPicture(of:)`.
+- `DebugScript` and `ImporterDebugScript`: `await` and `expect`, the
+  unknown-command failure, `print <query>` falling back to the queries;
+  `print undo` now reads the same `undoName` / `redoName` as `expect`.
+  `DebugScript.window` is internal (was private) for the conditions.
+
+Nothing is gated on `#if DEBUG` (issue #402 covers keeping debug commands
+out of release builds); the new code lives in its own types
+(`DebugScriptCheck`, `DebugScriptChecks`, `DebugCheckCommands`) and four
+small read-only members, so #402 can exclude it with the rest.
+
+**The suite**, `Scripts/test-app.sh` (zsh): builds the bundle with
+`Scripts/build-app.sh` (or takes `--bundle PATH`), copies it into a
+temporary folder with the bundle identifier `<release id>.apptest`
+(re-signed ad hoc; its preferences and saved window state are deleted
+before and after), builds `photobench` (debug) and makes a library of six
+1200×800 JPEGs in one project, copies that library for each scenario, and
+runs each launch with `--library-root` and `--debug-script`, checking the
+exit status. Each launch runs the executable directly (never `open`, never
+activated) and is killed if still running after `TEST_APP_LAUNCH_LIMIT`
+seconds (120). It ends with a check that no copy of the app is running,
+prints one line per scenario and a summary, and removes everything
+(`--keep` keeps the logs). Without a window server session it prints a skip
+line and exits 0 (see "Pre-push hook").
+
+| Scenario | Launches | What it checks |
+|---|---|---|
+| `launch` | 1 | the real launch path: `await grid`; 6 items, library 6, 1 project, grid mode |
+| `culling` | 2 | `key 3`, `key p`, `key opt+2` on IMG_00002 through the window's first responder, each its own undo step with its name; undo, undo, redo, redo through the responder chain, each checked; the neighbor untouched; `await writes`, quit; relaunch: rating 3, picked, label 2 kept by the catalog, nothing to undo |
+| `editor` | 2 | loupe on IMG_00003, `adjust exposure 0.5`; value, Undo's name, a preview of the new edit; undo (value 0, nothing to undo, preview of the original); redo (0.5, preview); relaunch: the loupe loads 0.5 and its preview |
+| `refusal` | 3 | a first copy holds the library (it prints its items, then waits for a file); a second exits 75 and names the first's process ID; a copy of the library whose catalog records an unknown migration exits 65, says so, and its content (`sqlite3 .dump`) is unchanged |
+| `export` | 1 | `export window`, `set dest=<scratch> reveal=off`, `export run`, `await export`; one file in the folder, `IMG_00004.jpg` |
+
+No sleep decides a pass: every check is an `expect` after a synchronous
+command or an `await`. The sleeps that remain are the script's existing
+pauses (1 s before the first command, 80 ms after each key, 800 ms after
+`export window`, 500 ms in `quit`), which only delay, and the time limits,
+which only bound a failure.
+
+Two things the suite cannot be: AppKit's own undo grouping by event (a
+launch from a shell is not active and has no key window, so `key` sends the
+event to the window directly and the script groups per command, as an
+event would; posting through the event queue needs an activated launch,
+which the owner's standing rule excludes); and the windows are visible
+while it runs (they appear and close without taking the keyboard).
+
+### How to add a scenario
+
+In `Scripts/test-app.sh`: write `scenario_<name>()`, which calls `fresh
+<name>` for its own copy of the library and `launch <log> <library>
+<status> "<script>"` for each launch (or `start` and `finish` when a launch
+must stay up while something else runs, as `refusal` does); add `<name>` to
+the `scenarios` list and a `scenario <name> "<description>"` line at the
+end. End every script with `quit`; check with `expect` after an `await`
+for whatever the command started (`await writes` before a relaunch reads
+the catalog, `await render` after `adjust`, `await loupe` after `loupe`),
+never a `wait`. Use `note "<text>"` for a check of the suite's own (a file,
+a log line). A new condition or query goes in `DebugCheckCommands` (read
+state only; add a member to the model if the state is private) and in the
+lists above, in `.claude/rules/ui-checks.md` and in the `DebugScript`
+header.
+
+## Pre-push hook
+
+`Scripts/hooks/pre-push` runs `Scripts/test-app.sh` after the Intel
+build, through the same `run_tests` (one retry on signal 11; a failure
+stops the push). The existing rules hold: a docs-only push runs nothing,
+`SKIP_PRE_PUSH_TESTS=1` and `--no-verify` skip everything,
+`PRE_PUSH_TEST_COMMAND` runs only its command (no app checks), the SSH
+keep-alive setting is untouched. `Scripts/test-pre-push.sh` checks the new
+step's order and that a failure of it stops the push, and that the suite
+skips without a window server session before building anything.
+
+**Window server detection:** `launchctl managername` prints `Aqua` in a GUI
+login session and `Background` (or `StandardIO`) in an SSH login, where the
+app can't connect to the window server. Anything but `Aqua` gives
+`test-app: skipped: no window server session here (launchctl managername:
+…), so the app can't open its window.` and exit 0. (Tested with a stand-in
+`launchctl`; no SSH session was available here.)
+
+**The hook builds the bundle** (release, `Scripts/build-app.sh`, into
+`build/`, which then matches the pushed code). A debug bundle was measured
+as the alternative: it builds in 29 s, but `build-app.sh`'s linker flags
+differ from `swift test`'s, so each invalidates the other's debug build
+(the next plain `swift build` took 22 s and 215 s of CPU), and it would put
+a debug app in `build/`.
+
+**Added push time** (the new step, `Scripts/test-app.sh`: the bundle
+build, `photobench`, the suite; measured on this M4 Pro, 14 cores):
+
+| Case | Added | Of which |
+|---|---|---|
+| Warm, no source change since the last bundle build | 108 s | bundle build ~75 s, suite 21 s, photobench 1–6 s |
+| Warm, after a change in `Sources/PhotoApp` | 148 s | bundle build ~125 s, suite 20 s |
+| Warm, after a change in `Sources/PhotoCore` (bundle build alone) | ~110–130 s + suite | bundle build 109 s measured once |
+| Cold (no release build; the debug build done, as the hook's tests leave it) | 172 s | bundle build ~148 s, suite 21 s |
+
+Why "unchanged" still costs ~75 s: SwiftPM's default build system keeps one
+build description for both configurations in `.build`, and any debug build
+(the hook's `swift test`, even `swift build --product photobench`) makes the
+next release bundle build recompile the optimized modules: measured
+`swift build --product photobench` then `build-app.sh` 74 s; `swift build`
+then `build-app.sh` 78 s; `build-app.sh` twice in a row 4.4 s. So in the
+hook the bundle build is never a no-op. Everything is under the 3-minute
+warm budget; see Open questions for a way to save about 70 s.
+
+## Results (layer 2)
+
+- `swift build`: clean, no new warnings (the two in `SmartAlbumTests` and
+  `VirtualCopiesTests` were there before).
+- Unit tests: `DebugScriptCheckTests` (10 tests: script splitting, `await`
+  and `expect` parsing and refusals, the comparison, the wait holding at
+  once / on a later read / never, failure lines and statuses) and
+  `WriteChainTests` gains `idleOnlyWhenEveryWriteHasFinished`. Filtered
+  `DebugScriptCheckTests|WriteChainTests`: 10/10 runs (Swift 6.4.2) and 5/5
+  (Xcode 26.3). Determinism, structurally: no shared state; the waits either
+  hold at a counted read or never, so only the never-holding test's duration
+  varies (it checks a lower bound only); the write-chain test opens a latch
+  and awaits `afterPendingWrites`, whose body runs after the last write's
+  task has ended, decrement included.
+- Full `swift test`: passed twice (2153 PhotoCore tests with 1 known issue,
+  #346, plus the 19 PhotoAppTests), about 125–145 s while other work ran.
+- CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+  swift build --build-tests --scratch-path .build-xcode26.3` clean (cold 90 s;
+  again after the last source change, 11 s). `/Applications/Xcode_26.3.app` is
+  a symlink to `/Applications/Xcode-26.3.0.app`.
+- `Scripts/build-app.sh all`: exit 0, 136 s; both executables record SDK 27.2
+  (`vtool -show-build`).
+- `Scripts/test-pre-push.sh`: all 24 checks pass (22 before, plus the
+  check of the runs' order, which prints only on failure; new: a failure of
+  the app checks stops the push, and the skip without a window server
+  session; the order check now includes the app checks after the Intel
+  build).
+- **The suite, 20 runs in a row on the final bundle: 20/20 passed**, 20–21 s
+  each. Per scenario, mean (min–max) seconds: launch 2.6 (2.6–2.8), culling
+  4.9 (4.7–5.1), editor 5.0 (4.9–5.2), refusal 4.5 (4.4–4.6), export 3.3
+  (3.2–3.5). On the bundle before the `keyboard` condition (the only later
+  change to what the suite runs): 20/20 in a row as well. The first run of
+  all failed `refusal` on the suite's own byte comparison of the catalog
+  (see Not filed), fixed by comparing content; no run failed since.
+- **Under load: 7/7 passed** while a full `swift test` ran (load averages
+  3.5 to 49): 4 on the final bundle, 3 on the one before; 21–22 s each, no
+  scenario slower than 5.7 s. In all, 47 clean runs in a row, which bound a
+  per-run flake rate at about 6% (95%); the final bundle's 24 at about 12%.
+- Importer (`build/<importer>.app` copy with its own identifier): `wait 1;
+  quit` exits 0; `await import; expect files <dir> 2; expect file <f> yes`
+  exits 0; `await file <missing> 1` exits 2; `expect files <dir> 3` exits 1
+  (expected '3', actual '2'); `await grid` exits 64 (unknown condition);
+  an unknown command exits 64.
+- Library app probes: `wiat 2` exits 64; `expect items 5` exits 1 (expected
+  '5', actual '6'); `await loupe 1.5` in the grid exits 2 after 1.5 s; `expect
+  rating IMG_99 3` exits 64 (no such photo); `print rating IMG_00001` prints
+  `debug-script: rating IMG_00001 = 0`.
+- Watchdog: with `TEST_APP_LAUNCH_LIMIT=1` the launches are killed (exit
+  137), the scenarios fail, and no copy of the app is left running.
+- Nothing real touched: every launch passed `--library-root`; the owner's
+  library (`~/Library/Application Support/<name>`, 418 files) has no file
+  modified since before this session began (`find -newermt`), and its file
+  list with sizes and times is unchanged between the middle and the end of
+  the session. The suite deletes its preferences domain, the empty
+  `<release id>.apptest.plist` that `defaults delete` leaves in
+  `~/Library/Preferences` (found and fixed during these runs), and its
+  saved window state after each run. No app process left after any run,
+  passing, failing or killed.
+
+### Does the suite catch what it claims? (mutation checks)
+
+Each mutation made in a scratch copy of the branch (`git archive HEAD`;
+never the worktree), its bundle built there, and the worktree's suite run
+against it with `--bundle`:
+
+| Mutation | Result |
+|---|---|
+| A: `applyCulling`'s write saves color label none (the window still shows the label) | `culling` failed: the relaunch's `expect label IMG_00002: expected '2', actual '0'`; the other four passed |
+| B: an edit's undo re-applies the edit instead of the previous stack | `editor` failed: `expect adjust exposure: expected '0', actual '0.5'` after the undo; the other four passed |
+| C: the app releases the library lock right after opening the catalog | `refusal` failed: the second copy exited 0 (want 75) and named no process; the other four passed |
+
+## Review findings (layer 2)
+
+None yet.
+
+## README (layer 2)
+
+For the product manager at Ship:
+
+- The pre-push paragraph (README line ~389): the hook now also builds the
+  app bundle and runs `Scripts/test-app.sh` after the Intel build; it skips
+  that step without a window server session (an SSH login), and adds about
+  2 to 3 minutes to a push.
+- The commands: `Scripts/test-app.sh` (the scripted app checks; `--bundle
+  PATH`, `--keep`, scenario names).
+
+## Open questions (layer 2)
+
+None blocking. For the owner:
+
+- **Push time.** The new step adds about 1.8 minutes to a push with no
+  source change since the last bundle build, about 2.5 with an app change
+  and about 2.9 cold (table above). About 70 s of it is the release build
+  recompiling after the hook's debug builds. Option: `build-app.sh` builds
+  in a scratch path of its own (say `.build-app`), so debug and release stop
+  invalidating each other; the step would then cost about 25 s when nothing
+  changed. Cost: a change to `build-app.sh`, about 1 GB more on disk, and a
+  cold first build there. Not done: it changes where every bundle build
+  keeps its products, which is the owner's call.
+- **Windows during a push.** Launches are never activated, so they don't
+  take the keyboard, but the app's window appears and closes seven times
+  during the step (about 20 s).
+- **CI.** Not added (CI's paravirtualized GPU and its known signal 11). A
+  possible later step, with `launchctl managername` deciding as here.
+- `CLAUDE.md` should mention the suite and the checks (proposed text in the
+  report).
+
+## Not filed (layer 2)
+
+- A refused launch on a catalog from a newer build leaves the catalog's
+  content unchanged but adds a free page to its file: GRDB creates and drops
+  a table when it opens a WAL database (`grdb_issue_102`, `Database.swift`)
+  before the schema check runs. Content is what "your library wasn't
+  changed" means; the suite compares `sqlite3 .dump`.
+- Unknown subcommands (`activity …`, `import …`, `adjust mask …`) still
+  print a line and go on rather than ending the run; only unknown top-level
+  commands, conditions and queries fail it.
+- Debug and release builds in one `.build` invalidate each other (above);
+  it costs every bundle build after a test run, not only the hook's.

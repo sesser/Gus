@@ -78,7 +78,9 @@ launched=()
 cleanup() {
   local pid
   for pid in $launched; do kill -KILL $pid 2>/dev/null; done
+  # `defaults delete` leaves an empty file behind.
   defaults delete "$test_id" > /dev/null 2>&1
+  rm -f "$HOME/Library/Preferences/$test_id.plist"
   rm -rf "$HOME/Library/Saved Application State/$test_id.savedState"
   if (( keep )); then echo "test-app: kept $work"; else rm -rf "$work"; fi
 }
