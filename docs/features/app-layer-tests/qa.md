@@ -181,4 +181,23 @@ HDR displays.)
 
 ## Follow-up
 
-(Reruns after fixes and the owner's sign-off go here.)
+Rerun, 2026-12-14, on `feature/app-layer-tests` at b5e6cd0 (the engineer's fix
+for Q1 and the in-memory publish preferences; same Mac and toolchains). Short
+rerun by the coordinator's brief: no full `swift test`, bundle build or
+smoke launch, since no production code changed.
+
+**Verdict: Q1 Fixed. The branch still passes.** Nothing is open for a person.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Q1: the suite catches a selection with different values | Fixed | My mutation (`for (value, ids) in groups.prefix(1)` in `applyCulling`'s `persist` closure), in a fresh scratch copy of b5e6cd0 (removed afterwards; the worktree was not changed): 3 of 3 runs failed. The new `aChangeToPhotosWithDifferentValuesKeepsEachOnesOwn` failed each time: `CullingUndoTests.swift:158` (the change, 3 of 3), `:163` (the undo, 2 of 3) and `:167` (the redo, 3 of 3), "Expectation failed: library.stored(before.keys) == after" or `== before`. No other test failed; the run was 19 tests, 2.4 to 2.5 s. (The undo check at `:163` failed in runs 2 and 3 only; which group `prefix(1)` keeps depends on dictionary order, so the undo check can pass by chance. The change and redo checks failed in all 3 runs.) |
+| No `PhotoAppTests.publish.*` file is left | Fixed | `ls ~/Library/Preferences`: 0 `PhotoAppTests*` files before (the owner had cleared them) and 0 after 8 suite runs (5 default toolchain plus 3 Xcode 26.3). The directory listing is identical before and after, so the runs created no file there. `swiftpm-testing-helper.plist` is unchanged (102 bytes, same date; `defaults read` shows the same two keys, `browser.groupPairs = 0` and `edits.lutCollection = builtIn`, written by the library model tests and masked by the pinned argument domain). Files in that folder that changed in the same minutes (`photocore-tests-*`, `SourceViewSettingsTests-*`, `PresetsViewChoiceTests.*`, Apple's own) came from other sessions' PhotoCore runs and system daemons; I ran only `PhotoAppTests`. A later listing shows none of them, and none of them belongs to this target. |
+| Suite passes on both toolchains | Pass | Default toolchain 5 of 5 (19 tests in 3 suites; 1.381 to 1.447 s). Xcode 26.3 (`--scratch-path .build-xcode26.3`) 3 of 3 (1.401 to 1.439 s). No warning, no failure. |
+| Still no production change | Pass | `git diff origin/develop...HEAD --stat -- Sources Scripts .github` is empty. The commit since my first pass (b5e6cd0) touches `CullingUndoTests.swift` (+61), `PublishModelTests.swift`, the new `Support/MemoryDefaults.swift` and `status.md` only. |
+
+Not rerun, as agreed: the full suite, the bundle build, the smoke launch,
+the Keychain, library and `$TMPDIR` checks. A stray `swiftpm-testing-helper`
+for another session's `TLTests` bundle (pid 46798, started 12:40) is still
+running; not mine.
+
+Owner's sign-off: not yet given (the main session relays it).
