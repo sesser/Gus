@@ -68,12 +68,23 @@ extension Catalog {
 
     // MARK: Queue
 
-    /// Owners of up to `limit` queued masters.
-    public func queuedSidecarOwners(limit: Int = 256) async throws -> [Int64] {
+    /// Up to `limit` owners of queued masters, leaving out `excluded` (masters
+    /// a run skips: offline, or failed in this run). The queue is read in
+    /// pages until enough owners are found, so however many queued rows the
+    /// excluded owners hold (a pair can hold two), the rest are still reached.
+    public func queuedSidecarOwners(limit: Int = 256, excluding excluded: Set<Int64> = []) async throws -> [Int64] {
         try await database.read { db in
-            let queued = try Int64.fetchAll(db, sql: "SELECT imageId FROM sidecarQueue ORDER BY imageId LIMIT ?",
-                                            arguments: [limit])
-            return Array(Set(try Self.sidecarOwners(db, images: queued).values)).sorted()
+            var owners: Set<Int64> = []
+            var after = Int64.min
+            while owners.count < limit {
+                let page = try Int64.fetchAll(db, sql: """
+                    SELECT imageId FROM sidecarQueue WHERE imageId > ? ORDER BY imageId LIMIT ?
+                    """, arguments: [after, limit])
+                guard let last = page.last else { break }
+                after = last
+                owners.formUnion(try Self.sidecarOwners(db, images: page).values.filter { !excluded.contains($0) })
+            }
+            return Array(owners.sorted().prefix(limit))
         }
     }
 
@@ -81,16 +92,58 @@ extension Catalog {
         try await database.read { db in try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM sidecarQueue)") ?? false }
     }
 
-    /// Takes owners (and their pair partners) off the queue.
+    /// Takes owners (and their pair partners) off the queue, whatever their
+    /// values: for owners whose master is gone from the catalog.
     public func dequeueSidecarWork(_ owners: [Int64]) async throws {
-        try await database.write { db in
-            for chunk in owners.chunked(into: 10_000) {
-                let list = databaseQuestionMarks(count: chunk.count)
-                try db.execute(sql: """
-                    DELETE FROM sidecarQueue WHERE imageId IN (\(list))
-                       OR imageId IN (SELECT companionImageId FROM imagePair WHERE rawImageId IN (\(list)))
-                    """, arguments: StatementArguments(Array(chunk) + Array(chunk)))
+        try await database.write { db in try Self.dequeue(db, owners: owners) }
+    }
+
+    /// Takes synced owners (and their pair partners) off the queue, each only
+    /// while the library's values still equal the ones its sidecar was synced
+    /// with (`SidecarValues.sameAs`, the comparison the sync makes). The check
+    /// and the delete are one write, so a change can land only before it
+    /// (and keeps its master queued) or after it (and its trigger queues the
+    /// master again). Without the check a change made while the sidecar was
+    /// being written would be lost: its trigger's `INSERT OR IGNORE` adds no
+    /// row while the master is queued. An owner whose master is gone is taken
+    /// off. Returns the owners left queued.
+    @discardableResult
+    public func dequeueSidecarWork(synced: [Int64: SidecarValues]) async throws -> Set<Int64> {
+        guard !synced.isEmpty else { return [] }
+        return try await database.write { db in
+            var settled: [Int64] = []
+            var changed: Set<Int64> = []
+            for (owner, values) in synced {
+                if let image = try ImageRecord.fetchOne(db, key: owner),
+                   !(try Self.sidecarValues(db, image: image)).sameAs(values) {
+                    changed.insert(owner)
+                } else {
+                    settled.append(owner)
+                }
             }
+            try Self.dequeue(db, owners: settled)
+            return changed
+        }
+    }
+
+    /// Puts owners on the queue (a no-op for those already on it), for
+    /// masters whose sidecar a direct write could not bring in step.
+    public func queueSidecarWork(_ owners: [Int64]) async throws {
+        guard !owners.isEmpty else { return }
+        try await database.write { db in
+            for owner in owners {
+                try db.execute(sql: "INSERT OR IGNORE INTO sidecarQueue (imageId) VALUES (?)", arguments: [owner])
+            }
+        }
+    }
+
+    private static func dequeue(_ db: Database, owners: [Int64]) throws {
+        for chunk in owners.chunked(into: 10_000) {
+            let list = databaseQuestionMarks(count: chunk.count)
+            try db.execute(sql: """
+                DELETE FROM sidecarQueue WHERE imageId IN (\(list))
+                   OR imageId IN (SELECT companionImageId FROM imagePair WHERE rawImageId IN (\(list)))
+                """, arguments: StatementArguments(Array(chunk) + Array(chunk)))
         }
     }
 
