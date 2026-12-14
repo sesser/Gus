@@ -441,6 +441,7 @@ macOS raw decoder can't.
 | `Sources/HelpBook`, `Sources/HelpBookCompiler` | Turn `docs/USER_GUIDE.md` into the two Help Books (`help-book`, run by the build script) |
 | `Sources/AppIconCompiler` | Turns `Support/AppIcon.png` into the app icon |
 | `Tests/PhotoCoreTests` | Tests, golden images and CPU reference implementations |
+| `Tests/PhotoAppTests` | Model tests for the library app: culling and undo, the editor, publishing to a fake Photos library (`swift test --filter PhotoAppTests` runs only these) |
 | `Branding.xcconfig` | Product name and identifiers (see [RENAMING.md](RENAMING.md)) |
 
 ## Branches
