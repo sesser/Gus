@@ -86,15 +86,18 @@ public final class Catalog: Sendable {
     public static func openForReading(at url: URL) throws -> Catalog {
         var configuration = makeConfiguration()
         configuration.readonly = true
+        // SQLite keeps the -wal and -shm beside the file a symlinked catalog
+        // points to, so that is where the -wal is made and checked for.
+        let resolved = url.resolvingSymlinksInPath()
         var attempt = 0
         while true {
             attempt += 1
-            let walFailure = createEmptyWALIfMissing(for: url)
+            let walFailure = createEmptyWALIfMissing(for: resolved)
             let queue: DatabaseQueue
             do {
                 queue = try DatabaseQueue(path: url.path, configuration: configuration)
             } catch let error as DatabaseError where error.resultCode == .SQLITE_CANTOPEN {
-                let folder = url.deletingLastPathComponent().path
+                let folder = resolved.deletingLastPathComponent().path
                 if let code = walFailure ?? (access(folder, W_OK) == 0 ? nil : errno) {
                     throw UnwritableFolder(folder: folder, reason: String(cString: strerror(code)))
                 }
