@@ -1480,6 +1480,19 @@ final class AdjustmentEditor {
         loupeAwaitsFullRendition || (regionRenderer != nil && (renderTask != nil || pendingRender != nil || regionPrepareTask != nil))
     }
 
+    /// Nothing is loading, measuring or rendering, and nothing is waiting
+    /// to; while the loupe shows live frames, the one on screen is a
+    /// full-quality frame of the values on screen. The debug script's
+    /// `await render` (issue #403).
+    var isRenderSettled: Bool {
+        guard state == .ready else { return state != .loading }
+        guard renderTask == nil, pendingRender == nil, !isMeasuring, !isAwaitingSharpFrame,
+              !loupeAwaitsFullRendition else { return false }
+        guard showsLive else { return true }
+        guard let frame else { return false }
+        return frame.adjustments == valuesOnScreen && !wholeFrameIsInteractive
+    }
+
     /// A change is under way (design §2.1: arriving at a photo at 100%, or
     /// `Z` from fit with nothing changing, loads as today with no spinner).
     private var sharpFrameWaitApplies: Bool {

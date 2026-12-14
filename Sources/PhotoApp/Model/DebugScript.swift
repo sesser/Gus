@@ -5,6 +5,11 @@ import PhotoUI
 /// `--debug-script "<commands>"`: drives the UI for development checks without
 /// screen recording permission. Commands are separated by ";":
 ///
+///     await <condition> [<argument>] [<seconds>]   (waits until it holds, 30 s at most: grid, writes, loupe,
+///                           render, import, export, publish, file <path>)
+///     expect <query> [<argument>] <value>   (items, library, projects, selection, focus, mode, undo, redo,
+///                           rating|flag|label <photo>, adjust <name>, preview, file <path>, files <folder>;
+///                           see DebugCheckCommands; `print <query> [<argument>]` shows the value it reads)
 ///     wait <seconds>        snapshot <file.png>     key <key> [<key>…]
 ///     loupe | grid          size <points>           focus <index>|<file name without extension>
 ///     zoom                  project <n>|all         rating any|unrated|<1-5>
@@ -190,19 +195,25 @@ import PhotoUI
 /// out of the list (`sidebarpane off`, `sidebarsection … hide|collapse`, `review on`): taking the keyboard away
 /// another way (`click`, `loupe`) saves outside any undo group.
 ///
+/// A failed `expect`, an `await` that times out and an unknown command end the run at once with a line on
+/// standard error and exit status 1, 2 or 64 (`DebugScriptCheck.Failure`); otherwise `quit` exits 0 as always.
+///
 /// Keys are characters ("3", "p") or names (left, right, up, down, home, end,
 /// pageup, pagedown, return, escape, space, delete, tab); prefix "opt+", "shift+" or "cmd+" for modifiers. Key events go through
 /// the window, so they take the same path as real typing.
 @MainActor
 enum DebugScript {
     private static var started = false
+    /// `await` and `expect` (`DebugCheckCommands`).
+    private static var checks: DebugScriptChecks?
 
     static func startIfRequested(model: LibraryModel) {
         guard let script = LaunchOptions.current.debugScript, !started else { return }
         started = true
         // Line by line, so output reaches a log file even when the app quits.
         setvbuf(stdout, nil, _IOLBF, 0)
-        let commands = script.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+        let commands = DebugScriptCheck.commands(in: script)
+        checks = DebugCheckCommands.checks(model: model, window: { window })
         Task {
             // Give the window and the first items time to appear.
             try? await Task.sleep(for: .seconds(1))
@@ -218,7 +229,7 @@ enum DebugScript {
                                          "adjust", "lut", "pasteadjust", "preset", "menupick", "lutwindow", "metadata",
                                          "menupress", "contextmenu", "filmstripclick", "ml", "sidebarfocus", "duplicate", "spot",
                                          "merge"]
-            for command in commands where !command.isEmpty {
+            for command in commands {
                 let words = command.split(separator: " ")
                 // "accessibility <role> <n> <action>" runs an action; listing changes nothing.
                 // "contextmenu fringe <n>" lists, and its Pick from Photo only arms.
@@ -273,7 +284,7 @@ enum DebugScript {
         }
     }
 
-    private static var window: NSWindow? {
+    static var window: NSWindow? {
         // The library window, not the import or look-up table window, nor
         // the About window or a license window.
         NSApp.windows.first { $0.isVisible && $0.contentView != nil && $0.className.contains("Window")
@@ -293,6 +304,8 @@ enum DebugScript {
         switch verb {
         case "wait":
             try? await Task.sleep(for: .seconds(Double(rest.first ?? "1") ?? 1))
+        case "await", "expect":
+            _ = await checks?.run(verb, rest)
         case "snapshot":
             if let path = rest.first { snapshot(to: URL(fileURLWithPath: (path as NSString).expandingTildeInPath)) }
         case "key":
@@ -947,7 +960,7 @@ enum DebugScript {
                 if rest.first == "magnifier", rest.dropFirst().first == "pixels" {
                     DebugLensCommands.printMagnifier(all: true, model: model)
                 } else {
-                    printState(rest.first ?? "", model: model)
+                    printState(rest, model: model)
                 }
             }
         case "quit":
@@ -972,7 +985,8 @@ enum DebugScript {
             QuitGuard.allowsQuit = true
             NSApp.terminate(nil)
         default:
-            print("debug-script: unknown command \(verb)")
+            // Ends the run (issue #403): a mistyped command would otherwise pass unnoticed.
+            DebugScriptChecks.fail(.unknownCommand(verb))
         }
     }
 
@@ -1536,7 +1550,8 @@ enum DebugScript {
         }
     }
 
-    private static func printState(_ what: String, model: LibraryModel) {
+    private static func printState(_ words: [String], model: LibraryModel) {
+        let what = words.first ?? ""
         switch what {
         case "title":
             print("debug-script: title \(model.windowTitle) | \(model.windowSubtitle) | rating \(model.ratingRule) flag \(model.flagRule)"
@@ -1700,8 +1715,9 @@ enum DebugScript {
         case "responder":
             print("debug-script: key \(NSApp.keyWindow.map { "\(type(of: $0))" } ?? "nil") first \(window?.firstResponder.map { "\(type(of: $0))" } ?? "nil") shared undo \(window?.undoManager === model.undoManager)")
         case "undo":
-            let manager = model.undoManager
-            print("debug-script: undo '\(manager.canUndo ? manager.undoActionName : "-")' redo '\(manager.canRedo ? manager.redoActionName : "-")'")
+            // The names `expect undo` and `expect redo` compare.
+            print("debug-script: undo '\(DebugCheckCommands.undoName(model.undoManager))'"
+                  + " redo '\(DebugCheckCommands.redoName(model.undoManager))'")
         case "suggestions":
             let ids = model.actionTargetVersionIDs
             Task {
@@ -1727,7 +1743,8 @@ enum DebugScript {
             // By file name; `print copies` lists the names the grid shows.
             print("debug-script: items " + model.items.prefix(12).map { "\($0.baseName):\($0.rating.rawValue)" }.joined(separator: " "))
         default:
-            print("debug-script: nothing to print for \(what)")
+            // A query `expect` reads (`DebugCheckCommands`), as it reads it.
+            print(checks?.printLine(words) ?? "debug-script: nothing to print for \(what)")
         }
     }
 

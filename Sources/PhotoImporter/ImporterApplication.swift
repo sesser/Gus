@@ -75,18 +75,25 @@ final class ImporterDelegate: NSObject, NSApplicationDelegate {
 ///     wait <seconds>    snapshot <file.png>    helpmenu (the Help menu and its items)    quit
 ///     import …          (the library app's import commands, see ImportDebugCommands)
 ///     about …           (the About window and its license windows, see AboutDebugCommands)
+///     await import|file <path> [<seconds>]   (a copy has finished; a file is there)
+///     expect file <path> yes|no | files <folder> <n>   (see DebugScriptChecks)
+///
+/// A failed `expect`, an `await` that times out and an unknown command end the
+/// run at once, as in the library app (`DebugScriptCheck.Failure`).
 @MainActor
 enum ImporterDebugScript {
     private static var started = false
+    private static var checks: DebugScriptChecks?
 
     static func startIfRequested(model: CardImportModel) {
         guard let script = LaunchOptions.current.debugScript, !started else { return }
         started = true
         setvbuf(stdout, nil, _IOLBF, 0)
-        let commands = script.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+        let commands = DebugScriptCheck.commands(in: script)
+        checks = DebugScriptChecks(conditions: ["import": .when { !model.isImporting }], queries: [:])
         Task {
             try? await Task.sleep(for: .seconds(1))
-            for command in commands where !command.isEmpty {
+            for command in commands {
                 await run(command, model: model)
             }
         }
@@ -105,6 +112,8 @@ enum ImporterDebugScript {
         switch verb {
         case "wait":
             try? await Task.sleep(for: .seconds(Double(rest.first ?? "1") ?? 1))
+        case "await", "expect":
+            _ = await checks?.run(verb, rest)
         case "snapshot":
             if let window, let path = rest.first {
                 WindowSnapshot.write(window, to: URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
@@ -121,7 +130,7 @@ enum ImporterDebugScript {
             QuitGuard.allowsQuit = true
             NSApp.terminate(nil)
         default:
-            print("debug-script: unknown command \(verb)")
+            DebugScriptChecks.fail(.unknownCommand(verb))
         }
     }
 }

@@ -2338,6 +2338,19 @@ to standard error and quits with status 75, 73 or 65, without opening the
 catalog. A scripted launch (`--debug-script`, `--benchmark-scroll`) shows no
 alert first.
 
+A debug script can check what it drives. `await <condition> [<seconds>]`
+waits until the condition holds (the grid lists the library, catalog writes
+have finished, the loupe shows the photo, the editor's render is done, an
+import, export or publish has finished, a file is there), 30 seconds at most;
+`expect <query> … <value>` compares a value (the item count, a photo's
+rating, flag or label, the selection, an adjustment, Undo's name, files in a
+folder) with the one given. A check that fails, or a command the app doesn't
+know, ends the run at once with a line on standard error and status 1 (an
+`expect`), 2 (an `await` that timed out) or 64 (a command that can't run). A
+script whose checks pass quits with status 0 at `quit`, as before.
+`Scripts/test-app.sh` runs a set of such scripts against the bundle on scratch
+libraries, and the pre-push hook runs it.
+
 `Scripts/build-app.sh` signs the bundle ad hoc. With `SIGNING_IDENTITY` set
 to a code-signing identity in your keychain (its name, part of it, or its
 SHA-1, as `security find-identity -v -p codesigning` lists them) it signs with
