@@ -1,15 +1,25 @@
 import Foundation
 
-/// Preferences that live in memory only, for a model that takes a
-/// `UserDefaults` (`PublishModel(defaults:)`): nothing is read from or written
-/// to disk, so a test leaves no file in `~/Library/Preferences`. (A
-/// `UserDefaults(suiteName:)` suite left an empty plist behind on every run,
-/// even after `removePersistentDomain(forName:)`: cfprefsd keeps the file.)
+/// Preferences held in memory, for a model that takes a `UserDefaults`
+/// (`PublishModel(defaults:)`), so its writes leave no file in
+/// `~/Library/Preferences`. (A `UserDefaults(suiteName:)` suite left an empty
+/// plist behind on every run, even after `removePersistentDomain(forName:)`:
+/// cfprefsd keeps the file.)
 ///
-/// Every read goes through `object(forKey:)` and every write through
-/// `set(_:forKey:)` or `removeObject(forKey:)`, which hold the values here;
-/// the typed accessors a model might use are routed to them as well. Nothing
-/// falls back to the process's standard domains.
+/// Overridden, and so held here only: `object(forKey:)`, `set(_:forKey:)`
+/// (for `Any?`, `Bool`, `Int` and `Double`), `removeObject(forKey:)`, and the
+/// typed readers `string`, `data`, `array`, `dictionary`, `bool`, `integer`
+/// and `double(forKey:)`. That covers everything `PublishModel` calls.
+///
+/// Not overridden, and so still `UserDefaults`' own behavior on the standard
+/// search list this instance is made with (`init(suiteName: nil)`):
+/// `register(defaults:)` writes the process-wide registration domain,
+/// `dictionaryRepresentation()` reads the standard domains, not these
+/// values, and `setPersistentDomain` and `removePersistentDomain` reach
+/// cfprefsd. Also not overridden: `url`, `float` and `stringArray(forKey:)`,
+/// and `set(_:forKey:)` for `Float` and `URL`; whether Foundation routes
+/// them through the overrides above is its own detail, not checked here. A
+/// model that starts using any of these needs an override here first.
 final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     // @unchecked: `UserDefaults` is Sendable; this subclass's state is the
     // dictionary below, guarded by its lock.
@@ -17,8 +27,9 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     private var values: [String: Any] = [:]
 
     init() {
-        // A suite named after nothing on disk; it is never written, because
-        // every write is overridden below.
+        // nil: the standard search list, as `UserDefaults.standard` has. The
+        // overridden reads and writes below never reach it; the methods named
+        // in the type's comment do.
         super.init(suiteName: nil)!
     }
 

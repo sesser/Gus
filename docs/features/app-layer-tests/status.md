@@ -9,9 +9,10 @@ PRs 393 and 394).
 
 **Status: Done (layer 1), code review findings C1 to C5 and QA finding Q1 fixed** (see
 "Review findings"). Layer 2, the deterministic debug script, is not
-started: the owner sees layer 1 first (see "Left for layer 2"). Next:
-code-reviewer's second pass (on opus), then qa-tester. No UI changed, so no
-design review.
+started: the owner sees layer 1 first (see "Left for layer 2"). Three code
+review passes and QA with its rerun are done, with no open findings (C6
+and C7, wording only, fixed after the third pass). Next: the owner's
+sign-off. No UI changed, so no design review.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -95,9 +96,18 @@ PhotoCoreTests. No new package dependency.
   closes its group when the main run loop next goes idle, a matter of timing
   in a test run. It matches AppKit only for registrations made synchronously
   within one event (see "How to add a test", 3).
-- `Support/MemoryDefaults.swift`: a `UserDefaults` subclass that keeps its
-  values in memory and never reads or writes disk, for
-  `PublishModel(defaults:)`. A `UserDefaults(suiteName:)` suite left an
+- `Support/MemoryDefaults.swift`: a `UserDefaults` subclass for
+  `PublishModel(defaults:)` that holds what the model reads and writes in
+  memory (`object`, `set` and `removeObject(forKey:)`, and the typed
+  readers it overrides). It is made on the standard search list
+  (`init(suiteName: nil)`), and the methods it doesn't override still use
+  it: `register(defaults:)` writes the process-wide registration domain,
+  `dictionaryRepresentation()` reads the standard domains, and
+  `setPersistentDomain` and `removePersistentDomain` reach cfprefsd; for
+  the typed accessors it doesn't override (`url`, `float`, `stringArray`,
+  the `Float` and `URL` setters), whether Foundation routes them through
+  the overrides was not checked. `PublishModel` calls none of them; the
+  type's comment lists them. A `UserDefaults(suiteName:)` suite left an
   empty plist in `~/Library/Preferences` on every run, even after
   `removePersistentDomain(forName:)` (QA, Not filed).
 - `CullingUndoTests.swift` (8), `AdjustmentEditorTests.swift` (7),
@@ -412,7 +422,9 @@ From `qa.md` (commit `2b83739`):
   (above); test 5 stays as the plain one-step case. QA's mutation and two
   on the undo side now fail every run (third pass table).
 - **Not filed there, the empty plists from the publish tests.** Fixed:
-  `MemoryDefaults` in place of a named suite, so nothing reaches cfprefsd.
+  `MemoryDefaults` in place of a named suite, so the model's reads and
+  writes stay in memory (the methods it doesn't override are listed in the
+  type's comment; code review C6).
   No production change was needed, since `PublishModel` already takes its
   `UserDefaults`.
 
