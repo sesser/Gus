@@ -181,3 +181,11 @@ New on this pass:
 
 Remaining: C5 (Nit), which the engineer fixes or drops and which does not block QA. The owner's question from the first pass (a queued master whose folder is gone warns on every
 run) is still open in `status.md` and does not block QA.
+
+### Third pass
+
+Reviewed `c9b9dab` only (`89bc29d..c9b9dab`; not rebuilt: the diff is one test trait and `status.md`). C5: Fixed in
+`c9b9dab`. `offlineMastersWaitAndReadOnlyFoldersFail` (`SidecarSyncTests.swift:279`) now carries `.timeLimit(.minutes(1))`.
+`status.md` names it as a test that would spin and says that `aFailedImportSidecarIsRetried`'s limit is only a guard,
+because its folder is writable again before `processQueue` (`:521-523`). Nothing else changed. No findings open.
+The owner's question (a queued master whose folder is gone warns on every run) is still open and does not block QA.
