@@ -70,12 +70,15 @@ public final class Catalog: Sendable {
     /// What it touches beside the catalog (#222, #392 Q2): a WAL database is
     /// read through its `-wal` file and the `-shm` WAL index, and a read-only
     /// connection can't create the `-wal` (SQLite fails with error 14). So
-    /// when there is no `-wal` (only `catalog.sqlite` was copied or restored)
-    /// this creates an empty one, with the catalog's permissions, which is the
-    /// state SQLite itself leaves; SQLite then creates the `-shm` and every
-    /// read writes it. Both stay after the read. An empty `-wal` holds no
-    /// transactions, so the catalog's contents are unchanged. In a folder that
-    /// can't be written and lacks either file it throws `UnwritableFolder`.
+    /// when the catalog is a WAL database (its header says so) with no `-wal`
+    /// (only `catalog.sqlite` was copied or restored), this creates an empty
+    /// one, with the catalog's permissions, which is the state SQLite itself
+    /// leaves; SQLite then creates the `-shm` and every read writes it. Both
+    /// stay after the read. An empty `-wal` holds no transactions, so the
+    /// catalog's contents are unchanged. A file that isn't a WAL database
+    /// (damaged, say) gets nothing beside it and fails to open as before. In
+    /// a folder that can't be written and lacks either file it throws
+    /// `UnwritableFolder`.
     ///
     /// Reads assume the schema this build knows, so a catalog that is not
     /// exactly at this build's migrations throws `IncompatibleSchema`
@@ -107,16 +110,27 @@ public final class Catalog: Sendable {
         }
     }
 
-    /// Creates an empty `-wal` file beside the catalog when there is none,
-    /// with the catalog's permissions. Returns `errno` when it couldn't
-    /// (nil when it made one or one was there).
+    /// Creates an empty `-wal` file beside a WAL-mode catalog when there is
+    /// none, with the catalog's permissions. Returns `errno` when it couldn't
+    /// (nil when it made one, one was there, or the file is not a WAL
+    /// database).
     private static func createEmptyWALIfMissing(for url: URL) -> Int32? {
+        guard isWALDatabase(url) else { return nil }
         var info = stat()
         let mode = stat(url.path, &info) == 0 ? mode_t(info.st_mode & 0o777) : 0o644
         let descriptor = Darwin.open(url.path + "-wal", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)
         guard descriptor >= 0 else { return errno == EEXIST ? nil : errno }
         Darwin.close(descriptor)
         return nil
+    }
+
+    /// Whether `url` starts with an SQLite header in WAL mode: the magic
+    /// string, then file format versions (bytes 18 and 19) of 2.
+    static func isWALDatabase(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 20), header.count == 20 else { return false }
+        return header.prefix(16) == Data("SQLite format 3\u{0}".utf8) && (header[18] == 2 || header[19] == 2)
     }
 
     /// Why this build can't use the catalog as it is, if it can't. A newer
