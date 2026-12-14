@@ -276,7 +276,7 @@ struct SidecarSyncTests {
         }
     }
 
-    @Test func offlineMastersWaitAndReadOnlyFoldersFail() async throws {
+    @Test(.timeLimit(.minutes(1))) func offlineMastersWaitAndReadOnlyFoldersFail() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await makeLibrary(root, files: ["a.jpg"])
             let a = try await library.version(named: "a.jpg")

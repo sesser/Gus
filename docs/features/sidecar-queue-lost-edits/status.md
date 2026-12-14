@@ -183,12 +183,15 @@ The two C1 tests (the reviewer's reproduction) were added before the C1 fix
 and run at `1e26b59`: "Test run with 19 tests in 1 suite failed … with 6
 issues", 3 in each, the other 17 passing. With the C1 fix: 19 pass.
 
-The three tests that would spin if a failed master were no longer skipped
-(`aFailedWriteIsRetriedOnTheNextRun`, `anUnreadableSidecarIsRetried`,
-`aFailedImportSidecarIsRetried`) carry `.timeLimit(.minutes(1))`, so such a
-regression fails by name instead of hanging the suite (C2). The run loop
-checks cancellation at the top of each pass, so the limit's cancellation
-ends it.
+The tests that would spin if a failed master were no longer skipped (each
+runs the queue while a write or read keeps failing) carry
+`.timeLimit(.minutes(1))`, so such a regression fails by name instead of
+hanging the suite: `aFailedWriteIsRetriedOnTheNextRun`,
+`anUnreadableSidecarIsRetried` (C2) and the existing
+`offlineMastersWaitAndReadOnlyFoldersFail` (C5). The run loop checks
+cancellation at the top of each pass, so the limit's cancellation ends it.
+`aFailedImportSidecarIsRetried` also has the limit (C2), but cannot spin: its
+folder is writable again before the queue runs, so it is only a guard.
 
 `skippedOwnersDoNotStarveTheQueue` checks the query directly with `limit: 1`
 and two skipped pairs (four rows ahead of the one other row): the old form,
@@ -223,6 +226,9 @@ new string, no UI change.
     pre-existing ones are in `SmartAlbumTests.swift:165` and
     `VirtualCopiesTests.swift:170`). `/Applications/Xcode_26.3.app` is a
     symlink to `/Applications/Xcode-26.3.0.app`.
+- After C5 (test trait and status only): `swift test --filter
+  SidecarSyncTests` 19 passed; Xcode 26.3 `--build-tests` Build complete, no
+  errors or warnings in the changed files.
 
 ## Debug-script checks
 
@@ -246,7 +252,10 @@ From `code-review.md` (first pass, on `1e26b59`).
 - C1 (Should fix): fixed as the reviewer suggested, after checking every path
   that then takes such a master off the queue (see "`.changedOnDisk`
   masters" above). Tests: the two `aReviewSettledDuringARun…` tests.
-- C2 (Nit): `.timeLimit(.minutes(1))` on the three tests named above.
+- C2 (Nit): `.timeLimit(.minutes(1))` on `aFailedWriteIsRetriedOnTheNextRun`,
+  `anUnreadableSidecarIsRetried` and `aFailedImportSidecarIsRetried`. The
+  first pass's note named the last as one that would spin; it cannot (see
+  the paragraph above), corrected after the second pass.
 - C3 (Nit): the doc comment of `dequeueSidecarWork(synced:)` now says it
   returns the owners whose values changed, which includes owners that were
   never queued.
@@ -255,6 +264,13 @@ From `code-review.md` (first pass, on `1e26b59`).
 - The reviewer's question for the owner (a master whose folder is gone,
   volume mounted, now fails and warns on every run): not changed here; it
   waits for the owner's ruling.
+
+From `code-review.md` (second pass, on `6e0d17b`).
+
+- C5 (Nit): `offlineMastersWaitAndReadOnlyFoldersFail` runs the queue against
+  a read-only folder, so it hangs the suite if the skip after a failure
+  regresses (the reviewer showed it). It now carries
+  `.timeLimit(.minutes(1))`.
 
 ## Open questions
 
