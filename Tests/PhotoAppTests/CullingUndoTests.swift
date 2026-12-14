@@ -124,6 +124,50 @@ struct CullingUndoTests {
         }
     }
 
+    /// Selected photos that hold different values: a label for all of them
+    /// keeps each one's own rating and flag, in the catalog too, and the undo
+    /// puts back each one's own previous values. The model writes one catalog
+    /// call per distinct value, for the change and for its undo, so every
+    /// photo is checked, not one.
+    @Test func aChangeToPhotosWithDifferentValuesKeepsEachOnesOwn() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B"), .jpeg("C")]) { library throws in
+            let model = library.model
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 1))) }
+            try library.select("B.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 3))) }
+            library.inEvent { model.perform(.setFlag(.picked)) }
+            try library.select("C.JPG")
+            library.inEvent { model.perform(.setFlag(.rejected)) }
+            library.inEvent { model.perform(.setColorLabel(.red)) }
+            let before: [String: Culling] = [
+                "A.JPG": Culling(rating: Rating(clamping: 1)),
+                "B.JPG": Culling(rating: Rating(clamping: 3), flag: .picked),
+                "C.JPG": Culling(flag: .rejected, colorLabel: .red),
+            ]
+            await library.settle()
+            #expect(try await library.stored(before.keys) == before)
+
+            model.setFocus(0)
+            model.setFocus(model.items.count - 1, extend: true)
+            #expect(model.actionTargets.count == 3)
+            library.inEvent { model.perform(.setColorLabel(.blue)) }
+            let after = before.mapValues { Culling(rating: $0.rating, flag: $0.flag, colorLabel: .blue) }
+            #expect(try library.shown(before.keys) == after)
+            await library.settle()
+            #expect(try await library.stored(before.keys) == after)
+
+            library.undo()
+            #expect(try library.shown(before.keys) == before)
+            await library.settle()
+            #expect(try await library.stored(before.keys) == before)
+
+            library.redo()
+            await library.settle()
+            #expect(try await library.stored(before.keys) == after)
+        }
+    }
+
     /// A RAW+JPEG pair listed as one photo: its culling reaches both files
     /// in the catalog (`ImagePairing`), and so does the undo.
     @Test func aGroupedPairsPartnerFollowsTheChangeAndItsUndo() async throws {
@@ -197,6 +241,23 @@ extension ScratchLibrary {
 }
 
 extension ScratchLibrary {
+    /// What the model shows for each of `fileNames`.
+    func shown(_ fileNames: some Sequence<String>) throws -> [String: Culling] {
+        var result: [String: Culling] = [:]
+        for name in fileNames { result[name] = try culling(name) }
+        return result
+    }
+
+    /// What the catalog has for each of `fileNames`.
+    func stored(_ fileNames: some Sequence<String>) async throws -> [String: Culling] {
+        var result: [String: Culling] = [:]
+        for name in fileNames {
+            let row = try await version(try item(name).versionID)
+            result[name] = Culling(rating: row.rating, flag: row.flag, colorLabel: row.colorLabel)
+        }
+        return result
+    }
+
     /// The rating, flag and label the model shows for `fileName`.
     func culling(_ fileName: String) throws -> Culling {
         let item = try item(fileName)

@@ -30,6 +30,10 @@ struct PublishModelTests {
             #expect(fixture.photos.requests == 0)
             #expect(try await PhotoLibraryPublishing.publishedBefore(ids, catalog: fixture.library.catalog) == Set(ids))
             #expect(publish.endedRuns.map(\.id) == [run.id])
+            // Remembered in the model's own preferences (here in memory): the
+            // next opening starts on Apple Photos with these settings.
+            #expect(fixture.defaults.string(forKey: PublishModel.lastServerKey) == PhotoLibraryPublishing.destinationID)
+            #expect(fixture.defaults.string(forKey: PublishModel.photoLibraryChoicesKey) != nil)
         }
     }
 
@@ -102,24 +106,23 @@ struct PublishModelTests {
 
 /// A scratch library with a `PublishModel` of its own: Apple Photos is a
 /// `FakePhotoLibrary`, and the model's preferences (the last destination,
-/// Apple Photos' remembered settings) live in a suite removed afterwards,
-/// so no run of the tests sees another's.
+/// Apple Photos' remembered settings) are in memory only (`MemoryDefaults`),
+/// so no test sees another's and nothing is left on disk.
 @MainActor
 struct PublishFixture {
     let library: ScratchLibrary
     let photos: FakePhotoLibrary
     let publish: PublishModel
+    let defaults: MemoryDefaults
 
     static func with(_ masters: [ScratchLibrary.Master], access: PhotoLibraryAccess = .authorized,
                      _ body: (PublishFixture) async throws -> Void) async throws {
-        let suite = "PhotoAppTests.publish.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = MemoryDefaults()
         try await ScratchLibrary.with(masters) { library in
             let photos = FakePhotoLibrary(access: access)
             let publish = PublishModel(defaults: defaults, photoLibrary: photos)
             publish.library = library.model
-            try await body(PublishFixture(library: library, photos: photos, publish: publish))
+            try await body(PublishFixture(library: library, photos: photos, publish: publish, defaults: defaults))
         }
     }
 

@@ -7,7 +7,7 @@ Owner: swift-macos-engineer. Task (Type `Task`; no PRD or design) for issue
 `feature/app-layer-tests`, cut from `origin/develop` at `66d34d1` (after
 PRs 393 and 394).
 
-**Status: Done (layer 1), code review findings C1 to C4 fixed** (see
+**Status: Done (layer 1), code review findings C1 to C5 and QA finding Q1 fixed** (see
 "Review findings"). Layer 2, the deterministic debug script, is not
 started: the owner sees layer 1 first (see "Left for layer 2"). Next:
 code-reviewer's second pass (on opus), then qa-tester. No UI changed, so no
@@ -95,8 +95,13 @@ PhotoCoreTests. No new package dependency.
   closes its group when the main run loop next goes idle, a matter of timing
   in a test run. It matches AppKit only for registrations made synchronously
   within one event (see "How to add a test", 3).
-- `CullingUndoTests.swift` (7), `AdjustmentEditorTests.swift` (7),
-  `PublishModelTests.swift` (4): 18 tests, listed below.
+- `Support/MemoryDefaults.swift`: a `UserDefaults` subclass that keeps its
+  values in memory and never reads or writes disk, for
+  `PublishModel(defaults:)`. A `UserDefaults(suiteName:)` suite left an
+  empty plist in `~/Library/Preferences` on every run, even after
+  `removePersistentDomain(forName:)` (QA, Not filed).
+- `CullingUndoTests.swift` (8), `AdjustmentEditorTests.swift` (7),
+  `PublishModelTests.swift` (4): 19 tests, listed below.
 
 ### Tests
 
@@ -119,6 +124,13 @@ Culling and undo through the library model:
    write produces, and test 9 is the order check that fails every time.
 5. `aChangeToASelectionIsOneUndoStep`: a label on three selected photos;
    one undo puts all three back and leaves nothing to undo.
+5b. `aChangeToPhotosWithDifferentValuesKeepsEachOnesOwn`: three photos with
+   different ratings, flags and labels; a label on all three keeps each
+   one's own rating and flag, on screen and in the catalog; the undo puts
+   back each one's own previous values and the redo the new ones, checked
+   per photo. `applyCulling` writes one catalog call per distinct value,
+   for the change and for its undo, so this is the test with more than one
+   group on either side (QA Q1).
 6. `aGroupedPairsPartnerFollowsTheChangeAndItsUndo`: rating and flag on a
    grouped RAW+JPEG pair reach both files in the catalog (`ImagePairing`),
    and so do the undos.
@@ -160,12 +172,14 @@ Adjustment editor:
 13. `anEditToAPairsRawLeavesItsJPEGAlone`: edits are per file.
 
 Publish model with Apple Photos (`FakePhotoLibrary`; a `PublishModel` of
-the test's own, with a `UserDefaults` suite removed afterwards):
+the test's own, with its preferences in memory, `MemoryDefaults`):
 
 14. `aRunAddsEachPhotoAndRecordsItsResults`: File ▸ Publish… on two photos
     chooses Apple Photos (no server), Publish starts and closes the sheet;
     the run completes with 2 published, Photos got 2 adds and no access
-    request, the catalog records both (`remotePublication`).
+    request, the catalog records both (`remotePublication`), and the model
+    remembers Apple Photos and its settings in its preferences (which also
+    shows `MemoryDefaults` receives the model's writes).
 15. `aRefusedAddIsCountedAndNotRecorded`: one add refused: 1 published, 1
     failed, only the published one recorded, the failed one is the retry
     candidate.
@@ -245,7 +259,9 @@ What the tests still share with the process, and why it is safe:
    `items` and `editor.frame` are ignored, so wait on `itemsRevision` or
    `frameRevision` and read them after).
 6. Use `FakePhotoLibrary` for Photos and `FakeImmichServer` for a server.
-   Never touch `UserDefaults.standard` outside `TestDefaults`.
+   Never touch `UserDefaults.standard` outside `TestDefaults`; give a model
+   that takes a `UserDefaults` a `MemoryDefaults()`, never a named suite
+   (it leaves a file in `~/Library/Preferences`).
 
 ## Left for layer 2
 
@@ -314,7 +330,7 @@ model's own timers (the editor's 250 ms before its first frame, the 150 ms
 refinement, the 300 ms sidebar refresh) only decide when something happens,
 never whether a waited-for condition comes true. Tests share no mutable
 state: each has its own folder, catalog, lock, model, undo manager and
-`PublishModel` (with its own preferences suite); the preferences pinned in
+`PublishModel` (with its own preferences, in memory); the preferences pinned in
 the argument domain are the same constant values for every test. A wait
 that never ends is bounded by `.timeLimit(.minutes(1))` only because every
 wait in the harness (`waitUntil`, `settle()`) returns when the task is
@@ -338,6 +354,27 @@ claims). After it: 16 more (below).
 | Full `swift test` (Swift 6.4.2), 1 run | Passed: 2142 PhotoCore tests (1 known issue, #346) and the 18 new; 131 s wall; no signal 11 |
 
 `Scripts/build-app.sh` was not run again: only test files changed.
+
+**Third pass (QA finding Q1, `MemoryDefaults`), 19 tests**
+
+| Command | Result |
+|---|---|
+| `swift build --build-tests` | Clean; no warning from `Tests/PhotoAppTests` (files touched and recompiled) |
+| `swift test --filter PhotoAppTests`, 10 runs | 10 of 10 passed, 19 tests each |
+| CI toolchain build (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) | Clean, no warnings |
+| The suite under Xcode 26.3, 5 runs | 5 of 5 passed |
+| Full `swift test` (Swift 6.4.2), 1 run | Passed: 2142 PhotoCore tests (1 known issue, #346) and the 19 new; 133 s wall; no signal 11 |
+| `~/Library/Preferences` | No `PhotoAppTests.publish.*` file after any of these runs (0 before, 0 after). A run of the suite created or modified no file there at all (`find -newer` a marker touched just before it: none; 6382 entries before and after) |
+
+Mutations for Q1, in a scratch copy of the tree under the scratchpad (rsync
+without `.build`, `.git` and `build`; removed afterwards; the worktree was
+never changed):
+
+| Mutation | Runs | Result |
+|---|---|---|
+| Q1 (QA's): `applyCulling`'s `persist` writes `groups.prefix(1)`, one value group only | 10 | Test 5b failed 10 of 10 (it passed QA's 3 of 3 runs before) |
+| U: the undo closure restores only one photo's previous values | 10 | Tests 5 and 5b failed 10 of 10 |
+| U2: the undo closure gives every photo one photo's previous values (the undo side's one-group case) | 10 | Test 5b failed 10 of 10; test 5, whose photos start identical, can't see it |
 
 ## Review findings
 
@@ -368,6 +405,16 @@ test files; no production code changed.
   Determinism paragraph says what the limit bounds and what it doesn't.
 - **C4 (Nit), `EventUndoManager` models only synchronous registrations.**
   Said in the type's comment and in "How to add a test", 3.
+
+From `qa.md` (commit `2b83739`):
+
+- **Q1 (Should fix), no selection with different values.** New test 5b
+  (above); test 5 stays as the plain one-step case. QA's mutation and two
+  on the undo side now fail every run (third pass table).
+- **Not filed there, the empty plists from the publish tests.** Fixed:
+  `MemoryDefaults` in place of a named suite, so nothing reaches cfprefsd.
+  No production change was needed, since `PublishModel` already takes its
+  `UserDefaults`.
 
 ## README
 
