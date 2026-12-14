@@ -56,6 +56,17 @@
       },
       "comment" : "Import report: a tool of a preset pack, then the app's controls it was approximated with"
     },
+    "%@ can't lock the library in %@ (%@). Check that you can change files in that folder, then open %@ again." : {
+      "comment" : "Alert when the library's lock file can't be opened, for example in a read-only folder; the app quits after it. Arguments: the app's name, the library's folder, the system's reason, the app's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ can't lock the library in %2$@ (%3$@). Check that you can change files in that folder, then open %4$@ again."
+          }
+        }
+      }
+    },
     "%@ can't read it as audio." : {
       "comment" : "Why an audio file can't be added: not a sound file the system reads; %@ is the app's name",
       "localizations" : {
@@ -6376,6 +6387,28 @@
         }
       }
     },
+    "The library is in use by another process (process ID %lld), such as another copy of %@ or a change from the command line. Quit it, then open %@ again." : {
+      "comment" : "Alert when another process holds the library's lock; the app quits after it. The number is the other process's ID; the names are the app's.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The library is in use by another process (process ID %1$lld), such as another copy of %2$@ or a change from the command line. Quit it, then open %3$@ again."
+          }
+        }
+      }
+    },
+    "The library is in use by another process, such as another copy of %@ or a change from the command line. Quit it, then open %@ again." : {
+      "comment" : "Alert when another process holds the library's lock and its ID is unknown; the app quits after it. The names are the app's.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The library is in use by another process, such as another copy of %1$@ or a change from the command line. Quit it, then open %2$@ again."
+          }
+        }
+      }
+    },
     "The mask Vision gave could not be read." : {
       "comment" : "Activity warning's detail when a detection's result is in a form the app can't use",
       "localizations" : {
@@ -6614,6 +6647,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This Immich server is too old"
+          }
+        }
+      }
+    },
+    "This library was changed by a newer version of %@. Open it with that version." : {
+      "comment" : "Alert when the library's catalog was updated by a newer version of the app; the app quits after it. The name is the app's.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This library was changed by a newer version of %@. Open it with that version."
           }
         }
       }
@@ -7279,7 +7323,7 @@
       }
     },
     "Can't Open the Library" : {
-      "comment" : "Title when the library isn't opened: the catalog failure view, and the alert when a test copy is started without --library-root",
+      "comment" : "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked or is newer",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14483,7 +14527,7 @@
       }
     },
     "Quit" : {
-      "comment" : "Button of the alert when a test launch has no --library-root",
+      "comment" : "Button of the alerts that quit at launch: a test launch without --library-root, a library in use, one that can't be locked or is newer",
       "localizations" : {
         "en" : {
           "stringUnit" : {

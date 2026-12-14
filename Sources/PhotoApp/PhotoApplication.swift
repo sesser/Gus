@@ -62,14 +62,28 @@ final class LibraryLoader {
 
     let state: State
 
+    /// The first loader's state: the library is opened once per launch,
+    /// should SwiftUI build the loader again.
+    private static var loaded: State?
+
     init() {
-        do {
-            let model = try LibraryModel.open()
+        if let loaded = Self.loaded {
+            state = loaded
+            return
+        }
+        switch AppLauncher.takePreparedLibrary() {
+        case .success(let prepared):
+            let model = LibraryModel.open(prepared)
             state = .ready(model)
             AppDelegate.library = model
-        } catch {
+        case .failure(let error):
             state = .failed(error.localizedDescription)
+        case nil:
+            // Only when PhotoApplication is started without AppLauncher.
+            state = .failed(String(localized: "Can't Open the Library",
+                                   comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked or is newer"))
         }
+        Self.loaded = state
     }
 
     var model: LibraryModel? {
@@ -173,7 +187,7 @@ private struct LibraryErrorView: View {
         ContentUnavailableView {
             Label {
                 Text("Can't Open the Library",
-                     comment: "Title when the library isn't opened: the catalog failure view, and the alert when a test copy is started without --library-root")
+                     comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked or is newer")
             } icon: {
                 Image(systemName: "exclamationmark.triangle")
             }

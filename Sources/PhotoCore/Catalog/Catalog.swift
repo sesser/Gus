@@ -6,11 +6,44 @@ import GRDB
 public final class Catalog: Sendable {
     public let database: any DatabaseWriter
 
-    /// Opens (creating if needed) the catalog at `url` in WAL mode and runs migrations.
+    /// A catalog whose schema this build can't use (issue #392). Nothing in
+    /// it was changed.
+    public enum IncompatibleSchema: Error, Equatable, Sendable, CustomStringConvertible {
+        /// A newer build migrated it: it records migrations this build
+        /// doesn't know (their identifiers, sorted).
+        case newer(unknownMigrations: [String])
+        /// It lacks migrations this build has (in their order). Only a
+        /// read-only open refuses this; `open` migrates it.
+        case older(missingMigrations: [String])
+
+        public var description: String {
+            switch self {
+            case .newer(let unknown):
+                "The catalog was changed by a newer version of the app (migrations \(unknown.joined(separator: ", ")) "
+                    + "are unknown to this one). Use a newer version; nothing was changed."
+            case .older(let missing):
+                "The catalog is older than this version of the app (migrations \(missing.joined(separator: ", ")) "
+                    + "have not run). Open it in the app first to update it; nothing was changed."
+            }
+        }
+    }
+
+    /// How long a connection waits for another connection, in this process
+    /// or another, to finish writing before it fails with `SQLITE_BUSY`.
+    /// Writes are short; the wait covers a write from `photocli` or a second
+    /// pool overlapping one of the app's (issue #392).
+    public static let busyTimeout: TimeInterval = 5
+
+    /// Opens (creating if needed) the catalog at `url` in WAL mode and runs
+    /// migrations. Throws `IncompatibleSchema.newer` before migrating or
+    /// writing anything when a newer build has migrated the catalog.
     public static func open(at url: URL) throws -> Catalog {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         let pool = try DatabasePool(path: url.path, configuration: makeConfiguration())
+        if let mismatch = try pool.read({ db in try schemaMismatch(db, requiringAll: false) }) {
+            throw mismatch
+        }
         return try Catalog(database: pool)
     }
 
@@ -18,17 +51,35 @@ public final class Catalog: Sendable {
     /// created, no migration runs, nothing in the catalog is written, and any
     /// write throws. SQLite may create the catalog's `-wal` and `-shm` files
     /// if they are absent (a closed WAL database), and every reader writes the
-    /// `-shm` file (the WAL index), so the folder is not left untouched. For
-    /// reading a library the caller must not change; no command uses it since
-    /// #222 (a file render reads no library unless named). Kept for #234: the
-    /// read commands (`query`, `mask list`, `render --version`, `--dry-run`)
-    /// should open the catalog with it instead of migrating. Reads assume the
-    /// schema this build knows; a catalog too old or too new for a query makes
-    /// that query throw.
+    /// `-shm` file (the WAL index), so the folder is not left untouched (#222).
+    /// The read commands (`query`, `mask list`, `render`, `export`, `--dry-run`)
+    /// open with it and take no library lock (#234). Reads assume the schema
+    /// this build knows, so a catalog that is not exactly at this build's
+    /// migrations throws `IncompatibleSchema` (`newer` or `older`).
     public static func openForReading(at url: URL) throws -> Catalog {
         var configuration = makeConfiguration()
         configuration.readonly = true
-        return Catalog(unmigrated: try DatabaseQueue(path: url.path, configuration: configuration))
+        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+        if let mismatch = try queue.read({ db in try schemaMismatch(db, requiringAll: true) }) {
+            throw mismatch
+        }
+        return Catalog(unmigrated: queue)
+    }
+
+    /// Why this build can't use the catalog as it is, if it can't. A newer
+    /// catalog always counts; a missing migration only with `requiringAll`.
+    static func schemaMismatch(_ db: Database, requiringAll: Bool) throws -> IncompatibleSchema? {
+        let migrator = CatalogSchema.migrator
+        let applied = try migrator.appliedIdentifiers(db)
+        let unknown = applied.subtracting(migrator.migrations)
+        if !unknown.isEmpty {
+            return .newer(unknownMigrations: unknown.sorted())
+        }
+        let missing = migrator.migrations.filter { !applied.contains($0) }
+        if requiringAll, !missing.isEmpty {
+            return .older(missingMigrations: missing)
+        }
+        return nil
     }
 
     /// A private in-memory catalog, for tests and previews.
@@ -49,6 +100,10 @@ public final class Catalog: Sendable {
         var configuration = Configuration()
         configuration.foreignKeysEnabled = true
         configuration.label = "catalog"
+        // Writes begin with BEGIN IMMEDIATE (GRDB's default for a writer), so
+        // SQLite's busy handler applies to them in WAL mode. A pool's readers
+        // already wait (GRDB gives them 10 s unless set).
+        configuration.busyMode = .timeout(busyTimeout)
         configuration.prepareDatabase { db in
             // WAL with NORMAL sync is durable across app crashes; only a power loss
             // can drop the last few transactions.

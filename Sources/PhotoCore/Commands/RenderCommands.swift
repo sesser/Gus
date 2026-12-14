@@ -166,10 +166,10 @@ enum RenderCommands {
         case (let input?, nil):
             source = environment.url(input)
             if arguments.string("libraryRoot") != nil {
-                library = try environment.openLibrary(arguments)
+                library = try invocation.openLibrary()
             }
         case (nil, let id?):
-            let opened = try environment.openLibrary(arguments)
+            let opened = try invocation.openLibrary()
             guard let details = try await opened.catalog.details(forVersion: Int64(id)) else {
                 throw CommandError(.versionNotFound, "No version \(id)")
             }

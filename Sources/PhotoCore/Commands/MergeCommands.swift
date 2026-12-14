@@ -38,7 +38,7 @@ enum MergeCommands {
         case "dng": format = .dng
         default: throw CommandError(.invalidValue, "--format is tiff or dng")
         }
-        let library = try invocation.environment.openLibrary(arguments)
+        let library = try invocation.openLibrary()
         let catalog = library.catalog
         let online = Set(VolumeAvailability.mountedVolumes().map(\.identity))
         var frames: [MergeFrame] = []
