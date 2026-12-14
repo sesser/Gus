@@ -70,3 +70,31 @@ Ready for qa-tester after one small wording fix (C1). The fix closes every path 
 
 ## Follow-up
 (Second pass.)
+
+### Second pass
+
+Date: 2026-12-14. Reviewed: `7a3e2cb` (on `84fd6cc`). It changes only `Sources/PhotoApp/AppLauncher.swift`, `Sources/PhotoUI/Resources/Localizable.xcstrings`, `Tests/PhotoCoreTests/LibraryLockFailOpenTests.swift`, `docs/USER_GUIDE.md` and `status.md`. Tests: `swift test --filter "LibraryLockFailOpenTests|LocalizationTests|BrandingTests|HelpBookTests"` ran 49 tests in 4 suites, and all passed (run as a non-root user, so the C2 test ran and was not skipped).
+
+| # | Result | Evidence |
+|---|---|---|
+| C1 | Fixed, `7a3e2cb` | `AppLauncher.swift:86-87` uses `localizedFailureReason ?? String(cString: strerror(code))`. I ran a Swift script on this macOS. For codes 13, 30, 1, 2, 28 and 45, `localizedFailureReason` gives the short reason ("Permission denied", "Read-only file system", …), the same text `strerror` gives. For an unknown code (999) it is nil, and the fallback gives "Unknown error: 999". The parenthesis now holds a short reason in every case. |
+| C2 | Fixed, `7a3e2cb` | `LibraryLockFailOpenTests.swift:80` has `.enabled(if: getuid() != 0)` and a comment saying why. |
+| C3 | Fixed, `7a3e2cb` | The doc comment is now accurate. `done` is signalled from a `defer` in the holder block, so a holder whose `write` throws still signals it. Both waits are bounded at 10 s. If `held` times out, the helper returns `HolderDidNotTakeTheLock`. Its only caller, `busyTimeoutWaitsOutAnotherWriter`, expects `nil`, so a timeout fails the test instead of passing it. The `defer { done.wait }` is declared before the `guard`, so it runs on both return paths. **Without the busy timeout the test still fails**, for two independent reasons. (1) The `busyMode` check records an issue for anything other than `.timeout`. (2) `held` is signalled inside the holder's write transaction, after GRDB's `BEGIN IMMEDIATE`, so the writer's own `BEGIN IMMEDIATE` meets a held write lock. Under `.immediateError` that returns `SQLITE_BUSY` at once, and `failure` is non-nil. I reasoned this through and did not run it, because running it would mean editing `Catalog.swift`. |
+
+The rest of the commit:
+
+- **The String Catalog matches the call sites.**
+  - The four new keys are exactly the Swift interpolations: `String` gives `%@` and `Int` gives `%lld`.
+  - A script checked each `en` value against its key with sequential positions. All four matched: 4, 3, 2 and 2 arguments, in the call sites' order (name, folder, reason, name; name, ID, name; name, name; name, name).
+  - The four old keys are gone from the catalog, and nothing in `Sources` or the guide still uses them.
+  - The product name enters only through `%@` from `AppBranding.displayName`.
+  - The text matches the DQ1 ruling in `review.md` word for word.
+  - `LocalizationTests` and `BrandingTests` pass.
+- **The `.older` fallback cannot fire at launch.** `LibraryOpening.open` turns an `IncompatibleSchema` into `.incompatibleCatalog` only when it is caught from `Catalog.open` (`LibraryOpening.swift:83`). `Catalog.open` calls `schemaMismatch(db, requiringAll: false)`, which returns `.older` only when `requiringAll` is true (`Catalog.swift:79`). Its other step is the migrator, and GRDB's `migrate` never throws `IncompatibleSchema`. Only `openForReading` (requiringAll: true) produces `.older`, and nothing calls it on the launch path. So in a Debug build the `assertionFailure` at `AppLauncher.swift:99` cannot be reached in a real launch. The `.newer` case is matched explicitly.
+- **`abbreviatingWithTildeInPath`.** In my script, a path under the home folder became `~/Library/Application Support/X`, and `/Volumes/Ext/Lib` was left as it is. The app is not sandboxed (the repository has no `app-sandbox` entitlement), so `~` is the real home folder. The standard-error line still gives the full path, which is right for scripts.
+- **`docs/USER_GUIDE.md`.** The Data locations paragraph uses the alerts' terms and stays inside its existing book section. `HelpBookTests` passes.
+- **Nothing else changed:** no other source or test file, no migration, rendering, dependency or network change.
+
+Remaining findings: none open.
+
+Verdict (second pass): ready for qa-tester.

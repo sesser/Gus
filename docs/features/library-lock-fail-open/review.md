@@ -141,6 +141,33 @@ process ID" (Expected, defect 1), passes: the ID is shown when known.
 - **M5.** Each alert's text wraps on a few lines and the title stays on one
   (the HIG asks for no more than two title lines).
 
+## Follow-up (commit 7a3e2cb)
+
+Checked `Sources/PhotoApp/AppLauncher.swift`, the String Catalog and
+`docs/USER_GUIDE.md` against the rulings above.
+
+| Item | Result |
+|---|---|
+| DQ1, in use, ID known | Pass. Text and catalog key match exactly; arguments name, ID (`%lld`), name. |
+| DQ1, in use, ID unknown | Pass. Exact text; key and `%1$@`/`%2$@` positions correct. |
+| DQ1, can't lock | Pass. Exact text, arguments name, folder, reason, name. The reason now comes from `localizedFailureReason` (the short "Permission denied" form) with `strerror` as fallback: better than the long `localizedDescription` I had assumed, and it fits the parenthesis. |
+| DQ1, newer catalog | Pass. Exact text, including "Your library wasn't changed." |
+| F1, F2 | Pass (the four strings above). The old keys are gone; the comments name the arguments. |
+| F3 | Pass. `.incompatibleCatalog(.newer)` is matched explicitly; the other case asserts in debug and falls back to the error's description in release, with a comment saying why it can't happen at launch. |
+| F4 | Pass. The Data locations paragraph (USER_GUIDE.md, line 2301) uses "another copy of the app or a command-line tool", the process ID, "mark the library as in use" and "update the app", the same terms as the alerts. |
+| Optional tilde folder | Done (`abbreviatingWithTildeInPath`). |
+| Title, button, style | Unchanged and still right. |
+
+**M2.** Not adding a unit test is acceptable. It can't be reached by hand
+(the ID is unknown only when the lock file's recorded ID can't be read), so
+as a person check it would be impossible, and the risk is small: the string
+is the known-ID text minus one clause, its catalog key is present
+(`LocalizationTests`), and I read its arguments (name, name) against the
+call. Treat M2 as closed by this review, not as a manual check. M1, M3, M4
+and M5 stand.
+
+Follow-up verdict: DQ1, F1 to F4 all applied as ruled; no open design items.
+
 ## Not filed
 
 - Whether the older-catalog case needs its own alert is moot at launch (the
