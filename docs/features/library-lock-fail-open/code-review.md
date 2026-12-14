@@ -181,3 +181,14 @@ There is no subprocess or network code.
 Remaining findings: C4 (Nit, the engineer fixes or drops it). Q1 and Q2 are fixed as far as code review can tell.
 
 Verdict (third pass): ready for the QA rerun.
+
+### Fourth pass
+
+Date: 2026-12-14. Reviewed: `cf3fae4` only (`Catalog.swift`, `LibraryLockFailOpenTests.swift`, `status.md`; nothing else changed). `swift test --filter LibraryLockFailOpenTests`: 14 of 14 pass.
+
+- **C4: Fixed in `cf3fae4`.** `openForReading` resolves `url` once and uses the resolved path for the header check, the `-wal` and the `UnwritableFolder` folder. It still opens SQLite with `url`, and SQLite resolves the link itself, so both now look in the same folder. `Catalog.swift:124` is the only place in `Sources` that builds a `-wal` or `-shm` path. For a library folder that is itself a symlink nothing changes: the physical path is the same before and after.
+- **The new test fails without the fix** (read, not run). Without the fix, `isWALDatabase` follows the link and returns true, so the `-wal` is made beside the link. SQLite then looks beside the target, finds none, and fails with `SQLITE_CANTOPEN`. The link's folder is writable, so the open retries once, the second create gets `EEXIST`, and error 14 is thrown. Three of the test's expectations fail: the exit code, the `-wal` beside the target and no `-wal` beside the link. This matches the engineer's note in `status.md`. Determinism: structural, since there is no timing, only file state.
+- **The new consequence, an empty `-wal` beside a target outside the library, is acceptable.** It is made only when the target is a readable file with a WAL-mode SQLite header and has no `-wal`. A master (an image or a video) never has that header, so masters are never touched. `O_CREAT|O_EXCL` creates a 0-byte file with the target's mode and refuses an existing file or symlink. SQLite then makes the `-shm` there whether we act or not: any writer open on `develop` makes and writes both files in that folder. So the branch writes less outside the library than `develop` does. If the target's folder can't be written, `UnwritableFolder` now names that folder, which is the one that needs fixing.
+- **`/security-review`: worth running, scoped to `cf3fae4`.** The commit changes where a file is written, and the new place can be outside the library, which is the rule's trigger. I expect it to find nothing: the target is chosen by a symlink in the library the user points at, the file is created empty with `O_EXCL`, and only beside an existing SQLite WAL database.
+
+Remaining findings: none. Verdict (fourth pass): ready for the QA rerun.
