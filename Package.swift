@@ -133,5 +133,9 @@ let package = Package(
             // Golden images and fixtures are read from the source tree, not bundled.
             exclude: ["Goldens", "Fixtures"]
         ),
+        .testTarget(
+            name: "PhotoAppTests",
+            dependencies: ["PhotoApp", "PhotoCore", "PhotoUI", "PhotoFixtures"]
+        ),
     ]
 )
