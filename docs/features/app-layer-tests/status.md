@@ -696,6 +696,11 @@ warm budget; see Open questions for a way to save about 70 s.
   '5', actual '6'); `await loupe 1.5` in the grid exits 2 after 1.5 s; `expect
   rating IMG_99 3` exits 64 (no such photo); `print rating IMG_00001` prints
   `debug-script: rating IMG_00001 = 0`.
+- The last source change (`print <query>` without the query's argument
+  printed a line instead of indexing past the end; found reviewing the
+  diff) came after the runs above: on its bundle, `build-app.sh all` exit
+  0, the suite 5/5, `print rating` prints `debug-script: print rating takes
+  1 argument`, and both toolchains' `--build-tests` builds are clean.
 - Watchdog: with `TEST_APP_LAUNCH_LIMIT=1` the launches are killed (exit
   137), the scenarios fail, and no copy of the app is left running.
 - Nothing real touched: every launch passed `--library-root`; the owner's

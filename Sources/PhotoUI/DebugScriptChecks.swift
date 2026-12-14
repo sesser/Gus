@@ -72,6 +72,9 @@ public struct DebugScriptChecks {
     public func printLine(_ words: [String]) -> String? {
         guard let name = words.first, let query = queries[name] else { return nil }
         let arguments = Array(words.dropFirst().prefix(query.argumentCount))
+        guard arguments.count == query.argumentCount else {
+            return "debug-script: print \(name) takes \(query.argumentCount) argument\(query.argumentCount == 1 ? "" : "s")"
+        }
         do throws(DebugScriptCheck.Failure) {
             let value = try query.value(arguments)
             return "debug-script: " + ([name] + arguments).joined(separator: " ") + " = " + value
