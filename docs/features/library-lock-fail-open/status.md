@@ -216,24 +216,68 @@ all`). No debug-script command, fixture or script opens a second catalog
 or runs a command in process on the app's library; sequential scripted
 launches on one root (A1 to A3) work, since the lock goes with the process.
 
+**After the review fixes** (C1 to C3, DQ1, F3, F4):
+
+| Check | Result |
+|---|---|
+| `swift test --filter "LibraryLockFailOpenTests\|LocalizationTests\|BrandingTests\|HelpBookTests\|InAppHelpTests"` | 71 tests in 5 suites pass |
+| `swift test` | 2130 tests in 271 suites pass, 1 known issue (#346, pre-existing) |
+| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, no errors or warnings in the changed files |
+| `Scripts/build-app.sh` | built; the bundle's `en.lproj/Localizable.strings` has the two new in-use messages (keys and values) |
+
 **For a person** (an alert can't be checked by script without activating
-the app): start the test copy without `--debug-script` while another copy has
-the same `--library-root` open; an alert titled "Can't Open the Library"
-with the in-use message and the other copy's process ID, and one Quit
-button, should appear; Quit ends the app with nothing opened.
+the app; the design review's M1, M3 to M5): start the test copy without
+`--debug-script` while another copy has the same `--library-root` open; an
+alert titled "Can't Open the Library" with the DQ1 in-use text and the other
+copy's process ID, and one Quit button, should appear; Quit ends the app
+with nothing opened. Likewise a read-only `Library` folder (can't-mark text,
+"~/…" folder and "Permission denied") and a `v999` catalog (newer text).
 
 ## Open questions
 
-- **DQ1 (designer): the alert's wording.** Title "Can't Open the Library"
-  (the existing key), one button "Quit" (existing key). Messages:
-  - in use, ID known: "The library is in use by another process (process ID
-    ‹pid›), such as another copy of ‹app› or a change from the command line.
-    Quit it, then open ‹app› again."
-  - in use, ID unknown: the same without "(process ID ‹pid›)".
-  - can't lock: "‹app› can't lock the library in ‹folder› (‹system reason›).
-    Check that you can change files in that folder, then open ‹app› again."
-  - newer catalog: "This library was changed by a newer version of ‹app›.
-    Open it with that version."
+None.
+
+DQ1 (the alert's wording), as asked: title "Can't Open the Library", one
+"Quit" button; in use "The library is in use by another process (process ID
+‹pid›), such as another copy of ‹app› or a change from the command line. Quit
+it, then open ‹app› again." (and without the ID); can't lock "‹app› can't lock
+the library in ‹folder› (‹system reason›). …"; newer "This library was changed
+by a newer version of ‹app›. Open it with that version."
+
+**Ruled** by apple-ui-designer, `review.md` (DQ1, 2026-12-14): title, button
+and default alert style kept; the four messages replaced with the designer's
+text, format arguments in the same order:
+- in use, ID known: "Another copy of ‹app› or a command-line tool is using
+  this library (process ID ‹pid›). Quit it or wait for it to finish, then open
+  ‹app› again."
+- in use, ID unknown: "Another copy of ‹app› or a command-line tool is using
+  this library. Quit it or wait for it to finish, then open ‹app› again."
+- can't lock: "‹app› can't open the library in ‹folder› because it can't mark
+  the library as in use (‹reason›). Check that you can change files in that
+  folder, then open ‹app› again."
+- newer catalog: "This library was updated by a newer version of ‹app›, so
+  this version can't open it. Update ‹app›, then open it again. Your library
+  wasn't changed."
+
+## Review findings
+
+First pass: `code-review.md` and `review.md` (commit `84fd6cc`). All fixed in
+one commit after it.
+
+| # | From | Finding | Fix |
+|---|---|---|---|
+| C1 | code review, Should fix | The can't-lock alert put `NSError(...).localizedDescription` in parentheses, a whole sentence ("The operation couldn’t be completed. Permission denied"). | `localizedFailureReason ?? strerror(code)`: "Permission denied" (`AppLauncher.message(for:locations:)`). |
+| C2 | code review, Nit | `launchRefusedWhenLockUnavailable` assumes a non-root user. | `.enabled(if: getuid() != 0)` with a comment. |
+| C3 | code review, Nit | The busy-test helper's comment said its semaphores never block a task (they block a cooperative-pool thread briefly); a holder whose write failed early would hang the test. | Comment corrected; the holder signals `done` from a `defer`; both waits are bounded (10 s) and a holder that never takes the lock returns `HolderDidNotTakeTheLock`, failing the test. |
+| F1, F2 | design review, Should fix | Wording ("process", "lock"; "open it with that version"). | DQ1 text above in the String Catalog (old four keys removed, new four added) and `AppLauncher.message(for:locations:)`. |
+| F3 | design review, Minor | `message(for:)` mapped every `.incompatibleCatalog` to the newer-version text. | Matches `.incompatibleCatalog(.newer)` explicitly; `.older` (which a launch never gives, since `Catalog.open` migrates) is an `assertionFailure` that falls back to the English description. |
+| F4 | design review, Minor | `docs/USER_GUIDE.md` Data locations must use the alert's terms. | Reworded: "another copy of the app or a command-line tool", "wait for it to finish", "mark the library as in use", "update the app". |
+| Optional | design review | Abbreviate the folder path with a tilde. | Done (`abbreviatingWithTildeInPath`, one line). |
+
+The design review's M2 (a unit test of the ID-unknown message) is not
+added: `AppLauncher` is in the `PhotoApp` executable, which the test target
+can't import; the string is covered by `LocalizationTests` (catalog entry
+exists) and is the ID-known sentence without its parenthesis.
 
 ## README
 

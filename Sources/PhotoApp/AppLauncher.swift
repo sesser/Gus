@@ -76,22 +76,28 @@ enum AppLauncher {
         case .locked(let processID?):
             let processID = Int(processID)
             return String(
-                localized: "The library is in use by another process (process ID \(processID)), such as another copy of \(name) or a change from the command line. Quit it, then open \(name) again.",
-                comment: "Alert when another process holds the library's lock; the app quits after it. The number is the other process's ID; the names are the app's.")
+                localized: "Another copy of \(name) or a command-line tool is using this library (process ID \(processID)). Quit it or wait for it to finish, then open \(name) again.",
+                comment: "Alert when another process holds the library's lock; the app quits after it. Arguments: the app's name, the other process's ID, the app's name.")
         case .locked(nil):
             return String(
-                localized: "The library is in use by another process, such as another copy of \(name) or a change from the command line. Quit it, then open \(name) again.",
+                localized: "Another copy of \(name) or a command-line tool is using this library. Quit it or wait for it to finish, then open \(name) again.",
                 comment: "Alert when another process holds the library's lock and its ID is unknown; the app quits after it. The names are the app's.")
         case .lockUnavailable(let code):
-            let folder = locations.catalogDirectory.path
-            let reason = NSError(domain: NSPOSIXErrorDomain, code: Int(code)).localizedDescription
+            let folder = (locations.catalogDirectory.path as NSString).abbreviatingWithTildeInPath
+            let reason = NSError(domain: NSPOSIXErrorDomain, code: Int(code)).localizedFailureReason
+                ?? String(cString: strerror(code))
             return String(
-                localized: "\(name) can't lock the library in \(folder) (\(reason)). Check that you can change files in that folder, then open \(name) again.",
-                comment: "Alert when the library's lock file can't be opened, for example in a read-only folder; the app quits after it. Arguments: the app's name, the library's folder, the system's reason, the app's name.")
-        case .incompatibleCatalog:
+                localized: "\(name) can't open the library in \(folder) because it can't mark the library as in use (\(reason)). Check that you can change files in that folder, then open \(name) again.",
+                comment: "Alert when the library's lock file can't be opened, for example in a read-only folder; the app quits after it. Arguments: the app's name, the library's folder, the system's short reason (such as Permission denied), the app's name.")
+        case .incompatibleCatalog(.newer):
             return String(
-                localized: "This library was changed by a newer version of \(name). Open it with that version.",
-                comment: "Alert when the library's catalog was updated by a newer version of the app; the app quits after it. The name is the app's.")
+                localized: "This library was updated by a newer version of \(name), so this version can't open it. Update \(name), then open it again. Your library wasn't changed.",
+                comment: "Alert when the library's catalog was updated by a newer version of the app; the app quits after it. The names are the app's.")
+        case .incompatibleCatalog(let mismatch):
+            // `.older` never reaches a launch: `Catalog.open` migrates an
+            // older catalog, and only a read-only open refuses one.
+            assertionFailure("Launch refused an older catalog: \(mismatch)")
+            return mismatch.description
         }
     }
 

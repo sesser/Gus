@@ -2298,14 +2298,13 @@ loupe fill in as they do after an import. The version that draws raws macOS
 can't decode with the app's own demosaic (see [Raw files macOS can't decode](#raw-files-macos-cant-decode)) is one such update. Your edits
 are not touched.
 
-Only one copy of the app opens a library at a time. When another copy has
-it open, or a change from the command line is still running on it, the app
-waits a moment, then says the library is in use (with the other process's
-ID) and quits without opening it: quit the other one and open the app
-again. It also says so and quits, changing nothing, when it can't lock the
-library (for example because its folder is read-only), and when a newer
-version of the app has updated the library: open that library with the newer
-version.
+Only one copy of the app opens a library at a time. When another copy of the
+app or a command-line tool is using the library, the app waits a moment, then
+says so (with the other one's process ID) and quits without opening it: quit
+the other one or wait for it to finish, then open the app again. It also says
+so and quits, changing nothing, when it can't mark the library as in use (for
+example because its folder is read-only), and when a newer version of the app
+has updated the library: update the app, then open the library again.
 
 <!-- /book -->
 
