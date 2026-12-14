@@ -54,6 +54,14 @@ public struct DebugScriptChecks {
         self.queries = Self.sharedQueries.merging(queries) { _, own in own }
     }
 
+    /// Runs `await …` or `expect …` with `checks`, and ends the run when
+    /// there are none: a script whose checks did nothing must not pass
+    /// (code review L2-C4).
+    public static func run(_ checks: DebugScriptChecks?, _ verb: String, _ rest: [String]) async {
+        guard let checks else { fail(.usage("\(verb): checks are not available in this build")) }
+        _ = await checks.run(verb, rest)
+    }
+
     /// Runs `await …` or `expect …`; false for any other command.
     public func run(_ verb: String, _ rest: [String]) async -> Bool {
         do throws(DebugScriptCheck.Failure) {

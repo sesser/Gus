@@ -305,7 +305,7 @@ enum DebugScript {
         case "wait":
             try? await Task.sleep(for: .seconds(Double(rest.first ?? "1") ?? 1))
         case "await", "expect":
-            _ = await checks?.run(verb, rest)
+            await DebugScriptChecks.run(checks, verb, rest)
         case "snapshot":
             if let path = rest.first { snapshot(to: URL(fileURLWithPath: (path as NSString).expandingTildeInPath)) }
         case "key":

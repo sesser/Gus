@@ -113,7 +113,7 @@ enum ImporterDebugScript {
         case "wait":
             try? await Task.sleep(for: .seconds(Double(rest.first ?? "1") ?? 1))
         case "await", "expect":
-            _ = await checks?.run(verb, rest)
+            await DebugScriptChecks.run(checks, verb, rest)
         case "snapshot":
             if let window, let path = rest.first {
                 WindowSnapshot.write(window, to: URL(fileURLWithPath: (path as NSString).expandingTildeInPath))

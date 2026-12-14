@@ -18,6 +18,8 @@ import Foundation
 public enum DebugScriptCheck {
     /// How long `await` waits when the script gives no time.
     public static let defaultTimeout: Duration = .seconds(30)
+    /// The longest time limit an `await` takes, in seconds: a day.
+    public static let longestTimeout: Double = 86_400
     /// How often `await` reads its condition again. Most conditions read
     /// state that isn't observed (the write chain, AppKit views), so it polls.
     public static let pollInterval: Duration = .milliseconds(20)
@@ -57,8 +59,11 @@ public enum DebugScriptCheck {
         let extra = rest.dropFirst(count)
         var timeout = defaultTimeout
         if let word = extra.first {
-            guard extra.count == 1, let seconds = Double(word), seconds.isFinite, seconds > 0 else {
-                throw .usage("await \(condition): '\(extra.joined(separator: " "))' is not a time limit in seconds")
+            // A day at most: far beyond any wait, and far inside what a Duration's milliseconds hold.
+            guard extra.count == 1, let seconds = Double(word), seconds.isFinite, seconds > 0,
+                  seconds <= longestTimeout else {
+                throw .usage("await \(condition): '\(extra.joined(separator: " "))' is not a time limit"
+                             + " in seconds (more than 0, at most \(Int(longestTimeout)))")
             }
             timeout = .milliseconds(Int64((seconds * 1000).rounded()))
         }

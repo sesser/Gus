@@ -7,16 +7,19 @@
 #   Scripts/test-app.sh                 builds the bundle (Scripts/build-app.sh), then runs every scenario
 #   Scripts/test-app.sh --bundle PATH   runs against that bundle, builds nothing
 #   Scripts/test-app.sh --keep          keeps the temporary folder (logs, libraries) and says where
-#   Scripts/test-app.sh NAME …          runs only those scenarios (launch culling editor refusal export)
+#   Scripts/test-app.sh NAME …          runs only those scenarios, in that order
+#                                       (launch checks culling editor refusal export)
 #
 # Every launch runs a copy of the bundle with its own bundle identifier (its
 # preferences are deleted before and after) on a library made by photobench in
-# a temporary folder, always with --library-root. Nothing is opened with
-# `open`, so the app is never activated (its windows show, but don't take the
-# keyboard). A launch still running after TEST_APP_LAUNCH_LIMIT seconds
-# (default 120) is killed and fails. TEST_APP_PHOTOBENCH names a photobench to
-# use instead of building one. Without a window server session (an SSH
-# login), the app can't open its window: the run is skipped, with status 0.
+# a temporary folder, always with --library-root. Each scenario has a library
+# and master files of its own, so none sees another's sidecars or edits and
+# the order doesn't matter. Nothing is opened with `open`, so the app is never
+# activated (its windows show, but don't take the keyboard). A launch still
+# running after TEST_APP_LAUNCH_LIMIT seconds (default 120) is killed and
+# fails. TEST_APP_PHOTOBENCH names a photobench to use instead of building
+# one. Without a window server session (an SSH login), the app can't open its
+# window: the run is skipped, with status 0.
 
 set -u
 zmodload zsh/datetime zsh/zselect
@@ -30,12 +33,21 @@ while (( $# )); do
     --bundle) [[ -n "${2:-}" ]] || { echo "test-app: --bundle needs a path" >&2; exit 64 }
               bundle=${2:A}; shift 2 ;;
     --keep) keep=1; shift ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "test-app: unknown option $1" >&2; exit 64 ;;
     *) only+=("$1"); shift ;;
   esac
 done
-scenarios=(launch culling editor refusal export)
+typeset -A described
+described=(
+  launch "launch, the grid lists the library"
+  checks "a failed expect exits 1, a timed-out await 2, an unknown command 64"
+  culling "rating, flag and label by key, undo, redo, kept after a relaunch"
+  editor "an edit in the loupe, undo, redo, previews, kept after a relaunch"
+  refusal "a library in use exits 75, a newer catalog 65"
+  export "one photo exported to a folder"
+)
+scenarios=(launch checks culling editor refusal export)
 for name in $only; do
   (( ${scenarios[(Ie)$name]} )) || { echo "test-app: no scenario $name (there are: $scenarios)" >&2; exit 64 }
 done
@@ -94,13 +106,19 @@ codesign --force --sign - "$app" > /dev/null 2>&1 || { echo "test-app: couldn't 
 exe="$app/Contents/MacOS/$product"
 defaults delete "$test_id" > /dev/null 2>&1
 
-# The library every scenario starts from: six JPEGs, one project.
-"$photobench" generate --output "$work/photos" --jpeg 6 --dng 0 --heic 0 --jpeg-size 1200x800 > /dev/null &&
-  "$photobench" import --library-root "$work/template" --source "$work/photos" --imageio > /dev/null ||
-  { echo "test-app: photobench couldn't make the library." >&2; exit 1 }
+# The photos every scenario starts from: six JPEGs, never cataloged themselves.
+"$photobench" generate --output "$work/photos" --jpeg 6 --dng 0 --heic 0 --jpeg-size 1200x800 > /dev/null ||
+  { echo "test-app: photobench couldn't make the photos." >&2; exit 1 }
 
-# fresh <name>: a copy of the starting library, for one scenario.
-fresh() { rm -rf "$work/$1"; cp -R "$work/template" "$work/$1" }
+# fresh <name>: a library of its own at $work/<name> (one project of the six
+# photos), on a copy of the photos of its own at $work/masters/<name>: culling
+# writes sidecars beside its masters, which another library must not find.
+fresh() {
+  rm -rf "$work/$1" "$work/masters/$1"
+  mkdir -p "$work/masters" && cp -R "$work/photos" "$work/masters/$1" &&
+    "$photobench" import --library-root "$work/$1" --source "$work/masters/$1" --imageio > /dev/null ||
+    { note "photobench couldn't make the library for $1"; return 1 }
+}
 
 failures=0
 passed=0
@@ -142,10 +160,9 @@ launch() { start "$1" "$2" "$4"; finish "$1" "$3" }
 # note <text>: a failed check of the suite's own, outside the app.
 note() { echo "  $1" >> "$work/failure" }
 
-# scenario <name> <description>: runs scenario_<name> and reports it.
+# scenario <name>: runs scenario_<name> and reports it.
 scenario() {
-  local name=$1 description=$2 began=$EPOCHREALTIME
-  (( $#only )) && (( ! ${only[(Ie)$name]} )) && return
+  local name=$1 description=${described[$1]} began=$EPOCHREALTIME
   : > "$work/failure"
   "scenario_$name"
   local seconds=$(printf '%.1f' $(( EPOCHREALTIME - began )))
@@ -161,14 +178,29 @@ scenario() {
 
 # (a) The launch path: the window opens on the library and the grid lists it.
 scenario_launch() {
-  fresh launch
+  fresh launch || return
   launch launch "$work/launch" 0 "await grid; expect items 6; expect library 6; expect projects 1; expect mode grid; quit"
+}
+
+# (a2) The checks check: each kind of failure ends the run with its status
+# and says what failed. A script whose checks did nothing would exit 0.
+scenario_checks() {
+  fresh checks || return
+  launch checks-expect "$work/checks" 1 "await grid; expect items 5; quit"
+  grep -qF "debug-script: FAILED expect items: expected '5', actual '6'" "$work/checks-expect.err" ||
+    note "a failed expect doesn't say what it expected and found"
+  launch checks-await "$work/checks" 2 "await grid; await loupe 1; quit"
+  grep -qF "debug-script: FAILED await loupe: not true after 1 s" "$work/checks-await.err" ||
+    note "a timed-out await doesn't name its condition and limit"
+  launch checks-unknown "$work/checks" 64 "await grid; wiat 1; quit"
+  grep -qF "debug-script: FAILED unknown command 'wiat'" "$work/checks-unknown.err" ||
+    note "an unknown command doesn't say so"
 }
 
 # (b) Culling through the grid's keys, undone and redone through the
 # responder chain (one undo step per key), then kept by the catalog.
 scenario_culling() {
-  fresh culling
+  fresh culling || return
   launch culling "$work/culling" 0 "await grid; await keyboard; focus IMG_00002; expect focus IMG_00002; expect selection 1;
     key 3; expect rating IMG_00002 3; expect undo Set Rating;
     key p; expect flag IMG_00002 picked; expect undo Set Flag;
@@ -184,7 +216,7 @@ scenario_culling() {
 # (c) An edit in the loupe: its value, undo and redo, a preview of each
 # state, and the saved value after a relaunch.
 scenario_editor() {
-  fresh editor
+  fresh editor || return
   launch editor "$work/editor" 0 "await grid; focus IMG_00003; loupe; await loupe; await render; expect adjust exposure 0;
     adjust exposure 0.5; await render; await writes; expect adjust exposure 0.5; expect undo Debug exposure; await loupe;
     expect preview yes;
@@ -197,7 +229,7 @@ scenario_editor() {
 # (d) Refused launches: a library another copy has open (75, EX_TEMPFAIL),
 # and a catalog a newer build migrated (65, EX_DATAERR), which stays unchanged.
 scenario_refusal() {
-  fresh refusal
+  fresh refusal || return
   start refusal-holder "$work/refusal" "await grid; print items; await file $work/refusal-release 90; quit"
   local holder=$pid began=$EPOCHREALTIME
   until grep -q '^debug-script: items' "$work/refusal-holder.out" 2>/dev/null; do
@@ -214,7 +246,7 @@ scenario_refusal() {
   pid=$holder
   finish refusal-holder 0
 
-  fresh newer
+  fresh newer || return
   local catalog="$work/newer/Library/catalog.sqlite"
   sqlite3 "$catalog" "INSERT INTO grdb_migrations (identifier) VALUES ('v999-from-a-newer-build')" ||
     { note "couldn't mark the catalog as newer"; return }
@@ -229,7 +261,7 @@ scenario_refusal() {
 
 # (e) Export of one photo to a folder: the file is written there.
 scenario_export() {
-  fresh export
+  fresh export || return
   mkdir -p "$work/exported"
   launch export "$work/export" 0 "await grid; focus IMG_00004; export window; export set dest=$work/exported reveal=off;
     export run; await export; expect files $work/exported 1; expect file $work/exported/IMG_00004.jpg yes; quit"
@@ -237,11 +269,7 @@ scenario_export() {
 
 began=$EPOCHREALTIME
 echo "test-app: $bundle (as $test_id), library of 6 photos in $work"
-scenario launch "launch, the grid lists the library"
-scenario culling "rating, flag and label by key, undo, redo, kept after a relaunch"
-scenario editor "an edit in the loupe, undo, redo, previews, kept after a relaunch"
-scenario refusal "a library in use exits 75, a newer catalog 65"
-scenario export "one photo exported to a folder"
+for name in ${only:-$scenarios}; do scenario $name; done
 
 # Nothing may outlive the suite: not a copy of the app, nor what it started.
 for pid in $launched; do kill -0 $pid 2>/dev/null && { echo "FAIL a launch is still running ($pid)"; failures=$((failures + 1)) }; done

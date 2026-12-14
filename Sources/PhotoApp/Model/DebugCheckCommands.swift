@@ -5,13 +5,16 @@ import PhotoUI
 /// The library app's `await` conditions and `expect` queries (issue #403;
 /// the rules are `DebugScriptCheck`'s, the shared `file` and `files` are
 /// `DebugScriptChecks`'). `print <query> [<argument>]` shows a query's value
-/// as `expect` reads it.
+/// as `expect` reads it, except `print items` and `print selection`, whose
+/// older lines `DebugScript` keeps for the scripts that read them.
 ///
 ///     await grid       the library is loaded and the grid shows every item of the list
 ///     await keyboard   the grid, the loupe or the video loupe has the keyboard, so `key` reaches it
-///     await writes     no catalog write is queued or running and no reload of the list is under way
+///     await writes     the window's write chain has nothing queued or running (culling, edits, undo: what the
+///                      window saves) and no reload of the list is under way; not sidecar sync, imports or exports
 ///     await loupe      the loupe shows a picture of the focused photo (a rendition of its edit, or live frames)
-///     await render     the editor is not loading, measuring or rendering, and a live frame is of the values on screen
+///     await render     the editor has loaded and asked for its first frame, nothing is rendering, measuring or
+///                      waiting to, and a live frame is of the values on screen
 ///     await import     no folder import or import window copy is running
 ///     await export     no export is being asked for or running
 ///     await publish    no publish is running

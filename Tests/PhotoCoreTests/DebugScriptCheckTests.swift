@@ -29,10 +29,14 @@ struct DebugScriptCheckTests {
         // The argument comes first, so a file named like a number is still a file.
         let file = try DebugScriptCheck.parseAwait(["file", "12", "5"], argumentCounts: conditions)
         #expect(file == .init(condition: "file", arguments: ["12"], timeout: .seconds(5)))
+        let day = try DebugScriptCheck.parseAwait(["grid", "86400"], argumentCounts: conditions)
+        #expect(day.timeout == .seconds(86_400))
     }
 
     @Test("await refuses an unknown condition, a missing argument and a time limit that isn't one",
-          arguments: [[], ["nope"], ["file"], ["grid", "soon"], ["grid", "0"], ["grid", "-1"], ["grid", "1", "2"]])
+          arguments: [[], ["nope"], ["file"], ["grid", "soon"], ["grid", "0"], ["grid", "-1"], ["grid", "1", "2"],
+                      // Over a day; 1e16 s and more trapped converting to milliseconds (code review L2-C5).
+                      ["grid", "86400.5"], ["grid", "1e16"], ["grid", "1e300"], ["grid", "inf"], ["grid", "nan"]])
     func awaitRefuses(_ words: [String]) {
         #expect(throws: DebugScriptCheck.Failure.self) {
             try DebugScriptCheck.parseAwait(words, argumentCounts: conditions)

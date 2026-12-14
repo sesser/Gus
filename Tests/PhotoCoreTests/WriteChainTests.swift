@@ -63,18 +63,29 @@ struct WriteChainTests {
     func idleOnlyWhenEveryWriteHasFinished() async {
         let chain = WriteChain()
         #expect(chain.isIdle)
-        let gate = Latch()
+        let firstGate = Latch()
+        let lastStarted = Latch()
+        let lastGate = Latch()
         let finished = Latch()
-        chain.enqueue { await gate.wait() }
-        chain.enqueue { }
+        chain.enqueue { await firstGate.wait() }
+        // The last write: it starts, then holds. Idle while it runs would let
+        // `await writes` pass before the catalog has its change (code review L2-C1).
+        chain.enqueue {
+            lastStarted.open()
+            await lastGate.wait()
+        }
         #expect(!chain.isIdle)
         // afterPendingWrites is not a write: it leaves the count alone.
         chain.afterPendingWrites { finished.open() }
         await Task.yield()
         #expect(!chain.isIdle)
-        gate.open()
+        firstGate.open()
+        await lastStarted.wait()
+        // The first write has ended and the last one is running.
+        #expect(!chain.isIdle)
+        lastGate.open()
         await finished.wait()
-        // The body runs after the second write's task has ended, decrement included.
+        // The body runs after the last write's task has ended, decrement included.
         #expect(chain.isIdle)
         _ = await chain.settled()
         #expect(chain.isIdle)
