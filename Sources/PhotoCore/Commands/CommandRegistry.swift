@@ -19,18 +19,22 @@ public struct CommandRegistry: Sendable {
 
     /// Runs `id`. Write commands first take the library lock (`LibraryLock`)
     /// and refuse with `libraryLocked` when another process, normally the
-    /// app, holds it; they hold it until they are done.
+    /// app, holds it; they hold it until they are done. Read commands (and
+    /// `--dry-run`) take no lock and open the catalog read-only
+    /// (`CommandInvocation.openLibrary`).
     public func run(_ id: String, arguments: [String: JSONValue],
                     environment: CommandEnvironment) async throws(CommandError) -> JSONValue {
         guard let command = command(id) else { throw CommandError(.unknownCommand, "Unknown command \(id)") }
         let arguments = try command.validate(arguments)
+        let writes = command.access.writes(arguments)
         var lock: LibraryLock?
-        if command.access.writes(arguments) {
+        if writes {
             lock = try environment.lockLibrary(arguments)
         }
         defer { lock?.release() }
         do {
-            return try await command.run(CommandInvocation(arguments: arguments, environment: environment))
+            return try await command.run(CommandInvocation(arguments: arguments, environment: environment,
+                                                           writes: writes))
         } catch let error as CommandError {
             throw error
         } catch {
@@ -179,6 +183,16 @@ public struct CommandArguments: Sendable {
 public struct CommandInvocation: Sendable {
     public var arguments: CommandArguments
     public var environment: CommandEnvironment
+    /// Whether this run writes the catalog (`CommandSpec.Access.writes`):
+    /// it then holds the library lock and opens the catalog as a writer.
+    public var writes: Bool
+
+    /// The library, opened as this run's access needs: a write migrates the
+    /// catalog under the lock it holds, a read opens it read-only and
+    /// migrates nothing (issue #234).
+    public func openLibrary() throws(CommandError) -> OpenLibrary {
+        try environment.openLibrary(arguments, forWriting: writes)
+    }
 }
 
 /// Where commands run: the directory relative paths start from, and the
@@ -217,14 +231,24 @@ public struct CommandEnvironment: Sendable {
         }
     }
 
-    /// Opens an existing library's catalog. Never creates one.
-    public func openLibrary(_ arguments: CommandArguments) throws(CommandError) -> OpenLibrary {
+    /// Opens an existing library's catalog. Never creates one. A writer
+    /// (`forWriting`, only under the library lock) migrates an older catalog;
+    /// a reader opens it read-only and refuses one that isn't at this build's
+    /// migrations. Both refuse a catalog a newer build migrated, with
+    /// `incompatibleCatalog`, before anything is written.
+    public func openLibrary(_ arguments: CommandArguments, forWriting: Bool) throws(CommandError) -> OpenLibrary {
         let locations = try libraryLocations(arguments)
         guard FileManager.default.fileExists(atPath: locations.catalogFileURL.path) else {
             throw CommandError(.libraryNotFound, "No library at \(locations.catalogDirectory.deletingLastPathComponent().path)")
         }
         do {
-            return OpenLibrary(locations: locations, catalog: try Catalog.open(at: locations.catalogFileURL))
+            let url = locations.catalogFileURL
+            let catalog = forWriting ? try Catalog.open(at: url) : try Catalog.openForReading(at: url)
+            return OpenLibrary(locations: locations, catalog: catalog)
+        } catch let mismatch as Catalog.IncompatibleSchema {
+            throw CommandError(.incompatibleCatalog, mismatch.description)
+        } catch let unwritable as Catalog.UnwritableFolder {
+            throw CommandError(.failed, unwritable.description)
         } catch {
             throw CommandError(.failed, "Could not open the catalog: \(error)")
         }
@@ -265,6 +289,9 @@ public struct CommandError: Error, Equatable, Sendable {
         case unknownCommand, unknownOption, missingArgument, missingValue, invalidValue, invalidJSON
         case conflictingOptions
         case libraryNotFound, libraryLocked
+        /// The catalog's schema is newer than this build's, or (for a read)
+        /// older; nothing was changed (issue #392).
+        case incompatibleCatalog
         case versionNotFound, fileNotFound, presetNotFound
         case invalidEdit
         /// The version's stored stack cannot be read (a newer build's, or damaged); it is left unchanged.

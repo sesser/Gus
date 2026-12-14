@@ -56,6 +56,17 @@
       },
       "comment" : "Import report: a tool of a preset pack, then the app's controls it was approximated with"
     },
+    "%@ can't open the library in %@ because it can't mark the library as in use (%@). Check that you can change files in that folder, then open %@ again." : {
+      "comment" : "Alert when the library's lock file can't be opened, for example in a read-only folder; the app quits after it. Arguments: the app's name, the library's folder, the system's short reason (such as Permission denied), the app's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ can't open the library in %2$@ because it can't mark the library as in use (%3$@). Check that you can change files in that folder, then open %4$@ again."
+          }
+        }
+      }
+    },
     "%@ can't read it as audio." : {
       "comment" : "Why an audio file can't be added: not a sound file the system reads; %@ is the app's name",
       "localizations" : {
@@ -3194,6 +3205,28 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Another copy of %@ or a command-line tool is using this library (process ID %lld). Quit it or wait for it to finish, then open %@ again." : {
+      "comment" : "Alert when another process holds the library's lock; the app quits after it. Arguments: the app's name, the other process's ID, the app's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another copy of %1$@ or a command-line tool is using this library (process ID %2$lld). Quit it or wait for it to finish, then open %3$@ again."
+          }
+        }
+      }
+    },
+    "Another copy of %@ or a command-line tool is using this library. Quit it or wait for it to finish, then open %@ again." : {
+      "comment" : "Alert when another process holds the library's lock and its ID is unknown; the app quits after it. The names are the app's.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another copy of %1$@ or a command-line tool is using this library. Quit it or wait for it to finish, then open %2$@ again."
           }
         }
       }
@@ -6618,6 +6651,17 @@
         }
       }
     },
+    "This library was updated by a newer version of %@, so this version can't open it. Update %@, then open it again. Your library wasn't changed." : {
+      "comment" : "Alert when the library's catalog was updated by a newer version of the app; the app quits after it. The names are the app's.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This library was updated by a newer version of %1$@, so this version can't open it. Update %2$@, then open it again. Your library wasn't changed."
+          }
+        }
+      }
+    },
     "This Mac keeps its copy of the key in the Keychain." : {
       "comment" : "Server sheet: key caption",
       "localizations" : {
@@ -7279,7 +7323,7 @@
       }
     },
     "Can't Open the Library" : {
-      "comment" : "Title when the library isn't opened: the catalog failure view, and the alert when a test copy is started without --library-root",
+      "comment" : "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked or is newer",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14483,7 +14527,7 @@
       }
     },
     "Quit" : {
-      "comment" : "Button of the alert when a test launch has no --library-root",
+      "comment" : "Button of the alerts that quit at launch: a test launch without --library-root, a library in use, one that can't be locked or is newer",
       "localizations" : {
         "en" : {
           "stringUnit" : {

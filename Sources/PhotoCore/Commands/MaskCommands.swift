@@ -75,7 +75,7 @@ enum MaskCommands {
     // MARK: Running
 
     static func load(_ invocation: CommandInvocation) async throws -> (OpenLibrary, Int64, EditStack) {
-        let library = try invocation.environment.openLibrary(invocation.arguments)
+        let library = try invocation.openLibrary()
         let id = Int64(invocation.arguments.integer("version") ?? 0)
         guard let version = try await library.catalog.version(id: id) else {
             throw CommandError(.versionNotFound, "No version \(id)")
@@ -131,7 +131,7 @@ enum MaskCommands {
 
     /// The version's master, which must be there to read its camera data.
     static func master(_ invocation: CommandInvocation, shape: String) async throws -> URL {
-        let library = try invocation.environment.openLibrary(invocation.arguments)
+        let library = try invocation.openLibrary()
         let id = Int64(invocation.arguments.integer("version") ?? 0)
         guard let details = try await library.catalog.details(forVersion: id) else {
             throw CommandError(.versionNotFound, "No version \(id)")
@@ -179,7 +179,7 @@ enum MaskCommands {
         -> [CameraMatteKind: CameraMatteState] {
         let used = Set(local.masks.flatMap(\.components).compactMap(\.shape.cameraMatte))
         guard !used.isEmpty else { return [:] }
-        let library = try invocation.environment.openLibrary(invocation.arguments)
+        let library = try invocation.openLibrary()
         let id = Int64(invocation.arguments.integer("version") ?? 0)
         guard let details = try await library.catalog.details(forVersion: id) else { return [:] }
         let source = details.volume.url(forRelativePath: details.image.relativePath)
@@ -218,7 +218,7 @@ enum MaskCommands {
     /// Looks at the version's master for `kind` (R4). A detection that fails or
     /// can't run here is still a component, with no result (R6).
     static func detect(_ kind: MaskDetectionKind, _ invocation: CommandInvocation) async throws -> Detected {
-        let library = try invocation.environment.openLibrary(invocation.arguments)
+        let library = try invocation.openLibrary()
         let id = Int64(invocation.arguments.integer("version") ?? 0)
         guard let details = try await library.catalog.details(forVersion: id) else {
             throw CommandError(.versionNotFound, "No version \(id)")

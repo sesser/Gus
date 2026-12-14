@@ -107,7 +107,8 @@ Reading a file again only fills empty descriptive fields; the library's win.
 
 Phase 5: golden-image tests and CPU references for the renderer, `photocli`
 over a command registry (render, adjustments, query, develop, rate, flag,
-label, export), the library lock, and a spike on runtime-compiled GPU kernels.
+label, export), the library lock (since reworked, see "Library lock and
+catalog opening"), and a spike on runtime-compiled GPU kernels.
 
 Phase 6: local adjustments with masks (linear and radial gradients, brush,
 luminance and color ranges; add, subtract, intersect, invert; Amount; local
@@ -189,13 +190,33 @@ opened the standard catalog read-only, and SQLite still wrote its `-shm`
 file. The owner's ruling of 2026-11-19 narrows his #166 ruling of
 2026-11-15 and accepts its cost: a file render without `--library-root` onto
 a master of the standard library now overwrites it. Other `photocli` commands
-still fall back on the standard library as documented. Follow-ups: #233 (an
+still fall back on the standard library as documented. Follow-up: #233 (an
 environment variable that guards agents' `photocli` runs against the standard
-library) and #234 (read commands open the catalog as a writer, so they can
-migrate it). A test launch (the same definition: another bundle identifier, no
+library; open). A test launch (the same definition: another bundle identifier, no
 bundle, `--debug-script` or `--benchmark-scroll`) also never reads the real
 app's Keychain item: `RemoteKeyStores.forLaunch` gives it an in-memory key
 store, so a scripted copy cannot reach the owner's saved server keys.
+
+Library lock and catalog opening (`docs/features/library-lock-fail-open/`,
+bug fix, #392, which closes #234): the app takes the library lock
+(`Library/library.lock`, 2 s wait) before it opens the catalog, and refuses
+instead of running unlocked (`Launch/LibraryOpening.swift`, called by
+`AppLauncher` before the UI exists). It shows an alert with one Quit button
+(none in a scripted launch, which gets standard error only) and exits: 75 when
+another process holds the lock (naming its process ID), 73 when the lock file
+can't be created (a read-only `Library` folder), 65 when a newer build has
+migrated the catalog (`Catalog.IncompatibleSchema.newer`). Nothing is created
+or changed on a refusal. An older catalog is still migrated by the app and by
+`photocli` write commands. `photocli` read commands (`query`, `mask list`,
+`render`, `export`, and `develop` or `mask add|set|remove` with `--dry-run`)
+open the catalog read-only and never migrate it; they refuse a catalog not at
+this build's migrations with the code `incompatibleCatalog`, and still need no
+lock. A read can leave an empty `catalog.sqlite-wal` and a `-shm` beside the
+catalog (beside the target of a symlinked catalog); it never writes the
+catalog file. In a folder that can't be written, with those files missing, a
+read fails with a message saying so. Every catalog connection now waits up to
+5 s for another writer instead of failing at once. `photobench` takes no lock
+(a development tool for scratch libraries).
 
 Chromatic aberration and color fringes (`docs/features/chromatic-aberration/`,
 PR #48): a Lens heading in the Adjust tab with two groups, applied to the

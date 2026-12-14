@@ -876,8 +876,9 @@ final class LibraryModel {
         PublishJob.removeLeftovers()
     }
 
-    /// Opens the catalog at the standard location (or `--library-root`).
-    static func open(options: LaunchOptions = .current) throws -> LibraryModel {
+    /// The library's folders, at the standard location (or `--library-root`),
+    /// created if needed.
+    static func locations(options: LaunchOptions) throws -> LibraryLocations {
         // AppLauncher quits on a refused launch before the app exists; this
         // only stops a future caller from reaching the standard library.
         if case .refused(let reason, _) = LibraryLaunchGuard.current(options: options) {
@@ -891,16 +892,15 @@ final class LibraryModel {
             locations = try .standard()
         }
         try locations.createDirectories()
-        // A command-line write holds the lock for moments only. If another
-        // process keeps it (a second copy of the app), open anyway, as before.
-        let lock: LibraryLock?
-        do {
-            lock = try LibraryLock.acquire(locations, timeout: .seconds(2))
-        } catch {
-            log.warning("Library lock not taken: \(String(describing: error), privacy: .public)")
-            lock = nil
-        }
-        let catalog = try Catalog.open(at: locations.catalogFileURL)
+        return locations
+    }
+
+    /// The model of a library `AppLauncher` opened: its lock held, its
+    /// catalog open and migrated (`LibraryOpening`). The model holds the lock
+    /// until the app quits, so command-line writes refuse meanwhile.
+    static func open(_ prepared: PreparedLibrary) -> LibraryModel {
+        let locations = prepared.locations
+        let catalog = prepared.catalog
         let importer = Importer(catalog: catalog, metadataReader: MetadataReaders.makeDefault())
         let lookTables = LookTableStore(locations: locations)
         let maskRasters = MaskRasterStore(catalog: catalog)
@@ -910,7 +910,7 @@ final class LibraryModel {
         previews.cache.removeObsoletePipelineVersions()
         let model = LibraryModel(locations: locations, catalog: catalog, importer: importer, previews: previews,
                                  lookTables: lookTables, maskRasters: maskRasters)
-        model.libraryLock = lock
+        model.libraryLock = prepared.lock
         return model
     }
 

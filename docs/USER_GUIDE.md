@@ -2298,6 +2298,14 @@ loupe fill in as they do after an import. The version that draws raws macOS
 can't decode with the app's own demosaic (see [Raw files macOS can't decode](#raw-files-macos-cant-decode)) is one such update. Your edits
 are not touched.
 
+Only one copy of the app opens a library at a time. When another copy of the
+app or a command-line tool is using the library, the app waits a moment, then
+says so (with the other one's process ID) and quits without opening it: quit
+the other one or wait for it to finish, then open the app again. It also says
+so and quits, changing nothing, when it can't mark the library as in use (for
+example because its folder is read-only), and when a newer version of the app
+has updated the library: update the app, then open the library again.
+
 <!-- /book -->
 
 <!-- book: not-in-book -->
@@ -2323,6 +2331,12 @@ the launch has `--debug-script` or `--benchmark-scroll`, it first shows an
 alert that says so; a scripted launch ends at once, without one. The
 bundle identifier only separates preferences, so without this a test copy
 would open your library.
+
+A launch that finds its library in use, can't lock it, or finds it updated
+by a newer version (see [Data locations](#data-locations)) writes the reason
+to standard error and quits with status 75, 73 or 65, without opening the
+catalog. A scripted launch (`--debug-script`, `--benchmark-scroll`) shows no
+alert first.
 
 `Scripts/build-app.sh` signs the bundle ad hoc. With `SIGNING_IDENTITY` set
 to a code-signing identity in your keychain (its name, part of it, or its
@@ -2387,7 +2401,13 @@ correction (`colorAlignment.red` and `blue` set it by hand), and
 
 It can read a library at any time, but it changes one only while the app has
 it closed: while the app is open, `develop`, `rate`, `flag`, `label`, `merge`,
-`mask add`, `mask set` and `mask remove` refuse and say so. Changes made from
+`mask add`, `mask set` and `mask remove` refuse and say so. Reading (`query`,
+`mask list`, `render`, `export`, and `--dry-run`) opens the catalog
+read-only: it never updates a library made by an earlier version, and stops
+with the code `incompatibleCatalog` on one this `photocli` is too old or too
+new for (open it in the app first, or use the matching `photocli`). The
+commands that change a library update one made by an earlier version, as the
+app does, and refuse one a newer version updated, with the same code. Changes made from
 the terminal cannot be undone in the app, but `develop`, `mask add`, `mask set`
 and `mask remove` add an entry to the photo's History, which can be reverted to there.
 <!-- /book -->
