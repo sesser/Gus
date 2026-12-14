@@ -49,52 +49,57 @@ struct CullingUndoTests {
         }
     }
 
-    /// Three actions queued without waiting, then undone one at a time: each
-    /// undo's write runs after the change it reverses, so the catalog passes
-    /// back through every earlier state in order.
+    /// Three actions queued without waiting, then three undos queued without
+    /// waiting. Each write carries the whole rating, flag and label, and the
+    /// two states checked in the catalog are each written by one write only
+    /// (the third action's, the third undo's), so the catalog shows them only
+    /// if that write ran last of its batch: an undo's write runs after the
+    /// change it reverses.
     @Test func undoStepsLandInTheOrderTheyWereMade() async throws {
         try await ScratchLibrary.with([.jpeg("A")]) { library throws in
+            let model = library.model
             try library.select("A.JPG")
             let id = try library.item("A.JPG").versionID
-            library.inEvent { library.model.perform(.setRating(Rating(clamping: 3))) }
-            library.inEvent { library.model.perform(.setFlag(.rejected)) }
-            library.inEvent { library.model.perform(.setColorLabel(.green)) }
+            library.inEvent { model.perform(.setRating(Rating(clamping: 3))) }
+            library.inEvent { model.perform(.setFlag(.rejected)) }
+            library.inEvent { model.perform(.setColorLabel(.green)) }
             await library.settle()
             var row = try await library.version(id)
             #expect((row.rating, row.flag, row.colorLabel) == (Rating(clamping: 3), .rejected, .green))
 
+            // On screen at once, step by step; in the catalog once the chain has run.
             library.undo()
-            await library.settle()
-            row = try await library.version(id)
-            #expect((row.rating, row.flag, row.colorLabel) == (Rating(clamping: 3), .rejected, ColorLabel.none))
-
+            #expect(try library.culling("A.JPG") == Culling(rating: Rating(clamping: 3), flag: .rejected))
             library.undo()
-            await library.settle()
-            row = try await library.version(id)
-            #expect((row.rating, row.flag, row.colorLabel) == (Rating(clamping: 3), Flag.none, ColorLabel.none))
-
+            #expect(try library.culling("A.JPG") == Culling(rating: Rating(clamping: 3)))
             library.undo()
+            #expect(try library.culling("A.JPG") == Culling())
             await library.settle()
             row = try await library.version(id)
             #expect((row.rating, row.flag, row.colorLabel) == (Rating.unrated, Flag.none, ColorLabel.none))
-            #expect(!library.model.undoManager.canUndo)
+            #expect(!model.undoManager.canUndo)
         }
     }
 
-    /// Undo and redo queued back to back, with no wait between them, end
-    /// where they started: the chain runs them in the order they were asked.
+    /// Four ratings, four undos and four redos queued back to back with no
+    /// wait: the model and the catalog end on the fourth rating. An undo or a
+    /// redo always writes a state an earlier write wrote, so no choice of
+    /// values makes the end state come from one write only; here 4 is
+    /// written by 2 of the 12 writes. Test 9's History order is the check
+    /// that fails on every reordering.
     @Test func undoAndRedoQueuedBackToBackLandInOrder() async throws {
         try await ScratchLibrary.with([.jpeg("A")]) { library throws in
             try library.select("A.JPG")
             let id = try library.item("A.JPG").versionID
-            library.inEvent { library.model.perform(.setRating(Rating(clamping: 2))) }
-            library.inEvent { library.model.perform(.setRating(Rating(clamping: 5))) }
-            library.undo()
-            library.undo()
-            library.redo()
+            for stars in 1...4 {
+                library.inEvent { library.model.perform(.setRating(Rating(clamping: stars))) }
+            }
+            for _ in 1...4 { library.undo() }
+            #expect(try library.item("A.JPG").rating == .unrated)
+            for _ in 1...4 { library.redo() }
+            #expect(try library.item("A.JPG").rating == Rating(clamping: 4))
             await library.settle()
-            #expect(try library.item("A.JPG").rating == Rating(clamping: 2))
-            #expect(try await library.version(id).rating == Rating(clamping: 2))
+            #expect(try await library.version(id).rating == Rating(clamping: 4))
         }
     }
 
@@ -189,4 +194,19 @@ extension ScratchLibrary {
         for id in ids { labels.append(try await version(id).colorLabel) }
         return labels
     }
+}
+
+extension ScratchLibrary {
+    /// The rating, flag and label the model shows for `fileName`.
+    func culling(_ fileName: String) throws -> Culling {
+        let item = try item(fileName)
+        return Culling(rating: item.rating, flag: item.flag, colorLabel: item.colorLabel)
+    }
+}
+
+/// A photo's rating, flag and color label, as compared in these tests.
+struct Culling: Equatable {
+    var rating = Rating.unrated
+    var flag = Flag.none
+    var colorLabel = ColorLabel.none
 }

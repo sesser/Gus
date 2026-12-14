@@ -121,10 +121,12 @@ final class ScratchLibrary {
     }
 
     /// Waits until every write queued on the model's write chain so far has
-    /// landed in the catalog.
+    /// landed in the catalog. A chain that never ends fails the test at its
+    /// time limit (`awaitCompletion`) instead of hanging the run.
     func settle() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            model.afterPendingWrites { _ in continuation.resume() }
+        let model = self.model
+        _ = await awaitCompletion("the write chain") { done in
+            model.afterPendingWrites { _ in done() }
         }
     }
 

@@ -1,11 +1,13 @@
 import Foundation
 import Observation
 import Synchronization
+import Testing
 
 /// Waits until `condition` holds, re-checking it each time an observed
 /// property it reads changes. No clock is involved: the test proceeds at the
-/// model's own change, and a condition that never comes true is ended by the
-/// suite's `.timeLimit`.
+/// model's own change. A condition that never comes true is ended by the
+/// suite's `.timeLimit`: it cancels the test's task, the wait returns at once
+/// and records an issue, so the test fails instead of hanging the run.
 ///
 /// `condition` must read at least one property the Observation framework
 /// tracks (a stored property of an `@Observable` type that is not
@@ -19,7 +21,10 @@ import Synchronization
 @MainActor
 func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
     while !condition() {
-        if Task.isCancelled { return }
+        if Task.isCancelled {
+            Issue.record("Cancelled (the time limit?) while waiting for a condition")
+            return
+        }
         let resume = OneShot()
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -36,9 +41,31 @@ func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
     }
 }
 
+/// Waits for `start` to call its argument, or for the task's cancellation,
+/// whichever comes first, and returns false on cancellation (after recording
+/// an issue), so a completion that never comes fails the test at its time
+/// limit instead of hanging the run.
+@MainActor
+func awaitCompletion(_ what: String, _ start: (@escaping @Sendable () -> Void) -> Void) async -> Bool {
+    let resume = OneShot()
+    await withTaskCancellationHandler {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            resume.set(continuation)
+            start { resume.fire() }
+        }
+    } onCancel: {
+        resume.fire()
+    }
+    guard !Task.isCancelled else {
+        Issue.record("Cancelled (the time limit?) while waiting for \(what)")
+        return false
+    }
+    return true
+}
+
 /// A continuation resumed at most once, by whichever comes first: the
-/// observed change or the task's cancellation (the suite's time limit).
-private final class OneShot: Sendable {
+/// awaited event or the task's cancellation (the suite's time limit).
+final class OneShot: Sendable {
     private let state = Mutex<(continuation: CheckedContinuation<Void, Never>?, fired: Bool)>((nil, false))
 
     func set(_ continuation: CheckedContinuation<Void, Never>) {

@@ -7,10 +7,11 @@ Owner: swift-macos-engineer. Task (Type `Task`; no PRD or design) for issue
 `feature/app-layer-tests`, cut from `origin/develop` at `66d34d1` (after
 PRs 393 and 394).
 
-**Status: Done (layer 1).** Layer 2, the deterministic debug script, is not
+**Status: Done (layer 1), code review findings C1 to C4 fixed** (see
+"Review findings"). Layer 2, the deterministic debug script, is not
 started: the owner sees layer 1 first (see "Left for layer 2"). Next:
-code-reviewer on opus (Complexity Hard; the tests drive the undo and
-`persist` chain), then qa-tester. No UI changed, so no design review.
+code-reviewer's second pass (on opus), then qa-tester. No UI changed, so no
+design review.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -80,9 +81,11 @@ PhotoCoreTests. No new package dependency.
   read first.
 - `Support/Waiting.swift`: `waitUntil(_:)`, which re-checks a condition
   each time an observed property it reads changes
-  (`withObservationTracking`), with no clock; a condition that never comes
-  true is ended by the suite's `.timeLimit(.minutes(1))`, which also
-  resumes the wait.
+  (`withObservationTracking`), with no clock; and `awaitCompletion`, which
+  `settle()` uses. Both return as soon as the test's task is cancelled (the
+  suite's `.timeLimit(.minutes(1))` cancels it) and record an issue, so a
+  condition that never comes true or a write chain that never ends fails
+  the test instead of hanging the run.
 - `Support/EventUndoManager.swift`: an `UndoManager` subclass that groups
   the way AppKit's event loop does, without it: the first registration of a
   simulated event opens its group and the event's end closes it, so an event
@@ -90,9 +93,10 @@ PhotoCoreTests. No new package dependency.
   found by the first run of the gesture test). It counts registrations, so a
   test can say "exactly one". `groupsByEvent` itself can't be used: it
   closes its group when the main run loop next goes idle, a matter of timing
-  in a test run.
-- `CullingUndoTests.swift` (7), `AdjustmentEditorTests.swift` (6),
-  `PublishModelTests.swift` (4); the list is below.
+  in a test run. It matches AppKit only for registrations made synchronously
+  within one event (see "How to add a test", 3).
+- `CullingUndoTests.swift` (7), `AdjustmentEditorTests.swift` (7),
+  `PublishModelTests.swift` (4): 18 tests, listed below.
 
 ### Tests
 
@@ -104,10 +108,15 @@ Culling and undo through the library model:
 2. `undoThenRedoRestoresTheModelAndTheCatalog`: flag, undo, redo, each in
    the model at once and in the catalog after the chain.
 3. `undoStepsLandInTheOrderTheyWereMade`: rating, flag, label queued
-   without waiting, then three undos; the catalog passes back through each
-   earlier state.
-4. `undoAndRedoQueuedBackToBackLandInOrder`: two ratings, undo, undo, redo
-   queued with no wait; model and catalog end on the first rating.
+   without waiting, then three undos queued without waiting; the model shows
+   each earlier state at once, and the catalog's two checked states are each
+   written by one write only (the third action's, the third undo's), so
+   they show only if that write ran last of its batch.
+4. `undoAndRedoQueuedBackToBackLandInOrder`: four ratings, four undos, four
+   redos queued with no wait; model and catalog end on the fourth rating.
+   An undo or redo always rewrites a state an earlier write wrote, so no
+   choice of values makes the end state come from one write; here it comes
+   from 2 of the 12. Test 9 is the order check that fails every time.
 5. `aChangeToASelectionIsOneUndoStep`: a label on three selected photos;
    one undo puts all three back and leaves nothing to undo.
 6. `aGroupedPairsPartnerFollowsTheChangeAndItsUndo`: rating and flag on a
@@ -123,8 +132,12 @@ Adjustment editor:
    and register nothing; the `.committed` release queues one write and one
    registration; the catalog has the released value and one History entry;
    the grid's item gets the new hash; one undo empties the stack.
-9. `undoAndRedoOfAnEditReachTheCatalog`: two edits, two undos, two redos;
-   editor and catalog agree at each step; six History entries.
+9. `undoAndRedoOfAnEditReachTheCatalogInOrder`: two edits, two undos, two
+   redos queued with no wait; the editor shows each step at once; the
+   catalog ends on both edits; the six History labels are, oldest first,
+   Exposure, Contrast, Undo Contrast, Undo Exposure, Redo Exposure, Redo
+   Contrast. Every write has a label of its own, so any other order of the
+   chain fails this test.
 10. `theLastFrameBecomesTheSavedEditsPreview`: after a drag and its
     release, the editor's live frame of the saved values goes into the
     memory cache as the new edit's preview and `showsLive` turns off (the
@@ -134,8 +147,14 @@ Adjustment editor:
     Original on, moving to another photo leaves, before it loads: state
     loading, the new item, identity values (on screen and saved), no frame,
     no histogram, `showsLive`, `showsOriginal` and `isEditingSpots` off, no
-    crop session, no camera matte survey, no selected mask; then it loads
-    its own (identity) stack from its own file.
+    camera matte survey; then it loads its own (identity) stack from its own
+    file.
+11b. `movingToAnotherPhotoSavesItsCropAndDropsTheMask`: with a radial mask
+    added and selected and a crop session open with a new frame (Edit Spots
+    turns both off, so they get a test of their own), moving to another
+    photo leaves no crop session, no crop image and no selected mask; the
+    crop is saved to the photo it was made on as its own undo step named
+    Crop, with the mask; undoing it removes the crop and keeps the mask.
 12. `undoReachesAPhotoNoLongerOpen`: edit A, move to B, edit B, undo twice:
     both stacks revert in the catalog, B stays open; redo reaches A only.
 13. `anEditToAPairsRawLeavesItsJPEGAlone`: edits are per file.
@@ -172,6 +191,16 @@ the branch).
 | M6 Skip publishes the already-published photos too | 16 |
 | M7 refused access is not checked before the run | 17 (the job's own check still kept the adds at zero) |
 
+Second pass, after code review (findings C1 to C3), each in a scratch copy
+of the tree under the scratchpad (rsync of the worktree without `.build`
+and `.git`), removed afterwards; the worktree was never changed:
+
+| Mutation | Runs | Result |
+|---|---|---|
+| A (code review's): `WriteChain.enqueue` runs each write in its own task after a random 0 to 30 ms delay; the tail still waits for all, so `settle()` works | 10 | Test 9 failed 10 of 10, test 3 10 of 10, test 4 9 of 10, test 6 6 of 10, test 11b 3 of 10. At least one test failed in every run, and test 9 in every run |
+| C (code review's): `follow` no longer calls `endCrop(save: true)`; `finishSession` no longer clears `cropSession` or `selectedMaskID` | 10 | Test 11b failed 10 of 10 (crop session left, mask left selected, crop not saved, no Crop undo step) |
+| D: `WriteChain.afterPendingWrites` never runs its body, so `settle()` would wait forever (C3) | 1 | The test failed at its time limit with "Cancelled (the time limit?) while waiting for the write chain"; the run ended after 60.1 s instead of hanging |
+
 ## Production code changes
 
 **None.** Every seam already existed: `LibraryModel`'s memberwise
@@ -202,13 +231,20 @@ What the tests still share with the process, and why it is safe:
    test whose only `try` is inside `#expect` doesn't compile otherwise.
 3. Drive the model as a person's action would: one action per
    `library.inEvent { … }` (its undo registrations are one step), then
-   `await library.settle()` before reading the catalog.
-4. Wait on the model's own completion points, never a sleep: `settle()` for
+   `await library.settle()` before reading the catalog. `EventUndoManager`
+   matches AppKit's grouping only for registrations made synchronously in
+   the event. An action that registers undo after an `await` (History's
+   revert, a measuring paste) is not modeled: two such registrations are one
+   step here and two in the app, so don't assert "one undo step" for it.
+4. To show an order, check something each write leaves a distinct trace of
+   (History labels), not an end state an earlier write could also have
+   written.
+5. Wait on the model's own completion points, never a sleep: `settle()` for
    the write chain, an awaited async method, or `waitUntil { … }` on a
    property the Observation framework tracks (not `@ObservationIgnored`:
    `items` and `editor.frame` are ignored, so wait on `itemsRevision` or
    `frameRevision` and read them after).
-5. Use `FakePhotoLibrary` for Photos and `FakeImmichServer` for a server.
+6. Use `FakePhotoLibrary` for Photos and `FakeImmichServer` for a server.
    Never touch `UserDefaults.standard` outside `TestDefaults`.
 
 ## Left for layer 2
@@ -239,7 +275,7 @@ change): `swift build --build-tests` clean, 59.5 s wall; two warnings, both
 pre-existing in PhotoCoreTests (`SmartAlbumTests.swift:165`,
 `VirtualCopiesTests.swift:170`).
 
-**Builds**
+**Builds** (first pass)
 
 | Command | Result |
 |---|---|
@@ -247,7 +283,7 @@ pre-existing in PhotoCoreTests (`SmartAlbumTests.swift:165`,
 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` (CI toolchain, Swift 6.2.4) | Clean, no warnings |
 | `Scripts/build-app.sh all` | Exit 0; `build/Gus.app` and `build/Gus Importer.app` both record `sdk 27.2`, `minos 15.0` (`vtool -show-build`) |
 
-**Tests**
+**Tests** (first pass, 17 tests)
 
 | Run | Count | Result |
 |---|---|---|
@@ -279,11 +315,57 @@ refinement, the 300 ms sidebar refresh) only decide when something happens,
 never whether a waited-for condition comes true. Tests share no mutable
 state: each has its own folder, catalog, lock, model, undo manager and
 `PublishModel` (with its own preferences suite); the preferences pinned in
-the argument domain are the same constant values for every test. The
-`.timeLimit(.minutes(1))` bounds a wait that never ends. Run count: 54 clean
-runs of the suite (43 default, 11 under Xcode 26.3, counting the full runs),
-which rules out a flake rate of about 1 in 18 or worse at roughly 95%
-(`docs/WORKFLOW.md`, Determinism claims).
+the argument domain are the same constant values for every test. A wait
+that never ends is bounded by `.timeLimit(.minutes(1))` only because every
+wait in the harness (`waitUntil`, `settle()`) returns when the task is
+cancelled: Swift Testing cancels the test's task at its limit but still
+waits for it to return (code review C3). An `await` on the model's own
+async methods (`confirm`, `refreshVolumes`, `importFolder`) is not bounded
+that way; a model method that never returned would still hang the run. Run
+count before the second pass: 54 clean runs of the suite (43 default, 11
+under Xcode 26.3, counting the full runs), which rules out a flake rate of
+about 1 in 18 or worse at roughly 95% (`docs/WORKFLOW.md`, Determinism
+claims). After it: 16 more (below).
+
+**Second pass (code review findings C1 to C4), 18 tests**
+
+| Command | Result |
+|---|---|
+| `swift build --build-tests` | Clean; no warning from `Tests/PhotoAppTests` (files touched and recompiled) |
+| `swift test --filter PhotoAppTests`, 10 runs | 10 of 10 passed, 18 tests each; suite 1.31 to 1.37 s |
+| CI toolchain build (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) | Clean, no warnings |
+| The suite under Xcode 26.3, 5 runs | 5 of 5 passed |
+| Full `swift test` (Swift 6.4.2), 1 run | Passed: 2142 PhotoCore tests (1 known issue, #346) and the 18 new; 131 s wall; no signal 11 |
+
+`Scripts/build-app.sh` was not run again: only test files changed.
+
+## Review findings
+
+From `code-review.md` (first pass, commit `3fec2c1`). All four fixed in the
+test files; no production code changed.
+
+- **C1 (Should fix), the order tests caught a reordered write chain only by
+  chance.** Test 9 now queues its six writes with no wait and checks the
+  History labels in order; it is renamed
+  `undoAndRedoOfAnEditReachTheCatalogInOrder`. Test 3 queues its three undos
+  with no wait, so its end state is written by one write only. Test 4
+  can't be made order-unique (an undo or redo rewrites an earlier state);
+  it now runs four ratings, four undos and four redos, so its end value comes
+  from 2 of 12 writes, and its comment says so. Under the reviewer's
+  mutation A, test 9 and test 3 failed 10 of 10 runs (table above).
+- **C2 (Should fix), test 11 checked a crop session and a selected mask it
+  never made.** Edit Spots turns a selected mask off and `beginCrop` turns
+  Edit Spots and Show Original off, so one test can't hold them all. Test
+  11 keeps Edit Spots and Show Original, and the crop and mask checks moved
+  to the new test 11b, which makes both, moves, and checks the crop was
+  saved to the first photo as its own undo step. Under the reviewer's
+  mutation C, 11b failed 10 of 10.
+- **C3 (Nit), `settle()` ignored cancellation.** `settle()` now goes through
+  `awaitCompletion`, which, like `waitUntil`, returns on cancellation and
+  records an issue. Shown by mutation D (the run ended at the limit). The
+  Determinism paragraph says what the limit bounds and what it doesn't.
+- **C4 (Nit), `EventUndoManager` models only synchronous registrations.**
+  Said in the type's comment and in "How to add a test", 3.
 
 ## README
 

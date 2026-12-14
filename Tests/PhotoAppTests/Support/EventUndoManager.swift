@@ -10,6 +10,14 @@ import Foundation
 /// main run loop next goes idle, which in a test run is a matter of timing.
 /// Opening a group around every simulated event instead would leave empty
 /// steps (`UndoManager` keeps them), which the app never has.
+///
+/// It matches AppKit only for registrations made synchronously within one
+/// event. A registration made later, after an `await` (History's revert, a
+/// measuring paste), opens a group that stays open until the next `inEvent`,
+/// `undo` or `redo`, so two such registrations from one action are one step
+/// here, while the app, which closes each automatic group at the end of its
+/// own run-loop pass, has two. Don't use this to assert "one undo step" for
+/// an action that registers after an await.
 final class EventUndoManager: UndoManager {
     /// Registrations since this manager was made, undo and redo's own
     /// included.
