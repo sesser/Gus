@@ -186,3 +186,126 @@ New findings:
 - No full `swift test` this pass: only test files changed since the full run in the second pass, and nothing here gave a reason to repeat it.
 
 **Verdict:** C5 and Q1 are fixed. `MemoryDefaults` is sound and safe for what `PublishModel` uses. C6 and C7 are wording Nits that need no further code-review pass. Ready for the next step.
+
+---
+
+# Layer 2, pass 1
+
+Owner: code-reviewer. Date: 2026-12-14. Step 4 of `docs/WORKFLOW.md`.
+Reviewed: `feature/debug-script-harness`, `194c49d..8840dd8` (7b42044,
+2e99653, 667f3b8, 33109fe, 8ca35b8, 8840dd8; all six signed, `%G?` = G).
+The diff, every changed file around its hunks, and the callers of the four
+new state members were read in full. The risk area is the write chain.
+
+Build and tests:
+- `swift build`: clean.
+- `swift test --filter "DebugScriptCheckTests|WriteChainTests"`: 11 of 11 runs passed (20 tests each).
+- One full `swift test`: 2153 PhotoCore tests passed (1 known issue, #346) and 19 PhotoAppTests, 123 s.
+- `Scripts/test-pre-push.sh`: all checks passed.
+- `Scripts/test-app.sh`: 7 of 7 full runs passed (1 that built the bundle, 1 with `--keep`, 5 more with `--bundle`, run while a release build ran beside them), 20 to 21 s each.
+
+Mutations: made in a scratch copy (`git archive HEAD`), never in the worktree. Each mutant's bundle was built there, and the worktree's suite was run against it with `--bundle`.
+
+## Verdict
+
+Not ready for QA yet, but close. Nothing is unsafe. Every launch uses a
+scratch library, cleanup is tight, and the write-chain change is correct
+under Swift 6. But the harness can pass when it should fail, in two ways
+that nothing would show:
+- The one wrong `isIdle` that gives `await writes` a false pass is not caught by the unit test or by the suite (L2-C1).
+- With every `await` and `expect` turned into a silent no-op, 4 of the 5 scenarios still pass (L2-C4).
+
+Also:
+- `await render` holds before the editor has asked for its first frame (L2-C3).
+- The scenarios share their master files, so the culling scenario's sidecar reaches every later scenario's library (L2-C2).
+
+All four fixes are small and on the branch.
+
+## Findings
+
+| # | Severity | Where | Finding | Failure and evidence | What closes it |
+|---|----------|-------|---------|----------------------|----------------|
+| L2-C1 | Should fix | `Tests/PhotoCoreTests/WriteChainTests.swift:63-81`; `Sources/PhotoCore/Support/WriteChain.swift:39-43` | `idleOnlyWhenEveryWriteHasFinished` never checks `isIdle` while the **last** write runs. That is the one mistake that would give `await writes` a false pass: idle reported while a write is still running, so a relaunch reads stale data. The test holds the *first* write on a latch and leaves the second empty. | **Mutation M1:** `unfinishedCount -= 1` moved before `await work()`. `WriteChainTests` 10 of 10 tests passed. The suite on the M1 bundle (`culling editor`) passed 3 of 3: the writes take milliseconds, and `quit` sleeps 500 ms before `terminate`, so the relaunch checks pass even when `await writes` returns early. So for the relaunch checks the "500 ms in quit only delays" claim holds only while `isIdle` is right, and nothing checks that it is. | In the test, enqueue one write that opens a "started" latch and then waits on the gate. Await "started", then `#expect(!chain.isIdle)`, open the gate, `_ = await chain.settled()`, then `#expect(chain.isIdle)`. Show it fails under M1. About 8 lines. |
+| L2-C2 | Should fix | `Scripts/test-app.sh:98-103` (`fresh`) | Each scenario gets its own copy of the *library*, but every copy points at the same masters in `$work/photos`. Sidecar writing is on by default (`sidecars.write`, `LibraryModel.swift:860`). So the culling scenario writes `photos/Shoot-001/IMG_00002.xmp`, and every later scenario's library finds a sidecar it never wrote. The scenarios therefore depend on their order, and a scenario run alone (`test-app.sh editor`) starts from another state than in the full run. | Seen in a `--keep` run: `IMG_00002.xmp` sits beside the shared masters after the suite. A launch on a fresh copy of the template made afterwards prints `changed on disk 0` at `await grid` and `changed on disk 1` 7 s later (`print disk`; `checkForDiskChanges` runs after 5 s). No current check reads IMG_00002 after culling, so nothing fails today. A future scenario that checks IMG_00002, or counts changed-on-disk photos or sidecars, would pass or fail depending on what ran before it. | Give each scenario its own masters. For example, `fresh` copies `$work/photos` to `$work/<name>/photos` and runs `photobench import --library-root $work/<name> --source $work/<name>/photos` (about 1 s each). Or turn sidecar writing off for the suite's domain and say that the suite doesn't cover sidecars. |
+| L2-C3 | Should fix | `Sources/PhotoApp/Model/AdjustmentEditor.swift:1487-1494` with `:644`, `:660-664` | `isRenderSettled` is true in the gap between `state = .ready` and the load task's first `requestRender`, which comes after a 250 ms sleep. `.claude/rules/ui-checks.md` says `await render` means "the editor is not loading … or rendering", but here it holds before any frame has been asked for. `regionPrepareTask` (100% zoom) isn't counted either. | Probe on the branch bundle, `loupe; await loupe; await render; print viewport`, 3 of 3 runs: `renders 0 … region frame none … hist none` right after `await render`, and `renders 1 … hist <value>` 1 s later. The current scenarios don't depend on it: their next checks read the loaded values, and the edits come later. But "a live frame is of the values on screen" (`:1493`) is simply skipped there: `showsLive` is false, so the frame is never compared. A future `await render; snapshot` or a histogram check right after opening a photo would pass or fail by timing. | Hold `isRenderSettled` false until the load task has asked for its frame. For example, a flag set at `.ready` and cleared at `:664`, and on cancellation in `finishSession`. Decide whether `regionPrepareTask` counts. Or narrow the documented meaning to "after a change". |
+| L2-C4 | Should fix | `Sources/PhotoApp/Model/DebugScript.swift:216`, `:308`; `Sources/PhotoImporter/ImporterApplication.swift:93`, `:116`; `Scripts/test-app.sh` (no negative scenario) | The suite has only expectations that pass, and `_ = await checks?.run(verb, rest)` silently does nothing when `checks` is nil. So nothing shows that the checker checks. One plausible route: #402 puts the debug code behind `#if DEBUG`, while the hook builds a **release** bundle. | **Mutation M2:** `checks = nil` in `startIfRequested`. launch, culling, editor and export passed. Only refusal failed, because its holder's `await file … 90` returned at once and the holder quit before the second copy started. | Fail when the checks are missing: `guard let checks else { fail(.usage("await/expect are not available in this build")) }`, in both apps. Add a `checks` scenario that asserts the failure statuses: `expect items 5` exits 1, `await loupe 1` in grid mode exits 2, `wiat` exits 64. That is three short launches, about 3 s. |
+| L2-C5 | Nit | `Sources/PhotoCore/Launch/DebugScriptCheck.swift:60-63` | A huge time limit crashes the app instead of exiting 64. `isFinite` and `> 0` pass, then `Int64((seconds * 1000).rounded())` traps. | A probe with the same expression traps (status 133) at `1e16` and at `1e300`. So `await grid 1e300` ends in a crash and not with `FAILED`. | Cap it, for example `seconds <= 86_400`, or refuse values over a day with the usage line. Add a case to `awaitRefuses`. |
+| L2-C6 | Nit | `.claude/rules/ui-checks.md:72-76`; `:60-61`; `docs/USER_GUIDE.md:2342-2343`; `DebugScript.swift:1711`, `:1742` | Documentation that doesn't match the code. | (a) The "typical check" skips `await keyboard`, which `33109fe` added so that `key` reaches the grid. Copied as written, it relies on the grid already having the keyboard. (b) "`print <query>` shows the value `expect` reads" is not true for `print items` and `print selection`: their older cases come first, so they print a list and "selection N, focus i", not the counts `expect` compares. (c) `writes` is described as "no catalog write queued or running". It covers the window's write chain and list reloads only, not sidecar sync, imports or other writers. (d) The guide says "the grid lists the library and has the keyboard", which runs `grid` and `keyboard` together. | Correct the wording. For (b), say the two exceptions, or let the query win. |
+
+No must-fix findings.
+
+## Questions
+
+None for the designer or product manager (a Task, no PRD). The owner's open
+questions in `status.md` (push time, windows during a push, CI) are theirs.
+
+## Checked and fine
+
+- **Write chain (risk area).**
+  - Every exit path lowers the count. `work` is non-throwing (`persist` catches inside it), the decrement runs in the same main-actor task after `await work()`, and nothing cancels the chain's tasks. A cancelled task would still run `work` to the end and decrement.
+  - A re-entrant `enqueue` from inside a write gives 1, 2, 1, 0. The new task waits on the running one's `value`, which completes only after that task's decrement.
+  - `afterPendingWrites` and `settled()` see the count at zero when no write was queued meanwhile, because they await `tail.value`, which resolves after the decrement.
+  - The count rises synchronously in `enqueue`, so the chain can't be idle between the call and the task starting.
+  - Order, isolation and Sendable are unchanged: the class stays `@MainActor`, the task inherits it, and only an `Int` is added. `isIdle` is read only by the script.
+  - The only gap is the test (L2-C1).
+- **`itemsAreLoaded`.**
+  - Only `reloadItems` assigns or cancels `reloadTask`.
+  - With overlapping reloads, a superseded one's `defer` never sets `reloadsEnded`, whichever finishes first, and the newest sets it on every exit path: cancel, error, return.
+  - The counters are `@ObservationIgnored`, so nothing redraws and nothing is added to scrolling.
+  - Mutation reasoning: dropping the "ended" half makes `await grid` hold at 0 items, and `launch` would fail on `expect items 6`.
+- **`showsPicture(of:)`.** `show(index:)` calls `editor.follow(item)` before it sets `shownKey`, so when `await loupe` holds, the editor is already loading or ready. That is why `await render` after `await loupe` works in `editor`. Its cost is one comparison, made only by the script.
+- **The sleeps, scenario by scenario.**
+  - The 1 s start is always followed by `await grid`.
+  - `key` is synchronous (`window.sendEvent` → `applyCulling` updates `items` and enqueues before returning). `undo` and `redo` are synchronous selectors. So the 80 ms after a key only delays.
+  - `export run` waits for the export itself, so the 800 ms after `export window` and the following `await export` only delay.
+  - `refusal`'s holder is polled by its printed line, not slept on.
+  - The exception is the 500 ms in `quit` (L2-C1).
+  - `expect preview yes` after `await render; await writes` is deterministic: `seedPreviewIfRendered` runs from whichever of the save (`showSaved`) and the render lands second. After undo, redo and relaunch it is satisfied by previews already cached or loaded by `await loupe`. That is true, but it checks little.
+- **`_exit` in `fail`.** What it skips, and what that does:
+  - The library lock is a `flock`, released by the kernel.
+  - Committed SQLite transactions are in the WAL. A write still queued is lost, as in a crash.
+  - Undo is lost. An export or merge in flight leaves its hidden partial file, as a crash would.
+  - ExifTool's `sh` watchdog kills it within about 2 s (`ExifToolMetadataReader.swift:291-298`).
+  - Probe, 3 of 3: a failed `expect` right after `key 3` exits 1 with the write already landed, and a relaunch opens the library (lock free) with the rating kept.
+  - Against a real library it would take `--library-root` pointed at that library on purpose: a scripted launch without it is refused (`LibraryLaunchGuard`, `.scriptedLaunch`). The risk is then a crash's, not more.
+  - It can't make a later scenario pass wrongly: each launch's status is checked, and a scenario stops at its first failed launch (`|| return`). The shared masters (L2-C2) are a separate matter.
+- **`test-app.sh` safety.**
+  - Every launch is `"$exe" --library-root "$2"` on a folder under `mktemp -d`. No `open` and no activation. The copy is re-signed ad hoc with identifier `<PRODUCT_BUNDLE_IDENTIFIER>.apptest`, read from `Branding.xcconfig`, not a literal.
+  - `--bundle` only copies the given bundle, and `--keep` keeps only `$work`.
+  - Each `rm -rf` and `defaults delete` is quoted and derived. `$work` is set before the trap, and an empty identifier would only target `.apptest`.
+  - Processes are killed by PID from `$!`. The final `pgrep -f "$exe"` reports and kills nothing, and `$exe` is under the unique temp folder.
+  - Scripted launches use `InMemoryKeyStore` and `FakePhotoLibrary`, and no server rows exist.
+  - After my runs: no `.apptest` plist and no `test-app.*` folder were left (I removed my own `--keep` folder), and no process.
+- **Hook.**
+  - A docs-only push, `SKIP_PRE_PUSH_TESTS`, `--no-verify` and `PRE_PUSH_TEST_COMMAND` behave as before (`test-pre-push.sh`), and the SSH keep-alive is untouched.
+  - A suite failure exits non-zero through `run_tests` and stops the push (checked by "failed app checks stop the push").
+  - The `launchctl managername` skip can't turn a failure into a pass. It runs before anything is built or launched, prints a skip line, and fires only when the session isn't `Aqua` (this shell: `Aqua`).
+  - `build/` is git-ignored, so the hook's bundle build doesn't trip the next push's untracked-files check.
+- **Unknown commands now exit 64.** I extracted the top-level verbs from `DebugScript.run` and checked every live script against them: `docs/PROFILING.md:618`, `.claude/rules`, `.claude/agents`, `Scripts/`, the tests' `--debug-script` arguments and `.github/workflows` (no script). Every verb is known. Nothing reads the old "unknown command" line. Old `qa.md` and `status.md` files are records, not run again.
+- **Unknown subcommands still print and go on.** No false pass in the current suite: each subcommand's effect is checked by a later `expect` or by the relaunch. If `focus IMG_00003` or `export set dest=…` silently failed, the relaunch's `adjust exposure 0.5` or the file checks would fail. Left under Not filed.
+- **Comparison and parsing.**
+  - Non-finite values and `-` compare as text.
+  - `Double("0x6")` reads hex, which is harmless.
+  - Words are split on single spaces with empty pieces dropped, so `Set  Rating` matches `Set Rating`.
+  - `wait` reads the condition once more after the deadline.
+  - The 10 `DebugScriptCheckTests` check behavior (read counts, statuses, messages), not just shape.
+  - Not unit-tested: `DebugScriptChecks.run` and `printLine` in PhotoUI, which has no test target. The suite covers them positively only (see L2-C4).
+- **Project rules.**
+  - No brand value in the diff, and `.apptest` is derived.
+  - No UI literals (only `print` lines). `LocalizationTests` and `BrandingTests` pass in the full run.
+  - No `#if DEBUG`. The new code is in three types plus four read-only members, so #402 can separate it.
+  - No new dependency. No change to `Package.swift`, `Package.resolved`, `CLAUDE.md` or `Sources/CLibRaw`. All six commits are signed.
+- **Determinism.**
+  - My 7 clean suite runs, the engineer's 47 and the 5 after the last source change make 59. That rules out a per-run flake rate of about 5% or worse at roughly 95%.
+  - Structurally, the only timing exposure I found is L2-C3, and no current check depends on it. The unit tests are 11 of 11 here. Their structural argument in `status.md` holds: reads are counted, and only a never-holding wait's duration varies.
+
+## Not filed
+
+- 64 LaunchServices records of deleted suite copies (`/private/var/folders/…/test-app.*/App.app`) each claim the app's URL scheme and preset type. LaunchServices skips missing bundles: `urlForApplication(toOpen:)` for the scheme still returns `/Applications/<app>.app`. This is clutter, as with QA's copies.
+- Unknown subcommands (`adjust exposre`, `export set revael=off`) still print and go on. That is a risk for future scenarios only. A wrong `reveal` would open Finder during a push, and a misspelled change followed by an `expect` of the unchanged value would pass.
+- `expect preview yes` after `await loupe` is close to implied by it, since the loupe's rendition comes from the same cache. It is true, but adds little.
+- `await export` after `export run` is redundant, because `export run` waits for the export itself.
+
+## Follow-up
+
+(Second pass, after the engineer's fixes.)
