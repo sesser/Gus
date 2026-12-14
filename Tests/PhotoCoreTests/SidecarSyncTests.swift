@@ -325,7 +325,7 @@ struct SidecarSyncTests {
         }
     }
 
-    @Test("#391: a failed write stays queued, is not retried in the same run, and is written once the cause is gone")
+    @Test("#391: a failed write stays queued, is not retried in the same run, and is written once the cause is gone", .timeLimit(.minutes(1)))
     func aFailedWriteIsRetriedOnTheNextRun() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await makeLibrary(root, files: ["a.jpg"])
@@ -354,7 +354,7 @@ struct SidecarSyncTests {
         }
     }
 
-    @Test("#391: an unreadable sidecar is retried on the next run and does not hold up the others")
+    @Test("#391: an unreadable sidecar is retried on the next run and does not hold up the others", .timeLimit(.minutes(1)))
     func anUnreadableSidecarIsRetried() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await makeLibrary(root, files: ["a.jpg", "b.jpg"])
@@ -448,7 +448,55 @@ struct SidecarSyncTests {
         }
     }
 
-    @Test("#391: a sidecar the import could not write is written by the next queue run")
+    @Test("#391: settling a review during a run keeps an owed write queued (volume offline)")
+    func aReviewSettledDuringARunKeepsItsWriteOffline() async throws {
+        try await reviewSettledDuringARun(readOnly: false)
+    }
+
+    @Test("#391: settling a review during a run keeps an owed write queued (read-only folder)")
+    func aReviewSettledDuringARunKeepsItsWriteReadOnly() async throws {
+        try await reviewSettledDuringARun(readOnly: true)
+    }
+
+    /// A flagged photo, edited (so queued), is settled with Keep Library while
+    /// a queue run that read it is in flight, and its write has to wait: the
+    /// run must not take it off the queue (code review C1).
+    private func reviewSettledDuringARun(readOnly: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root, files: ["a.jpg"], sidecars: ["a.xmp": SidecarValues(rating: Rating(clamping: 1))])
+            let catalog = library.catalog
+            try library.editSidecar("a.xmp") { $0.setSimple(XMPDocument.Namespace.xmp, "Rating", "4") }
+            #expect(try await library.sync.checkForChanges(mountedVolumes: library.mounted).changedOnDisk == 1)
+            let a = try await library.version(named: "a.jpg")
+            try await catalog.setDescriptiveField(.caption, to: "Edited", forVersions: [a.versionID])
+            #expect(try await catalog.hasQueuedSidecarWork())
+            let sync = library.sync
+            let mounted = library.mounted
+            let folder = library.folder
+            let once = Once()
+            await sync.setAfterQueuedSync { _ in
+                guard await once.take() else { return }
+                if readOnly {
+                    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+                }
+                try await sync.resolve(try await catalog.diskChanges(forVersions: [a.versionID]), with: .keepLibrary,
+                                       mountedVolumes: readOnly ? mounted : [])
+            }
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+            _ = try await sync.processQueue(mountedVolumes: mounted)
+            #expect(try await catalog.diskChangeCount() == 0)
+            #expect(try await catalog.hasQueuedSidecarWork(), "the owed write is still queued")
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+            await sync.setAfterQueuedSync(nil)
+            _ = try await sync.processQueue(mountedVolumes: mounted)
+            #expect(try library.sidecar("a.xmp").rating == Rating(clamping: 1))
+            #expect(try library.sidecar("a.xmp").caption == "Edited")
+            #expect(try await !catalog.hasQueuedSidecarWork())
+        }
+    }
+
+    @Test("#391: a sidecar the import could not write is written by the next queue run", .timeLimit(.minutes(1)))
     func aFailedImportSidecarIsRetried() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await makeLibrary(root, files: ["a.jpg"])

@@ -106,7 +106,8 @@ extension Catalog {
     /// master again). Without the check a change made while the sidecar was
     /// being written would be lost: its trigger's `INSERT OR IGNORE` adds no
     /// row while the master is queued. An owner whose master is gone is taken
-    /// off. Returns the owners left queued.
+    /// off. Returns the owners whose values changed (not taken off; an owner
+    /// that was never queued is among them too when its values changed).
     @discardableResult
     public func dequeueSidecarWork(synced: [Int64: SidecarValues]) async throws -> Set<Int64> {
         guard !synced.isEmpty else { return [] }

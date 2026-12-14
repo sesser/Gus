@@ -7,8 +7,8 @@ Owner: swift-macos-engineer. Bug fix (no PRD or `design.md`,
 and 2 of the 2026-12-14 code audit. Branch `bug/sidecar-queue-lost-edits`, on
 top of `047982f`.
 
-**Status: Done.** Next: code-reviewer (opus: Hard, XMP sidecars are a risk
-area), then qa-tester. No design review: nothing on screen changes.
+**Status: Done** (code-review fixes C1-C4 in). Next: code-reviewer's second
+pass (opus: Hard, XMP sidecars are a risk area), then qa-tester. No design review: nothing on screen changes.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -63,14 +63,16 @@ for metadata applied at import, copy import, Immich import, HDR merge). See
   owner's library values (`Catalog.sidecarValues`, the function
   `sidecarTargets` uses) and deletes the owner's and its pair partner's rows
   only when they are `sameAs` the values the run synced, the comparison the
-  sync itself makes. Returns the owners left queued. A change can land only
+  sync itself makes. Returns the owners whose values changed. A change can land only
   before that transaction (the owner stays queued) or after it (the row is
   gone, so the trigger inserts a new one). An owner whose image row is gone
   is deleted. The unconditional `dequeueSidecarWork(_:)` stays for owners
   whose master is gone from the catalog.
 - `processQueue`: a master whose `sync` reports `failed > 0` goes into the
-  run's `skipped` set (as an offline one does) and is not dequeued; every
-  other synced master goes through the conditional dequeue. A master the
+  run's `skipped` set (as an offline one does) and is not dequeued; so does a
+  master waiting for review (`.changedOnDisk` when read, or flagged by this
+  sync; code review C1). Every other synced master goes through the
+  conditional dequeue. A master the
   library changed during the pass stays queued and the loop's next pass syncs
   it again with the new values.
 - `Catalog.queuedSidecarOwners(limit:excluding:)`: the skip set is now
@@ -88,8 +90,8 @@ for metadata applied at import, copy import, Immich import, HDR merge). See
   tests): awaited after each queued master's sync and before the dequeue.
 
 **Termination.** A pass reads owners outside `skipped`; each one ends the
-pass dequeued (synced with unchanged values, or gone), in `skipped` (offline
-or failed), or still queued because the catalog changed its values during the
+pass dequeued (synced with unchanged values, or gone), in `skipped` (offline,
+failed or waiting for review), or still queued because the catalog changed its values during the
 pass. With no outside writes the third set is empty, so each pass strictly
 shrinks the queued set outside `skipped`, and the run ends when it is empty
 (or on pause or cancellation, as before). It repeats a master only once per
@@ -124,13 +126,25 @@ spin and the test would hang).
   changes there.
 
 **Questions checked** (from the hand-off).
-- *`.changedOnDisk` masters.* `sync` returns early for them and they are
-  still dequeued, as before (through the conditional dequeue, so a change
-  mid-run makes one more cheap pass, after which they go). Keeping them
-  queued until review would make every run carry them in `skipped` for no
-  gain: `resolve` takes the library's values when the review is settled
-  (`diskChanges` reads them from the catalog; `.keepLibrary` writes them) and
-  puts the master on the queue itself if it cannot write.
+- *`.changedOnDisk` masters.* Changed after code review (C1): they are no
+  longer dequeued by a queue run but skipped and left queued, so the review
+  owns their queue rows. My first answer (dequeue as before, since `resolve`
+  queues the master itself when it owes a write) missed a race: `resolve`
+  running while a queue run that read the master is in flight, with a write
+  that must wait (volume offline, folder read-only). `queueSidecarWork` is
+  `INSERT OR IGNORE` on the row that is still there, and the run's
+  conditional dequeue then deleted it, because Keep Library leaves the
+  library's values unchanged: the owed write was lost. Now `processQueue`
+  skips a master whose record said `.changedOnDisk` when read, or that its
+  own sync just flagged (`result.changedOnDisk > 0`). What takes it off the
+  queue is `resolve`, on every path: the conditional dequeue for settled
+  masters (one the library changed meanwhile stays queued, is now in step,
+  and the next run syncs it), `queueSidecarWork` for owed ones (the row stays
+  until the queue writes it), and the unconditional dequeue for masters gone
+  from the catalog. Removing the photo from the library deletes it as a gone
+  owner. The cost of a flagged, edited master nobody settles is one target
+  read and one skip per run; `hasQueuedSidecarWork` stays true for it, which
+  only tests read.
 - *RAW+JPEG pairs.* The owner is the RAW; a queue row may be the JPEG's. The
   run syncs the owner's values (`sidecarValues` of the RAW) and the
   conditional dequeue compares the same function's result for the same owner,
@@ -155,6 +169,8 @@ spin and the test would hang).
 | `anUnreadableSidecarIsRetried` | fault 2, read; others not held up; no loop | fails: owner not queued, retry writes 0 |
 | `keepingTheLibraryOfflineWritesWhenTheVolumeReturns` | `resolve`, offline | fails: `written == 0`, sidecar keeps the other app's 4 |
 | `aFailedImportSidecarIsRetried` | `writeSidecars` failure | fails: not queued, retry writes 0 |
+| `aReviewSettledDuringARunKeepsItsWriteOffline` | C1: Keep Library during a run, volume offline | fails at `1e26b59`: queue empty after the run, sidecar keeps 4, no caption |
+| `aReviewSettledDuringARunKeepsItsWriteReadOnly` | C1: the same, folder read-only | fails at `1e26b59`: the same three expectations |
 | `pairsAreDequeuedByTheirOwnersValues` | conditional dequeue, pairs | new API (does not compile at `047982f`) |
 | `skippedOwnersDoNotStarveTheQueue` | paging past skipped pair rows | new API (does not compile at `047982f`) |
 
@@ -163,11 +179,21 @@ fix and run against the unchanged queue logic: `swift test --filter
 SidecarSyncTests` gave "Test run with 15 tests in 1 suite failed … with 14
 issues", all 14 in those five tests (the expectations named in the table) and
 the 10 existing tests passing. With the fix: 17 tests in the suite pass.
+The two C1 tests (the reviewer's reproduction) were added before the C1 fix
+and run at `1e26b59`: "Test run with 19 tests in 1 suite failed … with 6
+issues", 3 in each, the other 17 passing. With the C1 fix: 19 pass.
+
+The three tests that would spin if a failed master were no longer skipped
+(`aFailedWriteIsRetriedOnTheNextRun`, `anUnreadableSidecarIsRetried`,
+`aFailedImportSidecarIsRetried`) carry `.timeLimit(.minutes(1))`, so such a
+regression fails by name instead of hanging the suite (C2). The run loop
+checks cancellation at the top of each pass, so the limit's cancellation
+ends it.
 
 `skippedOwnersDoNotStarveTheQueue` checks the query directly with `limit: 1`
 and two skipped pairs (four rows ahead of the one other row): the old form,
-`limit + skipped.count` rows filtered afterwards, reads exactly those four
-rows and returns nothing. A `processQueue` run that shows it needs 256
+`limit + skipped.count` rows filtered afterwards, reads `1 + 2 = 3` rows, all
+of them the pairs', and returns nothing. A `processQueue` run that shows it needs 256
 skipped pairs, too slow for the suite.
 
 **Determinism.** Structural, no timing: `aChangeMadeDuringARunIsWritten`
@@ -184,22 +210,19 @@ new string, no UI change.
 ## Results
 
 - Baseline at `047982f`: `swift build --build-tests` clean.
-- `swift build --build-tests`: clean; the one warning shown
-  (`VirtualCopiesTests.swift:170`, redundant `#require`) is pre-existing and
-  in a file this branch does not touch.
-- `swift test --filter SidecarSyncTests`: 17 tests passed. The suites that
-  call the sidecar queue or `writeSidecars` (`SidecarSyncTests`,
-  `LibraryRemovalTests`, `CopyImportTests`, `HDRMergeJobTests`,
-  `VirtualCopiesTests`): 102 tests in 10 suites passed, 3 runs of 3 (not a
-  determinism claim; that rests on the structural argument above).
-- `swift test`: 2126 tests in 270 suites passed, 1 known issue (in "RAW
-  decode settings", not this change's).
-- CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
-  swift build --build-tests --scratch-path .build-xcode26.3`: Build complete,
-  no errors; the only warnings are pre-existing, in files this branch does
-  not touch (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`).
-  `/Applications/Xcode_26.3.app` is a symlink to
-  `/Applications/Xcode-26.3.0.app`.
+- First pass (`1e26b59`): sidecar suite 17 passed; `swift test` 2126 tests in
+  270 suites passed, 1 known issue; Xcode 26.3 `--build-tests` clean.
+- After the code-review fixes (C1-C4):
+  - `swift build --build-tests`: clean.
+  - `swift test --filter SidecarSyncTests`: 19 tests passed.
+  - `swift test`: 2128 tests in 270 suites passed, 1 known issue (in "RAW
+    decode settings", not this change's).
+  - CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+    swift build --build-tests --scratch-path .build-xcode26.3`: Build
+    complete, no errors, no warnings in the files this branch changes (the
+    pre-existing ones are in `SmartAlbumTests.swift:165` and
+    `VirtualCopiesTests.swift:170`). `/Applications/Xcode_26.3.app` is a
+    symlink to `/Applications/Xcode-26.3.0.app`.
 
 ## Debug-script checks
 
@@ -216,9 +239,29 @@ is unchanged, and PhotoCore's tests cover the queue directly.
   warns again (one warning per run with failures, as ruled). Check that this
   reads as reasonable rather than noisy.
 
+## Review findings
+
+From `code-review.md` (first pass, on `1e26b59`).
+
+- C1 (Should fix): fixed as the reviewer suggested, after checking every path
+  that then takes such a master off the queue (see "`.changedOnDisk`
+  masters" above). Tests: the two `aReviewSettledDuringARun…` tests.
+- C2 (Nit): `.timeLimit(.minutes(1))` on the three tests named above.
+- C3 (Nit): the doc comment of `dequeueSidecarWork(synced:)` now says it
+  returns the owners whose values changed, which includes owners that were
+  never queued.
+- C4 (Nit): the row count in the `skippedOwnersDoNotStarveTheQueue` paragraph
+  corrected (3 rows, not 4).
+- The reviewer's question for the owner (a master whose folder is gone,
+  volume mounted, now fails and warns on every run): not changed here; it
+  waits for the owner's ruling.
+
 ## Open questions
 
-None.
+- For the owner, from code review: should a queued master whose folder is
+  gone (deleted or moved in Finder, volume still mounted) wait silently, as
+  an offline one does, instead of counting as a failure that warns on every
+  run?
 
 ## Not filed
 

@@ -80,7 +80,8 @@ public actor SidecarSync {
     /// Handles queued changes on mounted volumes, writing sidecars when the
     /// files allow it. Masters on other volumes stay queued, and so do masters
     /// whose sidecar could not be read or written: they are skipped for the
-    /// rest of the run and tried again by the next one.
+    /// rest of the run and tried again by the next one. Masters waiting for
+    /// review are skipped too and stay queued until `resolve` settles them.
     ///
     /// A master is taken off the queue only while the library still holds the
     /// values its sidecar was synced with (`Catalog.dequeueSidecarWork(synced:)`);
@@ -107,7 +108,12 @@ public actor SidecarSync {
                 let result = try await sync(target, writing: true)
                 report.add(result)
                 try await afterQueuedSync?(target)
-                if result.failed > 0 {
+                if target.sync?.status == .changedOnDisk || result.changedOnDisk > 0 {
+                    // Waiting for review: `resolve` takes it off the queue, or
+                    // keeps it there when it owes a write it cannot make yet.
+                    // Dequeued here, a run in flight could drop that write.
+                    skipped.insert(target.imageID)
+                } else if result.failed > 0 {
                     skipped.insert(target.imageID)
                 } else {
                     synced[target.imageID] = target.values
