@@ -293,6 +293,39 @@ writes the `-shm`, as before (#222). Both files stay after the read. On
 `develop` the same read went through a writer, which created both files
 too and could migrate.
 
+**Runs after the QA fixes** (`51355d1`). The Mac was shared with other
+agents' builds throughout (load average 12 to 20 on 14 cores), the condition
+Q1 failed under.
+
+| Check | Result |
+|---|---|
+| `swift test --filter LibraryLockFailOpenTests` | 13 of 13 pass |
+| Busy test with `busyMode` set back to `.immediateError` (temporary, not committed) | fails: `SQLite error 5: database is locked - while executing BEGIN IMMEDIATE TRANSACTION` |
+| Full `swift test`, run 1 (at `8de5c3b`, before the header check) | 1 failure: `RenderOutputProtectionTests.unreadableStandardLibraryIsNotRead` (stray `-wal` beside a damaged catalog), fixed in `51355d1`; busy test passed (5.9 s) |
+| Full `swift test` at `51355d1`, run 1 | 2132 tests pass, 1 known issue (#346); busy test 5.8 s |
+| run 2 | pass; busy test 6.0 s |
+| run 3 | pass; busy test 5.8 s |
+| run 4 | pass; busy test 5.7 s |
+| run 5 | busy test passed (6.3 s); the test process then died with signal 11 in `VideoExportTests.aTrimIsExactToTheFrame`, inside `SyntheticVideo.write` → `CVPixelBufferPoolCreatePixelBuffer` (crash report `swiftpm-testing-helper-2026-12-14-084324.ips`). Not this branch's code; the pre-push hook retries a run once on signal 11 (#77). Proposed as an issue in the report |
+| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete; only the 2 pre-existing test warnings |
+| `Scripts/build-app.sh all` | both bundles built |
+| Q2-C, CLI: a library with only `catalog.sqlite` | `query projects`, `develop --dry-run`, `mask list` exit 0; catalog sha-256 and mtime unchanged; afterwards `catalog.sqlite-wal` 0 bytes and `catalog.sqlite-shm` 32 KB |
+| Q2-C, CLI: the same in a `chmod 555` folder | exit 1, code `failed`, the `UnwritableFolder` message with "Permission denied" |
+
+The busy test takes about 6 s in a full run, as every test that builds a
+library with `CommandTests.withLibrary` does there (6.3 to 7.8 s for its
+neighbours in the same run): it is the import under load, not the wait.
+Alone it takes 0.6 s for the whole suite.
+
+Determinism (structural, Q1): the holder and the writer are kernel threads
+of their own, so neither waits for a worker of a shared pool; GRDB's
+synchronous writes run on those threads; the semaphore orders the writer
+after the holder holds the lock, so the only timing is the 0.5 s hold
+against the 5 s busy timeout, and a writer delayed past the hold still
+succeeds (uncontended); the holder failing is reported, not passed. Plus
+5 of 5 full runs under load with the busy test passing (the fifth ended by an
+unrelated crash after it passed).
+
 Tests that fail without the fix: `readCommandReadsCatalogWithoutWAL` (exit
 1, "SQLite error 14 … PRAGMA synchronous = NORMAL", no `-wal`) and
 `readCommandInReadOnlyFolderWithoutWAL` (the raw SQLite error instead of the
