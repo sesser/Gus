@@ -459,7 +459,9 @@ None blocking. For the main session:
 # Layer 2: a deterministic debug script
 
 Branch `feature/debug-script-harness`, cut from `origin/develop` at
-`194c49d` (layer 1 merged). **Status: Done.**
+`194c49d` (layer 1 merged). **Status: Done; code review pass 1 findings
+L2-C1 to L2-C6 fixed** (see "Review findings (layer 2)"). Next: code review
+pass 2, then QA.
 
 The goal: make `--debug-script` usable as a deterministic end-to-end check
 of the real app, and run a small suite of such scripts against the built
@@ -477,15 +479,16 @@ comparison, polling and failures in
 
     await <condition> [<argument>] [<seconds>]   default 30 s, polled every 20 ms
     expect <query> [<argument>] <value>          the rest of the command is the value, spaces kept
-    print <query> [<argument>]                   the value expect reads ("debug-script: <query> = <value>")
+    print <query> [<argument>]                   the value expect reads ("debug-script: <query> = <value>"),
+                                                 except print items and print selection (their older lines)
 
 | Condition | Holds when |
 |---|---|
 | `grid` | the model has started, the list has loaded and no reload is under way, and the grid's collection view lists as many items as the model |
 | `keyboard` | the grid, the loupe or the video loupe is first responder (`browserHasKeyboard`), so `key` reaches it |
-| `writes` | the write chain has nothing queued or running (`WriteChain.isIdle`) and no reload of the list is under way |
+| `writes` | the window's write chain has nothing queued or running (`WriteChain.isIdle`) and no reload of the list is under way. That covers what the window saves (culling, edits, undo, pastes); not sidecar sync, imports or exports, which have conditions or files of their own |
 | `loupe` | the loupe is open and shows a picture of the focused photo: a rendition (preview or better) of its current edit hash, or the editor's live frames |
-| `render` | the editor is not loading, measuring or rendering, nothing is waiting to render, and a live frame on screen is a full-quality frame of the values on screen |
+| `render` | the editor has loaded and its load has asked for its first frame (it waits 250 ms to), nothing is rendering, measuring or waiting to render, no full-resolution decode for 100% is under way, and a live frame on screen is a full-quality frame of the values on screen |
 | `import` | no folder import and no import-window copy is running |
 | `export` | no export is being asked for or running |
 | `publish` | no publish is running |
@@ -521,7 +524,7 @@ racing the renderer's threads):
 |---|---|
 | an `expect` found another value (expected and actual named) | 1 |
 | an `await` did not hold within its time limit (condition and limit named) | 2 |
-| an unknown command, an unknown condition or query, missing arguments, a bad time limit, a photo that isn't in the list | 64 (`EX_USAGE`) |
+| an unknown command, an unknown condition or query, missing arguments, a bad time limit (not a number, 0 or less, over a day), a photo that isn't in the list, `await` or `expect` in a build without the checks | 64 (`EX_USAGE`) |
 
 A passing `expect` prints `debug-script: ok …` on standard output. A script
 with no failure exits 0 at `quit`, as before. `wait <seconds>` is unchanged.
@@ -543,9 +546,13 @@ dispatch):
   finished, decremented at the end of each write's task.
 - `LibraryModel.itemsAreLoaded`: reloads started and the newest one ended
   (a reload a newer one cancelled doesn't count as the end).
-- `AdjustmentEditor.isRenderSettled`, `LoupeController.showsPicture(of:)`.
-- `DebugScript` and `ImporterDebugScript`: `await` and `expect`, the
-  unknown-command failure, `print <query>` falling back to the queries;
+- `AdjustmentEditor.isRenderSettled`, with `loadAwaitingFirstFrame` (the
+  number of the load that is ready but hasn't asked for its first frame;
+  loads are numbered so a cancelled load of the same photo, opened again,
+  can't clear the new one's), and `LoupeController.showsPicture(of:)`.
+- `DebugScript` and `ImporterDebugScript`: `await` and `expect` (through
+  `DebugScriptChecks.run`, which ends the run with 64 when the checks are
+  missing rather than skipping them), the unknown-command failure, `print <query>` falling back to the queries;
   `print undo` now reads the same `undoName` / `redoName` as `expect`.
   `DebugScript.window` is internal (was private) for the conditions.
 
@@ -558,9 +565,11 @@ small read-only members, so #402 can exclude it with the rest.
 `Scripts/build-app.sh` (or takes `--bundle PATH`), copies it into a
 temporary folder with the bundle identifier `<release id>.apptest`
 (re-signed ad hoc; its preferences and saved window state are deleted
-before and after), builds `photobench` (debug) and makes a library of six
-1200×800 JPEGs in one project, copies that library for each scenario, and
-runs each launch with `--library-root` and `--debug-script`, checking the
+before and after), builds `photobench` (debug) and makes six 1200×800
+JPEGs, gives each scenario a library of its own on a copy of the photos of
+its own (one project; `photobench import`, well under a second), so no
+scenario sees another's sidecars or edits and the order doesn't matter
+(scenario names on the command line run in the order given), and runs each launch with `--library-root` and `--debug-script`, checking the
 exit status. Each launch runs the executable directly (never `open`, never
 activated) and is killed if still running after `TEST_APP_LAUNCH_LIMIT`
 seconds (120). It ends with a check that no copy of the app is running,
@@ -571,6 +580,7 @@ line and exits 0 (see "Pre-push hook").
 | Scenario | Launches | What it checks |
 |---|---|---|
 | `launch` | 1 | the real launch path: `await grid`; 6 items, library 6, 1 project, grid mode |
+| `checks` | 3 | the checks check: `expect items 5` exits 1 with `expected '5', actual '6'`; `await loupe 1` in the grid exits 2 with `not true after 1 s`; `wiat 1` exits 64 with `unknown command 'wiat'` |
 | `culling` | 2 | `key 3`, `key p`, `key opt+2` on IMG_00002 through the window's first responder, each its own undo step with its name; undo, undo, redo, redo through the responder chain, each checked; the neighbor untouched; `await writes`, quit; relaunch: rating 3, picked, label 2 kept by the catalog, nothing to undo |
 | `editor` | 2 | loupe on IMG_00003, `adjust exposure 0.5`; value, Undo's name, a preview of the new edit; undo (value 0, nothing to undo, preview of the original); redo (0.5, preview); relaunch: the loupe loads 0.5 and its preview |
 | `refusal` | 3 | a first copy holds the library (it prints its items, then waits for a file); a second exits 75 and names the first's process ID; a copy of the library whose catalog records an unknown migration exits 65, says so, and its content (`sqlite3 .dump`) is unchanged |
@@ -582,6 +592,18 @@ pauses (1 s before the first command, 80 ms after each key, 800 ms after
 `export window`, 500 ms in `quit`), which only delay, and the time limits,
 which only bound a failure.
 
+One of them does more than delay if `await writes` is wrong (code review
+L2-C1): the relaunch checks read what the first launch saved, and `quit`'s
+500 ms would let a write that `await writes` didn't wait for land anyway.
+So `await writes` holding exactly when the chain's last write has ended is
+checked where it can be checked deterministically: `WriteChainTests`
+holds the last write on a latch and checks the chain is not idle while it
+runs (the mutation that lowers the count before the write runs now fails
+it). The suite keeps the sleep in `quit`: taking it out would not make the
+suite catch that mutation (the writes take milliseconds, so a relaunch
+would still find them almost always: a check that fails only sometimes),
+and other scripts rely on it to let sheets close.
+
 Two things the suite cannot be: AppKit's own undo grouping by event (a
 launch from a shell is not active and has no key window, so `key` sends the
 event to the window directly and the script groups per command, as an
@@ -592,11 +614,10 @@ while it runs (they appear and close without taking the keyboard).
 ### How to add a scenario
 
 In `Scripts/test-app.sh`: write `scenario_<name>()`, which calls `fresh
-<name>` for its own copy of the library and `launch <log> <library>
-<status> "<script>"` for each launch (or `start` and `finish` when a launch
-must stay up while something else runs, as `refusal` does); add `<name>` to
-the `scenarios` list and a `scenario <name> "<description>"` line at the
-end. End every script with `quit`; check with `expect` after an `await`
+<name> || return` for a library and photos of its own and `launch <log>
+<library> <status> "<script>"` for each launch (or `start` and `finish` when
+a launch must stay up while something else runs, as `refusal` does); add
+`<name>` to the `scenarios` list and its description to `described`. End every script with `quit`; check with `expect` after an `await`
 for whatever the command started (`await writes` before a relaunch reads
 the catalog, `await render` after `adjust`, `await loupe` after `loupe`),
 never a `wait`. Use `note "<text>"` for a check of the suite's own (a file,
@@ -633,12 +654,15 @@ a debug app in `build/`.
 **Added push time** (the new step, `Scripts/test-app.sh`: the bundle
 build, `photobench`, the suite; measured on this M4 Pro, 14 cores):
 
+Measured again after code review pass 1 added the `checks` scenario and
+a library per scenario (the suite went from 21 s to 28 s):
+
 | Case | Added | Of which |
 |---|---|---|
-| Warm, no source change since the last bundle build | 108 s | bundle build ~75 s, suite 21 s, photobench 1–6 s |
-| Warm, after a change in `Sources/PhotoApp` | 148 s | bundle build ~125 s, suite 20 s |
+| Warm, no source change since the last bundle build, right after a full `swift test` (as in the hook) | 114 s | bundle build ~80 s, suite 28 s, photobench 1–6 s |
+| Warm, after a change in `Sources/PhotoApp` | 155 s | bundle build ~125 s, suite 28 s |
 | Warm, after a change in `Sources/PhotoCore` (bundle build alone) | ~110–130 s + suite | bundle build 109 s measured once |
-| Cold (no release build; the debug build done, as the hook's tests leave it) | 172 s | bundle build ~148 s, suite 21 s |
+| Cold (no release build; the debug build done, as the hook's tests leave it) | ~179 s | measured 172 s with the 5-scenario suite (bundle build ~148 s); the suite is 7 s longer now, not measured cold again |
 
 Why "unchanged" still costs ~75 s: SwiftPM's default build system keeps one
 build description for both configurations in `.build`, and any debug build
@@ -660,9 +684,10 @@ warm budget; see Open questions for a way to save about 70 s.
   `DebugScriptCheckTests|WriteChainTests`: 10/10 runs (Swift 6.4.2) and 5/5
   (Xcode 26.3). Determinism, structurally: no shared state; the waits either
   hold at a counted read or never, so only the never-holding test's duration
-  varies (it checks a lower bound only); the write-chain test opens a latch
-  and awaits `afterPendingWrites`, whose body runs after the last write's
-  task has ended, decrement included.
+  varies (it checks a lower bound only); the write-chain test awaits a
+  latch the last write opens before it holds (so that write is running
+  when the test checks), and awaits `afterPendingWrites`, whose body runs
+  after the last write's task has ended, decrement included.
 - Full `swift test`: passed twice (2153 PhotoCore tests with 1 known issue,
   #346, plus the 19 PhotoAppTests), about 125–145 s while other work ran.
 - CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
@@ -701,6 +726,29 @@ warm budget; see Open questions for a way to save about 70 s.
   diff) came after the runs above: on its bundle, `build-app.sh all` exit
   0, the suite 5/5, `print rating` prints `debug-script: print rating takes
   1 argument`, and both toolchains' `--build-tests` builds are clean.
+- **After code review pass 1** (on `ce9210c`'s bundle):
+  - The suite, **12 runs in a row: 12/12 passed**, 27–28 s each; runs 7
+    and 10 reversed (`export refusal editor culling checks launch`), 8 and
+    11 shuffled (`culling export launch refusal checks editor`, `editor
+    checks export culling launch refusal`). Per scenario, mean (min–max)
+    seconds: launch 2.6 (2.3–2.7), checks 6.3 (6.2–6.3), culling 5.0
+    (4.8–5.2), editor 5.7 (5.6–6.0; the first frame is now awaited),
+    refusal 4.6 (4.5–4.6), export 3.4 (3.3–3.6).
+  - Under load (a full `swift test` beside it, load averages 4 to 31): 3/3
+    passed, 28–29 s. Plus 2 timing runs that built the bundle: passed.
+  - Full `swift test`: passed (2153 PhotoCore tests with 1 known issue,
+    #346, plus 19 PhotoAppTests), 146 s.
+  - Filtered `DebugScriptCheckTests|WriteChainTests`: 10/10 runs (Swift
+    6.4.2) and 1/1 (Xcode 26.3), 20 tests each.
+  - CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+    swift build --build-tests --scratch-path .build-xcode26.3`: exit 0, no
+    new warnings.
+  - `Scripts/build-app.sh all`: exit 0; both executables record SDK 27.2.
+  - `Scripts/test-pre-push.sh`: all passed.
+  - The owner's library: its file listing's hash is unchanged
+    (`3b540b05…`), no file newer than this session's start; no
+    `.apptest` or scratch preferences file, no `test-app.*` folder and no
+    app process left.
 - Watchdog: with `TEST_APP_LAUNCH_LIMIT=1` the launches are killed (exit
   137), the scenarios fail, and no copy of the app is left running.
 - Nothing real touched: every launch passed `--library-root`; the owner's
@@ -724,10 +772,24 @@ against it with `--bundle`:
 | A: `applyCulling`'s write saves color label none (the window still shows the label) | `culling` failed: the relaunch's `expect label IMG_00002: expected '2', actual '0'`; the other four passed |
 | B: an edit's undo re-applies the edit instead of the previous stack | `editor` failed: `expect adjust exposure: expected '0', actual '0.5'` after the undo; the other four passed |
 | C: the app releases the library lock right after opening the catalog | `refusal` failed: the second copy exited 0 (want 75) and named no process; the other four passed |
+| M1 (code review): the write chain counts a write finished before it runs | `WriteChainTests` fails (see L2-C1); the suite does not catch it (by design, see above) |
+| M2 (code review): the library app has no checks (`checks = nil`) | all six scenarios fail, exit 64 |
+| M2b: missing checks skipped silently, the behavior before L2-C4 | `checks` and `refusal` fail; the other four pass, as the reviewer found before the fix |
 
 ## Review findings (layer 2)
 
-None yet.
+Code review pass 1 (`code-review.md`, "Layer 2, pass 1"): no must-fix; four
+should-fix and two nits, all fixed in `ce9210c`. Mutations were made in a
+scratch copy of the branch (`git archive HEAD`), never the worktree.
+
+| # | What changed | Proof it is closed |
+|---|---|---|
+| L2-C1 | `idleOnlyWhenEveryWriteHasFinished` holds the *last* write on a latch, waits until it has started, and checks `!isIdle` while it runs, then idle once it has ended. The suite keeps `quit`'s 500 ms (see "No sleep decides a pass" above for why the unit test, not the suite, is where this is caught). | Reviewer's M1 (`unfinishedCount -= 1` moved before `await work()`): `WriteChainTests` fails, `Expectation failed: !chain.isIdle` at the new check (WriteChainTests.swift:85); the other 9 pass. Without the mutation: 10/10 filtered runs (see Results). |
+| L2-C2 | `fresh <name>` copies the generated photos to `$work/masters/<name>` and runs `photobench import` there into `$work/<name>`: each scenario has masters of its own (sidecar writing stays on, so culling still writes and proves its sidecar path as before). Scenario names on the command line now run in the order given. | A `--keep` run: the only sidecar is `masters/culling/Shoot-001/IMG_00002.xmp`; `photos/` and every other scenario's masters have none. 12 runs in a row, 4 of them in other orders (reversed twice, two shuffles), all passed. |
+| L2-C3 | `isRenderSettled` also needs `loadAwaitingFirstFrame == nil` (set with `state = .ready`, cleared by a `defer` in the load task after its `requestRender`, so no gap, and in `finishSession`) and `regionPrepareTask == nil` (a full-resolution decode for 100% counts as rendering). Loads are numbered so a cancelled load of the same photo, opened again, can't clear the new load's flag. No work added to live frames: one comparison, read only by the script. | The reviewer's probe, `await grid; focus IMG_00003; loupe; await loupe; await render; print viewport`, 3/3: `renders 1 … hist <value>` right after `await render` (before: `renders 0 … hist none`). |
+| L2-C4 | `DebugScriptChecks.run(_:_:_:)` (static) ends the run with 64, `<verb>: checks are not available in this build`, when the checks are missing; both apps call it instead of `checks?.run`. New `checks` scenario: `expect items 5` must exit 1, `await loupe 1` in the grid 2, `wiat 1` 64, each with its `FAILED` line. | Reviewer's M2 (`checks = nil`): all 6 scenarios fail (exit 64, "checks are not available"). M2b, M2 with the guard turned back into a silent skip (the old behavior): `checks` fails (`checks-expect: exit 0 (want 1)`, `checks-await: exit 0 (want 2)`) and `refusal` fails; before the fix 4 of 5 passed and only `refusal` failed. |
+| L2-C5 | A time limit over 86,400 s is a usage error (64), named in the message. | `awaitRefuses` gains `86400.5`, `1e16`, `1e300`, `inf`, `nan`; `awaitParses` accepts `86400`. Importer probe: `await import 1e300` exits 64, `'1e300' is not a time limit in seconds (more than 0, at most 86400)`. |
+| L2-C6 | (a) the typical check has `await keyboard`; (b) `print items` and `print selection` are named as keeping their older lines (ui-checks.md, the `DebugCheckCommands` header, this file), not changed, since earlier QA scripts read those lines; (c) `writes` is described as the window's write chain and list reloads, not sidecar sync, imports or exports; (d) the guide lists `grid` and `keyboard` separately. | Wording; the guide's Help Book builds (`build-app.sh all`). |
 
 ## README (layer 2)
 
@@ -738,7 +800,7 @@ For the product manager at Ship:
   that step without a window server session (an SSH login), and adds about
   2 to 3 minutes to a push.
 - The commands: `Scripts/test-app.sh` (the scripted app checks; `--bundle
-  PATH`, `--keep`, scenario names).
+  PATH`, `--keep`, scenario names, run in the order given).
 
 ## Open questions (layer 2)
 
@@ -746,7 +808,7 @@ None blocking. For the owner:
 
 - **Push time.** The new step adds about 1.8 minutes to a push with no
   source change since the last bundle build, about 2.5 with an app change
-  and about 2.9 cold (table above). About 70 s of it is the release build
+  and about 3 cold (table above). About 70 s of it is the release build
   recompiling after the hook's debug builds. Option: `build-app.sh` builds
   in a scratch path of its own (say `.build-app`), so debug and release stop
   invalidating each other; the step would then cost about 25 s when nothing
