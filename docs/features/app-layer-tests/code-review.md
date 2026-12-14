@@ -139,3 +139,50 @@ New finding:
 **Determinism:** with both passes counted, about 120 clean runs of the suite across both toolchains and the engineer's runs. That rules out a flake rate of about 1 in 40 or worse at roughly 95%, beside the structural argument above.
 
 **Verdict:** C1 to C4 are fixed. C5 is a wording Nit for the engineer to fix or drop, with no second pass needed for it alone. Ready for qa-tester.
+
+### Third pass
+
+Third pass, 2026-12-14: `be35586..b5e6cd0`. 2bd571f is C5, comment and
+`status.md` wording only. b5e6cd0 adds a new test for QA's Q1 and
+`Support/MemoryDefaults.swift`. The test diff, `MemoryDefaults.swift`,
+`PublishModel`'s uses of its defaults, and the `status.md` changes were read
+in full. Mutations were run in a fresh scratch copy of the tree at
+`b5e6cd0`, restored after each one; the worktree was never edited.
+
+| # | State | Commit | Evidence |
+|---|-------|--------|----------|
+| C5 | Fixed | 2bd571f | Test 4's comment (`CullingUndoTests.swift:84-89`) and `status.md` are now true. The 12 writes are 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, so the end value 4 comes from 2 of them (the fourth rating and the last redo). Test 3 is correctly named as the test that ends on a state only its last write produces. |
+| Q1 (QA's; confirmed here) | Fixed | b5e6cd0 | New test `aChangeToPhotosWithDifferentValuesKeepsEachOnesOwn` (`CullingUndoTests.swift:127-169`). Mutation Q-A, QA's (`applyCulling`'s `persist` writes only `groups.prefix(1)`): the new test failed 3 of 3, at the catalog checks after the change, after the undo and after the redo, and no other test failed. Mutation Q-B (the undo closure gives every photo the previous values of the lowest version id): the new test failed 2 of 2, on screen after the undo and in the catalog. The waits are deterministic: only `settle()` and synchronous reads. Selecting all three with `setFocus(0)` and `setFocus(last, extend: true)` doesn't depend on the list's order, and auto-advance is pinned off, so the per-photo setup can't move the focus. |
+
+**`MemoryDefaults`** (`Support/MemoryDefaults.swift`):
+- **What `PublishModel` uses.** It calls only `string(forKey:)` (`PublishModel.swift:305`, `:533`) and `set(_: Any?, forKey:)` (`:545`, `:1121`, `:1140`). Its `defaults` is `private` and is passed to nothing else. There is no `register`, KVO or `@AppStorage` use. Both methods are overridden, so what the tests exercise never reaches a real domain.
+- **Probe of the other methods** (a binary of my own linking the branch's file, run with `-probeKey 7` so a value existed only in the process's volatile argument domain):
+  - Typed getters it doesn't override (`float`, `stringArray`, `url`) and KVC `value(forKey:)` go through the overridden `object(forKey:)`, so they return nil and nothing falls through.
+  - Setters it doesn't override (`set(Float)`, `set(URL)`) go through the overridden `set(_:forKey:)`. The values landed in memory, `UserDefaults.standard` didn't see them, and no plist was created.
+  - `dictionaryRepresentation()` does fall through: it returned the argument domain's `probeKey`, so it reads the process's standard search list.
+  - `register(defaults:)` falls through too: the registered value is invisible to `MemoryDefaults`' own reads and visible to `UserDefaults.standard` (registration domain, in memory).
+  - Not probed: the domain-level methods (`setPersistentDomain`, `removePersistentDomain`, `addSuite`). They act on CFPreferences directly.
+  - With no bundle identifier, the standard search list is the test runner's domain and the global domain, never the app's, so even these paths can't touch the app's preferences.
+  - None of this is used today, so it is a documentation Nit (C6).
+- **Concurrency.** The `@unchecked Sendable` reason holds: the only added state is the dictionary, guarded by an `NSLock`. Each fixture makes its own instance, so parallel tests share nothing.
+- **Test 14's new assertions** (`PublishModelTests.swift:33-36`) show the model's writes reach it: the instance starts empty, and only the model writes `lastServerKey` and `photoLibraryChoicesKey`. If the model wrote to `.standard` instead, both would fail.
+- **Cleanup.** No `PhotoAppTests.publish.*` file is in `~/Library/Preferences` after this pass's runs (count 0).
+
+New findings:
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|----------|-------|---------|---------|------|
+| C6 | Nit | `Tests/PhotoAppTests/Support/MemoryDefaults.swift:9-12`, `:20-22`; `status.md` ("never reads or writes disk", "nothing reaches cfprefsd") | Two claims in the comments are wrong. "Nothing falls back to the process's standard domains" is false for `register(defaults:)`, `dictionaryRepresentation()` and the persistent- and volatile-domain methods. "A suite named after nothing on disk" is also wrong: `init(suiteName: nil)` is the standard search list. | Shown by the probe above: `dictionaryRepresentation()["probeKey"]` returned the argument domain's 7, and a `register(defaults:)` value was seen by `UserDefaults.standard` and not by `MemoryDefaults`. A future model that registers its defaults would read nil from this class while the app reads the registered value. **Fix:** name the methods that are not supported. Better, override `register(defaults:)` and `dictionaryRepresentation()` (into or from `values`) so the class is closed. | Test claims must be accurate |
+| C7 | Nit | `docs/features/app-layer-tests/status.md:12-13` | The status line still says "Next: code-reviewer's second pass (on opus), then qa-tester". QA and the second pass are done. | It names the wrong next step. **Fix:** "Next: code-reviewer's third pass, then the owner's sign-off", or whatever the main session decides. | `docs/WORKFLOW.md` (status kept current) |
+
+**Also checked:**
+- No production change: `git diff be35586..b5e6cd0 -- Sources Scripts Package.swift` is empty, and `lastServerKey` and `photoLibraryChoicesKey` were already readable from the tests.
+- No sleeps or clocks in `Tests/PhotoAppTests`.
+- No warnings from `Tests/PhotoAppTests`: the test files were touched and recompiled in the scratch copy.
+
+**Runs:**
+- `swift build --build-tests` clean on both toolchains.
+- `swift test --filter PhotoAppTests`: 10 of 10 passed with 19 tests each (Swift 6.4.2), and 5 of 5 under Xcode 26.3.
+- No full `swift test` this pass: only test files changed since the full run in the second pass, and nothing here gave a reason to repeat it.
+
+**Verdict:** C5 and Q1 are fixed. `MemoryDefaults` is sound and safe for what `PublishModel` uses. C6 and C7 are wording Nits that need no further code-review pass. Ready for the next step.
