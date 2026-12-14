@@ -105,4 +105,37 @@ None for the designer or product manager: this is a Task with no PRD.
 
 ## Follow-up
 
-(Filled in on the second pass.)
+Second pass, 2026-12-14: `3fec2c1..47a9e3e` (one commit, signed; only
+`Tests/PhotoAppTests/` and `status.md`). The new test files were read in full.
+Mutations were re-run in a scratch copy of the tree at `47a9e3e`, restored
+after each one; the worktree was never edited.
+
+| # | State | Commit | Evidence |
+|---|-------|--------|----------|
+| C1 | Fixed | 47a9e3e | Under mutation A, 20 runs: test 9 (`undoAndRedoOfAnEditReachTheCatalogInOrder`) failed 20 of 20, test 3 20 of 20, test 4 15 of 20, test 6 14 of 20, test 11b 3 of 20. Test 9's check is structural. Its six writes each get a distinct History label, and the list is `ORDER BY id` (`EditHistory.swift:61`), so any other order of the editor's writes fails it. Test 3's catalog end state is written only by the last undo, so it fails whenever that undo doesn't run last. Pointing to test 9 for the every-time order check is right. Test 4's comment is not quite accurate (C5). |
+| C2 | Fixed | 47a9e3e | New test `movingToAnotherPhotoSavesItsCropAndDropsTheMask` failed 3 of 3 under mutation C, on five expectations: crop session left, mask still selected, no Crop undo step, crop not saved, and the undo then removing the mask. The split lost no coverage. Test 11 dropped only the two vacuous lines; `beginCrop` turns off Edit Spots and Show Original (`AdjustmentEditor.swift:1842-1843`), which is why they can't share one test. The new test waits on observed state only: `maskFrameSize` is set in the same main-actor slice as `histogram` (`:1719`, `:1727`), and `cropSession` with `cropImage` together (`:1857-1860`). |
+| C3 | Fixed | 47a9e3e | `awaitCompletion` sets the continuation before calling `start`. `OneShot`'s `fired` flag makes a second `done()`, or a `done()` after cancellation, do nothing, and an already-cancelled task resumes at once. A probe in the scratchpad used the branch's `Waiting.swift`: a test whose completion never came ended at its 1-minute limit (64 s, both issues recorded). A test that called `done()` twice in a row did not trap, though a `CheckedContinuation` resumed twice traps. A task cancelled on entry returned false with its issue. `status.md`'s Determinism paragraph is now accurate: it says `.timeLimit` bounds `waitUntil` and `settle()` only, and not an `await` on the model's own async methods. |
+| C4 | Fixed | 47a9e3e | The type's comment and "How to add a test", 3, now describe what `EventUndoManager.swift` does. A group opened outside `inEvent` stays open until the next `inEvent`, `undo` or `redo` (`openEventGroupIfNeeded`, `endEvent`), so two registrations made after an await merge. |
+
+New finding:
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|----------|-------|---------|---------|------|
+| C5 | Nit | `Tests/PhotoAppTests/CullingUndoTests.swift:84-88`; `status.md` test 4 | Test 4's comment says "An undo or a redo always writes a state an earlier write wrote, so no choice of values makes the end state come from one write only". That is false for an undo back to the starting state, which no earlier write wrote. Test 3's comment, two tests up, relies on exactly that ("the third undo's"). | Example: rating 2, rating 5, undo, redo, undo, undo gives writes 2, 5, 2, 5, 2, 0. The end state (unrated) is written by the last write only. Coverage is unaffected (test 9 is the every-time check), so this is wording only. **Fix:** say "a redo, or an undo to a state other than the first", or say the test ends on a redo on purpose. | Test claims must be accurate |
+
+**Also checked:**
+- No production change: `git diff 3fec2c1..47a9e3e -- Sources Scripts Package.swift` is empty.
+- No sleep, clock or `asyncAfter` in `Tests/PhotoAppTests`.
+- `OneShot` was made internal (it was private) so `awaitCompletion` can use it. Fine.
+- The test-only `Culling` struct shadows no production type.
+- Test 9 dropped its checks of the catalog after each undo. Test 12 still checks an undo reaching the catalog for the open photo (B) and for one no longer open (A), so the suite lost no coverage.
+
+**Runs:**
+- `swift build --build-tests` clean on both toolchains.
+- `swift test --filter PhotoAppTests`: 20 of 20 passed (18 tests each) with Swift 6.4.2, and 10 of 10 under Xcode 26.3.
+- One full `swift test`: 2142 PhotoCore tests passed (1 known issue, #346) and the 18 new ones, 133 s wall. No signal 11.
+- No `PhotoAppTests-*` folder was left in `$TMPDIR`.
+
+**Determinism:** with both passes counted, about 120 clean runs of the suite across both toolchains and the engineer's runs. That rules out a flake rate of about 1 in 40 or worse at roughly 95%, beside the structural argument above.
+
+**Verdict:** C1 to C4 are fixed. C5 is a wording Nit for the engineer to fix or drop, with no second pass needed for it alone. Ready for qa-tester.
