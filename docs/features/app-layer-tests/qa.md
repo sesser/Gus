@@ -200,4 +200,16 @@ the Keychain, library and `$TMPDIR` checks. A stray `swiftpm-testing-helper`
 for another session's `TLTests` bundle (pid 46798, started 12:40) is still
 running; not mine.
 
-Owner's sign-off: not yet given (the main session relays it).
+### Owner's sign-off
+
+Recorded 2026-12-14, relayed by the main session. The owner signed off on
+layer 1 of #403 on 2026-12-14, in the main session, with the words "Sign off",
+answering "Do you sign off on layer 1 of #403?".
+
+- Commit signed off: `177c8c4` (the branch head). The test code last changed at
+  `b5e6cd0`, which the rerun above tested; `177c8c4` changed comments and
+  `status.md` only.
+- Checks left open: none. The "For a person" list is empty.
+- Not in this branch: layer 2 of the issue (the deterministic debug script and
+  the pre-push hook) and Immich publishing through `PublishModel`. #403 stays
+  open after its pull request.
