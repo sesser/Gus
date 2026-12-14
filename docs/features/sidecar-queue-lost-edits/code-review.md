@@ -113,4 +113,71 @@ or wrong sidecar and catalog data.
 
 ## Follow-up
 
-(For the second pass.)
+### Second pass
+
+Reviewed `6e0d17b` (a19582e..6e0d17b, one commit). Build and tests: `swift test --filter SidecarSyncTests`:
+19 of 19 passed. The commit touches only `SidecarSync.processQueue` (condition and doc comment), the doc comment in
+`SidecarState.swift`, `SidecarSyncTests.swift` (two new tests, three `.timeLimit` traits) and `status.md`. Nothing
+outside C1-C4 changed.
+
+**Verdict:** ready for qa-tester. C1, C3 and C4 are fixed. C2 is fixed except for one test it missed, which I
+file as a new nit (C5). Nothing else is new.
+
+| # | Result | Commit | Notes |
+|---|--------|--------|-------|
+| C1 | Fixed | `6e0d17b` | Checked independently, not from `status.md`. See below. |
+| C2 | Fixed, one test missed (see C5) | `6e0d17b` | `.timeLimit(.minutes(1))` is on `SidecarSyncTests.swift:328, 357, 499`. I simulated the regression in a scratch copy: a failed master is neither skipped nor dequeued, so the run spins. The tests at `:328` and `:357` then fail by name: "Time limit was exceeded: 60.000 seconds", 18 tests, 2 issues, 64 s. Cancellation ends the loop through `Task.checkCancellation()` at the top of each pass, as `status.md` says. Two problems remain. `aFailedImportSidecarIsRetried` (`:499`) cannot spin: its folder is writable again before `processQueue`, and it passed under the regression. Its limit is harmless. The test that does spin is the pre-existing `offlineMastersWaitAndReadOnlyFoldersFail` (`:279`), which has no limit. It hung the suite for over 9 minutes until I killed it. |
+| C3 | Fixed | `6e0d17b` | `SidecarState.swift:109-110` now says what the function returns. |
+| C4 | Fixed | `6e0d17b` | `status.md` says `1 + 2 = 3` rows. |
+
+New on this pass:
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|----------|-------|---------|---------|------|
+| C5 | Nit | `Tests/PhotoCoreTests/SidecarSyncTests.swift:279`; `status.md` (Tests, the C2 paragraph) | The test that spins if failed masters stop being skipped is `offlineMastersWaitAndReadOnlyFoldersFail`, not `aFailedImportSidecarIsRetried`. The first has no time limit. The second's limit can never fire. | Same regression as above: `swift test --filter SidecarSyncTests` hangs in `offlineMastersWaitAndReadOnlyFoldersFail` (sampled spinning in `processQueue` → `sidecarTargets`, `SidecarSync.swift:99`) instead of failing by name. Fix: add `.timeLimit(.minutes(1))` to `:279`, and in `status.md` name it instead of `aFailedImportSidecarIsRetried` (or alongside it). | Testing (C2) |
+
+**C1 in detail** (`Sources/PhotoCore/Sidecars/SidecarSync.swift:111-117`):
+
+- **Condition.** A master is skipped when `target.sync?.status == .changedOnDisk` (the record as read for this
+  pass) or when its own `sync` just flagged it (`result.changedOnDisk > 0`). Either way it goes into `skipped` and
+  not into `synced`, so the run never deletes its queue row. A stale read is still safe in both directions:
+  - `resolve` ran between `sidecarTargets` and `sync`: the run still sees `.changedOnDisk` and skips the master.
+    `resolve` has already settled the master or kept it queued.
+  - The master was in step when read and is flagged by this sync: `result.changedOnDisk > 0`, so it is skipped.
+- **Every `resolve` path** (`:333-395`) either takes the master off the queue or leaves it there with status
+  `.inStep`, so a later run handles it:
+  - Gone from the catalog: unconditional dequeue.
+  - Settled (`useFile`, `.embedded` source, a written Keep Library or field choice): conditional dequeue. If the
+    library changed after the review loaded its values, the master stays queued, now in step, and the next run
+    syncs it.
+  - Owed (offline, folder gone, or a failed write): the row stays (`INSERT OR IGNORE`). The record is in step with
+    baseline = disk, so the next run writes it, or marks it failed and keeps it queued.
+  - Removing the photo deletes its queue row (`LibraryRemoval.swift:187`).
+  - Nothing else in `Sources` sets a `.changedOnDisk` record back to in step: `sync` returns early for it and
+    `checkMaster` only flags. Pairing deletes a companion's `metadataSync` row (`Catalog.swift:337`,
+    `MergedMasters.swift:76`). That row is not the owner's, so it cannot leave an owner stuck.
+- **No loop, no starvation.** Each pass, a flagged master nobody settles costs one target read and one `sync`
+  that returns at once, with no file I/O and an empty report: no warning and no `refreshDiskChanges`. After that
+  pass it is in `skipped`. `queuedSidecarOwners(excluding:)` uses keyset paging (`imageId > last`) and drops
+  excluded owners after mapping rows to owners, so flagged rows ahead in the queue cannot hide later ones, and a
+  pass with nothing left breaks the loop. Each pass re-reads the queue from the start, so F flagged rows cost
+  about F²/256 row reads per run in total: roughly 100k cheap reads for 5,000 flagged and edited photos.
+  Acceptable.
+- **App side.** No code under `Sources/PhotoApp` reads `hasQueuedSidecarWork` (only tests do), and neither
+  the quit guard nor any status UI looks at the queue. `scheduleSidecarSync` (`SidecarActions.swift:12-41`)
+  repeats only while `sidecarSyncPending` is set, and only `scheduleSidecarSync` calls set it, not the queue's
+  contents. A queue that never empties therefore causes no extra runs and nothing shows as pending. Each run
+  that edits schedule anyway carries the skip.
+- **The tests fail without the fix, for the right reason.** I put the C1 fix back to the old `if result.failed > 0` in a
+  scratch export of `6e0d17b` and ran `swift test --filter SidecarSyncTests`. Result: 19 tests, 6 issues, 3 in
+  each new test:
+  - `hasQueuedSidecarWork()` is false after the run (`:488`). The run dequeued the owed row.
+  - The second run leaves `a.xmp` at rating 4 (`:493`).
+  - The second run writes no caption (`:494`).
+
+  All other tests passed. With the fix, all 19 pass. Determinism: the argument is structural, and the evidence
+  holds. The `resolve` happens inside the `afterQueuedSync` hook, which `processQueue` awaits inline between
+  `sync` and the dequeue. It fires once (`Once`), on a temporary library owned by the test.
+
+Remaining: C5 (Nit), which the engineer fixes or drops and which does not block QA. The owner's question from the first pass (a queued master whose folder is gone warns on every
+run) is still open in `status.md` and does not block QA.
