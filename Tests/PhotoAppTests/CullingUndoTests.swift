@@ -82,11 +82,11 @@ struct CullingUndoTests {
     }
 
     /// Four ratings, four undos and four redos queued back to back with no
-    /// wait: the model and the catalog end on the fourth rating. An undo or a
-    /// redo always writes a state an earlier write wrote, so no choice of
-    /// values makes the end state come from one write only; here 4 is
-    /// written by 2 of the 12 writes. Test 9's History order is the check
-    /// that fails on every reordering.
+    /// wait: the model and the catalog end on the fourth rating. This
+    /// sequence ends on a state two of its twelve writes produce (the fourth
+    /// rating and the last redo), so a reordered chain can still pass it.
+    /// Test 3 ends on a state only its last write produces, and test 9's
+    /// History order is the check that fails on every reordering.
     @Test func undoAndRedoQueuedBackToBackLandInOrder() async throws {
         try await ScratchLibrary.with([.jpeg("A")]) { library throws in
             try library.select("A.JPG")

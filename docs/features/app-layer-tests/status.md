@@ -114,9 +114,9 @@ Culling and undo through the library model:
    they show only if that write ran last of its batch.
 4. `undoAndRedoQueuedBackToBackLandInOrder`: four ratings, four undos, four
    redos queued with no wait; model and catalog end on the fourth rating.
-   An undo or redo always rewrites a state an earlier write wrote, so no
-   choice of values makes the end state come from one write; here it comes
-   from 2 of the 12. Test 9 is the order check that fails every time.
+   This sequence ends on a state 2 of its 12 writes produce, so a
+   reordered chain can still pass it; test 3 ends on a state only its last
+   write produces, and test 9 is the order check that fails every time.
 5. `aChangeToASelectionIsOneUndoStep`: a label on three selected photos;
    one undo puts all three back and leaves nothing to undo.
 6. `aGroupedPairsPartnerFollowsTheChangeAndItsUndo`: rating and flag on a
@@ -348,10 +348,12 @@ test files; no production code changed.
   chance.** Test 9 now queues its six writes with no wait and checks the
   History labels in order; it is renamed
   `undoAndRedoOfAnEditReachTheCatalogInOrder`. Test 3 queues its three undos
-  with no wait, so its end state is written by one write only. Test 4
-  can't be made order-unique (an undo or redo rewrites an earlier state);
-  it now runs four ratings, four undos and four redos, so its end value comes
-  from 2 of 12 writes, and its comment says so. Under the reviewer's
+  with no wait, so its end state is written by one write only. Test 4 now
+  runs four ratings, four undos and four redos; it ends on a state 2 of its
+  12 writes produce, and its comment says so. (The first version of this
+  entry said no sequence could end on a state only the last write produces;
+  that was wrong, as test 3 shows: code review C5, second pass, wording
+  only.) Under the reviewer's
   mutation A, test 9 and test 3 failed 10 of 10 runs (table above).
 - **C2 (Should fix), test 11 checked a crop session and a selected mask it
   never made.** Edit Spots turns a selected mask off and `beginCrop` turns
