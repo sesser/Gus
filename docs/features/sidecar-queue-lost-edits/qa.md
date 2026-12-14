@@ -198,4 +198,22 @@ wrong sidecar and catalog data, older than this branch):
 - **Reason:** sidecar data from another app can be overwritten without review, and a per-field resolution can
   revert a library edit; both are in the XMP sidecar risk area and older than #391.
 
-Nothing else clears the bar. The owner's sign-off is not yet recorded.
+Nothing else clears the bar.
+
+### Sign-off
+
+- **Signed off:** 2026-12-14, by the owner in the main session, with the words "Sign off both" (covering #391 and
+  #392).
+- **Commit signed off:** `ac89e5b` (the branch head). The source last changed at `c9b9dab`; QA ran at `47940b1`,
+  whose source is the same, so the sign-off covers the code QA tested.
+- **Checks left open:** the owner did not report results for the two person-only checks above. Both stay open and go
+  to the standing manual-checks issue (#82, slug `ui-redesign-onscreen-check`), and the pull request names them:
+  - **P1.** Read-only folder, retry: a photo whose sidecar could not be written (read-only folder) stays queued, shows
+    the Activity warning, and its sidecar is written by a later run once the folder is writable again, with no further
+    edit to that photo.
+  - **P2.** How often the warning repeats: with the folder still read-only, each edit-run warns again ("Could not write
+    1 sidecar files."); check that one warning per run reads as reasonable and not noisy, and that the Activity badge
+    keeps count sensibly.
+- **Question not changed by the sign-off:** signing off "as it stands" leaves the question carried above (Q-owner:
+  should a queued photo whose folder is gone, on a mounted volume, wait silently like an offline one instead of
+  warning on every run) unchanged on this branch. It stays an open question and is not part of this fix.
