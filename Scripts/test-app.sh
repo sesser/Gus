@@ -167,7 +167,7 @@ scenario_launch() {
 # responder chain (one undo step per key), then kept by the catalog.
 scenario_culling() {
   fresh culling
-  launch culling "$work/culling" 0 "await grid; focus IMG_00002; expect focus IMG_00002; expect selection 1;
+  launch culling "$work/culling" 0 "await grid; await keyboard; focus IMG_00002; expect focus IMG_00002; expect selection 1;
     key 3; expect rating IMG_00002 3; expect undo Set Rating;
     key p; expect flag IMG_00002 picked; expect undo Set Flag;
     key opt+2; expect label IMG_00002 2; expect undo Set Color Label;

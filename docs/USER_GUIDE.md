@@ -2339,7 +2339,7 @@ catalog. A scripted launch (`--debug-script`, `--benchmark-scroll`) shows no
 alert first.
 
 A debug script can check what it drives. `await <condition> [<seconds>]`
-waits until the condition holds (the grid lists the library, catalog writes
+waits until the condition holds (the grid lists the library and has the keyboard, catalog writes
 have finished, the loupe shows the photo, the editor's render is done, an
 import, export or publish has finished, a file is there), 30 seconds at most;
 `expect <query> … <value>` compares a value (the item count, a photo's

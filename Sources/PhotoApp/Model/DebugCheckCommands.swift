@@ -8,6 +8,7 @@ import PhotoUI
 /// as `expect` reads it.
 ///
 ///     await grid       the library is loaded and the grid shows every item of the list
+///     await keyboard   the grid, the loupe or the video loupe has the keyboard, so `key` reaches it
 ///     await writes     no catalog write is queued or running and no reload of the list is under way
 ///     await loupe      the loupe shows a picture of the focused photo (a rendition of its edit, or live frames)
 ///     await render     the editor is not loading, measuring or rendering, and a live frame is of the values on screen
@@ -45,6 +46,7 @@ enum DebugCheckCommands {
                       grid.numberOfSections > 0 else { return false }
                 return grid.numberOfItems(inSection: 0) == model.items.count
             },
+            "keyboard": .when { model.browserHasKeyboard },
             "writes": .when { model.writes.isIdle && model.itemsAreLoaded },
             "loupe": .when {
                 guard model.mode == .loupe, let item = model.focusedItem,

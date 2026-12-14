@@ -5,8 +5,8 @@ import PhotoUI
 /// `--debug-script "<commands>"`: drives the UI for development checks without
 /// screen recording permission. Commands are separated by ";":
 ///
-///     await <condition> [<argument>] [<seconds>]   (waits until it holds, 30 s at most: grid, writes, loupe,
-///                           render, import, export, publish, file <path>)
+///     await <condition> [<argument>] [<seconds>]   (waits until it holds, 30 s at most: grid, keyboard, writes,
+///                           loupe, render, import, export, publish, file <path>)
 ///     expect <query> [<argument>] <value>   (items, library, projects, selection, focus, mode, undo, redo,
 ///                           rating|flag|label <photo>, adjust <name>, preview, file <path>, files <folder>;
 ///                           see DebugCheckCommands; `print <query> [<argument>]` shows the value it reads)

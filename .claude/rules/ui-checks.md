@@ -56,7 +56,8 @@ Prefer conditions to `wait <seconds>` (which still works): `await <condition>
 `await` that times out (exit 2) and an unknown command or one whose words
 don't fit (exit 64) end the run at once, with a `debug-script: FAILED …` line
 on standard error; passing checks print `debug-script: ok …`. Conditions:
-`grid` (loaded, the grid lists every item), `writes` (no catalog write queued
+`grid` (loaded, the grid lists every item), `keyboard` (the grid or loupe has
+the keyboard, so `key` reaches it), `writes` (no catalog write queued
 or running, no reload of the list under way), `loupe` (it shows a picture of
 the focused photo), `render` (the editor is not loading, measuring or
 rendering, and a live frame is of the values on screen), `import`, `export`,
