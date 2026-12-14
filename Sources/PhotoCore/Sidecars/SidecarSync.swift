@@ -24,6 +24,14 @@ public actor SidecarSync {
     /// Queue runs write nothing while this is set (`pauseQueue`). A lock, not
     /// actor state: it is set from outside while a run is suspended in a write.
     private let queuePaused = Mutex(false)
+    /// Test seam: awaited after a queue run syncs a master and before the run
+    /// takes it off the queue, so a test can change the library at exactly
+    /// that point. Nil outside tests.
+    private var afterQueuedSync: (@Sendable (SidecarTarget) async throws -> Void)?
+
+    func setAfterQueuedSync(_ hook: (@Sendable (SidecarTarget) async throws -> Void)?) {
+        afterQueuedSync = hook
+    }
 
     public init(catalog: Catalog, metadataReader: any MetadataReader, hasher: any ContentHasher = SHA256ContentHasher()) {
         self.catalog = catalog
@@ -50,7 +58,8 @@ public actor SidecarSync {
     // MARK: Queue
 
     /// Stops queue runs from writing: a run in flight ends after the file it
-    /// is on, with that file recorded and taken off the queue, and a run
+    /// is on, with that file recorded and taken off the queue (unless it
+    /// failed or the library changed it meanwhile), and a run
     /// started while paused does nothing. The rest stays queued for
     /// `resumeQueue`. A removal from the library pauses the queue and waits
     /// for the run to end, so that no sidecar is written for a photo while it
@@ -69,16 +78,26 @@ public actor SidecarSync {
     }
 
     /// Handles queued changes on mounted volumes, writing sidecars when the
-    /// files allow it. Masters on other volumes stay queued.
+    /// files allow it. Masters on other volumes stay queued, and so do masters
+    /// whose sidecar could not be read or written: they are skipped for the
+    /// rest of the run and tried again by the next one. Masters waiting for
+    /// review are skipped too and stay queued until `resolve` settles them.
+    ///
+    /// A master is taken off the queue only while the library still holds the
+    /// values its sidecar was synced with (`Catalog.dequeueSidecarWork(synced:)`);
+    /// one changed meanwhile stays queued and the next pass syncs it again.
+    /// Each pass takes every owner it read off the queue or into `skipped`,
+    /// except those the library changed during the pass, so a run goes on
+    /// only while something keeps changing the library.
     public func processQueue(mountedVolumes: Set<Int64>) async throws -> Report {
         var report = Report()
         var skipped: Set<Int64> = []
         while !isQueuePaused {
             try Task.checkCancellation()
-            let owners = try await catalog.queuedSidecarOwners(limit: 256 + skipped.count).filter { !skipped.contains($0) }
+            let owners = try await catalog.queuedSidecarOwners(excluding: skipped)
             guard !owners.isEmpty else { break }
             let targets = try await catalog.sidecarTargets(owners: owners)
-            var done: [Int64] = []
+            var synced: [Int64: SidecarValues] = [:]
             for target in targets {
                 // Paused: not the next file. What is done is dequeued below.
                 if isQueuePaused { break }
@@ -86,12 +105,23 @@ public actor SidecarSync {
                     skipped.insert(target.imageID)
                     continue
                 }
-                report.add(try await sync(target, writing: true))
-                done.append(target.imageID)
+                let result = try await sync(target, writing: true)
+                report.add(result)
+                try await afterQueuedSync?(target)
+                if target.sync?.status == .changedOnDisk || result.changedOnDisk > 0 {
+                    // Waiting for review: `resolve` takes it off the queue, or
+                    // keeps it there when it owes a write it cannot make yet.
+                    // Dequeued here, a run in flight could drop that write.
+                    skipped.insert(target.imageID)
+                } else if result.failed > 0 {
+                    skipped.insert(target.imageID)
+                } else {
+                    synced[target.imageID] = target.values
+                }
             }
             // Owners whose master is gone from the catalog.
-            done += owners.filter { owner in !targets.contains { $0.imageID == owner } }
-            try await catalog.dequeueSidecarWork(done)
+            try await catalog.dequeueSidecarWork(owners.filter { owner in !targets.contains { $0.imageID == owner } })
+            try await catalog.dequeueSidecarWork(synced: synced)
         }
         return report
     }
@@ -298,12 +328,19 @@ public actor SidecarSync {
 
     /// Settles outside changes for the masters of `changes`. Masters on volumes
     /// that are not mounted keep their library values and get their sidecar
-    /// written when the volume returns.
+    /// written when the volume returns; so does a master whose sidecar could
+    /// not be written now (it is left on the queue).
     public func resolve(_ changes: [DiskChange], with resolution: Resolution, mountedVolumes: Set<Int64>) async throws {
         let targets = Dictionary(uniqueKeysWithValues: try await catalog.sidecarTargets(owners: changes.map(\.imageID))
             .map { ($0.imageID, $0) })
+        var gone: [Int64] = []
+        var settled: [Int64: SidecarValues] = [:]
+        var owed: [Int64] = []
         for change in changes {
-            guard var target = targets[change.imageID] else { continue }
+            guard var target = targets[change.imageID] else {
+                gone.append(change.imageID)
+                continue
+            }
             var values = change.library
             switch resolution {
             case .keepLibrary:
@@ -321,41 +358,72 @@ public actor SidecarSync {
             }
             target.values = values
             // The file is accepted as seen; what is written next starts from it.
+            // A write that fails or has to wait (below) is made later by the
+            // queue, which compares the library with this baseline.
+            let mustWrite = change.source == .sidecar && !values.sameAs(change.disk)
             var record = target.sync
             record?.status = .inStep
             record?.diskValues = nil
+            if mustWrite { record?.baseline = try change.disk.jsonString() }
             if let record { try await catalog.saveSync(record) }
             target.sync = record
-            if change.source == .sidecar, mountedVolumes.contains(target.volumeID), let found = findSidecar(target),
-               !values.sameAs(change.disk) {
-                _ = try await write(target, url: found.url, previous: change.disk)
+            let known = target.sync.flatMap { sync in
+                sync.sidecarName.map { SidecarFileState(name: $0, size: sync.sidecarSize ?? 0,
+                                                        modifiedAt: sync.sidecarModifiedAt ?? Date(),
+                                                        digest: sync.sidecarDigest ?? "") }
+            }
+            if mustWrite, mountedVolumes.contains(target.volumeID), let found = findSidecar(target) {
+                if try await write(target, url: found.url, previous: change.disk).failed > 0 {
+                    owed.append(change.imageID)
+                } else {
+                    settled[change.imageID] = values
+                }
+            } else if mustWrite {
+                // Offline, or the file is gone: the queue writes it when it can.
+                try await self.record(target, file: known, baseline: change.disk)
+                owed.append(change.imageID)
             } else {
-                try await self.record(target, file: target.sync.flatMap { sync in
-                    sync.sidecarName.map { SidecarFileState(name: $0, size: sync.sidecarSize ?? 0,
-                                                            modifiedAt: sync.sidecarModifiedAt ?? Date(),
-                                                            digest: sync.sidecarDigest ?? "") }
-                }, baseline: values)
+                try await self.record(target, file: known, baseline: values)
+                settled[change.imageID] = values
             }
         }
-        // The library changes above queued these masters; they are settled now.
-        try await catalog.dequeueSidecarWork(changes.map(\.imageID))
+        // The library changes above queued these masters; they are settled
+        // now, unless the library changed again meanwhile.
+        try await catalog.dequeueSidecarWork(gone)
+        try await catalog.dequeueSidecarWork(synced: settled)
+        try await catalog.queueSidecarWork(owed)
     }
 }
 
 extension SidecarSync {
     /// Writes sidecars for these masters now, whatever the queue holds (used
     /// for metadata applied at import, which always goes into sidecars).
+    /// Masters written are taken off the queue unless the library changed
+    /// them meanwhile; one whose write failed is put on it, for the next run.
     public func writeSidecars(forImages imageIDs: [Int64], mountedVolumes: Set<Int64>) async throws -> Report {
         let owners = Array(Set(try await catalog.database.read { db in
             try Catalog.sidecarOwners(db, images: imageIDs).values
         })).sorted()
         var report = Report()
+        var gone: [Int64] = []
+        var synced: [Int64: SidecarValues] = [:]
+        var failed: [Int64] = []
         for chunk in owners.chunked(into: 256) {
-            for target in try await catalog.sidecarTargets(owners: Array(chunk)) where mountedVolumes.contains(target.volumeID) {
-                report.add(try await syncForced(target))
+            let targets = try await catalog.sidecarTargets(owners: Array(chunk))
+            gone += chunk.filter { owner in !targets.contains { $0.imageID == owner } }
+            for target in targets where mountedVolumes.contains(target.volumeID) {
+                let result = try await syncForced(target)
+                report.add(result)
+                if result.failed > 0 {
+                    failed.append(target.imageID)
+                } else {
+                    synced[target.imageID] = target.values
+                }
             }
         }
-        try await catalog.dequeueSidecarWork(owners)
+        try await catalog.dequeueSidecarWork(gone)
+        try await catalog.dequeueSidecarWork(synced: synced)
+        try await catalog.queueSidecarWork(failed)
         return report
     }
 

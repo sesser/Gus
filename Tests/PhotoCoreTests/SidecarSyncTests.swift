@@ -276,7 +276,7 @@ struct SidecarSyncTests {
         }
     }
 
-    @Test func offlineMastersWaitAndReadOnlyFoldersFail() async throws {
+    @Test(.timeLimit(.minutes(1))) func offlineMastersWaitAndReadOnlyFoldersFail() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await makeLibrary(root, files: ["a.jpg"])
             let a = try await library.version(named: "a.jpg")
@@ -289,6 +289,239 @@ struct SidecarSyncTests {
             let report = try await library.sync.processQueue(mountedVolumes: library.mounted)
             #expect(report.failed == 1 && report.written == 0)
             #expect(!library.exists("a.xmp"))
+        }
+    }
+
+    // MARK: Issue #391: the queue keeps what a run did not finish
+
+    /// Fires once: the change a test makes while a run is between writing a
+    /// sidecar and taking its master off the queue.
+    private actor Once {
+        private var fired = false
+        func take() -> Bool {
+            defer { fired = true }
+            return !fired
+        }
+    }
+
+    @Test("#391: a change made while a run writes the sidecar reaches it in the same run")
+    func aChangeMadeDuringARunIsWritten() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root, files: ["a.jpg"])
+            let catalog = library.catalog
+            let a = try await library.version(named: "a.jpg")
+            try await catalog.setRating(Rating(clamping: 2), forVersions: [a.versionID])
+            // The re-rating lands after the run wrote two stars and before it
+            // takes the photo off the queue. Its trigger adds no row: the row
+            // is still there.
+            let once = Once()
+            await library.sync.setAfterQueuedSync { _ in
+                if await once.take() { try await catalog.setRating(Rating(clamping: 4), forVersions: [a.versionID]) }
+            }
+            let report = try await library.sync.processQueue(mountedVolumes: library.mounted)
+            #expect(try library.sidecar("a.xmp").rating == Rating(clamping: 4))
+            #expect(report.written == 2 && report.failed == 0)
+            #expect(try await !catalog.hasQueuedSidecarWork())
+        }
+    }
+
+    @Test("#391: a failed write stays queued, is not retried in the same run, and is written once the cause is gone", .timeLimit(.minutes(1)))
+    func aFailedWriteIsRetriedOnTheNextRun() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root, files: ["a.jpg"])
+            let a = try await library.version(named: "a.jpg")
+            try await library.catalog.setRating(Rating(clamping: 3), forVersions: [a.versionID])
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: library.folder.path)
+            var restored = false
+            defer {
+                if !restored {
+                    try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library.folder.path)
+                }
+            }
+            // One failure for the run (the master is skipped after it, so the
+            // run ends), and the master is still queued.
+            let failing = try await library.sync.processQueue(mountedVolumes: library.mounted)
+            #expect(failing.failed == 1 && failing.written == 0)
+            #expect(try await library.catalog.hasQueuedSidecarWork())
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library.folder.path)
+            restored = true
+            let retry = try await library.sync.processQueue(mountedVolumes: library.mounted)
+            #expect(retry.written == 1 && retry.failed == 0)
+            #expect(try library.sidecar("a.xmp").rating == Rating(clamping: 3))
+            #expect(try await !library.catalog.hasQueuedSidecarWork())
+        }
+    }
+
+    @Test("#391: an unreadable sidecar is retried on the next run and does not hold up the others", .timeLimit(.minutes(1)))
+    func anUnreadableSidecarIsRetried() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root, files: ["a.jpg", "b.jpg"])
+            let catalog = library.catalog
+            let a = try await library.version(named: "a.jpg")
+            let b = try await library.version(named: "b.jpg")
+            try Data("not a sidecar".utf8).write(to: library.folder.appending(path: "a.xmp"))
+            try await catalog.setRating(Rating(clamping: 5), forVersions: [a.versionID, b.versionID])
+
+            let first = try await library.sync.processQueue(mountedVolumes: library.mounted)
+            #expect(first.failed == 1 && first.written == 1)
+            #expect(try library.sidecar("b.xmp").rating == Rating(clamping: 5))
+            #expect(try await catalog.queuedSidecarOwners() == [a.imageID])
+
+            // Another run with the file still broken: one failure again, no loop.
+            #expect(try await library.sync.processQueue(mountedVolumes: library.mounted).failed == 1)
+
+            try FileManager.default.removeItem(at: library.folder.appending(path: "a.xmp"))
+            let second = try await library.sync.processQueue(mountedVolumes: library.mounted)
+            #expect(second.written == 1 && second.failed == 0)
+            #expect(try library.sidecar("a.xmp").rating == Rating(clamping: 5))
+            #expect(try await !catalog.hasQueuedSidecarWork())
+        }
+    }
+
+    @Test("#391: keeping the library's values for a photo whose volume is offline writes its sidecar when the volume returns")
+    func keepingTheLibraryOfflineWritesWhenTheVolumeReturns() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root, files: ["a.jpg"], sidecars: ["a.xmp": SidecarValues(rating: Rating(clamping: 1))])
+            let catalog = library.catalog
+            try library.editSidecar("a.xmp") { $0.setSimple(XMPDocument.Namespace.xmp, "Rating", "4") }
+            #expect(try await library.sync.checkForChanges(mountedVolumes: library.mounted).changedOnDisk == 1)
+            let a = try await library.version(named: "a.jpg")
+
+            try await library.sync.resolve(try await catalog.diskChanges(forVersions: [a.versionID]), with: .keepLibrary,
+                                           mountedVolumes: [])
+            #expect(try library.sidecar("a.xmp").rating == Rating(clamping: 4))
+            #expect(try await catalog.diskChangeCount() == 0)
+
+            let report = try await library.sync.processQueue(mountedVolumes: library.mounted)
+            #expect(report.written == 1)
+            #expect(try library.sidecar("a.xmp").rating == Rating(clamping: 1))
+            #expect(try await !catalog.hasQueuedSidecarWork())
+        }
+    }
+
+    @Test("#391: a pair's queue row is taken off only while its RAW's values are the ones synced")
+    func pairsAreDequeuedByTheirOwnersValues() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root, files: ["IMG_1.DNG", "IMG_1.JPG"])
+            let catalog = library.catalog
+            let raw = try await library.version(named: "IMG_1.DNG")
+            let jpeg = try await library.version(named: "IMG_1.JPG")
+            try await catalog.dequeueSidecarWork([raw.imageID])
+            // A keyword on the JPEG alone: the queue row is the JPEG's, the owner the RAW.
+            try await catalog.addKeywords(named: ["sunset"], toVersions: [jpeg.versionID])
+            try await catalog.database.write { db in
+                try db.execute(sql: "DELETE FROM sidecarQueue WHERE imageId = ?", arguments: [raw.imageID])
+            }
+            #expect(try await catalog.queuedSidecarOwners() == [raw.imageID])
+            let synced = try #require(try await catalog.sidecarTargets(owners: [raw.imageID]).first).values
+            #expect(synced.keywords == ["sunset"])
+
+            // Values from before the change: the row stays.
+            let stale = SidecarValues()
+            #expect(try await catalog.dequeueSidecarWork(synced: [raw.imageID: stale]) == [raw.imageID])
+            #expect(try await catalog.queuedSidecarOwners() == [raw.imageID])
+            // The values the library holds: the JPEG's row goes with its RAW.
+            #expect(try await catalog.dequeueSidecarWork(synced: [raw.imageID: synced]).isEmpty)
+            #expect(try await !catalog.hasQueuedSidecarWork())
+        }
+    }
+
+    @Test("#391: owners a run skips do not hide the rest of the queue, however many rows they hold")
+    func skippedOwnersDoNotStarveTheQueue() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root, files: ["IMG_1.DNG", "IMG_1.JPG", "IMG_2.DNG", "IMG_2.JPG", "IMG_3.JPG"])
+            let catalog = library.catalog
+            let items = try await catalog.libraryItems(matching: LibraryFilter(groupsPairs: false))
+            try await catalog.setRating(Rating(clamping: 2), forVersions: items.map(\.versionID))
+            let raw1 = try await library.version(named: "IMG_1.DNG").imageID
+            let raw2 = try await library.version(named: "IMG_2.DNG").imageID
+            let single = try await library.version(named: "IMG_3.JPG").imageID
+            // Both pairs queue two rows each, ahead of the single photo's.
+            let rows = try await catalog.database.read { db in try Int64.fetchAll(db, sql: "SELECT imageId FROM sidecarQueue") }
+            #expect(rows.count == 5 && rows.max() == single)
+            // Two skipped owners, four of their rows first: a page of
+            // `limit + skipped` rows would have found no one.
+            #expect(try await catalog.queuedSidecarOwners(limit: 1, excluding: [raw1, raw2]) == [single])
+            #expect(try await catalog.queuedSidecarOwners(limit: 2) == [raw1, raw2])
+        }
+    }
+
+    @Test("#391: settling a review during a run keeps an owed write queued (volume offline)")
+    func aReviewSettledDuringARunKeepsItsWriteOffline() async throws {
+        try await reviewSettledDuringARun(readOnly: false)
+    }
+
+    @Test("#391: settling a review during a run keeps an owed write queued (read-only folder)")
+    func aReviewSettledDuringARunKeepsItsWriteReadOnly() async throws {
+        try await reviewSettledDuringARun(readOnly: true)
+    }
+
+    /// A flagged photo, edited (so queued), is settled with Keep Library while
+    /// a queue run that read it is in flight, and its write has to wait: the
+    /// run must not take it off the queue (code review C1).
+    private func reviewSettledDuringARun(readOnly: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root, files: ["a.jpg"], sidecars: ["a.xmp": SidecarValues(rating: Rating(clamping: 1))])
+            let catalog = library.catalog
+            try library.editSidecar("a.xmp") { $0.setSimple(XMPDocument.Namespace.xmp, "Rating", "4") }
+            #expect(try await library.sync.checkForChanges(mountedVolumes: library.mounted).changedOnDisk == 1)
+            let a = try await library.version(named: "a.jpg")
+            try await catalog.setDescriptiveField(.caption, to: "Edited", forVersions: [a.versionID])
+            #expect(try await catalog.hasQueuedSidecarWork())
+            let sync = library.sync
+            let mounted = library.mounted
+            let folder = library.folder
+            let once = Once()
+            await sync.setAfterQueuedSync { _ in
+                guard await once.take() else { return }
+                if readOnly {
+                    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+                }
+                try await sync.resolve(try await catalog.diskChanges(forVersions: [a.versionID]), with: .keepLibrary,
+                                       mountedVolumes: readOnly ? mounted : [])
+            }
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+            _ = try await sync.processQueue(mountedVolumes: mounted)
+            #expect(try await catalog.diskChangeCount() == 0)
+            #expect(try await catalog.hasQueuedSidecarWork(), "the owed write is still queued")
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+            await sync.setAfterQueuedSync(nil)
+            _ = try await sync.processQueue(mountedVolumes: mounted)
+            #expect(try library.sidecar("a.xmp").rating == Rating(clamping: 1))
+            #expect(try library.sidecar("a.xmp").caption == "Edited")
+            #expect(try await !catalog.hasQueuedSidecarWork())
+        }
+    }
+
+    @Test("#391: a sidecar the import could not write is written by the next queue run", .timeLimit(.minutes(1)))
+    func aFailedImportSidecarIsRetried() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root, files: ["a.jpg"])
+            let catalog = library.catalog
+            let a = try await library.version(named: "a.jpg")
+            let imageID = a.imageID
+            // Values applied at import go out through writeSidecars, not the queue.
+            try await catalog.setDescriptiveField(.creator, to: "Pat Doe", forVersions: [a.versionID])
+            try await catalog.dequeueSidecarWork([imageID])
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: library.folder.path)
+            var restored = false
+            defer {
+                if !restored {
+                    try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library.folder.path)
+                }
+            }
+            let forced = try await library.sync.writeSidecars(forImages: [imageID], mountedVolumes: library.mounted)
+            #expect(forced.failed == 1)
+            #expect(try await catalog.queuedSidecarOwners() == [imageID])
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library.folder.path)
+            restored = true
+            #expect(try await library.sync.processQueue(mountedVolumes: library.mounted).written == 1)
+            #expect(try library.sidecar("a.xmp").creator == "Pat Doe")
         }
     }
 }
