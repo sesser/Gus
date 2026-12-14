@@ -394,4 +394,19 @@ Caveats: the processes start within milliseconds of each other, so I cannot show
 
 **Checks after the run:** no instance of either copy running (`pgrep -x Gus`, `pgrep -x "Gus Importer"` empty); `find ~/Library/Application\ Support/Gus -newer $S/qa2/start-marker` empty and the owner's library's newest file is still `catalog.sqlite-wal` of Dec 13 19:33 (3,675,072 bytes); `git status` of the worktree clean. The chmod'd scratch folders were restored to 755.
 
-The owner's sign-off, the commit signed off and its date: not yet given. P1 to P3: not yet reported.
+### Sign-off (2026-12-14)
+
+The owner signed off on 2026-12-14, in the main session, with the words "Sign off both" (covering #391 and #392), on commit `3501e3a`, the branch head. Source last changed at `cf3fae4`, which is what the rerun above tested; `3501e3a` and the commits between them change only `docs/`.
+
+**Accepted as they stand.** Signing off "as they stand" accepts two behaviours the main session put to the owner:
+
+- A refused scripted launch (`--debug-script`, `--benchmark-scroll`) shows no alert: only the standard-error line and the exit status (75, 73 or 65). This closes the "Open question for the owner" above.
+- A `photocli` read can leave an empty `catalog.sqlite-wal` and a `-shm` beside the catalog (beside a symlink's target). The catalog file's bytes and migrations are unchanged (R2 cases A and C).
+
+**Checks left open.** The owner did not report results for the person-only checks P1 (library-in-use alert), P2 (can't-lock alert in a read-only folder) and P3 (newer-catalog alert), nor for the designer's M1, M3, M4 and M5 in `review.md` (P1 to P3 cover them; M2 was closed by the designer). They stay open in "For a person" above, are named in the pull request, are recorded at Ship as "Shipped, checks pending", and go to the standing manual-checks issue sesser/Gus#82.
+
+| Item | Covers | Status at sign-off |
+|---|---|---|
+| P1, library in use | M1, M5 | Open (not reported) |
+| P2, folder that can't be written | M3, M5 | Open (not reported) |
+| P3, library a newer version changed | M4, M5 | Open (not reported) |
