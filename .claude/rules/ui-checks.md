@@ -13,7 +13,7 @@ paths:
 # Scripted UI checks
 
 To check UI changes without screen recording permission, run the bundle's
-executable with `--library-root <folder> --debug-script "wait 2; snapshot /tmp/a.png; quit"`
+executable with `--library-root <folder> --debug-script "await grid; snapshot /tmp/a.png; quit"`
 (see `Sources/PhotoApp/Model/DebugScript.swift` for every command: keywords,
 albums, sidecars, the import window, folder drops…). In the current design
 `snapshot` leaves the glass panes (sidebar, inspector, toolbar items) blank:
@@ -47,3 +47,41 @@ undo by event on while its posted keys are handled.
 A FAT32 disk image (`hdiutil create -fs "MS-DOS FAT32" …`, then `hdiutil
 attach`) stands in for a camera card. `docs/PROFILING.md` has the benchmark
 commands.
+
+## Waiting and checking
+
+Prefer conditions to `wait <seconds>` (which still works): `await <condition>
+[<argument>] [<seconds>]` waits until it holds, 30 s by default, and
+`expect <query> [<argument>] <value>` compares. A failed `expect` (exit 1), an
+`await` that times out (exit 2) and an unknown command or one whose words
+don't fit (exit 64) end the run at once, with a `debug-script: FAILED …` line
+on standard error; passing checks print `debug-script: ok …`. Conditions:
+`grid` (loaded, the grid lists every item), `writes` (no catalog write queued
+or running, no reload of the list under way), `loupe` (it shows a picture of
+the focused photo), `render` (the editor is not loading, measuring or
+rendering, and a live frame is of the values on screen), `import`, `export`,
+`publish` (none running), `file <path>`. Queries: `items`, `library`,
+`projects`, `selection`, `focus`, `mode`, `undo`, `redo` (`-` for none),
+`rating|flag|label <photo>` (index or name, one word), `adjust <name>` (the
+names `adjust` takes), `preview` (the focused photo has a preview of its
+current edit), `file <path>` (yes/no), `files <folder>` (count). `print
+<query> [<argument>]` shows the value `expect` reads. The importer has
+`await import|file` and `expect file|files`. The commands are in
+`DebugCheckCommands` (library app) and `DebugScriptChecks` (PhotoUI); the
+rules are `DebugScriptCheck` in PhotoCore. Commands may span lines after a
+`;`. A typical check: `await grid; focus IMG_00002; key 3; expect rating
+IMG_00002 3; undo; expect rating IMG_00002 0; await writes; quit`. After a
+change, await what it starts (`await writes` before a relaunch reads the
+catalog, `await render` after `adjust`) rather than sleeping.
+
+`Scripts/test-app.sh` is the scripted suite (the pre-push hook runs it after
+the tests): it builds the bundle (or takes `--bundle PATH`), copies it with
+the identifier `<release id>.apptest`, makes a six-photo library with
+`photobench`, and runs each scenario's launches, checking their exit status;
+`--keep` keeps the logs, and names after the options run only those
+scenarios. To add a scenario, write a `scenario_<name>` function that calls
+`fresh <name>` and `launch <log> <library> <status> "<script>"` (or `start`
+and `finish` for a launch that must stay up), and a `scenario <name>
+"<description>"` line; end every script with `quit`, and check with `await`
+and `expect`, never a sleep. Without a window server session (an SSH login;
+`launchctl managername` is not `Aqua`) it skips with status 0.
