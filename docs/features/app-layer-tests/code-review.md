@@ -370,3 +370,77 @@ Runs:
   - Structural: the new waits read state that is set and cleared in the same main-actor slice as the work they stand for, and the `checks` scenario's failures can't come early or late.
 
 **Verdict:** L2-C1 to L2-C6 are all fixed, with no new findings. Ready for QA.
+
+# Layer 2, pass 3
+
+Owner: code-reviewer. Date: 2026-12-14. Reviewed: `12da78a..7e33ea5`, one commit (`7e33ea5`, signed `G`): the engineer's fixes for QA's L2-Q1 to L2-Q3 (`qa.md`, "Layer 2"). The diff was read in full, along with the `print` dispatch in `DebugScript.run`, `printState`, and the importer's script.
+
+Mutations: made in a scratch copy (`git archive HEAD`), restored after each one, never in the worktree.
+
+Runs:
+- `swift build`: clean.
+- `swift test --filter "DebugScriptCheckTests|WriteChainTests"`: 10 of 10 runs passed (21 tests each).
+- One full `swift test`: 2154 PhotoCore tests passed (known issue #346) and 19 PhotoAppTests, 127 s.
+- `Scripts/test-pre-push.sh`: all checks passed.
+- `Scripts/test-app.sh`: 4 of 4 full runs passed, 27 to 28 s each: 1 that built the bundle, 2 with `--bundle`, 1 in reversed order.
+- `Scripts/build-app.sh importer`: exit 0.
+
+## What changed, checked
+
+- **L2-Q1: which `print`s keep their older line.**
+  - I took every name `print` handles before it falls back to the queries: the `case "print" where rest.first == …` cases, the `if rest.first == …` branches under `case "print":` and the cases in `printState`. I compared them with the 15 queries `expect` reads.
+  - The overlap is exactly `items`, `projects`, `selection` and `undo`, which is what the docs now say.
+  - My own pass-1 Nit (b) listed only two of these. `print projects` is a guarded case in `run` that my check of `printState` missed.
+- **L2-Q2: `print` never fails the run.**
+  - What `print` prints is unchanged: a value `print rating IMG_00001 = 0`, or a `takes 1 argument` line when the argument is missing. Only a query it can't read changes. Before, it printed a `FAILED` line and the script went on with exit 0; now it prints `debug-script: print <query> <args>: <reason>`. In neither version did `print` end the run.
+  - I accept "print never ends the run". `print` is for looking. A `FAILED` line from a script that exits 0 was misleading. Exit statuses come from `expect` and `await`.
+  - Probe on the branch bundle: `print rating IMG_99`, `print adjust bogus`, `print files /nonexistent` and `print rating` (no argument) each printed their line with no `FAILED`, and the run went on to `quit`, exit 0.
+- **The importer gets `print`.**
+  - `print file`, `print files`, and `nothing to print for …` for anything else.
+  - Probe on a copy of the importer bundle (its own identifier, `--library-root` on a scratch folder; its preferences deleted afterwards):
+    - `print files <dir> = 2`, `print file … = yes` and `= no`;
+    - `print files <missing>: no folder at …`;
+    - `nothing to print for nosuch`;
+    - `print files takes 1 argument`;
+    - exit 0;
+    - `expect files <dir> 3` exits 1 with `expected '3', actual '2'`.
+  - `print` used to be an unknown command in the importer and ended its run with 64. Now it goes on. That is by design, and it is the only command that used to end a run and no longer does.
+- **No `expect` or `await` failure changed its status.**
+  - `within` maps only `.usage` to `.usage`. `exitStatus` and the three non-usage texts are unchanged, and `message` is still `debug-script: FAILED ` plus the old text.
+  - Probe on the branch bundle:
+
+    | Script | Exit | Line |
+    |--------|------|------|
+    | `expect items 5` | 1 | `FAILED expect items: expected '5', actual '6'` |
+    | `await loupe 1` | 2 | `FAILED await loupe: not true after 1 s` |
+    | `wiat 1` | 64 | `FAILED unknown command 'wiat'` |
+    | `expect rating IMG_99 3` | 64 | `FAILED expect rating IMG_99: no photo 'IMG_99' in the list of 6` |
+    | `expect adjust bogus 1` | 64 | `FAILED expect adjust bogus: unknown adjustment 'bogus'` |
+    | `expect files /nonexistent 0` | 64 | `FAILED expect files /nonexistent: no folder at /nonexistent` |
+    | `expect nosuch 1` | 64 | `FAILED expect: unknown query 'nosuch'; known: …` |
+    | `await grid 90000` | 64 | the over-a-day message |
+
+  - The usage lines now name the whole command. Before, two of them said only `expect adjust:` or `expect files:`, and the missing-photo line named no command.
+- **The `checks` scenario and the hook.**
+  - The scenario's three `grep -F` strings in `Scripts/test-app.sh` are byte-for-byte the lines above. Neither the script nor its matches changed in this commit, so nothing was loosened.
+  - The hook and `test-pre-push.sh` match no message.
+- **The new tests check behavior.**
+  - Mutation A: `printLine`'s failure branch uses `failure.message` (puts `FAILED` back). `printLines` failed 3 checks: both exact strings and `!contains("FAILED")`.
+  - Mutation B: `within` returns `self` always. `failureMessages` failed at `DebugScriptCheckTests.swift:130`, on the exact `FAILED expect rating IMG_99: …` line.
+  - A wrong success line (`= value`) would fail the first `#expect` in `printLines`, since every check is an exact match.
+  - Not covered by a unit test: the call to `within` in `DebugScriptChecks.check`, since PhotoUI has no test target. If it were dropped, the message would lose its command words but the status would stay 64, so it is wording only. The probe above shows it is called.
+- **Docs.**
+  - `ui-checks.md`, the `DebugScript` and `DebugCheckCommands` headers and the importer's header now agree on the four exceptions, the `print` failure format and the importer's `print`.
+  - "Arguments are one word, so a `file` or `files` path can't contain spaces" is right: commands split on single spaces.
+- **Nothing left behind.**
+  - My probes on the kept test copy recreated the `.apptest` preferences file after the suite's cleanup had run; I deleted it the same way the suite does.
+  - Afterwards: no `.apptest` or `.crreview` preferences, no `test-app.*` folder, no process.
+  - `~/Library/Application Support` and `~/Library/Caches` had no entry newer than the probes.
+
+## New findings
+
+None.
+
+## Verdict
+
+QA's L2-Q1 to L2-Q3 are fixed. No exit status changed, the `checks` scenario's matches hold, and nothing that ended a run now goes on except `print`, by design. The new tests fail when `printLine` or `within` is wrong. There are no open code review findings: the branch is ready for the owner's sign-off.
