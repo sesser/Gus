@@ -1,0 +1,425 @@
+Issue: #404 · Complexity: Hard
+
+# Split state out of LibraryModel and AdjustmentEditor: proposal
+
+Status: Proposal, waiting for the owner
+
+This round is the proposal only, as the issue asks ("the engineer proposes the
+cut before making it"). No source or test is changed on this branch. The
+analysis is of `origin/develop` at `e68d1b0` (it includes #399's failed-save
+restore in `LibraryModel`, `AdjustmentEditor` and `VideoEditor`).
+
+## Baseline
+
+| What | Command | Result |
+|------|---------|--------|
+| Build with tests, `e68d1b0`, selected Xcode (Swift 6.4.4) | `swift build --build-tests` (throwaway worktree) | Clean. Two warnings that were already there, in `PhotoCoreTests` (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`) |
+| App-layer tests | `swift test --filter PhotoAppTests` | 40 tests in 5 suites passed (about 2.4 s) |
+| CI toolchain build | not run | Nothing is built on this branch yet. It is a Done criterion for the implementation, not for a proposal |
+
+How the counts below were made: a script listed every stored instance property
+of the two classes (computed properties left out). A second script took the
+bodies of every `extension LibraryModel` (brace-matched, comments and string
+literals stripped) and word-matched each property name in them. Outside readers
+are `model.`/`library.` references in other files. The matrix is from that grep,
+not from memory. Word matching over-counts common names a little (`items`,
+`mode`, `history`); those rows were checked by hand.
+
+- `AdjustmentEditor`: 135 stored properties, 55 observed and 80
+  `@ObservationIgnored`. `finishSession()` (`AdjustmentEditor.swift:693-795`)
+  touches about 85 of them by name.
+- `LibraryModel`: 185 stored properties, 131 observed. 23 of them are `let`
+  dependencies or sub-models. Its `extension LibraryModel` bodies are
+  spread over 25 other files: `Model/*Actions.swift`, `LibraryModal`, `WindowTitle`,
+  `MergeModel`, `VideoEditor`, `InspectorView` and `PhotoApplication`.
+
+---
+
+## 1. AdjustmentEditor
+
+### 1.1 Inventory
+
+`AdjustmentEditor` is `@MainActor @Observable`. Extensions can't hold stored
+properties, so all 135 are in `AdjustmentEditor.swift`. "Visit" is the code's
+own word for a photo's time in the editor ("on this visit to the photo",
+`lensFrameAnswer`, `failedUpdates`, `cameraMatteWarned`).
+
+**Outlive a visit, or are dependencies: stay on the editor (31)**
+
+| Group | Properties | Why they outlive |
+|-------|-----------|------------------|
+| Dependencies | `library` (weak), `maskDetector`, `samplePixelsEngine` (lazy) | Injected or shared |
+| Which photo | `state`, `item` | Set by `follow` after the session ends. `restoreSaved`'s failure path keeps `item` and sets `.unreadable` |
+| Generations and monotonic counters | `frameRevision`, `loads`, `mapRefineGeneration`, `lensKernelsRevision` | **Must never go back to 0.** The loupe compares `frameRevision` with the revision it last showed (`LoupeView.showLiveFrame`). Tasks of the visit before compare `loads` and `mapRefineGeneration`. Reset, they could match a stale task or hide a new frame |
+| Set by the loupe | `loupeViewport`, `allowsDrafts`, `hdrDisplayHeadroom`, `loupeIsZoomed`, `spotNudgeStep` | The loupe's own state, which it sets itself. Not reset today |
+| Preferences and facts about the Mac | `showsMaskOverlay`, `spotTemplate` (stored in defaults), `brushTemplate`, `showsSpotOverlay`, `unavailableRequests`, `detectionResults`, `detectionResultLoads` | Kept by design ("the overlay's preference stays"; "Kept across photos: it is the Mac's"). The detection results are a cache keyed by digest |
+| Requests across visits | `cropsWhenReady`, `isAskingLensFrame`, `lastInputDate` | Crop from the grid waits for its photo to load. The frame question is window-modal. A timestamp |
+| Debug script | `cameraMatteOverride`, `debugFailsSamplePixels`, `debugRenderRequests`, `debugRefinementStarts`, `debugFullRenditionWaits`, `debugKeptMapFrames`, `frameTrace` | Kept until the script changes them |
+
+**Per visit: move into the visit object (104)**
+
+| Group | Properties |
+|-------|-----------|
+| The file | `sourceURL`, `isRaw`, `usesFallbackDecoder`, `whiteBalanceControls`, `sourceIsMonochrome`, `rawDefaults`, `hasGainMap`, `cameraRect`, `lensState`, `previewWasCached` (starts **true**), `arrivedWithFailedFallback`, `offlineAsksMachineLearning` |
+| Values | `adjustments` (didSet), `committed`, `sessionHashes`, `isChanging`, `lensFrameAnswer`, `commitSkipsLensQuestion`, `showsOriginal` (didSet) |
+| Rendering | `session` (`LiveRenderSession`), `regionRenderer`, `loadTask`, `loadAwaitingFirstFrame`, `renderTask`, `pendingRender`, `refinement`, `refineTask`, `prefill`, `prefillTask`, `regionPrepareTask`, `regionPrepareCancellation`, `frame`, `regionFrame`, `showsLive`, `histogram`, `hdrHistogram`, `hdrHistogramValues`, `maskFrameSize`, `isAwaitingSharpFrame`, `sharpWaitTask`, `lastFrameWasInteractive`, `wholeFrameIsInteractive`, `renderingInteractive`, `loupeAwaitsFullRendition` (didSet), `loupeLoadsFullRendition` (didSet) |
+| Hover preview | `isPreviewing`, `previewValues`, `previewRestoresCache`, `hoverAlignmentTask` (`follow` resets the first two, `finishSession` none of them) |
+| Crop | `cropSession`, `cropImage`, `cropImageTask` |
+| Masks and detection | `selectedMaskID` (didSet), `isBrushing` (didSet), `isSamplingColor` (didSet), `paintingStroke`, `pendingDetection`, `detectionTask`, `unsavedRasters`, `failedUpdates`, `isFlashingOverlay`, `overlayFlashTask`, `overlayFlashSets` |
+| Camera mattes | `cameraMatteSurvey`, `cameraMatteTask`, `cameraMatteWarned` |
+| Spots | `isEditingSpots` (didSet), `selectedSpotID` (didSet), `spotNotice`, `spotPlacements`, `spotPlacementTask`, `spotSourceTask`, `spotNudge` |
+| Maps | `sharpeningMap`, `mapKind`, `shownSharpeningMap`, `shownFringeMap`, `isRefiningSharpeningMap`, `mapRefiner`, `keptMapFrames`, `mapRefineTask`, `mapRefinement` |
+| Fringes and alignment | `pickingFringeSlot` (didSet), `fringeSamplePixels`, `samplePixelsTask`, `samplePixelsKey`, `fringePickRefused`, `lastFringeSample`, `fringePickTask`, `lastFringePick`, `isRefiningPickPreview`, `fringeSwatches`, `swatchTask`, `isMeasuringAlignment`, `alignmentMeasureFailed`, `alignmentTask` |
+| Auto and machine learning | `isMeasuring`, `autoMeasureTask`, `machineLearning`, `machineLearningNotApplied`, `isAwaitingMachineLearningFrame`, `awaitedMachineLearningValues`, `machineLearningSpinnerTask` |
+
+### 1.2 Proposed visit state
+
+A new `PhotoVisit` (`Model/PhotoVisit.swift`), `@MainActor @Observable final
+class`, holds the 104 per-visit properties with the same initial values and
+the same `@ObservationIgnored` marks. The editor holds `private(set) var visit
+= PhotoVisit()` and replaces it whole when a visit ends.
+
+- **Callers don't change.** 73 of the editor's stored properties are read
+  from outside its files (views, `LibraryModel` extensions, the debug script).
+  Those that move keep a forwarding computed property on the editor
+  (`var adjustments: Adjustments { visit.adjustments }`), so no view and no
+  debug command changes. Code inside the editor's files uses `visit.x`
+  directly.
+- **didSet logic stays on the editor.** The 10 per-visit properties with a
+  `didSet` (marked above) become forwarding properties whose setter stores into
+  the visit and then runs the same handler: `set { let old = visit.x; visit.x
+  = newValue; xChanged(from: old) }`. Replacing the visit runs none of the
+  handlers. That is the point of the change (see 1.3, R7 to R9).
+- **Ending a visit** becomes `endVisit()`. In order:
+  1. Do the saves a visit owes the photo it is on: the crop (already in
+     `follow`) and a waiting run of spot nudges (R1).
+  2. Carry what outlives the visit: end an overlay flash, which turns
+     `showsMaskOverlay` off (R2), and bring the overlay back when the
+     sharpening map had suspended it (R3).
+  3. Delete the visit's cached renditions (`pruneRenditions`, R4), which reads
+     `item`, `committed` and `sessionHashes`.
+  4. Cancel everything the visit started: `visit.cancelAll()` cancels its
+     about 22 tasks and `RenderCancellation` tokens, including the two not
+     cancelled today (F2, F3).
+  5. `visit = PhotoVisit()`.
+- **Stale work** keeps its existing guards (`item?.versionID == versionID`,
+  `session === self.session`). `visit === self.visit` becomes the one identity
+  guard a task can use.
+- **#399's restore.** `restoreSaved(.success)` goes through `catalogChanged`,
+  which writes into the current visit (`committed`, `adjustments`): no change.
+  `restoreSaved(.failure)` calls `endVisit()` and then sets `.unreadable`, as
+  it calls `finishSession()` today. It also clears the hover preview now (F6;
+  nothing visible changes, because `preview` and `endPreview` act only while
+  the editor is `.ready`).
+- **`unsavedRasters`** (#399 code review C1) is per visit: results a landed
+  detection found and no saved stack holds yet. `apply`'s write closure removes
+  the saved ones with `self?.unsavedRasters[...] = nil` after the write lands,
+  possibly after the visit has ended. The closure has to capture the visit it
+  was made in (`[visit = self.visit]`), not reach through `self`. Otherwise a
+  late landing would remove digests from the next photo's visit. Digests are
+  content hashes, so the harm is small, but the capture is the one correct
+  form.
+- **Observation and live drags.** The visit has to be a class, not a struct.
+  `@Observable` tracks a stored property as a whole: with a struct, a change
+  to any field invalidates every view that reads any field. During a drag,
+  `adjustments`, `frameRevision`, `histogram` and `maskFrameSize` change on
+  every frame. With a struct, every inspector caption that reads `isRaw`,
+  `lensState`, `machineLearning` or `spotNotice` would re-evaluate on every
+  frame. With an `@Observable` class, a view registers both `editor.visit`
+  (the reference) and `visit.adjustments`, so per-property invalidation is
+  kept. Replacing the visit invalidates every reader once, on a photo change,
+  which already invalidates most of them today. The cost is one indirection
+  per read.
+- **VideoEditor** has its own visit state and its own `restoreSaved`. It is not
+  in this issue (Not filed).
+
+### 1.3 Resets that are not a plain return to the initial value
+
+These are the risky ones. Replacing the visit would silently drop each side
+effect, so each needs an explicit step in `endVisit()` or a decision.
+
+| # | Reset in `finishSession()` | What it also does | In the split |
+|---|----------------------------|-------------------|--------------|
+| R1 | `isEditingSpots = false` | didSet: `commitSpotNudge()` saves a waiting run of option-arrow nudges to the photo being left, as one undo step ("Move Spot") | Explicit `commitSpotNudge()` first, while `state == .ready` and `item` is still the old photo |
+| R2 | `endOverlayFlash()` | Turns `showsMaskOverlay` (which outlives) off | Explicit |
+| R3 | `let restore = sharpeningMap.end()`, then `showsMaskOverlay = true; pendingRender = nil; showsLive = false` | Brings back the overlay the map suspended, then undoes the render the overlay's didSet asked for | Explicit: restore the overlay preference. The undo of the render goes away, because the new visit starts clean |
+| R4 | `pruneRenditions()` | Deletes the cache entries of intermediate edits. Reads `item`, `committed` and `sessionHashes` before they are reset | Explicit, before the replacement |
+| R5 | `cancelDetection(announcing: false)` and about 20 `task?.cancel()` calls | Replacing a reference cancels nothing | `visit.cancelAll()` |
+| R6 | `adjustments = Adjustments()` (before `committed` is reset) | didSet: drops `selectedSpotID` (whose didSet calls `commitSpotNudge()`), and runs `loadDetectionResults()`, `reportUnreadableCameraMattes()` and `cancelUpdateIfCoveredChanged()` on an empty stack. **The order is load-bearing.** A nudge still waiting here would be saved as an identity stack over the photo being left, because `committed` still holds its values. That can't happen today, since R1 has already committed it, but nothing enforces it | Gone: no didSet runs on replacement |
+| R7 | `selectedMaskID = nil` | didSet: with the mask overlay on, sets `showsLive = true` and calls `requestRender` **after `showsLive` was reset**. Also ends a flash, sets `isBrushing` false and cancels the prefill | Gone. That fixes F1 (a behavior change, see Q1) |
+| R8 | `pickingFringeSlot = nil` | didSet: `syncSamplePixels()` (cancels the sample read and frees the pixels), `fringePickRefused = false`. With a filled slot armed: `showsLive = true` and `requestRender` after the reset | The sample-pixel task is cancelled by `cancelAll()`. The render goes (F1) |
+| R9 | `showsOriginal = false` | didSet: `noteInput()`; during a drag (`adjustments != committed`), `requestRender` leaves `pendingRender` set | Gone. Harmless today: there is no render session, and the next request overwrites it |
+| R10 | `loupeAwaitsFullRendition = false`, `loupeLoadsFullRendition = false` | didSet: `refreshSharpFrameWait()`, `scheduleRegionPrepare()` (no-op without a renderer) | Gone |
+| R11 | `state` stays `.ready` all through `finishSession()` | It is why the didSets that check `state == .ready` (R7 to R9) run at all | Not applicable |
+| R12 | `previewWasCached = true`; `fringeSwatches`, `machineLearning` and `machineLearningNotApplied` are assigned only when they differ | Plain values. `true` is the initial value. The "only when different" guards avoid an observation change | Plain |
+
+### 1.4 What `finishSession()` forgets today
+
+Called out separately, as the brief asks. Only F1 was reproduced. The others
+are from reading the code.
+
+| # | Field | Effect | Evidence |
+|---|-------|--------|----------|
+| **F1** | `showsLive`, `pendingRender` (and the `refinement` token), set again by R7 and R8 after their reset | Leave a photo with a **mask selected and the mask overlay on** (an ordinary masking workflow), or with a **filled Color Fringes slot's eyedropper armed**, and the next photo arrives with `showsLive == true` and no frame. It stays true when the next photo is ready, until its first frame lands. The loupe then switches to that live frame and back to its renditions (`LoupeView.showLiveFrame`), where it would otherwise have kept its cached rendition. **What is on screen was not checked** (I can't see the UI). | **Reproduced.** Scratch test in a throwaway worktree, not committed. Open A; `addMask(.radial)`; `showsMaskOverlay = true`; wait until settled; `follow(B)`; then `showsLive` is `true` while B is loading and still `true` once B is `.ready`. The same with `fillFringe(1, with: .purple)`, `armFringePicker(1)`. Control (mask selected, overlay off): `showsLive == false`. All checks are synchronous right after `follow`. No timing is involved, so the result is deterministic by construction |
+| F2 | `hoverAlignmentTask` is not cancelled | A preset hover that measures alignment on the photo being left can land on the next photo's hover preview, with the old photo's measurement. Preview only: nothing is saved, and only if the person hovers a preset on the next photo before the measurement ends | Reading |
+| F3 | `spotSourceTask` is not cancelled | Choose Source Automatically keeps rendering on the old render session. Its result is dropped (it checks the version). Wasted work only | Reading |
+| F4 | `lastFrameWasInteractive`, `wholeFrameIsInteractive` are not reset. `renderingInteractive` is shared with the cancelled loop's `defer` | On the next photo: at most one extra full-quality render (`change(.committed)`'s re-render condition, and the whole-frame check of the 100% path) | Reading |
+| F5 | `cropsWhenReady` never expires | Crop from the grid on a photo that then opens offline or unreadable (or another photo opens instead) leaves it set. A crop session starts unasked the next time that photo is ready | Reading, not reproduced |
+| F6 | `restoreSaved`'s failure path does not clear `isPreviewing`, `previewValues` or `previewRestoresCache` (`follow` does) | No visible effect found. Preview needs `.ready` | Reading |
+
+The split fixes F1 to F4 and F6 by construction. F5 is cross-visit by design
+and stays as it is: changing it is a behavior change (Not filed).
+
+---
+
+## 2. LibraryModel
+
+### 2.1 Who uses what (grep matrix, grouped)
+
+"Extensions" means the `extension LibraryModel` bodies that name the property.
+"Outside" is the number of other files (views, debug commands, other models)
+that read it through the model.
+
+| Area | Stored properties | Extensions that use them | Outside |
+|------|-------------------|--------------------------|---------|
+| **Browser core** | `items`, `indexByVersionID`, `itemsRevision`, `focusIndex`, `selection`, `selectionRevision`, `mode`, `sourceTotal`, `sidebarSelection`, `ratingRule`, `flagRule`, `searchText`, `sort`, `sourceSettings`, `isApplyingSourceSettings`, `groupPairs`, `reloadTask`, `reloadsStarted`, `reloadsEnded`, `searchTask`, `itemsObservers`, `onlineVolumeIDs`, `volumesByID`, `volumeObservers`, `searchFocusPending` | `items`: Batch, Comparison, Duplicate, LensCorrection, LibraryOps, VideoEditor. `selection`: Adjustment, Album, Batch, Comparison, Preset, WindowTitle. `mode`: 12 files. `sidebarSelection`: Album, Keyword, LibraryOps, Sidecar, WindowTitle | `mode` 16, `items` 17, `sidebarSelection` 9 |
+| **Write spine** | `catalog`, `writes`, `undoManager`, `failedSaves`, `failedSaveRestores`, `undoClearObserver`, `restoreDidReadList`, `debugWriteFailures`, `libraryLock` | `catalog`: 14 extension files. `writes`: 7. `undoManager`: 8 | `catalog` 21, `undoManager` 10 |
+| **Comparison** | `comparison`, `comparisonLeaving`, `comparisonEntersFrom`, `linksComparison`, `comparisonMemory` | ComparisonActions, plus the core's `apply`, `replaceItems`, `reconcileComparison`, `setFocus`, `closeLoupe` | 5 |
+| Review | `review` (already a `ReviewSession` value) | ReviewActions | 0 |
+| **Batch edits** | `copiedAdjustments`, `copySheet`, `copySheetRead`, `batchAutoProgress`, `batchAutoTitle`, `batchAutoToolbarTitle`, `batchAutoTask`, `batchAutoRun`, `lensQuestionTask`, `lensQuestionRun`, `lensReadProgress` | Adjustment, Batch, CopyAdjustments, LensCorrection (Preset's apply) | 1 to 4 each |
+| **Modals** | `showsLookTableSheet`, `showsPresetSheet`, `showsExportSheet`, `showsCopySheet`, `showsPublishSheet`, `showsPublishResults`, `publishResultsRequest`, `showsMergeSheet`, `sidebarSheet`, `sidebarDeletion`, `keywordEntry`, `pendingRemoval`, `presetImportSummary` | LibraryModal for all of them, plus their own feature's file | 2 to 7 each |
+| Library operations | `isRemoving`, `removalJob`, `isDuplicating`, `duplicateJob`, `draggedVersionIDs` | LibraryOps, Duplicate | 1 to 2 |
+| Window and keyboard | `isWindowKey`, `browserHasKeyboard`, `sidebarHasKeyboard`, `windowObserver`, `showsSidebar`, `showsInspector`, `gridInspectorTab`, `loupeInspectorTab`, `revealsMaskingRow`, `revealsFringeRow` | Review, SharpeningMap, Spot, Suggestion, History, Comparison, LibraryModal | 1 to 6 |
+| Sub-models and dependencies | `locations`, `importer`, `previews`, `suggester`, `sidecars`, `remoteKeyStore`, `cardImport`, `editor`, `lookTableLibrary`, `presetPreviews`, `export`, `merge`, `publish`, `playback`, `video`, `lookTables`, `audioFiles`, `maskRasters` | Many | Many |
+| Activity | `activity`, `activityTick`, `warmingStarted`, `suggestionStarted` | (core `report`, called from 9 extension files and the sub-models) | ActivityToolbarItem, debug |
+| Preferences (UserDefaults) | `thumbnailSize`, `autoAdvance`, `showFileInfo`, `showsHDR`, `showsFilmStrip`, `filmStripSize`, `opensImportOnCard`, `hiddenSidebarSections`, `pixelMagnifierLevel`, `presetsView` | PixelMagnifier, PhotoApplication | 1 to 5 each |
+| **History panel** | `showsHistory`, `history`, `historyRevision`, `historyWantsKeyboard` | HistoryActions only | HistoryPanel, DebugHistoryCommands |
+| **Presets library** | `adjustmentPresets`, `presetImportReport`, `presetManagerPage`, `presetSheetWaits`, `pendingPresetImports`, `presetImportChain` | PresetActions (and LibraryModal for `presetSheetWaits` and `presetManagerPage`) | 0 to 5 |
+| **Loupe display** | `loupeZoom`, `loupeHDRHeadroom`, `loupeHDRStatus`, `loupeHDRSpinner`, `loupeHistogramIsHDR`, `comparisonHDRHeadroom`, `comparisonHDRStatus`, `comparisonHDRSpinner`, `comparisonHDRHistogram`, `gainMapFiles`, `displayHeadrooms`, `debugDisplayHeadroom`, `debugNoExtendedRange`, `debugFlatScreen`, `debugFailsGainMapHDR`, `loupeGainMapReport`, `loupeFitCount` | ComparisonActions (`comparisonHDR*`), InspectorView. The core's `reconcileComparison` clears `comparisonHDR*` | LoupeView, ComparisonView, ComparisonCaption, DebugScript (about 150 references in all) |
+| **Keyword suggestions** | `suggestionRevision`, `suggestionProgress`, `pendingAnalysis`, `analysisTask` (+ `suggester`, `suggestionStarted`) | SuggestionActions only (uses `persist` 5 times, `undoManager` 6 times) | InspectorView, ActivityToolbarItem |
+| **Folder import** | `importProgress`, `importStarted`, `importBatch`, `importTask`, `importQueue`, `ignoredDropCount`, `importGeneration`, `batchFolderName`, `lastLiveRefresh`, `isFolderDropTargeted`, `warming`, `warmTask` (+ `warmingStarted`) | Core only (`LibraryModel.swift:1903-2087`) | ActivityToolbarItem, MainView, DebugScript |
+| **Sidecars and outside changes** | `writesSidecars`, `sidecarSyncTask`, `sidecarSyncPending`, `sidecarSyncIsWriting`, `diskCheckTask`, `diskChangeCount`, `diskChangeRevision`, `isCheckingDisk` | SidecarActions, LibraryOps (pauses the sync during a removal). The core's `persist` calls `scheduleSidecarSync()` after every write | InspectorView, SidebarView, Settings, MetadataSection |
+| **Sidebar lists** | `projects`, `libraryCount`, `keywords`, `keywordRevision`, `albums`, `smartAlbums`, `captureMonths`, `lastImportRunID`, `sidebarCounts`, `sidebarRefreshTask`, `projectFolders`, `projectFoldersGeneration`, `sidebarRename`, `sidebarReveal` | Album, Keyword, SidebarRename, LibraryOps. The core's `scope(for:)` reads `smartAlbums` and `lastImportRunID`. `refreshSidebar` reloads the list and resets `sidebarSelection` | SidebarView, SmartAlbumEditor, menus, debug |
+
+How the extension files depend on each other (cross-file member use, grep):
+every extension file leans on the core (`LibraryModel.swift`) for 3 to 39
+members. They hardly call one another: `BatchActions` and `AlbumActions` are
+the only ones that others call, for small helpers. The coupling is through the
+core's state (items, selection, mode, persist, undo, report), not between
+features.
+
+### 2.2 The cut
+
+**New models (each a `let` on `LibraryModel`, `@MainActor @Observable final
+class`, made in `init` like `export` and `merge`):**
+
+| # | Model | Owns | Reaches the shared pieces through | Size |
+|---|-------|------|-----------------------------------|------|
+| L1 | `HistoryPanelModel` | The 4 history properties; `historyPanelState`, `toggleHistory`, `historyChanged`, `loadHistory` (from `HistoryActions.swift`) | `revertHistory` stays on `LibraryModel`, since it needs `mode`, the editor and the video editor. `historyChanged()` is called by `AdjustmentEditor.apply`, `VideoEditor` and `finishRestore`, through a forwarding method | about 5 files, about 110 lines |
+| L2 | `PresetLibraryModel` (beside `LookTableLibraryModel`, its precedent) | The 6 preset-library properties, the list refresh, save, update, delete, rename and delete collection, import, export (`PresetActions.swift:161-345`) | Applying a preset (`applyAdjustmentPreset`, preview, video notes) **stays** on `LibraryModel`: it is a batch edit through the lens question, undo and the editor. `presetSheetWaits` stays with `LibraryModal`'s sheet rules and reads the model | about 8 files, about 300 lines |
+| L3 | `LoupeDisplayModel` | The 17 loupe display properties; `gainMapKnown`, `noteGainMap`, `knowsGainMap` | No catalog writes and no undo. `reconcileComparison` calls `display.comparisonEnded()` | about 9 files, about 150 one-line edits (high churn, low risk) |
+| L4 | `KeywordSuggestionModel` | The 6 suggestion properties, `suggestKeywords`, analysis, accept and dismiss (`SuggestionActions.swift`) | `library.persist`, `library.undoManager` (same chain, same manager; the undo target becomes this model, which lives as long as the library). The suggester is injected, which also makes it testable without Vision | about 5 files, about 130 lines |
+| L5 | `FolderImportModel` | The 13 import and warming properties, `importFolders`, `cancelImport`, the batch run, `warmPreviews` (`LibraryModel.swift:1903-2087`) | A narrow protocol, `FolderImportLibrary` (as `CardImportLibrary` does for the import window), roughly: `refreshVolumes`, `refreshProjects`, `refreshKeywords`, `scheduleSidecarSync`, `suggestKeywords`, a way to select the new project, `reloadItems`, `report`, `previewRequest`. `newestStoppableJob` and `stop` read it | about 6 files, about 250 lines |
+| L6 | `SidecarSyncModel` | The 8 sidecar properties, `scheduleSidecarSync`, `checkForDiskChanges`, `refreshDiskChanges`, `resolveDiskChanges`, the pause and resume a removal uses | `persist` keeps calling `sidecarSync.schedule()` after every write. It needs `onlineVolumeIDs` (read through the library), `reloadItems` and `scheduleSidebarRefresh` after resolving | about 8 files, about 150 lines. **Risk area (XMP sidecars)** |
+
+**Not split, because they share too much:**
+
+- **Browser core** (items, focus, selection, mode, source, filter, sort,
+  search, reload, observers, volumes, `groupPairs`). Everything reads it, and
+  `reloadItems`, `apply` and `replaceItems` are the one place a list is put in
+  place.
+- **The write spine** (`persist`, the failed-save restore, undo). It is the
+  shared service. New models reach it through the library and never get a
+  chain of their own. `finishRestore` stays the one orchestrator: it calls
+  each model's `restoreAfterFailedSave()` (history reload, suggestion
+  revision), as it calls `editor.restoreSaved` today.
+- **Comparison.** It rewrites focus and selection in every list replacement
+  (`apply`, `replaceItems`, `reconcileComparison`, `setFocus`, `closeLoupe`).
+  Moving it out would mean calling back into the browser core in every one of
+  those steps.
+- **Batch edits** (Adjustment, Batch, CopyAdjustments, the lens frame
+  question, applying presets). They share `actionTargets`, the editor, the
+  batch-measure runs and undo. They could become one coordinator later, but
+  not as part of this issue.
+- **Modals.** `LibraryModal`'s one-sheet-at-a-time rule spans all the sheet
+  flags.
+- **Library operations** (remove, duplicate). They change the list, the
+  selection and the comparison, clear undo, and pause sidecar sync.
+- **Activity.** `report` is a service every area calls, and each job's
+  progress belongs with its job (L5 takes the import's). A separate activity
+  model would only collect other models' fields.
+- **Sidebar lists** (L7) are separable on the read side, but `scope(for:)`,
+  `refreshSidebar`'s reload and selection reset, `groupPairs` and
+  `CardImportLibrary` (`projects`, `refreshProjects`) all reach into the
+  browser core. Proposed as optional; see Q4.
+- **Preferences** (L8, a `LibraryPreferences` taking a `UserDefaults`, like
+  `PublishModel(defaults:)`). Mostly mechanical, though it would let model
+  tests stop writing the test runner's defaults (`model.groupPairs = false` in
+  `FailedSaveTests` and `CullingUndoTests`). Optional; see Q4.
+
+After L1 to L6, `LibraryModel` loses about 54 stored properties and about 750
+lines, and keeps about 130. That is honest: the goal is that each area's state
+has one owner, not a small number. What remains is the browser, the spine and
+the cross-cutting rules.
+
+---
+
+## 3. Order and size
+
+Each step is behavior-preserving and on its own commit. Characterisation tests
+come first in each pull request and pass on today's code before the move
+commit. The reviewer can check that by running them at that commit.
+
+| Step | Change | Files / lines moved | Guarded by |
+|------|--------|---------------------|------------|
+| **PR 1: editor (Hard)** | | | |
+| E0 | Characterisation tests E-T1 to E-T12 (section 4) against today's code | Tests only, about 400 lines | Themselves |
+| E1 | `PhotoVisit` with the per-visit properties **that have no didSet**; forwarding properties; `finishSession` resets only what is left on the editor plus `visit = PhotoVisit()` after the same explicit steps | `AdjustmentEditor.swift`, new `PhotoVisit.swift`, `MaskDetectionEditing`, `SpotEditing`, `CameraMatteEditing`, `LensCorrectionActions`: about 6 files, about 350 lines moved | `AdjustmentEditorTests`, `DetectionSaveTests`, `FailedSaveTests` (editor), E-T*, `test-app.sh editor` |
+| E2 | The 10 didSet properties into the visit, with setter handlers; `endVisit()` with R1 to R5 explicit | Same files, about 200 lines | Same, plus E-T1, E-T3 to E-T6 |
+| E3 | Delete the hand reset; `visit.cancelAll()`; a Mirror test that lists the editor's own stored properties against an allowlist of those that outlive a visit, so a new property must be placed on purpose | About 120 lines removed | E-T13 |
+| **PR 2: library panels** | | | |
+| L1 | `HistoryPanelModel` | about 110 lines | L-T1, `FailedSaveTests` restore |
+| L2 | `PresetLibraryModel` | about 300 lines | L-T2 |
+| L3 | `LoupeDisplayModel` | about 150 edits | L-T3, `test-app.sh` |
+| **PR 3: library background work (Hard: sidecars, the persist chain)** | | | |
+| L4 | `KeywordSuggestionModel` | about 130 lines | L-T4 |
+| L5 | `FolderImportModel` | about 250 lines | L-T5, new `test-app.sh import` scenario |
+| L6 | `SidecarSyncModel` | about 150 lines | L-T6, L-T7 |
+
+**Recommendation: three pull requests,** in that order. The editor first,
+because it removes the hand reset the issue is about, has the confirmed leak,
+and touches none of the library areas. Then the low-risk library panels. Then
+the background work, which touches a risk area (sidecars) and the persist
+chain. One pull request for everything would be about 2,000 changed lines
+across about 35 files, too much to review well in one go. One per area would
+be seven passes through review, QA, sign-off and Ship for mostly mechanical
+moves. The first two PRs say "Part of #404"; the last says "Closes #404".
+
+**First step:** E0, the editor's characterisation tests. Before that, if the
+owner agrees (Q1), the F1 fix as a bug of its own.
+
+## 4. Safety net: tests to add before the move
+
+What `PhotoAppTests` (40 tests) and the 7 `test-app.sh` scenarios (launch,
+checks, culling, editor, refusal, export, failedsave) don't cover today:
+
+**Editor (before E1)**
+
+| Test | Pins |
+|------|------|
+| E-T1 | Leaving a photo with a waiting run of spot nudges saves it to that photo, one undo step "Move Spot"; the next photo is unchanged (R1) |
+| E-T2 | Leaving during a drag (`.changing`, no release) saves nothing and registers no undo step; the next photo starts from its own stack |
+| E-T3 | Leaving with the sharpening map over the mask overlay: on the next photo the map is off and `showsMaskOverlay` is on again (R3) |
+| E-T4 | Leaving during an overlay flash leaves the overlay off (R2), with `DebugMaskDetector` and a `Gate` as `DetectionSaveTests` does |
+| E-T5 | Leaving with the overlay on and a mask selected: `showsMaskOverlay` stays on and `showsLive` is false on the next photo. **Fails today (F1)** |
+| E-T6 | Leaving with a filled fringe slot armed: picking off, `samplePixelsByteCount == 0`, `showsLive` false. **Fails today (F1)** |
+| E-T7 | Leaving while Auto Tone measures: `isMeasuring` is false at once; once the chain is idle, neither photo changed and there is no undo step |
+| E-T8 | Leaving while a detection runs (held by a `Gate`): nothing is added to the photo left, no raster row is stored, `unsavedRasters` is empty |
+| E-T9 | Kept across photos: `unavailableRequests`, `spotTemplate`, `brushTemplate`, `showsSpotOverlay`, `cameraMatteOverride`; `frameRevision` never goes down across `follow` |
+| E-T10 | `follow` of the same version (an updated item) keeps the visit: frame, `showsLive`, the selected mask |
+| E-T11 | Edit A, open B, open A again before the chain is idle: A shows the saved value (the load reads through the chain) |
+| E-T12 | `restoreSaved(.failure)` (`.unreadable`), then B, then A again: the editor edits B and A normally |
+| E-T13 | (after E3) The Mirror allowlist |
+
+**Library (before each move)**
+
+| Test | Pins |
+|------|------|
+| L-T1 | An edit bumps `historyRevision` and `loadHistory` lists it; `toggleHistory`; a revert from History is one undo step |
+| L-T2 | Importing a preset file lists it, sets the report and the Report page; with the Export sheet up it waits (`presetSheetWaits`); rename and delete a collection; applying a preset is one undo step |
+| L-T3 | `noteGainMap` and `gainMapKnown`; a comparison that ends clears the comparison HDR state |
+| L-T4 | Accepting a stored suggestion adds the keyword as one undo step and undo removes it; dismiss and its undo |
+| L-T5 | `importFolders` of a scratch folder: a project appears and is selected, one Activity message, progress cleared; a non-folder drop gives the warning; cancelling says "Import cancelled." |
+| L-T6 | With sidecars on, a rating change writes the sidecar after its write; turning sidecars on schedules a sync; a removal pauses and resumes it; an outside sidecar edit is counted |
+| L-T7 | The failed-save restore reaches each moved model (extends `theRestoreAsksInfoSuggestionsAndHistoryToReadAgain`) |
+| `test-app.sh import` | A folder added through the debug script shows its project, and a relaunch still lists it |
+
+**A harness pitfall found while checking F1.** `waitUntil` wakes only on
+observed properties. `AdjustmentEditor.isRenderSettled` reads mostly
+`@ObservationIgnored` ones (`renderTask`, `pendingRender`,
+`loadAwaitingFirstFrame`), so `await waitUntil { editor.isRenderSettled }`
+hung until the suite's time limit in the scratch run. Tests should wait on an
+observed property. And the split must keep the same set of
+`@ObservationIgnored` properties, or waits that work today will change.
+
+## 5. Risks and non-goals
+
+Risk areas touched (`docs/WORKFLOW.md`): **the undo and `persist` chain**
+(editor `apply`, suggestion and history undo, `finishRestore`'s fan-out);
+**shared mutable state across tasks and off-main-actor work** (the editor's
+about 22 tasks, their identity guards, the generation counters); **XMP
+sidecars** (L6).
+
+| Risk | Mitigation |
+|------|------------|
+| An explicit step from 1.3 is dropped and its side effect goes silently (the R1 nudge save above all) | E-T1 to E-T4 before E1; `endVisit()` follows the order of 1.2 |
+| A generation counter or `frameRevision` moves into the visit and resets | They stay on the editor (1.1); E-T9 |
+| A late write closure reaches the new visit (`unsavedRasters`) | It captures its own visit (1.2) |
+| An `@ObservationIgnored` mark is lost or added in the move, which changes invalidation or makes a `waitUntil` hang | The marks move as they are; E1's review diff checks them |
+| Struct-like coarse invalidation during drags | The visit is a class (1.2, Q2) |
+| An undo registration's target becomes a sub-model | Sub-models are `let`s that live as long as the library. Nothing calls `removeAllActions(withTarget:)` (checked) |
+| A model the failed-save restore no longer reaches | `finishRestore` calls each one; L-T7 |
+| Menu state (`LibraryMenuState`) reads a moved property | Mechanical edits only; menu-driven `test-app.sh` scenarios |
+
+Non-goals: no behavior change (F1 aside, see Q1), no renaming for its own sake
+(forwarding properties keep every view's and debug command's spelling), no new
+dependency, no change to persisted data, the catalog or user-defaults keys, no
+change to the debug script's commands, and no change to `VideoEditor` or
+`LibraryMenuState`.
+
+## 6. Questions for the owner
+
+- **Q1. F1: fix first, or fix with the split?** The split fixes it by
+  construction, so the split is not strictly behavior-preserving. Options:
+  (a) a small bug fix first, as its own issue and pull request: E-T5 and E-T6
+  plus a few lines in `finishSession` (reset `showsLive` and `pendingRender`
+  after the tool resets, or move those resets before them). (b) Accept the fix
+  inside PR 1. **Recommendation: (a).** The fix is reviewed and signed off on
+  its own, and the split's tests then pin the fixed behavior. Proposed issue
+  below.
+- **Q2. The visit as an `@Observable` class rather than a value type.** The
+  issue says "a per-session state value". A struct would make every frame of a
+  drag invalidate every view that reads any visit field (1.2).
+  **Recommendation: a class, replaced whole.** It gives the same "nothing is
+  reset by hand", with per-property observation kept.
+- **Q3. Three pull requests (editor; library panels; library background work),
+  or another split?** **Recommendation: three,** for the reasons in section 3.
+  Each goes through the full review, QA, sign-off and Ship.
+- **Q4. Scope of the library split.** L1 to L6 as proposed. L7 (sidebar lists)
+  and L8 (preferences) are optional. **Recommendation: L1 to L6 in #404; leave
+  L7 and L8 out.** L7 shares the source, scope and reload with the browser,
+  and L8 is mostly churn. Either can be its own issue later if wanted.
+
+## Proposed issue (for the owner to pick at sign-off)
+
+- **Title:** Leaving a photo with the mask overlay on keeps the editor in live
+  mode on the next photo
+- **Type:** Bug · Complexity proposal: Routine
+- **Body:** `AdjustmentEditor.finishSession()` resets `showsLive` and then
+  sets `selectedMaskID = nil` and `pickingFringeSlot = nil`. With the mask
+  overlay on and a mask selected, or with a filled Color Fringes slot's
+  eyedropper armed, their didSets set `showsLive = true` and queue a render
+  after the reset. The next photo opens with `showsLive == true` and no frame,
+  and stays so until its first frame. A scratch test reproduced it
+  deterministically (`docs/features/split-library-model/status.md`, F1). The
+  visible effect (the loupe swapping to a live frame and back on arrival) has
+  not been checked on screen. Fix: reset after the tool resets; tests E-T5 and
+  E-T6.
+- **Why:** an ordinary masking workflow (overlay on, arrow to the next photo)
+  hits it every time. Whether a person sees it is unconfirmed.
+
+## Not filed
+
+- F2 to F4 and F6: fixed by construction in the split; no separate issue.
+- F5, `cropsWhenReady` never expires: narrow; changing it is a behavior change.
+- `VideoEditor` holds visit state of its own and the same `restoreSaved`
+  pattern; it could take the same visit object later.
+- `LibraryMenuState` (the audit's hand-mirrored 101-field snapshot) is not
+  part of this issue.
+- `LibraryModel` reads `UserDefaults.standard` directly, so model tests write
+  the test runner's defaults (L8 would fix that).
+
+## README
+
+No change: no requirement, build command or repository layout changes in this
+round.
