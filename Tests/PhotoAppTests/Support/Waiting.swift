@@ -87,3 +87,38 @@ final class OneShot: Sendable {
         continuation?.resume()
     }
 }
+
+/// Yields until `condition` holds, for state the Observation framework does
+/// not track (so `waitUntil` can't wait on it). No clock: each turn lets the
+/// main actor run whatever is queued. A condition that never comes true is
+/// ended by the suite's `.timeLimit`, which records an issue.
+@MainActor
+func pollUntil(_ condition: @MainActor () -> Bool) async {
+    while !condition() {
+        if Task.isCancelled {
+            Issue.record("Cancelled (the time limit?) while polling for a condition")
+            return
+        }
+        await Task.yield()
+    }
+}
+
+/// Holds one waiter until the test opens it: a write on the chain that
+/// awaits it keeps every later write, and anything waiting for the chain,
+/// waiting for as long as the test chooses. Open it in a `defer` too, so a
+/// failing test never leaves the chain held.
+final class Gate: Sendable {
+    private let shot = OneShot()
+
+    func wait() async {
+        await withCheckedContinuation { shot.set($0) }
+    }
+
+    func open() { shot.fire() }
+}
+
+/// A signal a test's closure sets on the main actor, for `pollUntil`.
+@MainActor
+final class Signal {
+    var isSet = false
+}

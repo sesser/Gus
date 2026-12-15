@@ -16,7 +16,8 @@ import Testing
 struct FailedSaveTests {
     /// A rating whose write fails, made by an undo: the photo shows the
     /// catalog's rating again, undo and redo are both empty, and one
-    /// warning says so, titled with the failed step.
+    /// warning says so, titled Save Changes (not after a step: here the
+    /// step on top of the undo stack is the one below the failed undo).
     @Test func aFailedCullingWriteRestoresTheCatalogsValuesAndEmptiesUndoAndRedo() async throws {
         try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")]) { library throws in
             let model = library.model
@@ -42,7 +43,7 @@ struct FailedSaveTests {
             #expect(library.activityPosts == posts + 1)
             let warning = try #require(model.activity.messages.last)
             #expect(warning.isWarning)
-            #expect(warning.title == "Set Rating")
+            #expect(warning.title == ActivityTitle.saveChanges)
             #expect(warning.text.hasPrefix(SaveFailureText.notSaved(count: 1) + "\n"))
             #expect(!model.isRestoringAfterFailedSave)
         }
@@ -292,7 +293,7 @@ struct FailedSaveTests {
             #expect(try await library.catalog.keywordSummaries().isEmpty)
             #expect(!model.undoManager.canUndo)
             let warning = try #require(model.activity.messages.last)
-            #expect(warning.title == "Add Keyword")
+            #expect(warning.title == ActivityTitle.saveChanges)
         }
     }
 
@@ -323,6 +324,137 @@ struct FailedSaveTests {
             #expect(try await library.catalog.versionIDs(inAlbum: album).isEmpty)
             #expect(model.albums.first?.count == 0)
             #expect(!model.undoManager.canUndo)
+        }
+    }
+
+    /// The two rules the restore rests on (code review C3). A rating on A
+    /// fails while an edit of C is held on the chain: undo is emptied at
+    /// once. B is rated after the failure has reached the window, its step
+    /// registered from values the restore will replace. Nothing is restored
+    /// while the held write runs; once it ends, the window equals the
+    /// catalog, B's rating and C's edit are kept, and B's step is gone too.
+    @Test func theRestoreWaitsForQueuedWritesAndEmptiesUndoAgain() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B"), .jpeg("C")]) { library throws in
+            let model = library.model
+            let names = ["A.JPG", "B.JPG", "C.JPG"]
+            let c = try library.item("C.JPG").versionID
+            let gate = Gate()
+            defer { gate.open() }
+            let failures = library.failWrites(count: 1)
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
+            library.inEvent {
+                model.changeAdjustments(ofVersions: [c], actionName: "Exposure", preparing: {
+                    await gate.wait()
+                    return { _, values in
+                        var changed = values
+                        changed.exposure.ev = 0.5
+                        return changed
+                    }
+                })
+            }
+            await pollUntil { failures.failedCommits == 1 && model.isRestoringAfterFailedSave }
+            // Emptied at the failure, not only at the restore: A's step and C's.
+            #expect(!model.undoManager.canUndo)
+            #expect(!model.undoManager.canRedo)
+
+            try library.select("B.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 2))) }
+            #expect(model.undoManager.canUndo)
+            // Every chance for a restore that doesn't wait for the chain to run.
+            for _ in 0..<3 { _ = try await library.catalog.libraryItems(matching: model.filter) }
+            for _ in 0..<200 { await Task.yield() }
+            #expect(model.failedSaveRestores == 0)
+            #expect(model.isRestoringAfterFailedSave)
+
+            gate.open()
+            await library.restored(1)
+            #expect(try library.shown(names) == (try await library.stored(names)))
+            #expect(try library.culling("A.JPG") == Culling())
+            #expect(try library.culling("B.JPG") == Culling(rating: Rating(clamping: 2)))
+            #expect(try await library.savedAdjustments(c).exposure.ev == 0.5)
+            #expect(!model.undoManager.canUndo)
+            #expect(!model.undoManager.canRedo)
+        }
+    }
+
+    /// A failure that joins a burst empties undo at once as well: a step
+    /// registered between two failures of one burst is gone before the
+    /// restore (code review M8).
+    @Test func eachFailureOfABurstEmptiesUndoAtOnce() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")]) { library throws in
+            let model = library.model
+            let first = Gate()
+            let second = Gate()
+            defer {
+                first.open()
+                second.open()
+            }
+            let failures = library.failWrites()
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
+            model.persist { await first.wait() }
+            await pollUntil { failures.failedCommits == 1 && model.isRestoringAfterFailedSave }
+            #expect(!model.undoManager.canUndo)
+
+            try library.select("B.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 2))) }
+            let secondStarted = Signal()
+            model.persist {
+                secondStarted.isSet = true
+                await second.wait()
+            }
+            #expect(model.undoManager.canUndo)
+            first.open()
+            // The second gate's write has begun, so B's failure has been handled.
+            await pollUntil { secondStarted.isSet }
+            #expect(failures.failedCommits == 2)
+            #expect(!model.undoManager.canUndo)
+            #expect(model.failedSaveRestores == 0)
+
+            second.open()
+            await library.restored(1)
+            #expect(try library.culling("B.JPG") == Culling())
+            let warning = try #require(model.activity.messages.last)
+            #expect(warning.text.hasPrefix(SaveFailureText.notSaved(count: 2) + "\n"))
+            #expect(!model.undoManager.canUndo)
+        }
+    }
+
+    /// The source changes while the restore reads the list (code review
+    /// C2): the list read for All Photos is not put in place over the
+    /// album's, which the change's own reload shows. The rest of the
+    /// restore still happens.
+    @Test func aSourceChangedDuringTheRestoreKeepsTheNewSourcesList() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B"), .jpeg("C")]) { library throws in
+            let model = library.model
+            let a = try library.item("A.JPG").versionID
+            let b = try library.item("B.JPG").versionID
+            library.inEvent { model.createAlbum(named: "Trip", projectID: nil, adding: [b]) }
+            await library.settle()
+            await waitUntil { model.albums.count == 1 }
+            let album = try #require(model.albums.first).id
+            let posts = library.activityPosts
+
+            // Runs once the restore's read has noted All Photos, before it reads.
+            model.restoreWillReadList = { [weak model] in
+                guard let model else { return }
+                model.restoreWillReadList = nil
+                model.sidebarSelection = .album(album)
+                await waitUntil { model.items.map(\.fileName) == ["B.JPG"] && model.sourceTotal == 1 }
+            }
+            library.failWrites(count: 1)
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
+            await library.restored(1)
+
+            #expect(model.restoreWillReadList == nil)
+            #expect(model.sidebarSelection == .album(album))
+            #expect(model.items.map(\.fileName) == ["B.JPG"])
+            #expect(model.sourceTotal == 1)
+            #expect(try await library.version(a).rating == .unrated)
+            #expect(!model.undoManager.canUndo)
+            #expect(library.activityPosts == posts + 1)
         }
     }
 
