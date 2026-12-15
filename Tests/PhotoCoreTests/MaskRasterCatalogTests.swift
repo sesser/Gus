@@ -73,6 +73,29 @@ struct MaskRasterCatalogTests {
         #expect(try await fixture.catalog.maskRaster(digest: "not a digest") == nil)
     }
 
+    /// Issue #399: a landing detection saves its result with the stack that
+    /// names it, so a failed write leaves neither, never a stack naming a
+    /// result that isn't there.
+    @Test("A stack and the results it names are written in one transaction")
+    func stackAndResultsTogether() async throws {
+        let (fixture, id) = try await Self.one()
+        let raster = try Self.raster(9)
+        let failures = SimulatedWriteFailures(fixture.catalog, count: 1)
+        await #expect(throws: DatabaseError.self) {
+            try await fixture.catalog.setEditStack(Self.stack(raster.digest), forVersion: id, historyLabel: "Add Subject Mask",
+                                                   storing: [raster])
+        }
+        #expect(failures.failedCommits == 1)
+        #expect(try await fixture.catalog.maskRasterDigests().isEmpty)
+        #expect(try await fixture.catalog.version(id: id)?.decodedEditStack() == .identity)
+
+        try await fixture.catalog.setEditStack(Self.stack(raster.digest), forVersion: id, historyLabel: "Add Subject Mask",
+                                               storing: [raster])
+        #expect(try await fixture.catalog.maskRasterDigests() == [raster.digest])
+        let stored = try #require(try await fixture.catalog.version(id: id)?.decodedEditStack())
+        #expect(stored.hasSameContent(as: Self.stack(raster.digest)))
+    }
+
     @Test("Two components naming the same bytes share one row; Duplicate adds none (AC4)")
     func sharingAndDuplicate() async throws {
         let (fixture, id) = try await Self.one()

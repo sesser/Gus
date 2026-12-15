@@ -74,8 +74,10 @@ public final class WriteChain {
     }
 
     /// Waits until no write is pending, including writes queued while it
-    /// waits, and returns the count of writes queued by then.
-    func settled() async -> Int {
+    /// waits, and returns the count of writes queued by then. Never await it
+    /// from inside a write: it would wait for that write itself.
+    @discardableResult
+    public func settled() async -> Int {
         while true {
             let mark = queuedCount
             await tail?.value
