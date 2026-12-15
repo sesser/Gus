@@ -5,8 +5,8 @@ Issue: #399 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/persist-failure-rollback`, from
 `origin/develop` at `2d9ee0f`.
 
-**Status: Done** (review fixes: pass 1's C1 to C3, D1, D2, D6, and pass 2's
-C4; see Review findings). Next: code-reviewer's check of C4, then
+**Status: Done** (review fixes: pass 1's C1 to C3, D1, D2, D6, pass 2's C4
+and pass 3's C5; see Review findings). Next: code-reviewer's check of C5, then
 qa-tester, then the owner's sign-off.
 
 States: Not started · In progress · Done · Blocked · Deferred.
@@ -45,7 +45,7 @@ shared rule for a failed write, so each caller's in-memory state stayed
 wherever it had been put.
 
 **Tests that fail without the fix.** `Tests/PhotoAppTests/FailedSaveTests.swift`
-(15 tests) and `DetectionSaveTests.swift` (2; tables under Evidence) and the
+(16 tests) and `DetectionSaveTests.swift` (2; tables under Evidence) and the
 `failedsave` scenario of `Scripts/test-app.sh`.
 
 ## What changed
@@ -96,14 +96,15 @@ wherever it had been put.
   `.claude/rules/ui-checks.md` updated).
 - `Sources/PhotoUI/Resources/Localizable.xcstrings`: two new strings.
 - `docs/USER_GUIDE.md`, Activity: what happens when a change can't be saved.
-- Tests: `Tests/PhotoAppTests/FailedSaveTests.swift` (new, 15 tests),
+- Tests: `Tests/PhotoAppTests/FailedSaveTests.swift` (new, 16 tests),
   `Tests/PhotoAppTests/DetectionSaveTests.swift` (new, 2 tests), `Gate`,
   `Signal` and `pollUntil` in `Tests/PhotoAppTests/Support/Waiting.swift`;
   `MaskRasterCatalogTests.stackAndResultsTogether`; `Scripts/test-app.sh`
   scenario `failedsave`.
-- `LibraryModel.restoreWillReadList`: a test seam (nil in the app) that runs
-  when the restore's list read has noted its source and before it reads, so
-  a test can change the source in between (code review C2).
+- `LibraryModel.restoreDidReadList`: a test seam (nil in the app) that runs
+  when the restore has read the list and before it puts it in place, so a
+  test can change the source or start a reload in between (code review C2,
+  C4, C5).
 
 No migration, no rendering change (goldens untouched, no pipeline bump), no
 new dependency. `Tests/PhotoAppTests` now `import GRDB` (already linked
@@ -206,9 +207,9 @@ reads (`WriteChain.read`), so a failure of that write still joins the burst.
   the restore keeps the selection and focus by version id
   (`replaceItems`), and a comparison through its own rules. The source's
   total ("87 of 4,623") is read again. When the source, filter or search
-  text changed while the restore read the list, the restore reads it again
-  for the filter shown (code review C2, C4) and puts it in place in the same
-  step as the warning.
+  text changed, or a reload began, while the restore read the list, the
+  restore reads it again (code review C2, C4, C5) and puts it in place in the
+  same step as the warning.
 - Info tab: descriptive fields are read again, and a field still showing
   typed text that wasn't saved shows the catalog's value
   (`MetadataTextField.restoreRevision`). Keywords, suggestions, Changed on
@@ -348,7 +349,7 @@ one timing-sensitive check ("not restored yet") holds with the fix however
 long the test waits. The source-change test waits for the new album's
 selection (it comes after the album's write lands) and for no reload to be
 under way before it starts, then changes the source from inside the
-restore's read through `restoreWillReadList`. A first version of it skipped
+restore's read through the test seam (now `restoreDidReadList`). A first version of it skipped
 that wait and could start from the album, passing without exercising the
 path; the mutation run below caught that, and it was fixed before these
 runs. The 30 app-layer runs above are of the fixed version.
@@ -407,6 +408,76 @@ the unsaved values still in the list.
   loops (3.2–3.4 s, loops started and stopped by PID); `Scripts/test-app.sh`
   7 of 7 scenarios passed, 33 s (`failedsave` 4.9 s), no copy of the app left running. Full suite not rerun: only the restore in
   `LibraryModel` and its tests changed.
+
+**Pass 3, C5** (code review pass 3). Pass 2 dropped the reload count from
+the stale check, so a read was current whenever the filter was unchanged.
+But imports write the catalog outside the write chain (which `writes.read`
+can't see) and then reload: every 1.5 s on All Photos during a long import
+and at its end. A reload that began during the restore's read could list
+photos the restore's read missed, and the restore then put its older list
+over it; the new photos and the total vanished until the next reload.
+
+- Fix: `SavedState` records `reloadsStarted` again, and the read's `apply`
+  throws `StaleRestoreRead` when it or the filter changed, so
+  `readUntilCurrent` reads again after that reload began (and after every
+  commit it saw). The seam moved from before the read to after it
+  (`restoreWillReadList` became `restoreDidReadList`): the C2 and C4 tests
+  change the source or search there, which the stale check catches the same
+  way, and it is the only point where this race can be driven.
+- Test: `aReloadBegunDuringTheRestoreKeepsWhatItRead`. In the seam the test
+  does what an import does: `model.importer.importFolder` adds D.JPG to the
+  catalog directly, then `reloadItems(keepFocus: true)` (the live refresh's
+  call) and waits for its list of four. After the restore: four photos,
+  total 4, A at the catalog's rating, focus on A, undo empty. Without the
+  fix (the reload check removed, pass 2's rule; scratch copy): failed 3 of 3
+  (three photos, total 3). With no stale check at all: it and
+  `aSourceChangedDuringTheRestoreKeepsTheNewSourcesList` fail. Fixed: 18 of
+  18 FailedSave and DetectionSave tests.
+- Other writers outside the chain, and whether the check covers them:
+  - Folder import (Add Folders): live refresh and end reload, or a switch
+    to the new project: the reload count, or the filter. Covered (the test).
+  - Copying import (import window), `didFinishCopyImport`: a reload or a
+    switch to the project. Covered.
+  - Removal from the library, Duplicate, a merge: their writes are queued
+    on the chain (`writes.enqueue`), so `writes.read` itself reads again;
+    the list changes they make after (`reloadItems`, `replaceItems`) come
+    after that. Covered.
+  - Resolving outside changes (Changed on Disk): `persist` and then a
+    reload. Covered by both.
+  - Sidecar sync: writes sidecar files and its own bookkeeping, and only
+    counts outside changes (`refreshDiskChanges`); it doesn't change listed
+    values or reload. Nothing to cover.
+  - Metadata refresh (`refreshStaleMetadata`): writes metadata outside the
+    chain and starts no reload (the list shows it at the next reload, as
+    before this branch). The restore's read includes whatever it committed;
+    no list newer than the restore's can come from it. Nothing to cover.
+  - Suggestions landing (`storeSuggestions`): not in the list; bumps the
+    suggestions' revision only. Nothing to cover.
+  - Volume availability (`refreshVolumeAvailability`): offline state comes
+    from the in-memory `onlineVolumeIDs`, not the list. Nothing to cover.
+  - Publish (folder map, choices, presets): not list data. Nothing to cover.
+  - Launch-time mask raster cleanup: on the chain (`persist`). Covered.
+  - `photocli`: can't write while the app holds the library lock.
+- Termination during a long import: each turn is a real catalog read
+  through the chain, never a spin, and it ends at the first read no reload
+  overtook. Live refreshes start at most once per 1.5 s, so the restore
+  finishes once one read fits between two of them. The list query takes
+  4.4 ms at 10k versions and 24.6 ms at 50k (`docs/PROFILING.md`, All
+  Photos), so normally the first or second read finishes. Only a read longer
+  than 1.5 s (a list of millions, or a disk stalled under the import) could
+  be overtaken every time; then the warning and the editor's restore wait
+  until the import's last reload, and the list itself is still right
+  meanwhile, since each live refresh reads the catalog through the chain.
+  I don't think that needs more; if it ever does, the smallest remedy is to
+  stop re-reading after a few turns overtaken by a reload of the same
+  filter and leave the list to that reload (it began after the failed write
+  had settled, so it lists the catalog), accepting that the warning may come
+  a moment before that reload's list.
+- Evidence: `swift build --build-tests` clean; `swift test --filter
+  PhotoAppTests` 5 of 5 plain (37 tests, 2.1–2.2 s) and 5 of 5 with 14
+  `yes` loops (3.4 s, loops started and stopped by PID);
+  `Scripts/test-app.sh` 7 of 7, 32 s (`failedsave` 4.8 s), no copy of the
+  app left running.
 
 ## Design questions
 
