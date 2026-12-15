@@ -9,7 +9,8 @@ import PhotoUI
 ///                           loupe, render, import, export, publish, file <path>)
 ///     expect <query> [<argument>] <value>   (items, library, projects, selection, focus, mode, undo, redo,
 ///                           rating|flag|label <photo>, adjust <name>, preview, file <path>, files <folder>;
-///                           see DebugCheckCommands; `print <query> [<argument>]` shows the value it reads)
+///                           see DebugCheckCommands; `print <query> [<argument>]` shows the value it reads,
+///                           but items, selection, projects and undo print their older lines)
 ///     wait <seconds>        snapshot <file.png>     key <key> [<key>…]
 ///     loupe | grid          size <points>           focus <index>|<file name without extension>
 ///     zoom                  project <n>|all         rating any|unrated|<1-5>

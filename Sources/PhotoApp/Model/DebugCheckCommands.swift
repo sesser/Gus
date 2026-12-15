@@ -5,8 +5,10 @@ import PhotoUI
 /// The library app's `await` conditions and `expect` queries (issue #403;
 /// the rules are `DebugScriptCheck`'s, the shared `file` and `files` are
 /// `DebugScriptChecks`'). `print <query> [<argument>]` shows a query's value
-/// as `expect` reads it, except `print items` and `print selection`, whose
-/// older lines `DebugScript` keeps for the scripts that read them.
+/// as `expect` reads it, except `print items`, `print selection`, `print
+/// projects` and `print undo`, whose older lines `DebugScript` keeps for the
+/// scripts that read them. `print` never ends the run: a query it can't read
+/// prints why (`DebugScriptCheck.printLine`).
 ///
 ///     await grid       the library is loaded and the grid shows every item of the list
 ///     await keyboard   the grid, the loupe or the video loupe has the keyboard, so `key` reaches it
@@ -91,7 +93,7 @@ enum DebugCheckCommands {
             },
             "adjust": .init(arguments: 1) { arguments throws(DebugScriptCheck.Failure) in
                 guard let keyPath = DebugAdjustCommands.numbers[arguments[0]] else {
-                    throw .usage("expect adjust: unknown adjustment '\(arguments[0])'")
+                    throw .usage("unknown adjustment '\(arguments[0])'")
                 }
                 let editor = model.editor
                 guard editor.state == .ready else { return "no photo open (editor \(editor.state))" }

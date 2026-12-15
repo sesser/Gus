@@ -125,5 +125,24 @@ struct DebugScriptCheckTests {
         let unknown = DebugScriptCheck.Failure.unknownCommand("wiat")
         #expect(unknown.message == "debug-script: FAILED unknown command 'wiat'")
         #expect(unknown.exitStatus == EX_USAGE)
+        // A query's usage failure takes the command's words; the others keep their own.
+        let missing = DebugScriptCheck.Failure.usage("no photo 'IMG_99' in the list of 6")
+        #expect(missing.within("expect rating IMG_99").message
+            == "debug-script: FAILED expect rating IMG_99: no photo 'IMG_99' in the list of 6")
+        #expect(missing.within("expect rating IMG_99").exitStatus == EX_USAGE)
+        #expect(expectation.within("expect rating IMG_00001") == expectation)
+    }
+
+    @Test("print shows the value expect reads, or what kept it from reading one, never a FAILED line (QA L2-Q2)")
+    func printLines() {
+        #expect(DebugScriptCheck.printLine(["rating", "IMG_00001"], reading: .success("3"))
+            == "debug-script: rating IMG_00001 = 3")
+        let missing = DebugScriptCheck.printLine(["rating", "IMG_99"],
+                                                 reading: .failure(.usage("no photo 'IMG_99' in the list of 6")))
+        #expect(missing == "debug-script: print rating IMG_99: no photo 'IMG_99' in the list of 6")
+        #expect(!missing.contains("FAILED"))
+        let unknown = DebugScriptCheck.printLine(["adjust", "bogus"],
+                                                 reading: .failure(.usage("unknown adjustment 'bogus'")))
+        #expect(unknown == "debug-script: print adjust bogus: unknown adjustment 'bogus'")
     }
 }

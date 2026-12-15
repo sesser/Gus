@@ -68,11 +68,17 @@ or waiting to; a live frame is of the values on screen), `import`, `export`,
 `projects`, `selection`, `focus`, `mode`, `undo`, `redo` (`-` for none),
 `rating|flag|label <photo>` (index or name, one word), `adjust <name>` (the
 names `adjust` takes), `preview` (the focused photo has a preview of its
-current edit), `file <path>` (yes/no), `files <folder>` (count). `print
-<query> [<argument>]` shows the value `expect` reads, except `print items`
-and `print selection`, which keep their older lines (the first items with
-their ratings; the selection and focus) for the scripts that read them. The importer has
-`await import|file` and `expect file|files`. The commands are in
+current edit), `file <path>` (yes/no), `files <folder>` (count). Arguments
+are one word, so a `file` or `files` path can't contain spaces. `print
+<query> [<argument>]` shows the value `expect` reads (`debug-script: <query>
+= <value>`), except `print items`, `print selection`, `print projects` and
+`print undo`, which keep their older lines (the first items with their
+ratings; the selection and focus; the projects and the sidebar's rows;
+Undo's and Redo's names) for the scripts that read them. `print` never ends
+the run: a query it can't read (an unknown adjustment, a photo not in the
+list, no folder) prints `debug-script: print <query> …: <reason>` and the
+script goes on. The importer has `await import|file`, `expect file|files`
+and `print file|files`. The commands are in
 `DebugCheckCommands` (library app) and `DebugScriptChecks` (PhotoUI); the
 rules are `DebugScriptCheck` in PhotoCore. Commands may span lines after a
 `;`. A typical check: `await grid; await keyboard; focus IMG_00002; key 3;

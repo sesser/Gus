@@ -459,9 +459,10 @@ None blocking. For the main session:
 # Layer 2: a deterministic debug script
 
 Branch `feature/debug-script-harness`, cut from `origin/develop` at
-`194c49d` (layer 1 merged). **Status: Done; code review pass 1 findings
-L2-C1 to L2-C6 fixed** (see "Review findings (layer 2)"). Next: code review
-pass 2, then QA.
+`194c49d` (layer 1 merged). **Status: Done.** Code review pass 1
+findings L2-C1 to L2-C6 fixed and closed by pass 2; QA passed with
+findings L2-Q1 to L2-Q3, fixed (see "Review findings (layer 2)"). Next: the
+owner's sign-off.
 
 The goal: make `--debug-script` usable as a deterministic end-to-end check
 of the real app, and run a small suite of such scripts against the built
@@ -480,7 +481,12 @@ comparison, polling and failures in
     await <condition> [<argument>] [<seconds>]   default 30 s, polled every 20 ms
     expect <query> [<argument>] <value>          the rest of the command is the value, spaces kept
     print <query> [<argument>]                   the value expect reads ("debug-script: <query> = <value>"),
-                                                 except print items and print selection (their older lines)
+                                                 except items, selection, projects and undo (their older
+                                                 lines); never ends the run: a query it can't read prints
+                                                 "debug-script: print <query> …: <reason>"
+
+Arguments are one word each (the script splits a command at spaces), so a
+`file` or `files` path can't contain spaces.
 
 | Condition | Holds when |
 |---|---|
@@ -492,7 +498,7 @@ comparison, polling and failures in
 | `import` | no folder import and no import-window copy is running |
 | `export` | no export is being asked for or running |
 | `publish` | no publish is running |
-| `file <path>` | a file or folder is at the path (shared; the importer has `import` and `file`) |
+| `file <path>` | a file or folder is at the path (shared; the importer has `import` and `file`, the queries `file` and `files`, and `print` of those two) |
 
 | Query | Value |
 |---|---|
@@ -790,6 +796,21 @@ scratch copy of the branch (`git archive HEAD`), never the worktree.
 | L2-C4 | `DebugScriptChecks.run(_:_:_:)` (static) ends the run with 64, `<verb>: checks are not available in this build`, when the checks are missing; both apps call it instead of `checks?.run`. New `checks` scenario: `expect items 5` must exit 1, `await loupe 1` in the grid 2, `wiat 1` 64, each with its `FAILED` line. | Reviewer's M2 (`checks = nil`): all 6 scenarios fail (exit 64, "checks are not available"). M2b, M2 with the guard turned back into a silent skip (the old behavior): `checks` fails (`checks-expect: exit 0 (want 1)`, `checks-await: exit 0 (want 2)`) and `refusal` fails; before the fix 4 of 5 passed and only `refusal` failed. |
 | L2-C5 | A time limit over 86,400 s is a usage error (64), named in the message. | `awaitRefuses` gains `86400.5`, `1e16`, `1e300`, `inf`, `nan`; `awaitParses` accepts `86400`. Importer probe: `await import 1e300` exits 64, `'1e300' is not a time limit in seconds (more than 0, at most 86400)`. |
 | L2-C6 | (a) the typical check has `await keyboard`; (b) `print items` and `print selection` are named as keeping their older lines (ui-checks.md, the `DebugCheckCommands` header, this file), not changed, since earlier QA scripts read those lines; (c) `writes` is described as the window's write chain and list reloads, not sidecar sync, imports or exports; (d) the guide lists `grid` and `keyboard` separately. | Wording; the guide's Help Book builds (`build-app.sh all`). |
+
+Code review pass 2 closed L2-C1 to L2-C6 with nothing new. QA
+(`qa.md`, "Layer 2") passed with three findings, fixed after it:
+
+| # | What changed | Proof it is closed |
+|---|---|---|
+| L2-Q1 (Low) | `print projects` and `print undo` named as keeping their older lines, beside `items` and `selection`, in ui-checks.md, the `DebugCheckCommands` and `DebugScript` headers and this file. Every query was compared with the `print` cases that run before the queries (`case "print" where rest.first == …` in `DebugScript.run`, then `printState`): those four are the only queries with an older line; `library`, `focus`, `mode`, `redo`, `rating`, `flag`, `label`, `adjust`, `preview`, `file`, `files` all reach the query. Not rerouted, since earlier QA scripts read the older lines. | Wording; the probe below shows both older lines. |
+| L2-Q2 (Nit) | `print` never ends the run (chosen because `print` has always been a diagnostic that goes on: `nothing to print for …` and the missing-argument line both continue, and earlier QA scripts print state between steps, so ending the run on a bad `print` would turn a harmless dump into a failure). A query it can't read now prints `debug-script: print <query> <args>: <reason>`, with no `FAILED` (`DebugScriptCheck.printLine` in PhotoCore, and `Failure.detail`). Queries no longer name `expect` in their usage text; `expect` adds its own words (`Failure.within`), so `expect adjust bogus 1` says `FAILED expect adjust bogus: unknown adjustment 'bogus'` and `expect rating IMG_99 3` now names its command too (`FAILED expect rating IMG_99: no photo …`, was `FAILED no photo …`); still 64. | New test `printLines` and three new checks in `failureMessages` (`DebugScriptCheckTests`, 11 tests now). Probe `await grid; print adjust bogus; print rating IMG_99; print files <missing>; print rating; quit`, before: `debug-script: FAILED expect adjust: unknown adjustment 'bogus'`, `debug-script: FAILED no photo 'IMG_99' in the list of 6`, `debug-script: FAILED expect files: no folder at …`, exit 0. After: `debug-script: print adjust bogus: unknown adjustment 'bogus'`, `debug-script: print rating IMG_99: no photo 'IMG_99' in the list of 6`, `debug-script: print files …: no folder at …`, `debug-script: print rating takes 1 argument`, exit 0; the same `print projects` / `print undo` give `projects [photos=6 folder] \| sidebar shows …` and `undo '-' redo '-'`. |
+| L2-Q3 (Nit) | The importer gains `print` (two lines in `ImporterDebugScript.run`, through the shared `DebugScriptChecks.printLine`): `print file <path>` and `print files <folder>`; anything else prints `nothing to print for …`, as in the library app. Documented in ui-checks.md and the importer's header. QA's note: arguments are one word, so a `file`/`files` path can't contain spaces, now said in ui-checks.md and here. | Importer probe: `print files <photos>/Shoot-001` → `files … = 6`, `print file <photos>` → `file … = yes`, `print files <missing>` → `print files …: no folder at …`, `print grid` → `nothing to print for grid`, exit 0. |
+
+After these fixes: `swift build` clean; `DebugScriptCheckTests|WriteChainTests`
+21 tests passed; `Scripts/build-app.sh all` exit 0; `Scripts/test-app.sh` 3/3
+runs passed (6 scenarios, 27 s each); the Xcode 26.3 `--build-tests` build
+clean; `Scripts/test-pre-push.sh` all passed; no scratch preferences file or
+app process left.
 
 ## README (layer 2)
 

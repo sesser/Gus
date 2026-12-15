@@ -83,11 +83,11 @@ public struct DebugScriptChecks {
         guard arguments.count == query.argumentCount else {
             return "debug-script: print \(name) takes \(query.argumentCount) argument\(query.argumentCount == 1 ? "" : "s")"
         }
+        let words = [name] + arguments
         do throws(DebugScriptCheck.Failure) {
-            let value = try query.value(arguments)
-            return "debug-script: " + ([name] + arguments).joined(separator: " ") + " = " + value
+            return DebugScriptCheck.printLine(words, reading: .success(try query.value(arguments)))
         } catch {
-            return error.message
+            return DebugScriptCheck.printLine(words, reading: .failure(error))
         }
     }
 
@@ -104,7 +104,13 @@ public struct DebugScriptChecks {
     private func check(_ words: [String]) throws(DebugScriptCheck.Failure) {
         let request = try DebugScriptCheck.parseExpect(words, argumentCounts: queries.mapValues(\.argumentCount))
         guard let query = queries[request.query] else { return }
-        let actual = try query.value(request.arguments)
+        let command = (["expect", request.query] + request.arguments).joined(separator: " ")
+        let actual: String
+        do throws(DebugScriptCheck.Failure) {
+            actual = try query.value(request.arguments)
+        } catch {
+            throw error.within(command)
+        }
         guard DebugScriptCheck.matches(expected: request.expected, actual: actual) else {
             throw .expectation(check: ([request.query] + request.arguments).joined(separator: " "),
                                expected: request.expected, actual: actual)
@@ -145,7 +151,7 @@ public struct DebugScriptChecks {
         "files": Query(arguments: 1) { arguments throws(DebugScriptCheck.Failure) in
             let folder = path(arguments[0])
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else {
-                throw .usage("expect files: no folder at \(folder)")
+                throw .usage("no folder at \(folder)")
             }
             return String(names.filter { !$0.hasPrefix(".") }.count)
         },

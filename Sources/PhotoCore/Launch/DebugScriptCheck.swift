@@ -139,8 +139,11 @@ public enum DebugScriptCheck {
         }
 
         /// One line for standard error.
-        public var message: String {
-            let text = switch self {
+        public var message: String { "debug-script: FAILED " + detail }
+
+        /// What failed, without the `FAILED` prefix.
+        public var detail: String {
+            switch self {
             case .expectation(let check, let expected, let actual):
                 "expect \(check): expected '\(expected)', actual '\(actual)'"
             case .timedOut(let condition, let timeout):
@@ -150,7 +153,25 @@ public enum DebugScriptCheck {
             case .usage(let detail):
                 detail
             }
-            return "debug-script: FAILED " + text
+        }
+
+        /// A query's usage failure, in the words of the command that read
+        /// it (`expect adjust: unknown adjustment 'x'`); other failures name
+        /// their command already.
+        public func within(_ command: String) -> Failure {
+            guard case .usage(let detail) = self else { return self }
+            return .usage("\(command): \(detail)")
+        }
+    }
+
+    /// What `print <query> [<argument>]` shows: the value as `expect` reads
+    /// it, or what kept it from reading one. `print` never ends the run (it
+    /// has always gone on after a line), so its line never says `FAILED`.
+    public static func printLine(_ words: [String], reading value: Result<String, Failure>) -> String {
+        let command = words.joined(separator: " ")
+        return switch value {
+        case .success(let value): "debug-script: \(command) = \(value)"
+        case .failure(let failure): "debug-script: print \(command): \(failure.detail)"
         }
     }
 

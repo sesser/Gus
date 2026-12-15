@@ -77,6 +77,7 @@ final class ImporterDelegate: NSObject, NSApplicationDelegate {
 ///     about …           (the About window and its license windows, see AboutDebugCommands)
 ///     await import|file <path> [<seconds>]   (a copy has finished; a file is there)
 ///     expect file <path> yes|no | files <folder> <n>   (see DebugScriptChecks)
+///     print file <path> | files <folder>                (the values `expect` reads; never fails the run)
 ///
 /// A failed `expect`, an `await` that times out and an unknown command end the
 /// run at once, as in the library app (`DebugScriptCheck.Failure`).
@@ -114,6 +115,8 @@ enum ImporterDebugScript {
             try? await Task.sleep(for: .seconds(Double(rest.first ?? "1") ?? 1))
         case "await", "expect":
             await DebugScriptChecks.run(checks, verb, rest)
+        case "print":
+            print(checks?.printLine(rest) ?? "debug-script: nothing to print for \(rest.first ?? "")")
         case "snapshot":
             if let window, let path = rest.first {
                 WindowSnapshot.write(window, to: URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
