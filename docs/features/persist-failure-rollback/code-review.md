@@ -427,3 +427,92 @@ the previous one does.
 ## Not filed (pass 4)
 
 - None new.
+
+# Pass 5
+
+Date: 2026-12-15. Reviewed `3c1aaf8`..`e8f9dfd`: `3f7bcb8` (three tests,
+`ScratchLibrary.Master.video`, two comments) and `e8f9dfd` (status). Both are
+signed (`G`). This pass covers QA's test gaps Q1 to Q4 (`qa.md`).
+
+Build and tests: `swift build --build-tests` was clean. `swift test --skip-build
+--filter PhotoAppTests` passed 5 of 5 runs idle (40 tests each, 2.17 to 2.26 s)
+and 5 of 5 under 14 `yes` loops (3.44 to 3.56 s). With the same load, the three
+new tests alone passed 10 of 10. I started the loops and stopped them by PID,
+and none was left. Every run was bounded by `alarm`. Per the coordinator, I did
+not run the full `swift test`.
+
+## Verdict (pass 5)
+
+Ready for QA's re-check and sign-off. The production diff is two comments and
+nothing else. Each new test catches the break QA named, and I reproduced three
+of those breaks. The Q3 reasoning holds. No new finding.
+
+## Production diff
+
+`git diff 3c1aaf8..HEAD -- Sources` has 8 added lines, all `//` comments in
+`LibraryModel.swift`: one at `restoreAfterFailedSaves`' sidebar reads and one
+at `sourceTotal = state.sourceTotal`. No code line changed.
+
+## The tests
+
+- **Q1, `aFailedTrimShowsTheStoredTrimAgain`.** The setup is a video opened in
+  `VideoEditor`, waited to `.ready` with frames. The in point is saved and
+  checked in the catalog. The out point's save fails, and `applyVideoStack`
+  shows the unsaved trim before its write. The test asserts the trim really
+  changed, then waits on the observed `failedSaveRestores`. After that it checks
+  the trim, `storedStack` against the catalog's stack, and that undo is empty.
+  Without the fix, nothing else puts the trim back: the failed `persist`
+  closure skips `catalogChanged`. The open finished its own read before the
+  test acts, so no late read can do it either.
+- **Q2, `theRestoreAsksInfoSuggestionsAndHistoryToReadAgain`.** The test
+  can't pass by luck. Nothing else moves the three revisions during it:
+  - `ScratchLibrary` imports through `Importer.importFolder` directly, not
+    the model's import, so no keyword analysis runs. Analysis is the only
+    background source of `suggestionRevision` bumps.
+  - `setRating` bumps none of the three.
+  - `historyChanged` is called only by edit-stack writes and the restore.
+- **Q4, `aGestureOverSavedValuesIsLeftAloneWhenAnotherSaveFails`.** The
+  committed exposure 0.5 is checked as saved. A `.changing` drag to 0.9 is
+  left open, then a rating fails. Without the guard, `catalogChanged` puts
+  0.5 back and ends the live frame. The test asserts 0.9, `showsLive`, the
+  saved values and the catalog's culling.
+- **`ScratchLibrary.write` made async.** It runs in the same isolation as
+  before, and the JPEG and pair cases are unchanged, so it weakens no existing
+  test. The PhotoAppTests count went from 37 to 40, and all 40 pass.
+
+Mutations in a scratch copy of `e8f9dfd` (`cr399-pass5`), each run against
+`--filter PhotoAppTests`, each failing only its own test:
+
+| Break | Result |
+|---|---|
+| `video.restoreSaved` removed from `finishRestore` | Q1 fails: `video.trim == saved`, `storedStack…hasSameContent` |
+| the `Adjustments(stack:) != committed` guard removed from `AdjustmentEditor.restoreSaved` | Q4 fails: `exposure.ev == 0.9`, `showsLive` |
+| the three revision bumps removed from `finishRestore` | Q2 fails on all three revisions |
+
+## Q3: defence in depth
+
+The reasoning holds. Only two callers change the sidebar in memory before
+their write:
+
+- album rename (`AlbumActions.swift:90`);
+- project rename (`showProjectName`, `LibraryOpsActions.swift:35`).
+
+Both queue the read of their part right after the write
+(`afterPendingWrites { refreshSidebar() }` and `refreshProjects()`).
+Everything else in the sidebar (`albums`, `smartAlbums`, `projects`,
+`keywords`, `sidebarCounts`) is assigned only from catalog reads.
+
+`sourceTotal` is set by a reload and by `replaceItems`, which adjusts it by
+the change in length. Each caller that changes the list's length does so
+after its catalog write, inside the same chain step:
+- Duplicate (`showCopies`, `hideCopies`);
+- Merge's `hide`.
+
+So no failure path needs the restore's own re-reads today, and a test of them
+could not fail. Keeping them, with a comment saying why, costs one sidebar read
+and one count per restore. That is a fair price for callers not yet written.
+
+## Not filed (pass 5)
+
+- No new items. Q2's Info field itself (`restoreRevision` in `updateNSView`)
+  stays manual check P1, as `qa.md` and status.md say.
