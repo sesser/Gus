@@ -423,8 +423,8 @@ struct FailedSaveTests {
 
     /// The source changes while the restore reads the list (code review
     /// C2): the list read for All Photos is not put in place over the
-    /// album's, which the change's own reload shows. The rest of the
-    /// restore still happens.
+    /// album's; the restore reads the album's and puts that in place with
+    /// the rest of the restore.
     @Test func aSourceChangedDuringTheRestoreKeepsTheNewSourcesList() async throws {
         try await ScratchLibrary.with([.jpeg("A"), .jpeg("B"), .jpeg("C")]) { library throws in
             let model = library.model
@@ -464,6 +464,37 @@ struct FailedSaveTests {
             #expect(model.items.map(\.fileName) == ["B.JPG"])
             #expect(model.sourceTotal == 1)
             #expect(try await library.version(a).rating == .unrated)
+            #expect(!model.undoManager.canUndo)
+            #expect(library.activityPosts == posts + 1)
+        }
+    }
+
+    /// A search edit that changes no search term (a space) while the
+    /// restore reads the list (code review C4): the filter differs, but no
+    /// reload comes, so the restore reads the list again for the filter
+    /// shown and puts it in place with the warning. A shows the catalog's
+    /// rating, not the unsaved one.
+    @Test func aSearchEditWithoutANewTermDuringTheRestoreStillRestoresTheList() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B"), .jpeg("C")]) { library throws in
+            let model = library.model
+            let names = ["A.JPG", "B.JPG", "C.JPG"]
+            let posts = library.activityPosts
+            model.restoreWillReadList = { [weak model] in
+                guard let model else { return }
+                model.restoreWillReadList = nil
+                model.searchText = " "
+            }
+            library.failWrites(count: 1)
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
+            #expect(try library.culling("A.JPG").rating == Rating(clamping: 5))
+            await library.restored(1)
+
+            #expect(model.restoreWillReadList == nil, "the restore's read never ran the hook")
+            #expect(model.searchText == " ")
+            #expect(try library.culling("A.JPG") == Culling())
+            #expect(try library.shown(names) == (try await library.stored(names)))
+            #expect(model.focusedItem?.fileName == "A.JPG")
             #expect(!model.undoManager.canUndo)
             #expect(library.activityPosts == posts + 1)
         }
