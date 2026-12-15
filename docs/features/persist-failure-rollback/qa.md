@@ -7,6 +7,8 @@ Tested: `bug/persist-failure-rollback` at `672f078` (on `origin/develop` `2d9ee0
 
 **The fix passes.** I found no functional failure: in the real app, on scratch libraries, every write family the debug script can drive went back to the catalog's values, undo and redo were empty, and Activity held the one warning, titled Save Changes, with exactly the ruled text and the system's reason on a second line; nothing was lost that had been reported saved. The full suite, the app-layer tests (24 of 24 runs, 12 under load), `test-app.sh` (5 of 5) and every build were clean. Four test gaps (Q1 to Q4, none a failure; Q1 the one worth fixing before sign-off) are for the engineer, and two checks only a person can make (P1, P2) are open.
 
+*Update, 2026-12-15 (see Follow-up and Sign-off): Q1, Q2 and Q4 were closed by new tests, P1 and P2 were checked by the owner at sign-off, and the owner signed off.*
+
 ## Acceptance criteria
 
 Bug fix: the criteria are the Bug section of `status.md`, the owner's rulings of 2026-12-15 on the issue, and the seven points of the QA brief. T = Test, S = Script (scripts under **Scripts**), P = Person (under **For a person**).
@@ -15,20 +17,20 @@ Bug fix: the criteria are the Bug section of `status.md`, the owner's rulings of
 |---|---|---|---|---|
 | 1a | After a failed save the list is the catalog's: rating, flag, label, a mixed selection kept, both halves of a RAW+JPEG pair | T, S | `aFailedCullingWriteRestoresTheCatalogsValuesAndEmptiesUndoAndRedo`, `aFailedChangeToASelectionKeepsTheSelection`, `aFailedWriteToAPairRestoresBothHalves`; scripts S1, S2, S3, `test-app.sh failedsave` | Pass |
 | 1b | The sidebar is the catalog's (albums, projects, smart albums, keywords and their counts) | T, S | `aFailedAlbumChangeShowsTheCatalogsAlbum`, `aFailedKeywordChangeLeavesNoStepAndNoKeyword`; S4, S5, S16 (see Q3: the restore's own re-read is not what these tests exercise) | Pass |
-| 1c | The Info tab's fields, keyword chips and suggestions are the catalog's, a typed field shows the saved text again | S for the catalog side, P for the field | S6 (`print metadata` reads the catalog), S14; the window's Info tab cannot be read by script | Open (P1, P3); see Q2 |
+| 1c | The Info tab's fields, keyword chips and suggestions are the catalog's, a typed field shows the saved text again | S for the catalog side, P for the field | S6 (`print metadata` reads the catalog), S14; the window's Info tab cannot be read by script | Pass: P1 checked by the owner at sign-off (see Sign-off); P3 not run (optional, suggestions were not seeded). Q2's re-read now has a test (Follow-up) |
 | 1d | History shows only saved entries | S | S20 (panel rows after a failed edit: the saved one only) | Pass |
-| 1e | An open photo editor shows its saved stack, no preview of the unsaved one; a gesture or crop over saved values is left alone | T, S | `aFailedEditSaveRestoresTheSavedStackAndCachesNoPreviewOfIt`, `aRefusedWriteOverAnUnreadableStackTurnsTheEditorOff`; S7, S19. "Left alone" has no test (Q4); S19 shows an unrelated failed rating leaves the editor as it was | Pass |
-| 1f | An open video editor shows its saved stack | S | S21 (and the mutation run: with the restore removed the loupe kept the unsaved trim end). **No test** (Q1) | Pass (by script only) |
+| 1e | An open photo editor shows its saved stack, no preview of the unsaved one; a gesture or crop over saved values is left alone | T, S | `aFailedEditSaveRestoresTheSavedStackAndCachesNoPreviewOfIt`, `aRefusedWriteOverAnUnreadableStackTurnsTheEditorOff`; S7, S19. "Left alone" had no test (Q4, now covered: Follow-up); S19 shows an unrelated failed rating leaves the editor as it was | Pass |
+| 1f | An open video editor shows its saved stack | S | S21 (and the mutation run: with the restore removed the loupe kept the unsaved trim end). No test when I ran (Q1); the engineer's added test covers it (Follow-up, not re-checked by me) | Pass |
 | 2 | Undo and redo are empty afterwards | T, S | `eachFailureOfABurstEmptiesUndoAtOnce`, `theRestoreWaitsForQueuedWritesAndEmptiesUndoAgain`, `aFailureInsideAnOpenUndoGroupEmptiesTheStackWhenTheGroupCloses`; `expect undo -` and `expect redo -` after every failure in S1 to S21 | Pass |
 | 3a | One warning in Activity, no alert, titled Save Changes, "The change couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared." with the reason on a second line | T, S | `print messages` in every script printed `[Save Changes] warning The change couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared.` then `SQLite error 13: database or disk is full`; `alert` printed `none` and `print activity` showed the warning state (S19); `test-app.sh failedsave` greps the line | Pass |
 | 3b | A burst gives one warning with the count | T, S | `aBurstOfFailuresGivesOneWarningAndALaterFailureItsOwn`; S9: 12 failed saves gave one row, "12 changes couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared." | Pass |
-| 3c | The two-line row reads well in the Activity popover | P | P2 | Open |
+| 3c | The two-line row reads well in the Activity popover | P | P2 | Pass: checked by the owner at sign-off (see Sign-off) |
 | 4 | Every caller of the shared write path is covered | T, S | Driven in the real app: culling (S1, S2), RAW+JPEG pairs (S3), keyword add, undo and redo of it (S4), album create, rename, add, remove, undo of create, project rename, smart album create (S5, S16), descriptive fields on one and on several photos (S6), photo editor (S7), paste and preset onto several photos (S8, S18), duplicate and its undo, rotate and its undo (S13), suggestion accept and undo (S14), mask detection (S15), video editor (S21), merge undo (S22), an undo or a redo being saved (S4, S11, S5, S13). Not driven: keyword remove through the Info chip, keyword rename and delete, album delete through its confirmation, Auto Tone, Reset All, Remove Look, History revert (no script command reaches them; all go through `persist`) | Pass for what was driven |
 | 5 | Writes queued behind a failed one still run, and what they saved is what the window shows | T, S | `aFailedWriteFollowedByASuccessfulOneEndsWithTheModelEqualToTheCatalog`, `theRestoreWaitsForQueuedWritesAndEmptiesUndoAgain`; S10 (failure, then edits kept, undone and redone), S9b (on a 150,000-photo library `failwrites 1; key 5` then two ratings on other photos: photos 2 and 3 were saved, window and catalog agree); the mutation "queued writes skipped" fails 15 checks | Pass |
 | 6 | A detection's result is saved with the stack that names it, never one without the other | T, S | `DetectionSaveTests` (2), `MaskRasterCatalogTests.stackAndResultsTogether`; S15: with the landing failing, no mask, no stack, no `maskRaster` row (catalog read after quit); the next detection stored both | Pass |
 | 7 | Nothing else regressed | T, S | Full suite, `test-app.sh` (culling, editor scenarios), S23: the same session (cull, keyword, album, edit, then 6 undos and 6 redos) printed identical lines on `origin/develop`'s bundle and this branch's, no warning; S18: a paste over an unreadable stack still says "1 photo was left unchanged", posts no Save Changes row and keeps its undo step | Pass |
 
-Counts: 14 rows. Passed with a named test (and scripts): 1a, 1b, 1e, 2, 3a, 3b, 5, 6, 7 (9). Passed by script alone: 1d, 1f, 4 (3; 4 also rests on the `persist` tests of each family it names). Open for a person: 1c, 3c (2). Failed: 0.
+Counts: 14 rows. Passed with a named test (and scripts): 1a, 1b, 1e, 2, 3a, 3b, 5, 6, 7 (9). Passed by script alone: 1d, 1f, 4 (3; 4 also rests on the `persist` tests of each family it names; 1f has a test since Q1 was closed). Open for a person: 1c, 3c (2) when I wrote this, both since checked by the owner at sign-off (P1, P2; P3 not run). Failed: 0.
 
 ## Runs
 
@@ -370,4 +372,28 @@ rm -rf ~/gus-qa399 ~/Library/Preferences/me.sesser.gus.qa399.plist "$HOME/Librar
 
 ## Follow-up
 
-(None yet.) Safety, before and after this session: a SHA-1 of a `stat` listing (name, size, mtime) of `~/Library/Application Support/Gus` `ffde2ef6a013f6e22b33605678893ee705befdb4` both times, with no file newer than the session's start; a SHA-1 of the sorted login-keychain `svce` and `acct` names `03146dc22110bc9950ecc943219bb091660f485c` both times (names only, nothing printed); no `Gus` or `Gus Importer` process and no `yes` loop left; the preference files this session made (my three `me.sesser.gus.debugtest.qa399*` and 12 test-suite ones) removed, the folder listing equal to the start; the worktree `git status` clean; the scratch folders `qa399-*` under the scratchpad removed after this file was written.
+**Reruns after fixes.** I did not re-check these commits; this is what the main session relayed on 2026-12-15, and `code-review.md` (pass 5) and `status.md` are their record.
+
+- Q1 (video editor restore had no test): Fixed, as reported: three new `FailedSaveTests` in commit `3f7bcb8`, each failing under the matching break of mine.
+- Q2 (Info tab, suggestions and History re-read unguarded): Fixed, as reported, by one of those tests.
+- Q4 ("act only when the saved values differ" unguarded): Fixed, as reported, by one of those tests.
+- Q3 (the restore's own sidebar and total re-read unguarded, redundant with each caller's refresh): Not changed by design, as reported: the engineer kept the re-reads as defence in depth and said so in a comment.
+- Code review pass 5 (commit `2a806fc`) had no finding, as reported.
+
+**P items.**
+
+- P1 (Info tab field shows the saved title again): checked by the owner at sign-off. The owner gave no separate description of what it showed; the sign-off answer below is the record.
+- P2 (two-line warning in the Activity popover): checked by the owner at sign-off, on the same basis.
+- P3 (suggestions stay suggested, optional): not run; the suggestions were not seeded in the owner's scratch library. Nothing left open.
+
+## Sign-off
+
+2026-12-15. The owner launched the scratch copy of the bundle with the P1/P2 command on a scratch library the main session prepared, ran the cleanup, and answered the question "Did the Title field go back and the Activity warning read well, and do you sign off on #399?" with:
+
+> Sign off
+
+Commit signed off: `2a806fc`, the branch head after code review pass 5 as relayed by the main session (it holds `3f7bcb8`). Checks left open: none (P3 was optional and not run). The owner gave no separate account of what P1 and P2 showed, so those two rest on the sign-off answer. Next: step 6 (the merge of `develop` and the full run), then the pull request.
+
+## Safety
+
+Before and after this session: a SHA-1 of a `stat` listing (name, size, mtime) of `~/Library/Application Support/Gus` `ffde2ef6a013f6e22b33605678893ee705befdb4` both times, with no file newer than the session's start; a SHA-1 of the sorted login-keychain `svce` and `acct` names `03146dc22110bc9950ecc943219bb091660f485c` both times (names only, nothing printed); no `Gus` or `Gus Importer` process and no `yes` loop left; the preference files this session made (my three `me.sesser.gus.debugtest.qa399*` and 12 test-suite ones) removed, the folder listing equal to the start; the worktree `git status` clean; the scratch folders `qa399-*` under the scratchpad removed after this file was written.
