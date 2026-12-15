@@ -395,11 +395,20 @@ Scripts/install-hooks.sh
 
 It runs `swift test` twice, with your selected Xcode and then with Xcode 26.3,
 then builds for Intel (as CodeQL does),
+then builds the app bundle and runs the scripted app checks (below; skipped
+with a message when there is no window server session, such as an SSH login),
 and stops the push if Xcode 26.3 isn't at `/Applications/Xcode_26.3.app`
 (`PRE_PUSH_XCODE26` names another place; `git push --no-verify` skips the
-hook). CI builds and tests every push to `develop` and `master` and pull
+hook). The app checks add about 2 to 3 minutes to a push, most of it the
+release build. CI builds and tests every push to `develop` and `master` and pull
 requests from other people. It skips my own pull requests, which the hook has
 already tested.
+
+`Scripts/test-app.sh` runs the app checks on their own: six scripted scenarios
+(launch, checks, culling, editor, refusal, export) against a scratch copy of
+the bundle and scratch libraries, in about half a minute. It never opens your
+library. `--bundle PATH` checks a bundle you already built, `--keep` keeps the
+scratch files, and scenario names run just those, in the order given.
 
 The build also turns `docs/USER_GUIDE.md` into each bundle's Help Book
 (`Help.help` in `Contents/Resources`) and needs `/usr/bin/hiutil`, which macOS
