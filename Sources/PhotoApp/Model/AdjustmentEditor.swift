@@ -698,6 +698,10 @@ final class AdjustmentEditor {
         // fringe slot armed, their didSets ask for a live render. Run after the
         // render state below is reset, they left `showsLive` and a pending
         // render for the photo being left on the next photo (issue #409).
+        // `requestRender` replaces `refinement` without cancelling it: end the
+        // render in flight for this photo first.
+        refinement?.cancel()
+        refinement = nil
         selectedMaskID = nil
         pickingFringeSlot = nil
         failedUpdates = []
@@ -1596,6 +1600,8 @@ final class AdjustmentEditor {
     @ObservationIgnored private(set) var debugRefinementStarts = 0
     /// A frame is asked for and not yet taken up by a render (tests: leaving a photo leaves none).
     var debugHasPendingRender: Bool { pendingRender != nil }
+    /// The token of the last non-interactive render asked for, which a render in flight checks.
+    var debugRefinement: RenderCancellation? { refinement }
     /// Times the loupe began waiting for a full rendition after a change, for the debug script.
     @ObservationIgnored private(set) var debugFullRenditionWaits = 0
     /// What each frame shown was, for the debug script (AC2–AC4).

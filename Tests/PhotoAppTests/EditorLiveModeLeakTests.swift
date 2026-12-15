@@ -74,4 +74,42 @@ struct EditorLiveModeLeakTests {
             #expect(editor.item?.versionID == b.versionID)
         }
     }
+
+    /// A render in flight for the photo left is cancelled, not left to run to
+    /// its end: the token the render checks (`refinement`, the one the tool's
+    /// own request made) is cancelled once the photo is left. Checked on the
+    /// token right after the request, with no render awaited, so no timing is
+    /// involved.
+    @Test func leavingCancelsTheRenderAskedForByTheMaskOverlay() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
+            let editor = library.model.editor
+            try await library.open("A.JPG")
+            await waitUntil { editor.histogram != nil }
+            library.inEvent { editor.addMask(.radial) }
+            editor.showsMaskOverlay = true
+            let inFlight = try #require(editor.debugRefinement)
+            #expect(!inFlight.isCancelled)
+
+            let b = try library.item("B.JPG")
+            library.inEvent { editor.follow(b) }
+            #expect(inFlight.isCancelled)
+        }
+    }
+
+    /// The same for a filled fringe slot's eyedropper being armed.
+    @Test func leavingCancelsTheRenderAskedForByAnArmedFringeSlot() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
+            let editor = library.model.editor
+            try await library.open("A.JPG")
+            await waitUntil { editor.histogram != nil }
+            library.inEvent { editor.fillFringe(1, with: .purple) }
+            editor.armFringePicker(1)
+            let inFlight = try #require(editor.debugRefinement)
+            #expect(!inFlight.isCancelled)
+
+            let b = try library.item("B.JPG")
+            library.inEvent { editor.follow(b) }
+            #expect(inFlight.isCancelled)
+        }
+    }
 }

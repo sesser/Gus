@@ -68,7 +68,7 @@ does not depend on timing.
   them further down. Their `didSet`s still run (end the flash, stop
   brushing, cancel the prefill, free the sample pixels), now ahead of the
   resets that discard what they ask for. Added `debugHasPendingRender`, a
-  read-only test hook beside `debugRenderRequests`.
+  read-only test hook beside `debugRenderRequests`; `debugRefinement` (C1).
 - `Tests/PhotoAppTests/EditorLiveModeLeakTests.swift`: the two tests.
 
 Order checked. `adjustments` is still reset before `committed`, and both
@@ -106,6 +106,33 @@ its cached rendition) cannot be seen from a script. **To check on screen:**
 with the mask overlay on and a mask selected, step to the next photo with the
 arrow key; the next photo should show its cached picture at once, with no
 change when its first frame lands. Not checked on screen.
+
+## Review findings
+
+**C1 (Should fix, fixed).** Code review: the two moved `didSet`s call
+`requestRender(interactive: false)` before `refinement?.cancel()` ran, and
+`requestRender` replaces `refinement` with a new `RenderCancellation`
+without cancelling the old one. Verified by reading: the render in flight
+holds its token as `next.cancellation` and passes it to the session, which
+checks only that token, so the old token was orphaned and the render of the
+photo left ran to its end (wasted work; its frame was dropped). Fix: in
+`finishSession()`, `refinement?.cancel(); refinement = nil` before the two
+moved assignments (the later copies stay). Tests
+(`leavingCancelsTheRenderAskedForByTheMaskOverlay`,
+`leavingCancelsTheRenderAskedForByAnArmedFringeSlot`): take the token the
+tool's own request made (`debugRefinement`, a new read-only hook) right after
+that request, with no render awaited, leave the photo, and expect the token
+cancelled. A render cannot be held in flight without a hook in the session,
+so the tests check the token the render checks; they are synchronous on the
+main actor with no clock. Without the two new lines both fail (1 issue each,
+`inFlight.isCancelled`); with them they pass. C1 evidence below.
+
+C1 evidence: `swift build --build-tests` clean; `swift test --filter
+PhotoAppTests` 5 of 5 passed, 44 tests in 6 suites (2 idle, 2.8 s; 3 with 14
+`yes` processes stopped by PID, 4.0 to 4.4 s); `Scripts/test-app.sh` 7 passed,
+0 failed; full `swift test` (`alarm 1200`): 2155 tests in 272 suites passed
+in 122 s, 1 known issue (#346), plus the 44 PhotoApp tests. The Xcode 26.3
+build was not re-run for C1.
 
 ## README and SCOPE
 
