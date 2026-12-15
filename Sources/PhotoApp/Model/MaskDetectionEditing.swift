@@ -290,8 +290,8 @@ extension AdjustmentEditor {
         detectionTask = nil
         guard let library else { return }
         // Results go into the renderer's memory now, and into the catalog
-        // with the stack's write below (`apply` takes them).
-        defer { rastersForNextSave = [] }
+        // with the write of the stack that names them (`apply` takes them by
+        // digest), below or after the lens frame question's Change.
         for (request, result) in results {
             switch result {
             case .success(let raster):
@@ -299,7 +299,7 @@ extension AdjustmentEditor {
                 unavailableRequests.remove(request)
                 library.maskRasters.remember(raster)
                 detectionResults[raster.digest] = library.maskRasters.cached(raster.digest)
-                rastersForNextSave.append(raster)
+                unsavedRasters[raster.digest] = raster
             case .failure(let error):
                 // The request that failed, not the first component's (code review C3).
                 if case .unavailable = error { unavailableRequests.insert(request) }

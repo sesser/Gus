@@ -828,6 +828,10 @@ final class LibraryModel {
     /// The debug script's `failwrites`: the catalog's writes fail as on a
     /// full disk. Nil, and never made, outside a scripted launch.
     @ObservationIgnored var debugWriteFailures: SimulatedWriteFailures?
+    /// Tests only, nil in the app: runs when the restore's list read has
+    /// noted its source and before it reads the catalog, so a test can
+    /// change the source in between (code review C2).
+    @ObservationIgnored var restoreWillReadList: (@MainActor () async -> Void)?
     @ObservationIgnored private var lastLiveRefresh = Date.distantPast
     @ObservationIgnored private(set) var started = false
     /// Times the loupe canvas refitted to a new frame (debug scripts check a
@@ -1729,15 +1733,18 @@ final class LibraryModel {
             clearUndoHistory()
             return
         }
-        // The step the failed write belongs to, as the warning's title, read before the stack is emptied.
-        let action = undoManager.canUndo ? undoManager.undoActionName.nilIfEmpty : nil
-        failedSaves = FailedSaveBurst(count: 1, detail: error.localizedDescription, action: action)
+        failedSaves = FailedSaveBurst(count: 1, detail: error.localizedDescription)
         clearUndoHistory()
         Task { await restoreAfterFailedSaves() }
     }
 
     /// What the window is put back to after a failed save, read in one go.
     private struct SavedState {
+        /// The source, filter and search the list was read for, and the
+        /// reloads started by then: a list read for a source no longer shown
+        /// is left to the newer reload (code review C2).
+        var filter: LibraryFilter
+        var reload: Int
         var items: [CatalogItem]
         var sourceTotal: Int?
         /// The open photo's stored stack, or why it can't be read.
@@ -1766,6 +1773,8 @@ final class LibraryModel {
         do {
             try await writes.read { () async throws -> SavedState in
                 let filter = self.filter
+                let reload = reloadsStarted
+                await restoreWillReadList?()
                 let items = try await catalog.libraryItems(matching: filter)
                 var total: Int?
                 if isFiltered {
@@ -1775,7 +1784,7 @@ final class LibraryModel {
                     whole.search = ""
                     total = try await catalog.itemCount(matching: whole)
                 }
-                var state = SavedState(items: items, sourceTotal: total ?? items.count)
+                var state = SavedState(filter: filter, reload: reload, items: items, sourceTotal: total ?? items.count)
                 if editor.state == .ready, let id = editor.item?.versionID {
                     let row = try await catalog.version(id: id)
                     state.editor = (id, Result { try row?.decodedEditStack() ?? .identity })
@@ -1803,10 +1812,16 @@ final class LibraryModel {
         let burst = failedSaves
         failedSaves = nil
         if let state {
-            // The selection and focus stay on the same photos where they are still listed.
-            let selected = selection.compactMap { items.indices.contains($0) ? items[$0].versionID : nil }
-            replaceItems(state.items, selecting: selected, focusVersionID: focusedItem?.versionID)
-            sourceTotal = state.sourceTotal
+            // The source, filter or search changed while the list was read:
+            // the reload that change started (or a search's, a moment after
+            // typing stops) puts the shown source's list in place; this one
+            // is another source's.
+            if state.filter == filter, state.reload == reloadsStarted {
+                // The selection and focus stay on the same photos where they are still listed.
+                let selected = selection.compactMap { items.indices.contains($0) ? items[$0].versionID : nil }
+                replaceItems(state.items, selecting: selected, focusVersionID: focusedItem?.versionID)
+                sourceTotal = state.sourceTotal
+            }
             if let saved = state.editor { editor.restoreSaved(saved.stack, forVersion: saved.versionID) }
             if let saved = state.video { video.restoreSaved(saved.stack, forVersion: saved.versionID) }
         }
@@ -1817,9 +1832,10 @@ final class LibraryModel {
         failedSaveRestores += 1
         if let burst {
             let text = SaveFailureText.notSaved(count: burst.count)
-            report(text + "\n" + burst.detail, action: burst.count == 1 ? burst.action ?? ActivityTitle.saveChanges
-                                                                        : ActivityTitle.saveChanges,
-                   warning: true, announcing: text)
+            // Titled Save Changes, not after a step: the step on top of the
+            // undo stack when a failure is handled can be a later one, or
+            // the one below a failed undo (design review D2).
+            report(text + "\n" + burst.detail, action: ActivityTitle.saveChanges, warning: true, announcing: text)
         }
     }
 

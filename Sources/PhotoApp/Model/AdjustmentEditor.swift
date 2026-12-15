@@ -228,10 +228,14 @@ final class AdjustmentEditor {
     /// What is known of the stored results the masks name, for captions; read off the main actor.
     var detectionResults: [String: MaskRasterStore.Lookup] = [:]
     @ObservationIgnored var detectionResultLoads: Set<String> = []
-    /// Results a landing detection found, saved by the write of the stack
-    /// that names them, in its transaction (`land`, `apply`; issue #399).
-    /// Set only while a detection lands.
-    @ObservationIgnored var rastersForNextSave: [MaskRaster] = []
+    /// Results landed detections found that no saved stack holds yet, by
+    /// digest. A write of a stack that names one stores it in the same
+    /// transaction (`apply`), whenever that write comes: at the landing, or
+    /// after the lens frame question's Change (issue #399, code review C1).
+    /// A result leaves only when such a write has succeeded, or when the
+    /// session ends; a write of a stack that doesn't name it (a waiting spot
+    /// nudge) leaves it alone.
+    @ObservationIgnored var unsavedRasters: [String: MaskRaster] = [:]
     /// Requests this session found unable to run on this Mac (design §4,
     /// Unavailable). Kept across photos: it is the Mac's, not the photo's.
     var unavailableRequests: Set<MaskRaster.Request> = []
@@ -691,6 +695,8 @@ final class AdjustmentEditor {
         cancelDetection(announcing: false)
         endOverlayFlash()
         failedUpdates = []
+        // Results no write of this photo's stack took: nothing will name them now.
+        unsavedRasters = [:]
         cameraMatteTask?.cancel()
         cameraMatteTask = nil
         cameraMatteSurvey = nil
@@ -1116,11 +1122,11 @@ final class AdjustmentEditor {
         // The entry carries the undo step's name, or "Undo ..." / "Redo ..." when this write is one.
         let label = HistoryText.label(actionName, undoing: library.undoManager.isUndoing,
                                       redoing: library.undoManager.isRedoing)
-        // A landing detection's results, saved with the stack that names them.
-        let rasters = rastersForNextSave
-        rastersForNextSave = []
+        // Landed detections' results this stack names, saved with it.
+        let rasters = unsavedRasters(namedBy: stack)
         library.persist { [weak self] in
             try await catalog.setEditStack(stack, forVersion: versionID, historyLabel: label, storing: rasters)
+            for raster in rasters { self?.unsavedRasters[raster.digest] = nil }
             self?.showSaved(stack, forVersion: versionID)
             self?.library?.historyChanged()
         }
@@ -1148,6 +1154,13 @@ final class AdjustmentEditor {
             editor.apply(previous, toVersion: versionID, undoingTo: stack, actionName: actionName)
         }
         library.undoManager.setActionName(actionName)
+    }
+
+    /// The results in `unsavedRasters` that `stack` names. Taken by digest,
+    /// not by order, so an unrelated write in between can't carry them off.
+    func unsavedRasters(namedBy stack: EditStack) -> [MaskRaster] {
+        guard !unsavedRasters.isEmpty else { return [] }
+        return Adjustments(stack: stack).local.maskRasterDigests.sorted().compactMap { unsavedRasters[$0] }
     }
 
     /// Puts the open photo in the state `entry` recorded, through the same
