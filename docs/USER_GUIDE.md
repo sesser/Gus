@@ -508,12 +508,13 @@ window; with it open, the command closes it. The command is dimmed while a sheet
 alert is up and in Review.
 
 Changes are saved to the library as you make them. If one can't be saved (the
-disk is full, for example), the library is the one to trust: the photos,
+disk is full, for example), what the library holds is what counts: photos,
 albums and keywords go back to what was last saved, an open photo or video
-shows its saved edits again, and **Edit ▸ Undo** and **Redo** are emptied,
-since their steps may be about changes that never happened. Activity says so
-in one warning, with the reason, however many changes failed in a row.
-Changes saved after the failed one are kept.
+shows its saved edits again, and **Edit ▸ Undo** and **Redo** are cleared,
+since their steps may be about changes that never happened. The History panel
+is not affected. Activity says so in one warning, with the reason, however
+many changes failed in a row. A change made after the failed one is still
+saved.
 
 ### Review
 

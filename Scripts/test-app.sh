@@ -278,7 +278,7 @@ scenario_failedsave() {
     failwrites all; key 5; await writes; failwrites off;
     expect rating IMG_00002 3; expect undo -; expect redo -; print messages;
     key 4; await writes; expect rating IMG_00002 4; expect undo Set Rating; quit" || return
-  local warnings=$(grep -cF "debug-script: message [Set Rating] warning Your change couldn't be saved. Photos are back to their saved values, and undo history was cleared." "$work/failedsave.out")
+  local warnings=$(grep -cF "debug-script: message [Save Changes] warning The change couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared." "$work/failedsave.out")
   [[ "$warnings" == 1 ]] || note "Activity has $warnings warnings that the rating wasn't saved (want 1)"
   launch failedsave-relaunch "$work/failedsave" 0 "await grid; expect rating IMG_00002 4; expect undo -; quit"
 }
