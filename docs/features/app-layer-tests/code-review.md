@@ -309,3 +309,64 @@ questions in `status.md` (push time, windows during a push, CI) are theirs.
 ## Follow-up
 
 (Second pass, after the engineer's fixes.)
+
+# Layer 2, pass 2
+
+Owner: code-reviewer. Date: 2026-12-14. Reviewed: `9d953e3..46eb4ee`.
+- `ce9210c`: source, tests, scripts and docs.
+- `46eb4ee`: `status.md`.
+
+Both are signed (`G`). The diff was read in full, along with the `AdjustmentEditor` load task, `finishSession` and the region-prepare paths around it.
+
+Mutations: made in a new scratch copy (`git archive HEAD`), never in the
+worktree. Each mutant's bundle was built there, and the worktree's suite was
+run against it with `--bundle`.
+
+Runs:
+- `swift build`: clean.
+- `swift test --filter "DebugScriptCheckTests|WriteChainTests"`: 11 of 11 runs passed.
+- One full `swift test`: 2153 PhotoCore tests passed (known issue #346) and 19 PhotoAppTests, 129 s.
+- `Scripts/test-pre-push.sh`: all checks passed.
+- `Scripts/test-app.sh`: 10 of 10 full runs passed, 27 to 28 s each:
+  - 1 that built the bundle;
+  - 3 in reversed order (`export refusal editor culling checks launch`);
+  - 1 with `--keep`;
+  - 5 more in the default order.
+  - Several ran while a release build of a mutant ran beside them.
+
+| # | State | Commit | Evidence |
+|---|-------|--------|----------|
+| L2-C1 | Fixed | ce9210c | The test now holds the last write: it waits until that write has started, then checks `!isIdle` while it runs. Under M1 (count lowered before `await work()`), `WriteChainTests` fails at `WriteChainTests.swift:85` (`Expectation failed: !chain.isIdle`) and the other 9 pass. The failure is structural, not timed: under M1, by the time `lastStarted` opens, both decrements have run. I accept keeping `quit`'s 500 ms and leaving M1 to the unit test. The writes take milliseconds, so the suite could catch M1 only some of the time. The unit test is the deterministic place for it, and `status.md` now says so. |
+| L2-C2 | Fixed | ce9210c | `fresh` removes and makes only `$work/<name>` and `$work/masters/<name>` (quoted; names come from the checked `scenarios` list). A failure is noted and stops the scenario (`|| return`). Cleanup still removes `$work` whole. After a `--keep` run, the only sidecar is `masters/culling/Shoot-001/IMG_00002.xmp`; `photos/` and the other six master folders have none. Order: 3 reversed runs passed. `${only:-$scenarios}` expands to separate words in zsh (checked), and an unknown name still exits 64. |
+| L2-C3 | Fixed | ce9210c | See the notes below the table. |
+| L2-C4 | Fixed | ce9210c | Both apps call the static `DebugScriptChecks.run`, which ends the run with 64 and `<verb>: checks are not available in this build` when there are no checks. **M2** (`checks = nil`): all 6 scenarios fail, each with exit 64 and that line. In `checks`, the unknown-command launch exits 64 but still fails its message check ("an unknown command doesn't say so"), so the scenario can't pass on a 64 from another cause. **M2b** (the guard made a silent `return`, with M2 kept): `checks` fails (`checks-expect: exit 0 (want 1)`, `checks-await: exit 0 (want 2)`), and so does `refusal`. The other four pass, as expected, since their own checks are all positive. The `checks` scenario is deterministic: in grid mode `await loupe 1` can never hold, and `expect items 5` reads 6 after `await grid`. Each status is tied to its exact `FAILED` line (`grep -F`). Exit 1 and 2 come only from `.expectation` and `.timedOut`, and the launch guard's statuses are 75, 73 and 65. |
+| L2-C5 | Fixed | ce9210c | `seconds <= 86_400` before the conversion: `86400 * 1000` fits `Int64` easily, and the message names the range. The tests add `86400` (accepted) and `86400.5`, `1e16`, `1e300`, `inf` and `nan` (refused, `EX_USAGE`). |
+| L2-C6 | Fixed | ce9210c | (a) The typical check has `await keyboard`. (b) `print items` and `print selection` are documented as exceptions in `ui-checks.md`, the `DebugCheckCommands` header and `status.md`. Keeping their lines is reasonable: older QA scripts read them. (c) `writes` is described as the window's write chain and list reloads, not sidecar sync, imports or exports. (d) The guide lists `grid` and `keyboard` separately. |
+
+**L2-C3 in detail.** The new state is set and cleared correctly, and changes nothing a user sees.
+- **Only reader.** `loadAwaitingFirstFrame` is read only by `isRenderSettled`, so nothing users see changes. The cost is one `Int` set per photo opened, nothing per live frame.
+- **Where it is set.** Only inside `writes.read`'s `apply`, next to `state = .ready` (`:652-653`).
+- **Every path that sets it reaches the `defer` (`:668`).**
+  - `read` cannot throw once `apply` has run: it returns right after.
+  - The cancel and error `catch` paths return before `defer`, but only on paths where `apply` never ran, so nothing was set.
+  - After the `defer`, every exit clears it: the guard (`:669`), the cancelled sleep (`:673`), and the end after `requestRender` (`:674`). It clears after the request, so `pendingRender` is already set and there is no gap.
+- **Moves and reopens.** `finishSession` clears it. The load numbering keeps an old load's `defer` from clearing a newer load's flag when a photo is left and reopened.
+- **`regionPrepareTask`.** Every path in `runRegionPrepare`, the scheduled task's guard path, `setLoupeViewport(nil)` and `finishSession` sets it back to nil (unchanged code).
+- **Probe 1** (branch bundle, 3 of 3): `loupe; await loupe; await render; print viewport` gives `renders 1 … hist <value>`. Before the fix it gave `renders 0 … hist none`.
+- **Probe 2** (3 of 3, all exit 0, no timeout): `await render` holds each time across these steps:
+  - three loupe moves in a row (`key right; key right; key left`), so loads were cancelled;
+  - `zoom` to 100%, which starts the region prepare;
+  - `adjust exposure 0.3`;
+  - `grid`;
+  - `loupe; key right; grid; loupe`, so a load was left and reopened.
+- **Not caught by the suite.** Taking `loadAwaitingFirstFrame` out of the guard would not fail the suite, since no scenario checks a frame right after opening a photo. The fix is a correctness fix of the condition, shown by the probes. That is acceptable.
+
+**New findings:** none. Also checked:
+- **The new launches.** The `checks` scenario's three launches and the per-scenario imports pass `--library-root` under `$work`, never use `open`, and leave nothing behind. After my runs: no `.apptest` preferences, no process, and no `test-app.*` folder (I removed my two `--keep` folders).
+- **`-h`.** It prints the whole new header (`2,22p`).
+- **Time.** The suite went from about 21 s to 27 to 28 s: six more `photobench import` runs and the `checks` scenario's three launches. The hook's diff is unchanged in this pass, and `test-pre-push.sh` passes.
+- **Determinism.** In this pass:
+  - Suite: my 10 runs and the engineer's 12 make 22 clean runs on the fixed bundle, which rules out a per-run flake rate of about 13% or worse at roughly 95%. Counting pass 1 (the scenarios that were already there are unchanged), the total is about 80.
+  - Structural: the new waits read state that is set and cleared in the same main-actor slice as the work they stand for, and the `checks` scenario's failures can't come early or late.
+
+**Verdict:** L2-C1 to L2-C6 are all fixed, with no new findings. Ready for QA.
