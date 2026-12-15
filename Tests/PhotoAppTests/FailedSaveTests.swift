@@ -431,9 +431,15 @@ struct FailedSaveTests {
             let a = try library.item("A.JPG").versionID
             let b = try library.item("B.JPG").versionID
             library.inEvent { model.createAlbum(named: "Trip", projectID: nil, adding: [b]) }
-            await library.settle()
-            await waitUntil { model.albums.count == 1 }
+            // A new album is selected in the sidebar once its write has landed: then back to All Photos.
+            await waitUntil {
+                if case .album = model.sidebarSelection { true } else { false }
+            }
             let album = try #require(model.albums.first).id
+            #expect(model.sidebarSelection == .album(album))
+            model.sidebarSelection = .allPhotos
+            // No reload left under way (not observed, so polled).
+            await pollUntil { model.itemsAreLoaded && model.items.count == 3 && model.sourceTotal == 3 }
             let posts = library.activityPosts
 
             // Runs once the restore's read has noted All Photos, before it reads.
@@ -441,14 +447,19 @@ struct FailedSaveTests {
                 guard let model else { return }
                 model.restoreWillReadList = nil
                 model.sidebarSelection = .album(album)
-                await waitUntil { model.items.map(\.fileName) == ["B.JPG"] && model.sourceTotal == 1 }
+                // `items` is not observed: its observed stand-in and the total are read first.
+                await waitUntil {
+                    let total = model.sourceTotal
+                    _ = model.itemsRevision
+                    return model.items.map(\.fileName) == ["B.JPG"] && total == 1
+                }
             }
             library.failWrites(count: 1)
             try library.select("A.JPG")
             library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
             await library.restored(1)
 
-            #expect(model.restoreWillReadList == nil)
+            #expect(model.restoreWillReadList == nil, "the restore's read never ran the hook")
             #expect(model.sidebarSelection == .album(album))
             #expect(model.items.map(\.fileName) == ["B.JPG"])
             #expect(model.sourceTotal == 1)
