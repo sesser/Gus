@@ -311,3 +311,119 @@ in the read.
 ## Not filed (pass 3)
 
 - None new.
+
+# Pass 4
+
+Date: 2026-12-15. Reviewed `4af7586`..`7fd0171` (`1cb7dad` the C5 fix and
+its test, `7fd0171` status), both signed (`G`). Then the failed-save section
+of `LibraryModel.swift` (`persist` to `clearUndoHistory`, lines 1700 to
+1870) again end to end, as it now stands.
+
+Build and tests: `swift build --build-tests` clean. `swift test --filter
+PhotoAppTests` 5 of 5, and 10 of 10 with 14 `yes` loops on 14 cores (started
+and stopped by PID): 37 tests each run. Full `swift test` once: 2155 passed,
+1 known issue (#346), 131 s; no GPU failure, no Cocoa error 512, no
+video-export hang. `Scripts/test-app.sh` once: 7 of 7 (33 s; `failedsave`
+4.9 s); no copy of the app left running.
+
+## Verdict (pass 4)
+
+Ready for QA. C5 is fixed and its mutation is caught. Reading the restore end
+to end once more, I find no remaining path where the window ends up showing
+something the catalog doesn't hold once the warning is posted, apart from
+the residual risks listed below, which I would accept. No new finding.
+
+## C5
+
+Fixed (`1cb7dad`). `SavedState` records `reloadsStarted` again, beside the
+filter, at the start of the read (`LibraryModel.swift:1785`); `apply` throws
+`StaleRestoreRead` when either changed (`:1807`), and `readUntilCurrent`
+reads again. Mutations in a scratch copy of `7fd0171`, 3 runs each:
+
+- The reload check removed (pass 3's code):
+  `aReloadBegunDuringTheRestoreKeepsWhatItRead` fails 3 of 3 (three photos,
+  total 3, over the reload's four).
+- No stale check at all: that test and
+  `aSourceChangedDuringTheRestoreKeepsTheNewSourcesList` fail 3 of 3.
+- Pass 2's rule (skip the list when either changed, no re-read):
+  `aSearchEditWithoutANewTermDuringTheRestoreStillRestoresTheList` fails 3 of
+  3 (A shows the unsaved rating).
+
+**The seam moved** from before the list read to after it
+(`restoreDidReadList`, `:1795`, nil in the app, `@ObservationIgnored`, only
+awaited). The C2 and C4 tests still test a change *during* the read: the
+source or search now changes after the list was read and before it is put in
+place, which is exactly the window the stale check guards, and each still
+fails under the mutation it guards (above). A change made before the read
+starts but after the restore began is covered by construction: the read
+notes the filter and the reload count when it starts and reads for that
+filter, so it can't be stale for it. A reload begun before the read may
+still apply after the restore; its list is read through the chain too, so it
+holds no unsaved value; at most it lacks an outside-chain commit made after
+its own read, which is a plain reload's behaviour with or without this
+branch. Neither new test passes by timing: the change happens at a fixed
+point inside the hook.
+
+**Writers outside the chain** (engineer's survey, status.md "Pass 3, C5"),
+spot-checked:
+
+- Metadata refresh (`refreshStaleMetadata`, `Catalog.refreshMetadata`):
+  writes image metadata (capture details, lens, revision), never a version's
+  rating, flag or label, and starts no reload. The list shows its changes at
+  the next reload, as before this branch. The restore's read and a plain
+  reload are equally current for it, and neither carries an unsaved value.
+  Nothing to cover: agreed.
+- Sidecar sync (`processQueue`, `checkForChanges`): writes sidecar files and
+  sync bookkeeping, and counts outside changes; the only path that writes
+  listed values from a sidecar is `resolve` (`applySidecarValues`), which runs
+  through `persist` and reloads after. Nothing to cover: agreed.
+- Imports (folder and copying) are the only outside-chain writers that
+  reload; they are covered by the reload count or by the filter (a switch to
+  the new project; Last Import's scope carries the run id).
+
+**Termination.** With both checks, a read is redone whenever a reload
+starts during it. A stream of reloads comes only from a long folder import on
+All Photos (at most one per 1.5 s); the list query is milliseconds at 50k
+versions (`docs/PROFILING.md`), so a read is overtaken only on a library or
+disk far slower than anything measured. Leaving the proposed cap unbuilt is
+acceptable. If it ever happens, the consequence is limited: undo was already
+emptied at the failure; the list stays right, because each live refresh
+reads the catalog through the chain; only the warning and the open editor's
+return to its saved stack wait until the import's last reload ends the loop.
+Each turn is a real catalog read through the chain, so nothing spins or
+blocks the main actor.
+
+## The restore end to end: residual risks I would accept
+
+- **The restore's read fails** (the catalog can't be read either):
+  `finishRestore(nil)` posts the warning, then a plain reload, which reports
+  its own failure; an open editor keeps its unsaved values. Needs reads to
+  fail too. (Pass 1, Not filed.)
+- **A reload stream during a long import** delays the warning and the
+  editor's restore (above).
+- **A later write saves the failed value** (a label after a failed rating
+  writes the rating too; an edit after a failed edit saves both): the window
+  ends equal to the catalog, the warning still says the change wasn't saved.
+  (Pass 1, Not filed.)
+- **Outside-chain writes that start no reload** (metadata refresh) show at
+  the next reload: unchanged from `develop`.
+- **The Info tab's text field** going back to the saved text, and the
+  warning's second line in the popover: manual checks in status.md, for QA.
+- **Debug script only:** `addlater` then a failure inside a later command's
+  group raises at the script's `endUndoGrouping`. (Pass 1, Not filed.)
+
+Everything else I traced reaches the catalog's values in the one step that
+posts the warning: the list (any write queued during the read restarts it;
+any source, filter or reload change during it reads again); the sidebar
+(read before the list; every in-memory rename or membership change refreshes
+the sidebar after its own write, failed or not); an open photo or video
+editor (read in the same fetch, applied only to the same version still
+ready; a photo opened meanwhile loads through the chain); the Info tab,
+suggestions and History (revisions bumped in that step); undo and redo
+(emptied at each failure and again in that step). One restore runs at a
+time: a new one starts only when the burst is over, which is the last thing
+the previous one does.
+
+## Not filed (pass 4)
+
+- None new.
