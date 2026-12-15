@@ -1913,6 +1913,21 @@ slow-motion clips, a slow network drive), so those rest on tests and scripted
 runs; HDR kinds were checked on generated files only
 (`docs/features/video-format-info/qa.md`).
 
+Failed saves (`docs/features/persist-failure-rollback/`, issue #399, branch
+`bug/persist-failure-rollback`). When a catalog write fails, the library window
+goes back to the catalog's values: the grid, the sidebar, the Info tab and an
+open photo or video editor show what is saved, and Undo and Redo are cleared for
+that window. The Activity area shows one "Save Changes" warning per burst of
+failures: "The change couldn't be saved. Photos are back to their saved values,
+and Undo and Redo were cleared.", with the system's reason. Writes queued behind
+the failed one still run. `Scripts/test-app.sh` has a seventh scenario,
+`failedsave`. Known limits: if the catalog can't be read either, the window
+can't be restored; during a long import the warning can arrive late; a later
+successful write can save a value the warning said wasn't saved. Shipped; the
+owner signed off 2026-12-15. The Info tab's Metadata field (a failed title edit
+shows the saved title again) can't be scripted; it was a manual check at
+sign-off (`docs/features/persist-failure-rollback/qa.md`).
+
 ## Not yet
 
 Not yet: HDR or 10-bit video output, video

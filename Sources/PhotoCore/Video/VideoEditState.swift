@@ -127,6 +127,18 @@ public struct VideoEditState: Hashable, Sendable {
         phase = .unreadable(failure)
     }
 
+    /// The stored stack, read again after a save failed (issue #399), can't
+    /// be read by this build: as when the read found it so.
+    public mutating func storedStackUnreadable(_ failure: EditStack.ReadFailure) {
+        guard phase == .ready || phase == .loading else { return }
+        trim = nil
+        look = nil
+        audio = .original
+        showsOriginal = false
+        note = nil
+        phase = .unreadable(failure)
+    }
+
     /// The read failed: the version or the file is gone.
     public mutating func loadFailed() {
         guard phase == .loading else { return }

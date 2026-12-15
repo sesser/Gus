@@ -280,13 +280,18 @@ extension AdjustmentEditor {
     // MARK: Landing
 
     /// Writes what the detection found as one undo step and one History
-    /// entry (design A3): the result stored first, then the stack naming it.
+    /// entry (design A3): the result and the stack naming it in one
+    /// transaction, so a stack is never saved naming a result whose own
+    /// write failed (issue #399). A result no stack ends up naming (the
+    /// limits refused the mask, an Update that changed nothing) stays in
+    /// memory only.
     private func land(_ pending: PendingDetection, results: [MaskRaster.Request: Result<MaskRaster, MaskDetectionError>]) {
         pendingDetection = nil
         detectionTask = nil
         guard let library else { return }
-        // Results go into the renderer's memory now and the catalog before the
-        // stack: the stack's write queues behind the row's on the write chain.
+        // Results go into the renderer's memory now, and into the catalog
+        // with the write of the stack that names them (`apply` takes them by
+        // digest), below or after the lens frame question's Change.
         for (request, result) in results {
             switch result {
             case .success(let raster):
@@ -294,8 +299,7 @@ extension AdjustmentEditor {
                 unavailableRequests.remove(request)
                 library.maskRasters.remember(raster)
                 detectionResults[raster.digest] = library.maskRasters.cached(raster.digest)
-                let catalog = library.catalog
-                library.persist { try await catalog.storeMaskRaster(raster) }
+                unsavedRasters[raster.digest] = raster
             case .failure(let error):
                 // The request that failed, not the first component's (code review C3).
                 if case .unavailable = error { unavailableRequests.insert(request) }

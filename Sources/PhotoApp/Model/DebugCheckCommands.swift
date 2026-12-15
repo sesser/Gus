@@ -13,7 +13,8 @@ import PhotoUI
 ///     await grid       the library is loaded and the grid shows every item of the list
 ///     await keyboard   the grid, the loupe or the video loupe has the keyboard, so `key` reaches it
 ///     await writes     the window's write chain has nothing queued or running (culling, edits, undo: what the
-///                      window saves) and no reload of the list is under way; not sidecar sync, imports or exports
+///                      window saves) and no reload of the list is under way, the one after a failed save included;
+///                      not sidecar sync, imports or exports
 ///     await loupe      the loupe shows a picture of the focused photo (a rendition of its edit, or live frames)
 ///     await render     the editor has loaded and asked for its first frame, nothing is rendering, measuring or
 ///                      waiting to, and a live frame is of the values on screen
@@ -52,7 +53,7 @@ enum DebugCheckCommands {
                 return grid.numberOfItems(inSection: 0) == model.items.count
             },
             "keyboard": .when { model.browserHasKeyboard },
-            "writes": .when { model.writes.isIdle && model.itemsAreLoaded },
+            "writes": .when { model.writes.isIdle && model.itemsAreLoaded && !model.isRestoringAfterFailedSave },
             "loupe": .when {
                 guard model.mode == .loupe, let item = model.focusedItem,
                       let loupe = window().flatMap({ descendant(of: LoupeHostView.self, in: $0.contentView) })?.controller

@@ -22,6 +22,8 @@ final class ScratchLibrary {
         case jpeg(String)
         /// `<name>.DNG` and `<name>.JPG`, which import as a RAW+JPEG pair.
         case pair(String)
+        /// `<name>.MOV`: a one-second H.264 clip, 10 frames a second.
+        case video(String)
     }
 
     let root: URL
@@ -66,7 +68,7 @@ final class ScratchLibrary {
         let photos = root.appending(path: "Photos", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
         for (index, master) in masters.enumerated() {
-            try write(master, seed: UInt64(index + 1), in: photos)
+            try await write(master, seed: UInt64(index + 1), in: photos)
         }
 
         let locations = LibraryLocations.rooted(at: root.appending(path: "Library", directoryHint: .isDirectory))
@@ -168,7 +170,7 @@ final class ScratchLibrary {
 
     // MARK: Masters
 
-    private static func write(_ master: Master, seed: UInt64, in folder: URL) throws {
+    private static func write(_ master: Master, seed: UInt64, in folder: URL) async throws {
         switch master {
         case .jpeg(let name):
             try SyntheticImages.writeJPEG(to: folder.appending(path: "\(name).JPG"), width: 96, height: 64, seed: seed)
@@ -176,6 +178,9 @@ final class ScratchLibrary {
             try SyntheticDNG.write(to: folder.appending(path: "\(name).DNG"),
                                    options: SyntheticDNG.Options(width: 96, height: 64, seed: seed))
             try SyntheticImages.writeJPEG(to: folder.appending(path: "\(name).JPG"), width: 96, height: 64, seed: seed)
+        case .video(let name):
+            try await SyntheticVideo.write(to: folder.appending(path: "\(name).MOV"),
+                                           options: SyntheticVideo.Options(width: 64, height: 32, seconds: 1, seed: seed))
         }
     }
 }

@@ -228,6 +228,14 @@ final class AdjustmentEditor {
     /// What is known of the stored results the masks name, for captions; read off the main actor.
     var detectionResults: [String: MaskRasterStore.Lookup] = [:]
     @ObservationIgnored var detectionResultLoads: Set<String> = []
+    /// Results landed detections found that no saved stack holds yet, by
+    /// digest. A write of a stack that names one stores it in the same
+    /// transaction (`apply`), whenever that write comes: at the landing, or
+    /// after the lens frame question's Change (issue #399, code review C1).
+    /// A result leaves only when such a write has succeeded, or when the
+    /// session ends; a write of a stack that doesn't name it (a waiting spot
+    /// nudge) leaves it alone.
+    @ObservationIgnored var unsavedRasters: [String: MaskRaster] = [:]
     /// Requests this session found unable to run on this Mac (design §4,
     /// Unavailable). Kept across photos: it is the Mac's, not the photo's.
     var unavailableRequests: Set<MaskRaster.Request> = []
@@ -687,6 +695,8 @@ final class AdjustmentEditor {
         cancelDetection(announcing: false)
         endOverlayFlash()
         failedUpdates = []
+        // Results no write of this photo's stack took: nothing will name them now.
+        unsavedRasters = [:]
         cameraMatteTask?.cancel()
         cameraMatteTask = nil
         cameraMatteSurvey = nil
@@ -1112,8 +1122,11 @@ final class AdjustmentEditor {
         // The entry carries the undo step's name, or "Undo ..." / "Redo ..." when this write is one.
         let label = HistoryText.label(actionName, undoing: library.undoManager.isUndoing,
                                       redoing: library.undoManager.isRedoing)
+        // Landed detections' results this stack names, saved with it.
+        let rasters = unsavedRasters(namedBy: stack)
         library.persist { [weak self] in
-            try await catalog.setEditStack(stack, forVersion: versionID, historyLabel: label)
+            try await catalog.setEditStack(stack, forVersion: versionID, historyLabel: label, storing: rasters)
+            for raster in rasters { self?.unsavedRasters[raster.digest] = nil }
             self?.showSaved(stack, forVersion: versionID)
             self?.library?.historyChanged()
         }
@@ -1141,6 +1154,13 @@ final class AdjustmentEditor {
             editor.apply(previous, toVersion: versionID, undoingTo: stack, actionName: actionName)
         }
         library.undoManager.setActionName(actionName)
+    }
+
+    /// The results in `unsavedRasters` that `stack` names. Taken by digest,
+    /// not by order, so an unrelated write in between can't carry them off.
+    func unsavedRasters(namedBy stack: EditStack) -> [MaskRaster] {
+        guard !unsavedRasters.isEmpty else { return [] }
+        return Adjustments(stack: stack).local.maskRasterDigests.sorted().compactMap { unsavedRasters[$0] }
     }
 
     /// Puts the open photo in the state `entry` recorded, through the same
@@ -1211,6 +1231,29 @@ final class AdjustmentEditor {
         if !sharpeningMap.isShown { showsLive = false }
         // For the histogram; the loupe loads the new edit's renditions itself.
         requestRender(interactive: false)
+    }
+
+    /// The open photo's stack as the catalog holds it, read after a save
+    /// failed (issue #399). When the saved values on screen are not the
+    /// catalog's (this photo's save is the one that failed), the editor goes
+    /// back to the catalog's, as after a write by something else: the live
+    /// frame of the unsaved values is replaced, and the item keeps the saved
+    /// stack's hash, so no preview of the unsaved edit is ever cached. A
+    /// crop being edited stays open over the restored values. Otherwise,
+    /// such as a gesture under way over values that were saved, nothing
+    /// changes. A stack this build can't read turns editing off, as when the
+    /// photo was opened.
+    func restoreSaved(_ stored: Result<EditStack, any Error>, forVersion versionID: Int64) {
+        guard versionID == item?.versionID, state == .ready else { return }
+        switch stored {
+        case .success(let stack):
+            guard Adjustments(stack: stack) != committed else { return }
+            catalogChanged(stack, forVersion: versionID)
+            if cropSession != nil { renderCropImage() }
+        case .failure(let error):
+            finishSession()
+            state = .unreadable(EditStack.ReadFailure(error))
+        }
     }
 
     /// Once the frame on screen shows the saved values, it becomes the cached

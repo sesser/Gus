@@ -660,9 +660,13 @@ extension Catalog {
     /// a history entry named `historyLabel` when the stack changed, in the same
     /// transaction. Throws `UnreadableEditStacks`, writing nothing, when the
     /// stored stack cannot be read: it may hold edits of a newer build.
+    /// `rasters`, stored detection results the stack names, are written in
+    /// the same transaction, so the stack is never saved without them
+    /// (issue #399).
     public func setEditStack(_ stack: EditStack, forVersion id: Int64, historyLabel: String,
-                             at date: Date = Date()) async throws {
-        try await setEditStacks([id: stack], historyLabel: historyLabel, at: date)
+                             storing rasters: [MaskRaster] = [], at date: Date = Date()) async throws {
+        try await setEditStacks([id: stack], historyLabel: historyLabel, at: date, byteBudget: EditHistory.maxBytes,
+                                storing: rasters)
     }
 }
 

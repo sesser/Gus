@@ -58,9 +58,10 @@ don't fit (exit 64) end the run at once, with a `debug-script: FAILED …` line
 on standard error; passing checks print `debug-script: ok …`. Conditions:
 `grid` (loaded, the grid lists every item), `keyboard` (the grid or loupe has
 the keyboard, so `key` reaches it), `writes` (the window's write chain has
-nothing queued or running and no reload of the list is under way; that is
-culling, edits, undo and the other changes the window saves, not sidecar
-sync, imports or exports, which have conditions or files of their own),
+nothing queued or running and no reload of the list is under way, the one
+after a failed save included; that is culling, edits, undo and the other
+changes the window saves, not sidecar sync, imports or exports, which have
+conditions or files of their own),
 `loupe` (it shows a picture of the focused photo), `render` (the editor has
 loaded and asked for its first frame, and nothing is rendering, measuring
 or waiting to; a live frame is of the values on screen), `import`, `export`,
@@ -83,7 +84,9 @@ and `print file|files`. The commands are in
 rules are `DebugScriptCheck` in PhotoCore. Commands may span lines after a
 `;`. A typical check: `await grid; await keyboard; focus IMG_00002; key 3;
 expect rating IMG_00002 3; undo; expect rating IMG_00002 0; await writes;
-quit`. After a
+quit`. `failwrites all|<n>|off` makes the catalog's writes (all, or the
+next n) fail as on a full disk, to check what a failed save does (issue
+#399). After a
 change, await what it starts (`await writes` before a relaunch reads the
 catalog, `await render` after `adjust`) rather than sleeping.
 
