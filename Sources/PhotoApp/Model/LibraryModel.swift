@@ -828,10 +828,11 @@ final class LibraryModel {
     /// The debug script's `failwrites`: the catalog's writes fail as on a
     /// full disk. Nil, and never made, outside a scripted launch.
     @ObservationIgnored var debugWriteFailures: SimulatedWriteFailures?
-    /// Tests only, nil in the app: runs when the restore's list read has
-    /// noted its source and before it reads the catalog, so a test can
-    /// change the source in between (code review C2).
-    @ObservationIgnored var restoreWillReadList: (@MainActor () async -> Void)?
+    /// Tests only, nil in the app: runs when the restore has read the list
+    /// (and the total) and before it puts them in place, so a test can
+    /// change the source or start a reload in between (code review C2, C4,
+    /// C5).
+    @ObservationIgnored var restoreDidReadList: (@MainActor () async -> Void)?
     @ObservationIgnored private var lastLiveRefresh = Date.distantPast
     @ObservationIgnored private(set) var started = false
     /// Times the loupe canvas refitted to a new frame (debug scripts check a
@@ -1740,8 +1741,12 @@ final class LibraryModel {
 
     /// What the window is put back to after a failed save, read in one go.
     private struct SavedState {
-        /// The source, filter and search the list was read for.
+        /// The source, filter and search the list was read for, and the
+        /// reloads started by then: a reload started since may have read
+        /// catalog changes made outside the chain (an import's), which this
+        /// read may have missed (code review C5).
         var filter: LibraryFilter
+        var reload: Int
         var items: [CatalogItem]
         var sourceTotal: Int?
         /// The open photo's stored stack, or why it can't be read.
@@ -1760,11 +1765,13 @@ final class LibraryModel {
     /// before that step is emptied by it, and one registered after it starts
     /// from the catalog's values. A change made meanwhile queues a write, and
     /// the read starts again after it. So does a change of the source, filter
-    /// or search text while it reads (code review C2, C4): the list put in
-    /// place is always the one shown now, read after the last write, and the
-    /// warning is posted with it, never before it. Whether that change also
-    /// started a reload of its own (a search edit that changes no search term
-    /// starts none) doesn't matter.
+    /// or search text while it reads (code review C2, C4), and a reload
+    /// started while it reads (C5: an import writes outside the chain and
+    /// reloads; that reload may read photos this read missed): the list put
+    /// in place is always the one shown now, read after the last write and
+    /// after the last reload began, and the warning is posted with it, never
+    /// before it. Whether a filter change also started a reload of its own (a
+    /// search edit that changes no search term starts none) doesn't matter.
     private func restoreAfterFailedSaves() async {
         await writes.settled()
         await refreshProjects()
@@ -1775,7 +1782,7 @@ final class LibraryModel {
         do {
             try await readUntilCurrent { () async throws -> SavedState in
                 let filter = self.filter
-                await restoreWillReadList?()
+                let reload = reloadsStarted
                 let items = try await catalog.libraryItems(matching: filter)
                 var total: Int?
                 if isFiltered {
@@ -1785,7 +1792,8 @@ final class LibraryModel {
                     whole.search = ""
                     total = try await catalog.itemCount(matching: whole)
                 }
-                var state = SavedState(filter: filter, items: items, sourceTotal: total ?? items.count)
+                await restoreDidReadList?()
+                var state = SavedState(filter: filter, reload: reload, items: items, sourceTotal: total ?? items.count)
                 if editor.state == .ready, let id = editor.item?.versionID {
                     let row = try await catalog.version(id: id)
                     state.editor = (id, Result { try row?.decodedEditStack() ?? .identity })
@@ -1796,7 +1804,7 @@ final class LibraryModel {
                 }
                 return state
             } apply: { state in
-                guard state.filter == filter else { throw StaleRestoreRead() }
+                guard state.filter == filter, state.reload == reloadsStarted else { throw StaleRestoreRead() }
                 finishRestore(state)
             }
         } catch {
@@ -1807,11 +1815,13 @@ final class LibraryModel {
         }
     }
 
-    /// The list was read for a filter no longer shown.
+    /// The list was read for a filter no longer shown, or before a reload began.
     private struct StaleRestoreRead: Error {}
 
     /// `writes.read`, read again while `apply` finds the result stale
-    /// (`StaleRestoreRead`): another source, filter or search text.
+    /// (`StaleRestoreRead`): another source, filter or search text, or a
+    /// reload begun since. Each turn is a real catalog read through the
+    /// chain; it ends at the first read nothing overtook.
     private func readUntilCurrent<Value>(_ fetch: @MainActor () async throws -> Value,
                                          apply: (Value) throws -> Void) async throws {
         while true {

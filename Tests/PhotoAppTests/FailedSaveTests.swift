@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 @testable import PhotoApp
 import PhotoCore
+import PhotoFixtures
 import Testing
 
 /// A write on the window's chain that fails (issue #399): the catalog is the
@@ -442,10 +443,10 @@ struct FailedSaveTests {
             await pollUntil { model.itemsAreLoaded && model.items.count == 3 && model.sourceTotal == 3 }
             let posts = library.activityPosts
 
-            // Runs once the restore's read has noted All Photos, before it reads.
-            model.restoreWillReadList = { [weak model] in
+            // Runs once the restore has read All Photos' list, before it puts it in place.
+            model.restoreDidReadList = { [weak model] in
                 guard let model else { return }
-                model.restoreWillReadList = nil
+                model.restoreDidReadList = nil
                 model.sidebarSelection = .album(album)
                 // `items` is not observed: its observed stand-in and the total are read first.
                 await waitUntil {
@@ -459,7 +460,7 @@ struct FailedSaveTests {
             library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
             await library.restored(1)
 
-            #expect(model.restoreWillReadList == nil, "the restore's read never ran the hook")
+            #expect(model.restoreDidReadList == nil, "the restore's read never ran the hook")
             #expect(model.sidebarSelection == .album(album))
             #expect(model.items.map(\.fileName) == ["B.JPG"])
             #expect(model.sourceTotal == 1)
@@ -479,9 +480,9 @@ struct FailedSaveTests {
             let model = library.model
             let names = ["A.JPG", "B.JPG", "C.JPG"]
             let posts = library.activityPosts
-            model.restoreWillReadList = { [weak model] in
+            model.restoreDidReadList = { [weak model] in
                 guard let model else { return }
-                model.restoreWillReadList = nil
+                model.restoreDidReadList = nil
                 model.searchText = " "
             }
             library.failWrites(count: 1)
@@ -490,13 +491,54 @@ struct FailedSaveTests {
             #expect(try library.culling("A.JPG").rating == Rating(clamping: 5))
             await library.restored(1)
 
-            #expect(model.restoreWillReadList == nil, "the restore's read never ran the hook")
+            #expect(model.restoreDidReadList == nil, "the restore's read never ran the hook")
             #expect(model.searchText == " ")
             #expect(try library.culling("A.JPG") == Culling())
             #expect(try library.shown(names) == (try await library.stored(names)))
             #expect(model.focusedItem?.fileName == "A.JPG")
             #expect(!model.undoManager.canUndo)
             #expect(library.activityPosts == posts + 1)
+        }
+    }
+
+    /// A reload begins while the restore reads (code review C5): an import
+    /// writes the catalog outside the write chain and reloads, so its list
+    /// has a photo the restore's read doesn't. The restore reads again
+    /// rather than put its older list over the newer one: the new photo
+    /// and the total stay.
+    @Test func aReloadBegunDuringTheRestoreKeepsWhatItRead() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B"), .jpeg("C")]) { library throws in
+            let model = library.model
+            let names = ["A.JPG", "B.JPG", "C.JPG"]
+            let later = library.root.appending(path: "Later", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: later, withIntermediateDirectories: true)
+            try SyntheticImages.writeJPEG(to: later.appending(path: "D.JPG"), width: 96, height: 64, seed: 9)
+
+            // As an import does: its commit, then the live refresh's reload (`importDidProgress`).
+            model.restoreDidReadList = { [weak model] in
+                guard let model else { return }
+                model.restoreDidReadList = nil
+                _ = try? await model.importer.importFolder(later, options: ImportOptions(projectName: "Later"))
+                model.reloadItems(keepFocus: true)
+                await waitUntil {
+                    let total = model.sourceTotal
+                    _ = model.itemsRevision
+                    return model.items.count == 4 && total == 4
+                }
+            }
+            library.failWrites(count: 1)
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
+            await library.restored(1)
+
+            #expect(model.restoreDidReadList == nil, "the restore's read never ran the hook")
+            #expect(try await library.catalog.libraryItems(matching: model.filter).count == 4)
+            #expect(model.items.map(\.fileName).sorted() == ["A.JPG", "B.JPG", "C.JPG", "D.JPG"])
+            #expect(model.sourceTotal == 4)
+            #expect(try library.shown(names) == (try await library.stored(names)))
+            #expect(try library.culling("A.JPG") == Culling())
+            #expect(model.focusedItem?.fileName == "A.JPG")
+            #expect(!model.undoManager.canUndo)
         }
     }
 
