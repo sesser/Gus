@@ -500,6 +500,12 @@ final class AdjustmentEditor {
     @ObservationIgnored private var regionPrepareTask: Task<Void, Never>?
     @ObservationIgnored private var regionPrepareCancellation: RenderCancellation?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    /// The load that is ready but has yet to ask for its first frame (it
+    /// waits 250 ms for one), by `loads`: `isRenderSettled` holds only after
+    /// that. Numbered so a cancelled load of the same photo, opened again,
+    /// can't clear the new load's.
+    @ObservationIgnored private var loadAwaitingFirstFrame: Int?
+    @ObservationIgnored private var loads = 0
     @ObservationIgnored private var renderTask: Task<Void, Never>?
     @ObservationIgnored private var cropImageTask: Task<Void, Never>?
     @ObservationIgnored private var pendingRender: (values: Adjustments, interactive: Bool,
@@ -577,6 +583,8 @@ final class AdjustmentEditor {
         let writes = library.writes
         // The Lens kernels compile once, the first time; not on the first frame that needs them.
         prepareLensKernelsOnce()
+        loads += 1
+        let load = loads
         loadTask = Task {
             let fileIsRaw = SupportedFormats.isRaw(pathExtension: url.pathExtension)
             let defaults = fileIsRaw
@@ -642,6 +650,7 @@ final class AdjustmentEditor {
                     regionRenderer = LiveRegionRenderer(source: url, generator: generator, colorSpace: colorSpace,
                                                         systemDecodesRaw: systemDecodes)
                     state = .ready
+                    loadAwaitingFirstFrame = load
                     refreshMachineLearning()
                     refreshFringeSwatches()
                     if cropsWhenReady == versionID {
@@ -656,6 +665,7 @@ final class AdjustmentEditor {
                 state = .unreadable(EditStack.ReadFailure(error))
                 return
             }
+            defer { if loadAwaitingFirstFrame == load { loadAwaitingFirstFrame = nil } }
             guard item?.versionID == versionID, state == .ready else { return }
             scheduleRegionPrepare()
             // A frame for the histogram, once the person settles on this photo.
@@ -689,6 +699,7 @@ final class AdjustmentEditor {
         shownSharpeningMap = nil
         loadTask?.cancel()
         loadTask = nil
+        loadAwaitingFirstFrame = nil
         renderTask?.cancel()
         renderTask = nil
         pendingRender = nil
@@ -1478,6 +1489,20 @@ final class AdjustmentEditor {
     /// Something that will end in a sharp frame is running.
     private var sharpFrameIsOnItsWay: Bool {
         loupeAwaitsFullRendition || (regionRenderer != nil && (renderTask != nil || pendingRender != nil || regionPrepareTask != nil))
+    }
+
+    /// Nothing is loading, measuring or rendering, and nothing is waiting
+    /// to: the load has asked for its first frame and that frame is done,
+    /// and no full-resolution decode for 100% is under way; while the loupe
+    /// shows live frames, the one on screen is a full-quality frame of the
+    /// values on screen. The debug script's `await render` (issue #403).
+    var isRenderSettled: Bool {
+        guard state == .ready else { return state != .loading }
+        guard loadAwaitingFirstFrame == nil, renderTask == nil, pendingRender == nil, regionPrepareTask == nil,
+              !isMeasuring, !isAwaitingSharpFrame, !loupeAwaitsFullRendition else { return false }
+        guard showsLive else { return true }
+        guard let frame else { return false }
+        return frame.adjustments == valuesOnScreen && !wholeFrameIsInteractive
     }
 
     /// A change is under way (design §2.1: arriving at a photo at 100%, or

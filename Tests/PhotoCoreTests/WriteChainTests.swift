@@ -59,6 +59,38 @@ struct WriteChainTests {
         #expect(store.order == [1, 2, 3])
     }
 
+    @Test("The chain is idle only once every queued write has finished (the debug script's await writes, #403)")
+    func idleOnlyWhenEveryWriteHasFinished() async {
+        let chain = WriteChain()
+        #expect(chain.isIdle)
+        let firstGate = Latch()
+        let lastStarted = Latch()
+        let lastGate = Latch()
+        let finished = Latch()
+        chain.enqueue { await firstGate.wait() }
+        // The last write: it starts, then holds. Idle while it runs would let
+        // `await writes` pass before the catalog has its change (code review L2-C1).
+        chain.enqueue {
+            lastStarted.open()
+            await lastGate.wait()
+        }
+        #expect(!chain.isIdle)
+        // afterPendingWrites is not a write: it leaves the count alone.
+        chain.afterPendingWrites { finished.open() }
+        await Task.yield()
+        #expect(!chain.isIdle)
+        firstGate.open()
+        await lastStarted.wait()
+        // The first write has ended and the last one is running.
+        #expect(!chain.isIdle)
+        lastGate.open()
+        await finished.wait()
+        // The body runs after the last write's task has ended, decrement included.
+        #expect(chain.isIdle)
+        _ = await chain.settled()
+        #expect(chain.isIdle)
+    }
+
     @Test("afterPendingWrites from inside a running write waits for it and the writes queued, and may read (#150 QA Q1)")
     func afterPendingWritesFromInsideAWrite() async {
         let chain = WriteChain()

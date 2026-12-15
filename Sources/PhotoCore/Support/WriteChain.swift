@@ -21,18 +21,25 @@ public final class WriteChain {
     /// Writes queued so far. A read's result is current while this is
     /// unchanged since it started reading.
     public private(set) var queuedCount = 0
+    /// Writes queued that have not finished yet.
+    private var unfinishedCount = 0
     /// The last write queued; it runs after every earlier one.
     private var tail: Task<Void, Never>?
 
     public init() {}
 
+    /// No write is queued or running now (the debug script's `await writes`).
+    public var isIdle: Bool { unfinishedCount == 0 }
+
     /// Runs `work` after every write queued before it.
     public func enqueue(_ work: @escaping @MainActor () async -> Void) {
         queuedCount += 1
+        unfinishedCount += 1
         let previous = tail
         tail = Task {
             await previous?.value
             await work()
+            unfinishedCount -= 1
         }
     }
 

@@ -801,6 +801,10 @@ final class LibraryModel {
     @ObservationIgnored private var libraryLock: LibraryLock?
     @ObservationIgnored private var volumesByID: [Int64: VolumeRecord] = [:]
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    /// Reloads of the list started, and the newest one that has ended (the
+    /// debug script's `await grid` and `await writes`).
+    @ObservationIgnored private var reloadsStarted = 0
+    @ObservationIgnored private var reloadsEnded = 0
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var importTask: Task<Void, Never>?
     @ObservationIgnored private var importQueue = FolderImportQueue()
@@ -940,6 +944,8 @@ final class LibraryModel {
     /// switching which file represents it).
     func reloadItems(keepFocus: Bool, focusVersionID: Int64? = nil) {
         reloadTask?.cancel()
+        reloadsStarted += 1
+        let reload = reloadsStarted
         let filter = self.filter
         let catalog = self.catalog
         let focusID = focusVersionID ?? (keepFocus ? focusedItem?.versionID : nil)
@@ -947,6 +953,8 @@ final class LibraryModel {
         // while both photos remain (`apply`).
         let keepsComparison = keepFocus || focusVersionID != nil
         reloadTask = Task {
+            // A reload a newer one replaced is not the end of reloading.
+            defer { if reload == reloadsStarted { reloadsEnded = reload } }
             do {
                 // Through the write chain: a row read before a queued write
                 // would otherwise put the old values (an edit's hash, a
@@ -976,6 +984,9 @@ final class LibraryModel {
             }
         }
     }
+
+    /// The list has been loaded at least once and no reload is under way.
+    var itemsAreLoaded: Bool { reloadsStarted > 0 && reloadsEnded == reloadsStarted }
 
     private func apply(_ newItems: [CatalogItem], focusVersionID: Int64?, keepsComparison: Bool) {
         let pairPartners = comparedPairPartners()

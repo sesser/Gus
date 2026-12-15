@@ -429,6 +429,15 @@ final class LoupeController: NSObject {
 
     // MARK: Showing a version
 
+    /// The loupe shows a picture of `item`, not a placeholder: a rendition
+    /// of its current edit, or the editor's live frames of it. The debug
+    /// script's `await loupe` (issue #403).
+    func showsPicture(of item: CatalogItem) -> Bool {
+        guard let shownKey, shownKey.versionID == item.versionID else { return false }
+        if rendition == .live { return true }
+        return rendition >= .preview && shownKey.editStackHash == item.editStackHash
+    }
+
     func show(index: Int?) {
         guard let index, model.items.indices.contains(index) else {
             shownKey = nil
