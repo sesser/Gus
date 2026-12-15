@@ -694,6 +694,12 @@ final class AdjustmentEditor {
         // Leaving the photo stops a detection and adds nothing (AC3); a flash ends.
         cancelDetection(announcing: false)
         endOverlayFlash()
+        // The tools' own resets come first: with the mask overlay on, or a filled
+        // fringe slot armed, their didSets ask for a live render. Run after the
+        // render state below is reset, they left `showsLive` and a pending
+        // render for the photo being left on the next photo (issue #409).
+        selectedMaskID = nil
+        pickingFringeSlot = nil
         failedUpdates = []
         // Results no write of this photo's stack took: nothing will name them now.
         unsavedRasters = [:]
@@ -748,7 +754,6 @@ final class AdjustmentEditor {
         sourceIsMonochrome = false
         hasGainMap = false
         sourceURL = nil
-        selectedMaskID = nil
         cameraRect = nil
         lensState = nil
         lensFrameAnswer = nil
@@ -761,7 +766,6 @@ final class AdjustmentEditor {
         spotPlacementTask = nil
         maskFrameSize = nil
         stopAwaitingMachineLearning()
-        pickingFringeSlot = nil
         fringePickTask?.cancel()
         fringePickTask = nil
         lastFringeSample = nil
@@ -1590,6 +1594,8 @@ final class AdjustmentEditor {
     /// Frames requested and map refinements started, for the debug script.
     @ObservationIgnored private(set) var debugRenderRequests = 0
     @ObservationIgnored private(set) var debugRefinementStarts = 0
+    /// A frame is asked for and not yet taken up by a render (tests: leaving a photo leaves none).
+    var debugHasPendingRender: Bool { pendingRender != nil }
     /// Times the loupe began waiting for a full rendition after a change, for the debug script.
     @ObservationIgnored private(set) var debugFullRenditionWaits = 0
     /// What each frame shown was, for the debug script (AC2–AC4).
