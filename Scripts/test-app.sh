@@ -8,7 +8,7 @@
 #   Scripts/test-app.sh --bundle PATH   runs against that bundle, builds nothing
 #   Scripts/test-app.sh --keep          keeps the temporary folder (logs, libraries) and says where
 #   Scripts/test-app.sh NAME …          runs only those scenarios, in that order
-#                                       (launch checks culling editor refusal export)
+#                                       (launch checks culling editor refusal export failedsave)
 #
 # Every launch runs a copy of the bundle with its own bundle identifier (its
 # preferences are deleted before and after) on a library made by photobench in
@@ -46,8 +46,9 @@ described=(
   editor "an edit in the loupe, undo, redo, previews, kept after a relaunch"
   refusal "a library in use exits 75, a newer catalog 65"
   export "one photo exported to a folder"
+  failedsave "a rating whose save fails goes back to the saved one, undo emptied, one warning"
 )
-scenarios=(launch checks culling editor refusal export)
+scenarios=(launch checks culling editor refusal export failedsave)
 for name in $only; do
   (( ${scenarios[(Ie)$name]} )) || { echo "test-app: no scenario $name (there are: $scenarios)" >&2; exit 64 }
 done
@@ -265,6 +266,21 @@ scenario_export() {
   mkdir -p "$work/exported"
   launch export "$work/export" 0 "await grid; focus IMG_00004; export window; export set dest=$work/exported reveal=off;
     export run; await export; expect files $work/exported 1; expect file $work/exported/IMG_00004.jpg yes; quit"
+}
+
+# (f) A save that fails, as on a full disk (issue #399): the photo shows its
+# saved rating again, undo and redo are empty, and Activity has one warning
+# saying so; the next save lands, and is what a relaunch finds.
+scenario_failedsave() {
+  fresh failedsave || return
+  launch failedsave "$work/failedsave" 0 "await grid; await keyboard; focus IMG_00002;
+    key 3; await writes; expect rating IMG_00002 3; expect undo Set Rating;
+    failwrites all; key 5; await writes; failwrites off;
+    expect rating IMG_00002 3; expect undo -; expect redo -; print messages;
+    key 4; await writes; expect rating IMG_00002 4; expect undo Set Rating; quit" || return
+  local warnings=$(grep -cF "debug-script: message [Set Rating] warning Your change couldn't be saved. Photos are back to their saved values, and undo history was cleared." "$work/failedsave.out")
+  [[ "$warnings" == 1 ]] || note "Activity has $warnings warnings that the rating wasn't saved (want 1)"
+  launch failedsave-relaunch "$work/failedsave" 0 "await grid; expect rating IMG_00002 4; expect undo -; quit"
 }
 
 began=$EPOCHREALTIME
