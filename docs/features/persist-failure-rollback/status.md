@@ -5,9 +5,9 @@ Issue: #399 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/persist-failure-rollback`, from
 `origin/develop` at `2d9ee0f`.
 
-**Status: Done.** Next: code-reviewer (opus: the undo and `persist` chain is
-a risk area), the apple-ui-designer for the warning's wording (see Design
-questions), then qa-tester, then the owner's sign-off.
+**Status: Done** (review fixes, pass 1: C1 to C3, D1, D2, D6; see Review
+findings). Next: code-reviewer's follow-up pass, the apple-ui-designer's
+check of the wording, then qa-tester, then the owner's sign-off.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -28,7 +28,7 @@ await grid; await keyboard; focus IMG_00002; key 3; await writes; failwrites all
 list, the sidebar and an open photo or video editor go back to what the
 catalog holds; undo and redo are emptied for the window; Activity shows one
 warning (no alert) saying the change was not saved, the photos are back to
-their saved values, and undo history was cleared. Every caller of the shared
+their saved values, and Undo and Redo were cleared. Every caller of the shared
 write path behaves the same.
 
 **Actual** (`origin/develop`). `LibraryModel.persist` caught the error, logged
@@ -45,8 +45,8 @@ shared rule for a failed write, so each caller's in-memory state stayed
 wherever it had been put.
 
 **Tests that fail without the fix.** `Tests/PhotoAppTests/FailedSaveTests.swift`
-(11 tests; table under Evidence) and the `failedsave` scenario of
-`Scripts/test-app.sh`.
+(14 tests) and `DetectionSaveTests.swift` (2; tables under Evidence) and the
+`failedsave` scenario of `Scripts/test-app.sh`.
 
 ## What changed
 
@@ -63,12 +63,14 @@ wherever it had been put.
   `isRestoringAfterFailedSave` and the observed `failedSaveRestores` counter
   are the completion points (tests, `await writes`, the Info tab).
 - `Sources/PhotoApp/Model/SaveFailureText.swift` (new): the burst record and
-  the warning's text.
+  the warning's text (design review D1). The row is always titled Save
+  Changes (D2).
 - `Sources/PhotoApp/Model/AdjustmentEditor.swift`: `restoreSaved` puts the
   open photo back to its stored stack when its saved values differ (the
   existing `catalogChanged` path), keeps an open crop over them, and turns
-  editing off when the stored stack can't be read. `apply` saves a landing
-  detection's results with its stack (`rastersForNextSave`).
+  editing off when the stored stack can't be read. `apply` saves landed
+  detections' results with the first stack that names them
+  (`unsavedRasters`, by digest; Decision 1).
 - `Sources/PhotoApp/Model/MaskDetectionEditing.swift`: `land` no longer
   writes each result as a write of its own before the stack; they go into
   the stack's transaction (see Decisions, 1).
@@ -94,9 +96,14 @@ wherever it had been put.
   `.claude/rules/ui-checks.md` updated).
 - `Sources/PhotoUI/Resources/Localizable.xcstrings`: two new strings.
 - `docs/USER_GUIDE.md`, Activity: what happens when a change can't be saved.
-- Tests: `Tests/PhotoAppTests/FailedSaveTests.swift` (new, 11 tests);
+- Tests: `Tests/PhotoAppTests/FailedSaveTests.swift` (new, 14 tests),
+  `Tests/PhotoAppTests/DetectionSaveTests.swift` (new, 2 tests), `Gate`,
+  `Signal` and `pollUntil` in `Tests/PhotoAppTests/Support/Waiting.swift`;
   `MaskRasterCatalogTests.stackAndResultsTogether`; `Scripts/test-app.sh`
   scenario `failedsave`.
+- `LibraryModel.restoreWillReadList`: a test seam (nil in the app) that runs
+  when the restore's list read has noted its source and before it reads, so
+  a test can change the source in between (code review C2).
 
 No migration, no rendering change (goldens untouched, no pipeline bump), no
 new dependency. `Tests/PhotoAppTests` now `import GRDB` (already linked
@@ -122,9 +129,17 @@ with the exceptions checked here:
   naming a result that isn't there: it renders from memory for the rest of
   the session and shows "missing" after a relaunch, with nothing said.
   Fixed by writing both in one transaction (`setEditStack(…storing:)`): the
-  stack is never saved without its result. A result no stack ends up naming
-  (the mask limits refused it, an Update that changed nothing) now stays in
-  memory only instead of being stored and cleaned up at the next launch.
+  stack is never saved without its result. The landing keeps its results in
+  `AdjustmentEditor.unsavedRasters`, by digest; `apply` passes the ones its
+  stack names to that stack's write, and they leave only when such a write
+  has succeeded, or when the session ends (code review C1). So the lens
+  frame question's Change, answered after the landing returned, still saves
+  them; a waiting spot nudge saved first (its stack doesn't name them)
+  doesn't carry them off; and after a failed landing write the results wait
+  for a later write that names them. A result no stack ends up naming
+  (the mask limits refused it, an Update that changed nothing, a Cancel of
+  the lens frame question) stays in memory only, until the photo is left,
+  instead of being stored and cleaned up at the next launch.
   This also removes the reason `removeUnreferencedMaskRasters` had to be on
   the chain (it stays there, harmless).
 
@@ -135,8 +150,9 @@ failure until the restore puts the window back (`finishRestore`). A failure
 in that time only counts (`FailedSaveBurst.count`); the restore runs once
 the chain is idle, so it comes after every write queued meanwhile, failed or
 not. The warning counts the failures ("5 changes couldn't be saved…") and is
-titled with the failed step's undo name for one failure, "Save Changes" for
-several. A failure after the restore is a new burst with its own restore and
+titled "Save Changes" (design review D2: the step on top of the undo stack
+when a failure is handled can be a later one, or the one below a failed
+undo). A failure after the restore is a new burst with its own restore and
 warning (tested). The restore's read runs again if a write is queued while it
 reads (`WriteChain.read`), so a failure of that write still joins the burst.
 
@@ -153,7 +169,7 @@ reads (`WriteChain.read`), so a failure of that write still joins the burst.
   name as its previous one; one made before is emptied. A change made while
   the restore reads queues a write, so the read starts again after it.
   Cost: the step of a change made during that short window is emptied too,
-  even when it saved; the warning says undo history was cleared.
+  even when it saved; the warning says Undo and Redo were cleared.
 - Inside an undo group opened by hand with grouping by event off (the debug
   script's group around a command; `EventUndoManager` in the tests),
   `removeAllActions` also resets the grouping level, and the opener's
@@ -189,7 +205,10 @@ reads (`WriteChain.read`), so a failure of that write still joins the burst.
 - Selection and focus: a plain reload selects the focused photo only;
   the restore keeps the selection and focus by version id
   (`replaceItems`), and a comparison through its own rules. The source's
-  total ("87 of 4,623") is read again.
+  total ("87 of 4,623") is read again. When the source, filter or search
+  changed while the restore read the list, the restore leaves the list and
+  total to the reload that change starts (code review C2), and does the
+  rest.
 - Info tab: descriptive fields are read again, and a field still showing
   typed text that wasn't saved shows the catalog's value
   (`MetadataTextField.restoreRevision`). Keywords, suggestions, Changed on
@@ -228,7 +247,8 @@ registered before the write), sidecar sync, metadata refresh,
 
 ## Evidence
 
-All on this Mac (M4 Pro, macOS 27.3), 2026-12-15.
+All on this Mac (M4 Pro, macOS 27.3), 2026-12-15. The first pass's runs come
+first; the runs after the review fixes are under Review findings.
 
 **Baseline** (`origin/develop` at `2d9ee0f`, this worktree before any
 change): `swift build --build-tests` clean, two pre-existing warnings in
@@ -244,7 +264,7 @@ PhotoCoreTests (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`).
 | App layer | `swift test --skip-build --filter PhotoAppTests` × 20 | 20 of 20 passed (30 tests, 1.9–2.1 s) |
 | App layer under load | the same × 15, with 14 `yes` loops on 14 cores (started and stopped by PID) | 15 of 15 passed (2.8–3.1 s) |
 | Bundles | `Scripts/build-app.sh all` | both built and signed, no warnings |
-| Scripted suite | `Scripts/test-app.sh` × 3 | 3 of 3: 7 scenarios passed, 33 s each (the new `failedsave` 5.0 s; the suite was about 28 s). Its log has `debug-script: message [Set Rating] warning Your change couldn't be saved. Photos are back to their saved values, and undo history was cleared.` then `SQLite error 13: database or disk is full`. No copy of the app left running; the real library (`~/Library/Application Support/Gus`) has no file changed since this session began |
+| Scripted suite | `Scripts/test-app.sh` × 3 | 3 of 3: 7 scenarios passed, 33 s each (the new `failedsave` 5.0 s; the suite was about 28 s). Its log had the first pass's wording (`[Set Rating] … Your change couldn't be saved … undo history was cleared.`), then `SQLite error 13: database or disk is full`. No copy of the app left running; the real library (`~/Library/Application Support/Gus`) has no file changed since this session began |
 
 The 35 app-layer runs bound a flake rate above about 1 in 12 at 95%; the
 structural argument for the new tests: each makes its own library and its
@@ -278,24 +298,83 @@ so the tests' wait ends instead of hitting the time limit:
 result and the stack were two writes, and a failure of the first left the
 second free to land (Decision 1).
 
+## Review findings
+
+From `code-review.md` (pass 1) and `review.md` (wording), 2026-12-15.
+
+| # | Finding | What changed | Proof |
+|---|---|---|---|
+| C1 | A detection's results lost on the lens frame question's Change, or carried off by a waiting spot nudge's write | `rastersForNextSave` (taken by the next `apply`, emptied when `land` returned) replaced by `unsavedRasters`, by digest: `apply` takes the ones its stack names; they leave when that write succeeds or the session ends | `DetectionSaveTests` (2 tests, both run the real `land`); mutations below |
+| C2 | The restore could put an old source's list over a newer reload's | `SavedState` notes the filter and `reloadsStarted` when the read starts; `finishRestore` leaves the list and total alone when either changed, and does the rest | `aSourceChangedDuringTheRestoreKeepsTheNewSourcesList`; mutation below |
+| C3 | The wait for the chain and the second clear were untested (also M8, the clear at each failure) | The reviewer's held-chain test, plus one for a burst's clears | `theRestoreWaitsForQueuedWritesAndEmptiesUndoAgain`, `eachFailureOfABurstEmptiesUndoAtOnce`; mutations below |
+| D1 | "undo history" collides with the History panel | Both strings: "… and Undo and Redo were cleared."; "The change", not "Your change" (D3) | String Catalog: old keys removed, new ones added; tests use `SaveFailureText`; `failedsave` greps the new line |
+| D2 | The row's title could name the wrong step | Always `ActivityTitle.saveChanges`; `FailedSaveBurst.action` and the `undoActionName` read removed (no string of its own to remove) | Two tests now expect Save Changes; the scenario greps `[Save Changes]` |
+| D6 | The guide's paragraph | Replaced with `review.md`'s text, "The History panel is not affected" kept: checked true. The panel lists saved changes only (an entry is added in the write's transaction, which a failed write rolls back), and the restore removes none; it re-reads the catalog (`historyChanged()`), which gives the same entries | `docs/USER_GUIDE.md`, Activity |
+| D4, D5, D7 | Optional | No change, as directed | |
+
+The C1 test can't drive the lens frame question itself: the question is an
+`NSAlert`, and with no window (the tests have none) `WindowModal.run` calls
+`runModal`, which blocks the test's main actor. Both C1 paths rest on the
+same rule (results kept by digest until a write of a stack naming them
+succeeds), which the two tests check through the real `land`: one shows the
+results outlive the landing and its failed write (the lens path's need),
+the other that a write of a stack not naming them leaves them alone.
+
+**Evidence after the review fixes** (2026-12-15, same Mac):
+
+| Check | Command | Result |
+|---|---|---|
+| Build | `swift build --build-tests` | clean, no new warnings |
+| CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | clean (incremental over the first pass's full build, which had only the two pre-existing warnings) |
+| Tests on 26.3 | `… swift test --skip-build --scratch-path .build-xcode26.3 --filter "PhotoAppTests\|MaskRasterCatalogTests"` | 47 passed |
+| Full suite | `swift test --skip-build` | 2155 tests in 272 suites passed, 1 known issue (#346), 127 s; then the 35 app-layer tests passed. No GPU, video-export or error-512 failure this time |
+| App layer | `swift test --skip-build --filter PhotoAppTests` × 20 | 20 of 20 passed (35 tests, 2.0–2.3 s) |
+| App layer under load | the same × 10, with 14 `yes` loops (started and stopped by PID) | 10 of 10 passed (3.1–3.2 s) |
+| Bundles | `Scripts/build-app.sh all` | both built and signed |
+| Scripted suite | `Scripts/test-app.sh` × 3 | 3 of 3: 7 scenarios passed, 32, 32 and 33 s; `failedsave` 5.0 s each, its one warning found by the scenario's grep. No copy of the app left running; nothing in the real library (`~/Library/Application Support/Gus`) changed during this pass |
+
+The scripted warning, from `failedsave.out`:
+
+```
+debug-script: message [Save Changes] warning The change couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared.
+SQLite error 13: database or disk is full
+```
+
+Determinism of the new tests: each has its own library and failure counter;
+the held-chain and burst tests hold the chain with a `Gate` the test opens
+(no clock), and poll by yielding only for state that is not observed
+(`failedCommits`, `isRestoringAfterFailedSave`, a write having begun); the
+one timing-sensitive check ("not restored yet") holds with the fix however
+long the test waits. The source-change test waits for the new album's
+selection (it comes after the album's write lands) and for no reload to be
+under way before it starts, then changes the source from inside the
+restore's read through `restoreWillReadList`. A first version of it skipped
+that wait and could start from the album, passing without exercising the
+path; the mutation run below caught that, and it was fixed before these
+runs. The 30 app-layer runs above are of the fixed version.
+
+**Mutations** (a `git archive HEAD` copy in the scratchpad; each run against
+`FailedSaveTests` and `DetectionSaveTests`, 16 tests; unmutated: 16 of 16):
+
+| Mutation | Caught by | Failing check |
+|---|---|---|
+| M1: the restore reads and applies at once (no `settled()`, no `writes.read`) | `theRestoreWaitsForQueuedWritesAndEmptiesUndoAgain` | restored before the held write ended; B shown unrated while the catalog has 2 |
+| M2: no clear in `finishRestore` | `theRestoreWaitsForQueuedWritesAndEmptiesUndoAgain` | B's step still undoable |
+| M8a: no clear at a burst's first failure | `eachFailureOfABurstEmptiesUndoAtOnce`, `theRestoreWaitsForQueuedWritesAndEmptiesUndoAgain` | A's (and C's) step undoable before the restore |
+| M8b: no clear at a later failure of the burst | `eachFailureOfABurstEmptiesUndoAtOnce` | B's step undoable after its failure |
+| C2: the list put in place whatever the source | `aSourceChangedDuringTheRestoreKeepsTheNewSourcesList` | All Photos' three photos and total over the album's one |
+| C1: `land` drops the results when it returns (the lens path's loss) | `aFailedLandingStoresNeitherTheResultNorAStackNamingIt` | no result left waiting after the failed landing |
+| C1: the first pass's rule (any write takes the results, `land` empties them) | both `DetectionSaveTests` | the nudge's failed write took the result; the stored stack names a digest with no row |
+| C1: `develop`'s separate `storeMaskRaster` write put back | both `DetectionSaveTests` | the result's write failed, the stack's landed: the editor and the catalog keep a mask naming a missing row |
+| C1: `apply` stores no results | both `DetectionSaveTests` | the stack names a digest with no row |
+
 ## Design questions
 
-For the apple-ui-designer:
-
-1. **The warning's wording** (owner's ruling 2: no alert, clearer text). Proposed, as Activity's first line (VoiceOver
-   hears only this line), with the system's reason on a second line (for example "SQLite error 13: database or disk
-   is full"):
-   - one failure: "Your change couldn't be saved. Photos are back to their saved values, and undo history was cleared."
-   - several in a row: "%lld changes couldn't be saved. Photos are back to their saved values, and undo history was
-     cleared." (the count is always 2 or more, so no plural forms)
-   - Row title: the failed step's undo name ("Set Rating") for one failure, "Save Changes" for several (the existing
-     `ActivityTitle.saveChanges`).
-
-   "Photos" also covers changes that aren't to a photo (an album or project rename, a smart album); options: keep
-   "Photos" (owner's wording), or a neutral "Everything is back to its saved state". Recommendation: keep "Photos",
-   since nearly every failing write is to photos. The reason line is SQLite's English text; it was already shown the
-   same way before.
-2. Nothing else in the UI changed: no new control, no alert, no layout.
+Answered in `review.md` (D1 to D7) and applied: the text is "The change
+couldn't be saved. Photos are back to their saved values, and Undo and Redo
+were cleared." (several: "%lld changes couldn't be saved. …"), the row is
+always titled Save Changes, and the guide's paragraph is the designer's.
+None open.
 
 ## Requirements issues
 
