@@ -314,6 +314,19 @@ enum DebugScript {
                 send(key)
                 try? await Task.sleep(for: .milliseconds(80))
             }
+        case "failwrites":
+            // failwrites all|<n>|off: every write of the catalog from now on, or
+            // the next n, fails as on a full disk (issue #399); off lets them through.
+            let failures = model.debugWriteFailures ?? SimulatedWriteFailures(model.catalog, count: 0)
+            model.debugWriteFailures = failures
+            switch rest.first {
+            case "all": failures.failAll()
+            case "off": failures.stop()
+            case let word?: if let count = Int(word), count > 0 { failures.failNext(count) } else {
+                DebugScriptChecks.fail(.usage("failwrites takes all, off or a count, not '\(word)'"))
+            }
+            case nil: DebugScriptChecks.fail(.usage("failwrites takes all, off or a count"))
+            }
         case "loupe":
             model.openLoupe()
         case "grid":

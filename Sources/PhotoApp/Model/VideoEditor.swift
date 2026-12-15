@@ -474,6 +474,27 @@ final class VideoEditor {
         lookUpAudioCopy()
     }
 
+    /// The video's stack as the catalog holds it, read after a save failed
+    /// (issue #399): the loupe showed an unsaved change at once
+    /// (`applyVideoStack`), so it goes back to the catalog's, as after a
+    /// write by something else. A stack this build can't read turns editing
+    /// off, as when the video was opened.
+    func restoreSaved(_ stored: Result<EditStack, any Error>, forVersion versionID: Int64) {
+        guard versionID == self.versionID, state == .ready else { return }
+        switch stored {
+        case .success(let saved):
+            // Nothing changes when the loupe already shows it (trim mode included).
+            adopt(saved)
+            lookUpAudioCopy()
+        case .failure(let error):
+            if isTrimming {
+                isTrimming = false
+                trimInterruption += 1
+            }
+            edits.storedStackUnreadable(EditStack.ReadFailure(error))
+        }
+    }
+
     /// Only a trim changed underneath ends trim mode (design §4); a look
     /// applied meanwhile shows in it (§10.4).
     private func adopt(_ stack: EditStack) {

@@ -816,6 +816,18 @@ final class LibraryModel {
     /// Undo for changes to photos and keywords. The grid and loupe answer
     /// undo:/redo: with it, so text fields keep their own undo.
     @ObservationIgnored var undoManager = UndoManager()
+    /// Saves that failed since the window was last put back to what the
+    /// catalog holds; nil when none is waiting for that (`persist`, issue #399).
+    @ObservationIgnored private var failedSaves: FailedSaveBurst?
+    /// Times the window was put back to the catalog after failed saves
+    /// (tests, the debug script, the Info tab's text fields).
+    private(set) var failedSaveRestores = 0
+    /// Waits for an undo group opened outside grouping by event to close
+    /// before emptying undo and redo (`clearUndoHistory`).
+    @ObservationIgnored private var undoClearObserver: (any NSObjectProtocol)?
+    /// The debug script's `failwrites`: the catalog's writes fail as on a
+    /// full disk. Nil, and never made, outside a scripted launch.
+    @ObservationIgnored var debugWriteFailures: SimulatedWriteFailures?
     @ObservationIgnored private var lastLiveRefresh = Date.distantPast
     @ObservationIgnored private(set) var started = false
     /// Times the loupe canvas refitted to a new frame (debug scripts check a
@@ -1683,16 +1695,156 @@ final class LibraryModel {
 
     /// Runs catalog work after every earlier write, so changes reach the catalog
     /// in the order they were made (and undo steps after the change they undo).
+    ///
+    /// Callers show a change and register its undo step before the write
+    /// runs. When it fails, the window no longer matches the catalog, so the
+    /// catalog wins (issue #399): undo and redo are emptied at once, and once
+    /// no write is left the list, the sidebar and an open editor are put back
+    /// to what the catalog holds, with one warning (`saveFailed`). Writes
+    /// queued behind the failed one still run: each is complete on its own.
     func persist(_ work: @escaping @MainActor () async throws -> Void) {
         writes.enqueue { [self] in
             do {
                 try await work()
             } catch {
                 Self.log.error("Saving failed: \(error.localizedDescription, privacy: .public)")
-                report(String(localized: "Could not save the change: \(error.localizedDescription)"),
-                       action: undoManager.undoActionName.nilIfEmpty ?? ActivityTitle.saveChanges, warning: true)
+                saveFailed(error)
             }
             scheduleSidecarSync()
+        }
+    }
+
+    /// A save has failed and the window is waiting to be put back to what
+    /// the catalog holds (the debug script's `await writes`).
+    var isRestoringAfterFailedSave: Bool { failedSaves != nil }
+
+    /// A write on the chain failed. Undo and redo are emptied now: their
+    /// steps may put back values that were never saved. The first failure
+    /// starts the restore; later ones before it has run join it, so a burst
+    /// (a full disk during fast culling) gives one restore and one warning.
+    private func saveFailed(_ error: any Error) {
+        if var burst = failedSaves {
+            burst.count += 1
+            failedSaves = burst
+            clearUndoHistory()
+            return
+        }
+        // The step the failed write belongs to, as the warning's title, read before the stack is emptied.
+        let action = undoManager.canUndo ? undoManager.undoActionName.nilIfEmpty : nil
+        failedSaves = FailedSaveBurst(count: 1, detail: error.localizedDescription, action: action)
+        clearUndoHistory()
+        Task { await restoreAfterFailedSaves() }
+    }
+
+    /// What the window is put back to after a failed save, read in one go.
+    private struct SavedState {
+        var items: [CatalogItem]
+        var sourceTotal: Int?
+        /// The open photo's stored stack, or why it can't be read.
+        var editor: (versionID: Int64, stack: Result<EditStack, any Error>)?
+        /// The video loupe's stored stack.
+        var video: (versionID: Int64, stack: Result<EditStack, any Error>)?
+    }
+
+    /// Puts the window back to what the catalog holds once no write is left
+    /// (outside the chain: a write awaiting this would wait for itself).
+    ///
+    /// The sidebar's lists are read first, then the list, the open photo's
+    /// and video's stacks are read through the chain and put in place in one
+    /// main-actor step together with emptying undo again. So no step that
+    /// was registered from values never saved survives: one registered
+    /// before that step is emptied by it, and one registered after it starts
+    /// from the catalog's values. A change made meanwhile queues a write, and
+    /// the read starts again after it.
+    private func restoreAfterFailedSaves() async {
+        await writes.settled()
+        await refreshProjects()
+        await refreshKeywords()
+        await refreshSidebar()
+        await refreshDiskChanges()
+        let catalog = self.catalog
+        do {
+            try await writes.read { () async throws -> SavedState in
+                let filter = self.filter
+                let items = try await catalog.libraryItems(matching: filter)
+                var total: Int?
+                if isFiltered {
+                    var whole = filter
+                    whole.rating = .any
+                    whole.flag = .any
+                    whole.search = ""
+                    total = try await catalog.itemCount(matching: whole)
+                }
+                var state = SavedState(items: items, sourceTotal: total ?? items.count)
+                if editor.state == .ready, let id = editor.item?.versionID {
+                    let row = try await catalog.version(id: id)
+                    state.editor = (id, Result { try row?.decodedEditStack() ?? .identity })
+                }
+                if video.state == .ready, let id = video.versionID {
+                    let row = try await catalog.version(id: id)
+                    state.video = (id, Result { try row?.decodedEditStack() ?? .identity })
+                }
+                return state
+            } apply: { state in
+                finishRestore(state)
+            }
+        } catch {
+            // The catalog can't be read either: the list is loaded again the usual way, which says so if it fails.
+            Self.log.error("Reading the catalog after a failed save failed: \(error.localizedDescription, privacy: .public)")
+            finishRestore(nil)
+            reloadItems(keepFocus: true)
+        }
+    }
+
+    /// The restore's one main-actor step: undo emptied, the catalog's
+    /// values in place, the burst over and its warning posted.
+    private func finishRestore(_ state: SavedState?) {
+        clearUndoHistory()
+        let burst = failedSaves
+        failedSaves = nil
+        if let state {
+            // The selection and focus stay on the same photos where they are still listed.
+            let selected = selection.compactMap { items.indices.contains($0) ? items[$0].versionID : nil }
+            replaceItems(state.items, selecting: selected, focusVersionID: focusedItem?.versionID)
+            sourceTotal = state.sourceTotal
+            if let saved = state.editor { editor.restoreSaved(saved.stack, forVersion: saved.versionID) }
+            if let saved = state.video { video.restoreSaved(saved.stack, forVersion: saved.versionID) }
+        }
+        // The Info tab, the suggestions and History read the catalog again.
+        descriptionRevision += 1
+        suggestionRevision += 1
+        historyChanged()
+        failedSaveRestores += 1
+        if let burst {
+            let text = SaveFailureText.notSaved(count: burst.count)
+            report(text + "\n" + burst.detail, action: burst.count == 1 ? burst.action ?? ActivityTitle.saveChanges
+                                                                        : ActivityTitle.saveChanges,
+                   warning: true, announcing: text)
+        }
+    }
+
+    /// Empties undo and redo. Inside an undo group opened by hand with
+    /// grouping by event off (the debug script's group around a command),
+    /// emptying now would also drop the group, and its opener's
+    /// `endUndoGrouping` would raise: the stack is emptied when that group
+    /// closes instead. AppKit's own group (grouping by event, the app) is
+    /// safe to empty at any time.
+    func clearUndoHistory() {
+        let manager = undoManager
+        guard !manager.groupsByEvent, manager.groupingLevel > 0 else {
+            manager.removeAllActions()
+            return
+        }
+        guard undoClearObserver == nil else { return }
+        undoClearObserver = NotificationCenter.default.addObserver(
+            forName: .NSUndoManagerDidCloseUndoGroup, object: manager, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, manager.groupingLevel == 0 else { return }
+                manager.removeAllActions()
+                if let observer = self.undoClearObserver { NotificationCenter.default.removeObserver(observer) }
+                self.undoClearObserver = nil
+            }
         }
     }
 
@@ -1935,9 +2087,9 @@ extension LibraryModel {
     /// #88, R5). At launch, when no undo step can still name one
     /// (`Catalog.removeUnreferencedMaskRasters`).
     ///
-    /// On the write chain (code review C4): a detection writes its row and then
-    /// the stack naming it as two items of the chain, and the cleanup must not
-    /// run between them.
+    /// On the write chain (code review C4), after every write queued before
+    /// it. (A detection's row and the stack naming it are one write since
+    /// issue #399.)
     func removeUnreferencedMaskRasters() {
         let catalog = catalog
         let log = Self.maskLog

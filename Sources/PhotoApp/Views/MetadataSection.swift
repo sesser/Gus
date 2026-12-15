@@ -59,6 +59,7 @@ struct MetadataSection: View {
                     placeholder: summary.mixed.contains(field) ? String(localized: "Multiple values") : "",
                     isMultiline: field.isMultiline,
                     accessibilityLabel: DescriptiveFieldText.name(field),
+                    restoreRevision: model.failedSaveRestores,
                     onCommit: commit(field))
                     .help(DescriptiveFieldText.help(field) ?? "")
             }
@@ -104,6 +105,10 @@ struct MetadataTextField: NSViewRepresentable {
     let placeholder: String
     let isMultiline: Bool
     let accessibilityLabel: String
+    /// Bumped when the window was put back to the catalog after a failed
+    /// save (issue #399): the field then shows `text` again even when it is
+    /// the value it showed before the typed text that wasn't saved.
+    let restoreRevision: Int
     let onCommit: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
