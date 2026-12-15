@@ -24,8 +24,10 @@ versions, fast culling) is a common genre; the design and code are our own.
 swift build
 swift test
 swift test --filter BrandingTests
+swift test --filter PhotoAppTests
 Scripts/build-app.sh
 Scripts/build-app.sh importer
+Scripts/test-app.sh
 swift run -c release photobench help
 swift run -c release photobench scenes --output DIR
 swift run photocli help
@@ -59,8 +61,13 @@ bundle, not `swift run`, to look at the UI.
 UI checks run the bundle's executable with `--library-root <folder>
 --debug-script "…"`, never without `--library-root` (that opens the real
 library). The how-to and its pitfalls are in `.claude/rules/ui-checks.md`; read
-it before any scripted launch. `docs/PROFILING.md` has the benchmark
-commands.
+it before any scripted launch. Scripts wait with `await <condition>` and check
+with `expect <query> <value>`; a failed check, a timed-out wait or an unknown
+command ends the run non-zero (1, 2, 64), and `print` never ends it.
+`Scripts/test-app.sh` runs the scripted app checks (six scenarios) against a
+scratch copy of the bundle on scratch libraries; the pre-push hook runs it
+after the tests and skips it without a window server session.
+`docs/PROFILING.md` has the benchmark commands.
 
 `photocli` renders, queries and edits a library without the app (every
 command prints one JSON object; see `docs/archive/PHASE5_PLAN.md`, and
@@ -77,7 +84,8 @@ nothing and needs no lock).
 
 - `.claude/settings.json` allows the commands above without a prompt
   (`swift build`, `swift test` with its env-var variants, `Scripts/build-app.sh`,
-  `swift run photocli`, `swift run -c release photobench`, `vtool -show-build`).
+  `swift run photocli`, `swift run -c release photobench`, `vtool -show-build`);
+  `Scripts/test-app.sh` is not on that list.
   `UPDATE_GOLDENS=1` always asks first, since it rewrites goldens (see
   Checking image code), and `xcodebuild` is denied. Put personal additions in
   `.claude/settings.local.json`, which is not committed.
@@ -190,6 +198,10 @@ compatible and never put `#` comment lines inside pasted command snippets.
   macOS icon shape); `build-app.sh` turns it into `AppIcon.icns` with `iconutil`.
 - `Tests/PhotoCoreTests` — Swift Testing suites; `Goldens/` (16-bit PNGs read
   from the source tree) and `Reference/` (CPU implementations).
+- `Tests/PhotoAppTests` — Swift Testing suites for the app's models
+  (`LibraryModel`, `AdjustmentEditor`, `PublishModel`) on scratch libraries,
+  with no window; `Support/` holds the harness (`ScratchLibrary`,
+  `EventUndoManager`, the waits).
 - `docs/WORKFLOW.md` — the agent workflow and who owns which file;
   `docs/roadmap.md` — Now, Next, Later (links to GitHub issues), Dropped; closed issues are the Shipped record;
   `docs/SCOPE.md` — what each shipped feature does and its known limits, and what is not built yet;
