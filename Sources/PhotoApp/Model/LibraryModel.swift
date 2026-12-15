@@ -1774,6 +1774,11 @@ final class LibraryModel {
     /// search edit that changes no search term starts none) doesn't matter.
     private func restoreAfterFailedSaves() async {
         await writes.settled()
+        // Defence in depth (QA Q3): every caller that shows a sidebar change
+        // before its write (a rename, a new album, keywords, counts) also
+        // reads its part again after the write, failed or not, so today
+        // these reads find nothing to correct. They stay so that a caller
+        // added without that refresh is still put back.
         await refreshProjects()
         await refreshKeywords()
         await refreshSidebar()
@@ -1844,6 +1849,9 @@ final class LibraryModel {
             // The selection and focus stay on the same photos where they are still listed.
             let selected = selection.compactMap { items.indices.contains($0) ? items[$0].versionID : nil }
             replaceItems(state.items, selecting: selected, focusVersionID: focusedItem?.versionID)
+            // Defence in depth (QA Q3): `replaceItems` already keeps the
+            // total right for the list it was given, and no caller changes
+            // the list's length before its write; read, not adjusted, all the same.
             sourceTotal = state.sourceTotal
             if let saved = state.editor { editor.restoreSaved(saved.stack, forVersion: saved.versionID) }
             if let saved = state.video { video.restoreSaved(saved.stack, forVersion: saved.versionID) }

@@ -1,3 +1,4 @@
+import CoreMedia
 import Foundation
 import GRDB
 @testable import PhotoApp
@@ -539,6 +540,89 @@ struct FailedSaveTests {
             #expect(try library.culling("A.JPG") == Culling())
             #expect(model.focusedItem?.fileName == "A.JPG")
             #expect(!model.undoManager.canUndo)
+        }
+    }
+
+    /// The video loupe (QA Q1): a trim is shown at once, before its write.
+    /// An out point whose save fails goes, and the loupe shows the stored
+    /// trim (the in point alone) again.
+    @Test func aFailedTrimShowsTheStoredTrimAgain() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .video("V")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let video = model.video
+            try library.select("V.MOV")
+            let item = try library.item("V.MOV")
+            let session = video.open(item, url: model.sourceURL(for: item))
+            defer { video.close(session: session) }
+            await waitUntil { video.state == .ready && video.frames != nil }
+
+            video.playhead = { CMTime(seconds: 0.3, preferredTimescale: 600) }
+            library.inEvent { video.setInPoint() }
+            await library.settle()
+            let saved = try #require(video.trim)
+            #expect(VideoEdits.read(try await library.version(item.versionID).decodedEditStack())?.trim == saved)
+
+            library.failWrites(count: 1)
+            video.playhead = { CMTime(seconds: 0.7, preferredTimescale: 600) }
+            library.inEvent { video.setOutPoint() }
+            let unsaved = try #require(video.trim)
+            #expect(unsaved != saved)
+            await library.restored(1)
+
+            #expect(video.trim == saved)
+            let stored = try await library.version(item.versionID).decodedEditStack()
+            #expect(VideoEdits.read(stored)?.trim == saved)
+            #expect(video.storedStack?.hasSameContent(as: stored) == true)
+            #expect(!model.undoManager.canUndo)
+        }
+    }
+
+    /// The Info tab, the suggestions and History are told to read the
+    /// catalog again (QA Q2), whatever the failed change was: a rating here.
+    /// (The Info field's own reset, `MetadataTextField.restoreRevision`,
+    /// needs a window: manual check P1.)
+    @Test func theRestoreAsksInfoSuggestionsAndHistoryToReadAgain() async throws {
+        try await ScratchLibrary.with([.jpeg("A")]) { library throws in
+            let model = library.model
+            try library.select("A.JPG")
+            await library.settle()
+            let before = (model.descriptionRevision, model.suggestionRevision, model.historyRevision,
+                          model.failedSaveRestores)
+            library.failWrites(count: 1)
+            library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
+            await library.restored(1)
+
+            #expect(model.descriptionRevision > before.0)
+            #expect(model.suggestionRevision > before.1)
+            #expect(model.historyRevision > before.2)
+            #expect(model.failedSaveRestores == before.3 + 1)
+        }
+    }
+
+    /// An open editor whose saved values are the catalog's is left alone
+    /// when another change fails (QA Q4): a slider drag over a saved
+    /// exposure stays under way, its values on screen, while a rating fails
+    /// and the window is put back.
+    @Test func aGestureOverSavedValuesIsLeftAloneWhenAnotherSaveFails() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let editor = model.editor
+            let id = try await library.open("A.JPG")
+            library.inEvent { editor.change("Exposure", phase: .committed) { $0.exposure.ev = 0.5 } }
+            await library.settle()
+            let saved = editor.savedAdjustments
+            #expect(try await library.savedAdjustments(id) == saved)
+
+            library.inEvent { editor.change("Exposure", phase: .changing) { $0.exposure.ev = 0.9 } }
+            library.failWrites(count: 1)
+            library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
+            await library.restored(1)
+
+            #expect(editor.state == .ready)
+            #expect(editor.adjustments.exposure.ev == 0.9)
+            #expect(editor.savedAdjustments == saved)
+            #expect(editor.showsLive)
+            #expect(try library.culling("A.JPG") == Culling())
         }
     }
 
