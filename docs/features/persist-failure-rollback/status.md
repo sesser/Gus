@@ -5,9 +5,9 @@ Issue: #399 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/persist-failure-rollback`, from
 `origin/develop` at `2d9ee0f`.
 
-**Status: Done** (review fixes, pass 1: C1 to C3, D1, D2, D6; see Review
-findings). Next: code-reviewer's follow-up pass, the apple-ui-designer's
-check of the wording, then qa-tester, then the owner's sign-off.
+**Status: Done** (review fixes: pass 1's C1 to C3, D1, D2, D6, and pass 2's
+C4; see Review findings). Next: code-reviewer's check of C4, then
+qa-tester, then the owner's sign-off.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -45,7 +45,7 @@ shared rule for a failed write, so each caller's in-memory state stayed
 wherever it had been put.
 
 **Tests that fail without the fix.** `Tests/PhotoAppTests/FailedSaveTests.swift`
-(14 tests) and `DetectionSaveTests.swift` (2; tables under Evidence) and the
+(15 tests) and `DetectionSaveTests.swift` (2; tables under Evidence) and the
 `failedsave` scenario of `Scripts/test-app.sh`.
 
 ## What changed
@@ -96,7 +96,7 @@ wherever it had been put.
   `.claude/rules/ui-checks.md` updated).
 - `Sources/PhotoUI/Resources/Localizable.xcstrings`: two new strings.
 - `docs/USER_GUIDE.md`, Activity: what happens when a change can't be saved.
-- Tests: `Tests/PhotoAppTests/FailedSaveTests.swift` (new, 14 tests),
+- Tests: `Tests/PhotoAppTests/FailedSaveTests.swift` (new, 15 tests),
   `Tests/PhotoAppTests/DetectionSaveTests.swift` (new, 2 tests), `Gate`,
   `Signal` and `pollUntil` in `Tests/PhotoAppTests/Support/Waiting.swift`;
   `MaskRasterCatalogTests.stackAndResultsTogether`; `Scripts/test-app.sh`
@@ -206,9 +206,9 @@ reads (`WriteChain.read`), so a failure of that write still joins the burst.
   the restore keeps the selection and focus by version id
   (`replaceItems`), and a comparison through its own rules. The source's
   total ("87 of 4,623") is read again. When the source, filter or search
-  changed while the restore read the list, the restore leaves the list and
-  total to the reload that change starts (code review C2), and does the
-  rest.
+  text changed while the restore read the list, the restore reads it again
+  for the filter shown (code review C2, C4) and puts it in place in the same
+  step as the warning.
 - Info tab: descriptive fields are read again, and a field still showing
   typed text that wasn't saved shows the catalog's value
   (`MetadataTextField.restoreRevision`). Keywords, suggestions, Changed on
@@ -305,7 +305,7 @@ From `code-review.md` (pass 1) and `review.md` (wording), 2026-12-15.
 | # | Finding | What changed | Proof |
 |---|---|---|---|
 | C1 | A detection's results lost on the lens frame question's Change, or carried off by a waiting spot nudge's write | `rastersForNextSave` (taken by the next `apply`, emptied when `land` returned) replaced by `unsavedRasters`, by digest: `apply` takes the ones its stack names; they leave when that write succeeds or the session ends | `DetectionSaveTests` (2 tests, both run the real `land`); mutations below |
-| C2 | The restore could put an old source's list over a newer reload's | `SavedState` notes the filter and `reloadsStarted` when the read starts; `finishRestore` leaves the list and total alone when either changed, and does the rest | `aSourceChangedDuringTheRestoreKeepsTheNewSourcesList`; mutation below |
+| C2 | The restore could put an old source's list over a newer reload's | `SavedState` notes the filter when the read starts; if it changed by the time the result is put in place, the restore reads again (C4 below replaced pass 1's skip) | `aSourceChangedDuringTheRestoreKeepsTheNewSourcesList`; mutation below |
 | C3 | The wait for the chain and the second clear were untested (also M8, the clear at each failure) | The reviewer's held-chain test, plus one for a burst's clears | `theRestoreWaitsForQueuedWritesAndEmptiesUndoAgain`, `eachFailureOfABurstEmptiesUndoAtOnce`; mutations below |
 | D1 | "undo history" collides with the History panel | Both strings: "… and Undo and Redo were cleared."; "The change", not "Your change" (D3) | String Catalog: old keys removed, new ones added; tests use `SaveFailureText`; `failedsave` greps the new line |
 | D2 | The row's title could name the wrong step | Always `ActivityTitle.saveChanges`; `FailedSaveBurst.action` and the `undoActionName` read removed (no string of its own to remove) | Two tests now expect Save Changes; the scenario greps `[Save Changes]` |
@@ -367,6 +367,46 @@ runs. The 30 app-layer runs above are of the fixed version.
 | C1: the first pass's rule (any write takes the results, `land` empties them) | both `DetectionSaveTests` | the nudge's failed write took the result; the stored stack names a digest with no row |
 | C1: `develop`'s separate `storeMaskRaster` write put back | both `DetectionSaveTests` | the result's write failed, the stack's landed: the editor and the catalog keep a mask naming a missing row |
 | C1: `apply` stores no results | both `DetectionSaveTests` | the stack names a digest with no row |
+
+**Pass 2, C4** (code review pass 2). Pass 1's C2 fix skipped the list when
+the filter or `reloadsStarted` changed during the read, trusting a reload to
+come. `LibraryFilter` compares the raw search text, but a search edit
+reloads only when its terms change: a space or a trailing comma changed the
+filter, started no reload, and the burst ended with the warning shown and
+the unsaved values still in the list.
+
+- Fix (`LibraryModel.restoreAfterFailedSaves`): the read's `apply` checks
+  the filter it was read for against the one shown and, if they differ,
+  throws `StaleRestoreRead`; `readUntilCurrent` reads again through
+  `writes.read`. `reloadsStarted` is no longer compared and `SavedState`
+  no longer records it. So the list is always read for the filter shown and
+  after the last write, and it goes in place in the same main-actor step
+  that empties undo, ends the burst and posts the warning: the warning can't
+  come before the list is right, and `await writes` (which waits for the
+  burst) can't pass early.
+- Why not the reviewer's candidate (`reloadItems(keepFocus: true)` when the
+  list is skipped): it closes the gap, but the warning and the burst's end
+  would come before that reload applies, and a plain reload keeps only the
+  focused photo selected. Comparing search terms instead of the raw text
+  would also close it, but would still rely on another path's reload to
+  come; reading again doesn't depend on whether one does.
+- A reload some change started during the read (a source change, a pair
+  switch) still runs; it reads through the chain too, so whichever applies
+  last shows the catalog's list. Selection and focus: the restore keeps them
+  by version id as before (`replaceItems`); if that other reload applies
+  after the restore, it keeps only the focused photo selected, as noted under
+  the review's Not filed. This fix doesn't change that.
+- Test: `aSearchEditWithoutANewTermDuringTheRestoreStillRestoresTheList`
+  (the reviewer's probe: the hook sets `searchText = " "` mid-read). Without
+  the fix (`4a29a31`'s `LibraryModel`, in a scratch copy): failed 3 of 3 (A
+  still shows 5 stars; shown ≠ stored). With the stale check removed from
+  the fixed code, `aSourceChangedDuringTheRestoreKeepsTheNewSourcesList`
+  fails (All Photos' list over the album's). Fixed: 17 of 17.
+- Evidence: `swift build --build-tests` clean; `swift test --filter
+  PhotoAppTests` 5 of 5 plain (36 tests, 2.2 s) and 5 of 5 with 14 `yes`
+  loops (3.2–3.4 s, loops started and stopped by PID); `Scripts/test-app.sh`
+  7 of 7 scenarios passed, 33 s (`failedsave` 4.9 s), no copy of the app left running. Full suite not rerun: only the restore in
+  `LibraryModel` and its tests changed.
 
 ## Design questions
 
