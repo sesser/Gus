@@ -38,3 +38,21 @@ None.
 ## Report notes
 - Risk area (`docs/WORKFLOW.md`, Complexity and models): not squarely. No shared state across actors, no off-main work, no undo or `persist` change; the diff touches main-actor render-task and cancellation state in `finishSession()`. First pass on sonnet suits; the second pass is three lines, sonnet again.
 - `/security-review`: not needed (no parser, subprocess, file writing or network).
+
+# Second pass
+
+Date: 2026-12-15. Reviewed: `b38e766..ffa89ad` (one commit, `ffa89ad`). Build and tests: `swift build --build-tests` clean; `swift test --filter PhotoAppTests` 6 of 6 passed (44 tests in 6 suites; 3 idle at 3.06 to 3.09 s, 3 with 8 `yes` processes at 3.09 to 3.18 s, stopped by PID, none left); `DEVELOPER_DIR=…/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` Build complete, no warnings outside `PhotoCoreTests`. Full `swift test` not run.
+
+## Verdict
+C1 is fixed and the two new tests pin it. Ready for qa-tester.
+
+## Follow-up
+| # | Status | Commit | Notes |
+|---|--------|--------|-------|
+| C1 | Fixed | `ffa89ad` | `refinement?.cancel(); refinement = nil` now runs before the two moved assignments, so the token of the render in flight is cancelled before `requestRender` replaces it; the later `refinement?.cancel()` still cancels the replacement. |
+
+- **Do the tests pin C1?** Yes. The orphaning is the defect: a token replaced without being cancelled. Each test takes the token the tool's own request stored (`debugRefinement` right after `showsMaskOverlay = true`, or after `armFringePicker(1)`), which is the token the render of that request checks, then leaves the photo and expects it cancelled. Without the fix `requestRender` in the `didSet` replaces it and nothing cancels it, so the check fails; with the fix it passes. A held render is not needed: `LiveRenderSession.render` checks only the token, so a cancelled token is what stops a render in flight. Both run synchronously on the main actor between the request and `follow`, with no clock; the result is the same whether or not the render has started.
+- **Fail without the fix.** In a scratch copy of `HEAD` with only the two lines removed (`/private/tmp/claude-501/s/284674967493/scratchpad/nofix2`), `leavingCancelsTheRenderAskedForByTheMaskOverlay` and `leavingCancelsTheRenderAskedForByAnArmedFringeSlot` both fail at `Expectation failed: inFlight.isCancelled` (`EditorLiveModeLeakTests.swift:95` and `:112`); the two first-pass tests still pass there, as they should.
+- **Order.** The two lines sit after `endOverlayFlash()` and before the moved assignments; `refinement` is read only by `requestRender`, `change` and `finishSession`, so cancelling it early changes nothing else. Nothing else in `finishSession()` moved.
+- **`debugRefinement`.** A read-only computed property returning the token; no caller outside the new tests (`grep` of `Sources`: only its declaration; `DebugScript.swift` reads `debugRefinementStarts`, a different property). Same shape as `debugHasPendingRender`.
+- **New findings.** None.
