@@ -648,6 +648,28 @@ change per scenario) and tell the engineer.
 
 ## Follow-up (layer 2)
 
-(Reruns after fixes, and the owner's sign-off for layer 2, are recorded here
-by the main session's relay.) Not yet: no sign-off for layer 2 has been
-relayed.
+### Fixes for L2-Q1 to L2-Q3
+
+All three closed in `7e33ea5` (the engineer's fixes), as relayed by the main
+session: `print` never ends a run and prints no `FAILED` line (L2-Q2); the
+importer has `print file|files` (L2-Q3); the four queries that keep older
+`print` lines and the one-word arguments of `file` and `files` are documented
+(L2-Q1). Code review pass 3 found all three closed with no new findings; it
+probed each fix and ran the suite 4 times and the full `swift test`. I did not
+rerun anything after `7e33ea5`: my QA above ran at `677a820`.
+
+### Owner's sign-off (layer 2)
+
+Recorded 2026-12-15, relayed by the main session. The owner signed off on
+layer 2 of #403 on 2026-12-15, in the main session, with the words "Sign
+off", answering "Do you sign off on layer 2 of #403?".
+
+- Commit signed off: `334d947`, the head of `feature/debug-script-harness`
+  (QA ran at `677a820`; `7e33ea5` and code review pass 3 came after it).
+- Checks left open: P-L2-1 (the skip over a real SSH login) and P-L2-2 (the
+  suite doesn't take the keyboard). The owner reported no result for either.
+  Both stay open and go to the standing manual-checks issue #82.
+- Open, not decided by the owner (so not rulings): a separate build folder
+  for `Scripts/build-app.sh` (see Not filed); whether #403 closes with this
+  pull request (Immich publishing through `PublishModel` is untested); the
+  proposed `CLAUDE.md` text about the suite and the checks.
