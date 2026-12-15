@@ -5,9 +5,10 @@ Issue: #399 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/persist-failure-rollback`, from
 `origin/develop` at `2d9ee0f`.
 
-**Status: Done** (review fixes: pass 1's C1 to C3, D1, D2, D6, pass 2's C4
-and pass 3's C5; see Review findings). Next: code-reviewer's check of C5, then
-qa-tester, then the owner's sign-off.
+**Status: Done** (review fixes: pass 1's C1 to C3, D1, D2, D6, pass 2's C4,
+pass 3's C5, and QA's test gaps Q1 to Q4; see Review findings). Next: QA's
+check of Q1 to Q4 if wanted, then the owner's sign-off (manual checks P1, P2
+in `qa.md`).
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -45,7 +46,7 @@ shared rule for a failed write, so each caller's in-memory state stayed
 wherever it had been put.
 
 **Tests that fail without the fix.** `Tests/PhotoAppTests/FailedSaveTests.swift`
-(16 tests) and `DetectionSaveTests.swift` (2; tables under Evidence) and the
+(19 tests) and `DetectionSaveTests.swift` (2; tables under Evidence) and the
 `failedsave` scenario of `Scripts/test-app.sh`.
 
 ## What changed
@@ -96,7 +97,7 @@ wherever it had been put.
   `.claude/rules/ui-checks.md` updated).
 - `Sources/PhotoUI/Resources/Localizable.xcstrings`: two new strings.
 - `docs/USER_GUIDE.md`, Activity: what happens when a change can't be saved.
-- Tests: `Tests/PhotoAppTests/FailedSaveTests.swift` (new, 16 tests),
+- Tests: `Tests/PhotoAppTests/FailedSaveTests.swift` (new, 19 tests),
   `Tests/PhotoAppTests/DetectionSaveTests.swift` (new, 2 tests), `Gate`,
   `Signal` and `pollUntil` in `Tests/PhotoAppTests/Support/Waiting.swift`;
   `MaskRasterCatalogTests.stackAndResultsTogether`; `Scripts/test-app.sh`
@@ -478,6 +479,57 @@ over it; the new photos and the total vanished until the next reload.
   `yes` loops (3.4 s, loops started and stopped by PID);
   `Scripts/test-app.sh` 7 of 7, 32 s (`failedsave` 4.8 s), no copy of the
   app left running.
+
+**QA findings Q1 to Q4** (`qa.md`). Test-only, apart from two comments in
+`LibraryModel` (Q3); no behaviour changed. The scratch library can now hold a
+one-second 64×32 H.264 clip (`ScratchLibrary.Master.video`,
+`SyntheticVideo` from PhotoFixtures).
+
+| # | Test | QA's break it now catches |
+|---|---|---|
+| Q1 | `aFailedTrimShowsTheStoredTrimAgain`: a video opened in the video editor, an in point saved, an out point whose save fails; after the restore the editor's trim and stored stack are the catalog's (the in point alone) | `video.restoreSaved` removed from `finishRestore`: fails (`video.trim == saved`, `storedStack.hasSameContent(stored)`) |
+| Q2 | `theRestoreAsksInfoSuggestionsAndHistoryToReadAgain`: the Info tab's, the suggestions' and History's revisions move on a restore after a failed rating | the three bumps removed: fails (all three revision expectations) |
+| Q3 | none: see below | |
+| Q4 | `aGestureOverSavedValuesIsLeftAloneWhenAnotherSaveFails`: a drag (0.9) under way over a saved exposure (0.5) while a rating fails; after the restore the drag's values are still on screen and live, the saved ones unchanged | the "saved values differ" guard removed from `AdjustmentEditor.restoreSaved`: fails (`exposure.ev == 0.9`, `showsLive`) |
+
+- **Q2, the field itself:** `MetadataTextField.restoreRevision` acts in
+  `updateNSView`, which needs SwiftUI's context and a window; it stays a
+  manual check (P1).
+- **Q3:** I found no path where only the restore's own reads make the
+  sidebar or the total right. Every caller that shows a sidebar change
+  before its write reads that part again after the write, failed or not:
+  album rename (`refreshSidebar`), project rename (`refreshProjects`), new
+  album and smart album, membership (`membershipChanged`), keywords,
+  culling counts (`scheduleSidebarRefresh`). No caller changes the list's
+  length before its write (culling edits items in place; Duplicate, merge
+  and removal change it only after theirs), so `replaceItems` already keeps
+  the total. I kept both reads as defence in depth, with a comment saying
+  so, rather than remove them: the burden of proof for "no path needs them"
+  covers callers not yet written, and they cost one sidebar read and one
+  count per restore.
+- **Q4's crop case:** an open crop keeps its rectangle in the crop session,
+  which `catalogChanged` doesn't touch, so with or without the guard it
+  survives; a test of it could not fail under the break, so it isn't one.
+- Evidence: mutations run in a scratch copy of 3f7bcb8 (`qa-gaps-399-r5`) against
+  `swift test --filter PhotoAppTests`: baseline 40/40 passed; each break above
+  failed only its test.
+  - `swift build --build-tests`: clean, no warnings.
+  - `swift test --filter PhotoAppTests` 10 runs, 40 tests each, all passed:
+    5 idle (2.23 to 2.29 s), 5 under 14 `yes` loops (3.47 to 3.66 s).
+  - Xcode 26.3 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+    swift build --build-tests --scratch-path .build-xcode26.3`): Build
+    complete (17.62 s), no warnings; PhotoAppTests under it: 40 passed.
+  - Full `swift test`: not required (the production change is comments only,
+    no fixture changed). A run made anyway passed 2279 tests and then hung in
+    video export (`Transcode.pump`, `export.audio`, the same hang code review
+    hit in pass 1, in code this branch doesn't touch); the coordinator
+    stopped it. Its only failures are exceeded time limits (600 s) in the video
+    suites caught behind the hang (VideoAudioExportTests, VideoFormatTests,
+    VideoLookTests, VideoLoupeLookTests, HDRVideoTests); none elsewhere.
+  - `Scripts/test-app.sh` (unchanged this round, run once): 7 passed, 0
+    failed (32 s); `failedsave` 4.8 s; no app left running.
+  - No `test-app.sh` step for the video trim: the unit test is the
+    requirement, and the suite's time is kept.
 
 ## Design questions
 
