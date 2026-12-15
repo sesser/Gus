@@ -173,4 +173,67 @@ write failed.)
 
 ## Follow-up
 
-(After the engineer's fixes.)
+See Pass 2 below: C1 Fixed (`950c3a3`, tests `dcb4e8b`), C2 Fixed with one
+gap left open as C4 (`950c3a3`, `dcb4e8b`, `9ef283d`), C3 Fixed (`dcb4e8b`).
+
+# Pass 2
+
+Date: 2026-12-15. Reviewed `edfbf2a`..`4a29a31` (`950c3a3`, `dcb4e8b`,
+`e66bd80`, `9ef283d`, `4a29a31`), all signed (`G`). The designer's findings
+are in `review.md`; the designer is not doing a second pass, so D1, D2 and D6
+were checked here against it word for word.
+
+Build and tests: `swift build --build-tests` clean. `swift test --filter
+"PhotoAppTests|MaskRasterCatalogTests|WriteChainTests"` 5 of 5, and 15 of 15
+with 14 `yes` loops on 14 cores (load average up to 110; the loops started
+and stopped by PID): 57 tests each run. Full `swift test` once: 2155 passed,
+1 known issue (#346), 120 s; no GPU failure, no Cocoa error 512, no
+video-export hang this time. `Scripts/test-pre-push.sh` all passed.
+`Scripts/test-app.sh` 3 of 3 (7 scenarios, 32 to 33 s; `failedsave` 4.7 to
+4.9 s); no copy of the app left running.
+
+## Verdict (pass 2)
+
+Ready for QA once C4 is fixed. C1, C2 and C3 are fixed and their tests catch
+the mutations they should; D1, D2 and D6 are done exactly as the designer
+wrote them. C4 is a gap in C2's fix: a search edit that changes no search
+term during the restore's read leaves the list unrestored with the burst
+over and the warning saying it was restored. Its fix is about five lines,
+tried in a scratch copy (below).
+
+## Pass 2 findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C4 | Should fix | `Sources/PhotoApp/Model/LibraryModel.swift:1819` | `finishRestore` skips the list when the filter or `reloadsStarted` changed, trusting that the change started (or will start) a reload. `LibraryFilter` compares the raw search text, but `searchText` starts a reload only when its *terms* change (`LibraryModel.swift:315`): a space, a trailing space or a trailing comma changes `filter` and starts none. | The person types a space in the search field (or after "beach") while the restore reads: the restore skips the list, no reload comes, the burst ends, and the warning says photos are back to their saved values while A still shows 5 stars and the catalog has none. `await writes` passes, so the debug script can't see it either. Shown by a probe in a scratch copy, using the engineer's seam: the hook sets `searchText = " "`; after `restored(1)` and `itemsAreLoaded`, A shows the unsaved rating and `shown != stored`: failed 3 of 3 on `4a29a31`. Candidate fix, tried in the scratch copy: when the list is skipped, call `reloadItems(keepFocus: true)` (an `else` branch); a reload that already started for the new source is replaced by one for the same source, and `await writes` waits for it. With it the probe and all 16 `FailedSaveTests` and `DetectionSaveTests` passed 3 of 3. (Comparing `searchTerms` instead would also close this case, but the reload is the rule that can't miss one.) Worth adding the probe, or a test like it, with the fix. | Owner's ruling 3; C2 |
+
+## C1 to C3, D1, D2, D6
+
+| # | Status | Evidence |
+|---|---|---|
+| C1 | Fixed (`950c3a3`; tests `dcb4e8b`) | `rastersForNextSave` is now `unsavedRasters` by digest. `land` adds and no longer empties; `apply` takes only the results its stack names (`unsavedRasters(namedBy:)`, from `local.maskRasterDigests`) and removes them only after its write succeeded; `finishSession` empties the rest. **Path (a), read through:** `land` adds D → `changeMasks` → `commit` asks the lens question and returns → D stays → Change → `finishLensFrameQuestion` → `apply(adjustments.editStack)`, which names D → `setEditStack(…storing: [D])`. Closed. Cancel leaves D unused until the session ends (one result, 2 to 110 KB). **Path (b):** the nudge's stack doesn't name D, so its write takes nothing; the detection's write takes D (`aWaitingSpotNudgeDoesNotCarryOffTheResult`). **Concerns checked:** a queued write keeps its own copy of the results, so `finishSession` (leaving the photo, the loupe, or the restore finding the stack unreadable) can't take them from it; if that write then fails, the catalog has neither stack nor result and the restore puts the window back (the editor is on another photo or closed, so nothing to restore there). A failed landing keeps D, so a later save of the same photo that still shows the mask stores both. Undo and redo of a detection: the first successful write stored D; redo finds the row in the catalog (rows are cleaned only at launch). A deleted mask, a second detection or an Update on the same mask: the result no stack names stays in memory until the session ends, never written. Another photo's undo reaching its stack can't take this photo's results (the session's dictionary is emptied when the photo changes). The lens path itself is not driven by a test (the question is an `NSAlert`); `aFailedLandingStoresNeitherTheResultNorAStackNamingIt` checks the property it rests on (the result is still waiting after `land` returned). Mutation reproduced: `develop`'s separate `storeMaskRaster` write, and `apply` storing nothing: both `DetectionSaveTests` fail (4 issues). |
+| C2 | Fixed, with a gap (C4) (`950c3a3`; tests `dcb4e8b`, `9ef283d`) | `SavedState` notes the filter and `reloadsStarted` before the read; when either changed, `finishRestore` leaves the list and total alone and still empties undo, restores the editors, bumps the Info, suggestion and History revisions, ends the burst and posts the one warning (read in the code; the test checks undo, the warning count and the catalog). The seam `restoreWillReadList` is `@ObservationIgnored`, nil unless a test sets it, and only awaited (`await restoreWillReadList?()`), so it is inert in the app. A reload that started and was then cancelled: only `reloadItems` cancels a reload, and it starts a newer one that applies the catalog's list; a reload that fails reports "Could not load photos". The gap is a filter change that starts no reload (C4). Mutation reproduced: the list put in place whatever the source: `aSourceChangedDuringTheRestoreKeepsTheNewSourcesList` fails (all three photos and total 3 over the album's one). |
+| C3 | Fixed (`dcb4e8b`) | `theRestoreWaitsForQueuedWritesAndEmptiesUndoAgain` (my recipe) and `eachFailureOfABurstEmptiesUndoAtOnce`. Mutations reproduced: M1 (no wait for the chain) fails 4 expectations of the first; M2 (no second clear) fails its `!canUndo`. `pollUntil` has no bound of its own but returns on cancellation and records an issue, so the suite's one-minute time limit ends it; it yields, never sleeps. `Gate` is a `OneShot`, so an `open()` before `wait()` lets the waiter through; both tests also open their gates in a `defer`. No test passes by timing: the "not restored yet" checks hold however long the test waits while a gate is closed, and the burst test checks the second failure only once the chain has started the write after it, which runs after that failure's handling. |
+| D1 (and D3) | Done (`950c3a3`, `e66bd80`) | The two catalog keys and values are exactly `review.md`'s final text: "The change couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared." and "%lld changes couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared." The old keys are gone from the catalog, `Sources`, `Scripts` and the guide (`grep` for "undo history" and "Your change couldn't": none). `test-app.sh`'s `failedsave` greps the new text and passed. |
+| D2 | Done (`950c3a3`) | The row is always `ActivityTitle.saveChanges`; `FailedSaveBurst.action` and the `undoActionName` read are gone. Tests updated (`aFailedCullingWrite…`, `aFailedKeywordChange…`). |
+| D6 | Done (`e66bd80`) | `docs/USER_GUIDE.md` lines 510 to 517 equal `review.md` lines 123 to 130 exactly (`diff`: no difference). "The History panel is not affected" is true: History rows are written by `recordHistory` inside the same `database.write` as the stack (`AdjustmentPresets.swift`, `setEditStacks`), so a failed save leaves no row, and the panel reads the catalog; clearing Undo and Redo never touches it. The guide still builds (`test-app.sh` builds the bundle and its Help Book). |
+
+## Checked and fine (pass 2)
+
+- The engineer's other mutation rows (M8a, M8b, the first-pass C1 rule, the
+  `land`-drops-results rule) were not rerun; the four I reran (M1, M2, C2,
+  `develop`'s separate write) each fail the test the table names.
+- `unsavedRasters(namedBy:)` sorts the digests, so the order of results in a
+  write is stable; `INSERT OR IGNORE` makes a result written twice harmless.
+- No new string, migration, golden, pipeline-version or dependency change;
+  no `CLAUDE.md` or `Sources/CLibRaw` edit.
+
+## Not filed (pass 2)
+
+- `unsavedRasters` keeps results nothing will save (a Cancel at the lens
+  question, a mask refused by the limits, a replaced Update) until the
+  person leaves the photo: a few hundred kilobytes at most, in memory only.
+- A same-source reload started during the restore's read (a pair switch's or
+  an album membership's own reload) now owns the list, and a plain reload
+  selects the focused photo only, so the selection the restore would have
+  kept is reduced to the focus. Cosmetic, and only in that overlap.
