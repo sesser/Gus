@@ -237,3 +237,77 @@ tried in a scratch copy (below).
   an album membership's own reload) now owns the list, and a plain reload
   selects the focused photo only, so the selection the restore would have
   kept is reduced to the focus. Cosmetic, and only in that overlap.
+
+# Pass 3
+
+Date: 2026-12-15. Reviewed `f26ded8`..`859de11` (`737805d` the C4 fix and
+its test, `859de11` status), both signed (`G`).
+
+Build and tests: `swift build --build-tests` clean. `swift test --filter
+PhotoAppTests` 5 of 5, and 10 of 10 with 14 `yes` loops on 14 cores (started
+and stopped by PID): 36 tests each run. Full `swift test` once: 2155 passed,
+1 known issue (#346), 125 s; no GPU failure, no Cocoa error 512, no
+video-export hang. `Scripts/test-app.sh` once: 7 of 7 (32 s; `failedsave`
+4.8 s); no copy of the app left running.
+
+## Verdict (pass 3)
+
+C4 is fixed, and the engineer's fix is better than my candidate: the list
+put in place is read for the filter shown, in the same main-actor step that
+ends the burst and posts the warning, and the selection is kept. But dropping
+`reloadsStarted` from the check reopens part of pass 1's C2 for catalog
+changes made outside the write chain (C5). Ready for QA once C5 is fixed;
+the fix is about three lines and keeps the engineer's design.
+
+## Pass 3 findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C5 | Should fix | `Sources/PhotoApp/Model/LibraryModel.swift:1799` (the stale check compares only the filter) with `1988` (the import's live refresh) | `WriteChain.read` treats a read as current while no *chain* write was queued during it. Imports write the catalog directly (`importer.importFolder`, not the chain) and then reload: every 1.5 s during a long import on All Photos (`importDidProgress`), and at the end (`finishFolderImport`). A reload is never overtaken by an older one (`reloadItems` cancels the one before), but nothing cancels the restore, and its read now counts as current whenever the filter is unchanged. Pass 2's `reloadsStarted` check covered this. | Add Folders runs, the sidebar on All Photos, and a save fails. The restore's `libraryItems` reads N photos; the importer commits k more; the live refresh starts a reload, which reads N + k and applies; the restore's fetch then finishes (with an open editor or a filter it still has a version read or a count to do), its filter is unchanged, and `finishRestore` puts the N photos back: the k new photos and the "N of M" total disappear until the next live refresh, or, if that reload was the import's last, until something else reloads. Not written to the catalog; the window shows less than the catalog has. Close: record `reloadsStarted` in `SavedState` again and throw `StaleRestoreRead` when it changed too, so the restore reads again, after that reload started and after every commit it saw. `readUntilCurrent` then covers it with no other change; a test can start a reload from `restoreWillReadList` after the restore has noted its state (the read then counts as stale and is redone). Shown by reading the code; I could not drive this race deterministically with the existing seam, which runs before the list is read. | Owner's ruling 3 (the window shows the catalog); pass 1, C2 |
+
+## C4
+
+Fixed (`737805d`). Mutations in a scratch copy of `859de11`:
+
+- Pass 2's rule (skip the list when the filter changed, no re-read):
+  `aSearchEditWithoutANewTermDuringTheRestoreStillRestoresTheList` fails (A
+  shows the unsaved rating; `shown != stored`).
+- Stale check removed: `aSourceChangedDuringTheRestoreKeepsTheNewSourcesList`
+  fails (All Photos' three photos and total over the album's one).
+- A stale read that gives up (`return` instead of `continue`): both tests fail,
+  the restore never finishing (time limit).
+
+Without any check at all (pass 1's code) the C4 test passes, as it should:
+the list read for "" and for " " is the same list. It guards the pass-2 rule
+coming back; the C2 test guards the check itself. Neither passes by timing:
+the source or search changes inside `restoreWillReadList`, at a fixed point
+in the read.
+
+## Checked and fine (pass 3)
+
+- **What the check compares.** `reloadItems` and the restore both read
+  `catalog.libraryItems(matching: filter)`, and `LibraryFilter` holds
+  everything that decides that list: the scope (album, project, smart album,
+  keyword, date, Changed on Disk, Last Import with its run id), rating and
+  flag rules, the search text, the sort, and pair grouping. The total depends
+  only on the same values (`isFiltered`). So "same filter" means the same
+  list for the same catalog; C5 is about the catalog, not the filter.
+- **`readUntilCurrent` terminating.** Each turn awaits `writes.read` (the
+  chain settled, then a real catalog read), so it never spins and never
+  blocks the main actor; it stops at the first read during which the filter
+  didn't change. No bound, rightly: a person typing through every read
+  delays the restore (and its warning) until they pause; the window then
+  shows their filter's list. Any other error leaves the loop and takes the
+  existing path (`finishRestore(nil)` and a reload, which reports a read
+  failure). The restore's task holds the model, so a window closed mid-read
+  finishes on a model no longer shown: harmless.
+- **The two retries.** `WriteChain.read` retries inside for a queued write;
+  the stale check throws out of its `apply` (so `read` doesn't return) and
+  the outer loop calls `read` again. No counter is shared, and nothing runs
+  on the chain, so a held chain only delays it (the gate tests still pass).
+- `SavedState` lost `reload`; `finishRestore` puts the list in place
+  unconditionally again, after the check, with the selection kept.
+
+## Not filed (pass 3)
+
+- None new.
