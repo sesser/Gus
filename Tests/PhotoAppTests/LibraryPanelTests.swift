@@ -112,17 +112,17 @@ struct PresetLibraryTests {
         try await ScratchLibrary.with([.jpeg("A")]) { library throws in
             let model = library.model
             let url = library.root.appending(path: "Warm.\(PresetFile.fileExtension)")
-            try model.writeAdjustmentPresets([Self.preset("Warm", in: "Mine")], to: url)
+            try model.presetLibrary.write([Self.preset("Warm", in: "Mine")], to: url)
 
-            let result = await model.importAdjustmentPresets([url])
+            let result = await model.presetLibrary.importPresets([url])
             #expect(result?.imported.map(\.name) == ["Warm"])
-            #expect(model.adjustmentPresets.map(\.name) == ["Warm"])
-            #expect(model.adjustmentPresetCollectionNames == ["Mine"])
+            #expect(model.presetLibrary.presets.map(\.name) == ["Warm"])
+            #expect(model.presetLibrary.collectionNames == ["Mine"])
             #expect(model.presetImportSummary?.title == PresetLibraryTests.summaryTitle(count: 1))
-            #expect(model.presetImportReport == nil)
-            #expect(model.presetManagerPage == .list)
+            #expect(model.presetLibrary.importReport == nil)
+            #expect(model.presetLibrary.managerPage == .list)
             #expect(!model.showsPresetSheet)
-            #expect(!model.isImportingPresets)
+            #expect(!model.presetLibrary.isImporting)
         }
     }
 
@@ -134,10 +134,10 @@ struct PresetLibraryTests {
             let url = library.root.appending(path: "Broken.lnpc")
             try Data("just text".utf8).write(to: url)
 
-            let result = await model.importAdjustmentPresets([url])
+            let result = await model.presetLibrary.importPresets([url])
             #expect(result?.includesPacks == true)
-            #expect(model.presetImportReport?.includesPacks == true)
-            #expect(model.presetManagerPage == .report)
+            #expect(model.presetLibrary.importReport?.includesPacks == true)
+            #expect(model.presetLibrary.managerPage == .report)
             #expect(model.showsPresetSheet)
             #expect(!model.presetSheetWaits)
             #expect(model.presetImportSummary == nil)
@@ -154,11 +154,11 @@ struct PresetLibraryTests {
             try Data("just text".utf8).write(to: url)
             model.showsExportSheet = true
 
-            await model.importAdjustmentPresets([url])
+            await model.presetLibrary.importPresets([url])
             #expect(model.presetSheetWaits)
             #expect(!model.showsPresetSheet)
-            #expect(model.presetImportReport?.includesPacks == true)
-            #expect(model.presetManagerPage == .report)
+            #expect(model.presetLibrary.importReport?.includesPacks == true)
+            #expect(model.presetLibrary.managerPage == .report)
         }
     }
 
@@ -169,9 +169,9 @@ struct PresetLibraryTests {
             let model = library.model
             let pack = library.root.appending(path: "Broken.lnpc")
             try Data("just text".utf8).write(to: pack)
-            await model.importAdjustmentPresets([pack], showsSummary: false)
-            #expect(model.presetImportReport?.includesPacks == true)
-            #expect(model.presetManagerPage == .list)
+            await model.presetLibrary.importPresets([pack], showsSummary: false)
+            #expect(model.presetLibrary.importReport?.includesPacks == true)
+            #expect(model.presetLibrary.managerPage == .list)
             #expect(!model.showsPresetSheet && !model.presetSheetWaits)
             #expect(model.presetImportSummary == nil)
         }
@@ -188,30 +188,30 @@ struct PresetLibraryTests {
             model.editor.follow(nil)
             #expect(model.canSaveAdjustmentPreset)
 
-            model.saveAdjustmentPreset(named: "  Bright ", collection: "Mine")
-            await waitUntil { !model.adjustmentPresets.isEmpty }
-            let saved = try #require(model.adjustmentPresets.first)
+            model.presetLibrary.save(named: "  Bright ", collection: "Mine")
+            await waitUntil { !model.presetLibrary.presets.isEmpty }
+            let saved = try #require(model.presetLibrary.presets.first)
             #expect(saved.name == "Bright" && saved.collection == "Mine")
             #expect(saved.adjustments.exposure.ev == 0.4)
             #expect(saved.groups == (try await library.savedAdjustments(a)).modifiedGroups)
 
             var renamed = saved
             renamed.name = "Brighter"
-            model.updateAdjustmentPreset(renamed)
-            await waitUntil { model.adjustmentPresets.first?.name == "Brighter" }
+            model.presetLibrary.update(renamed)
+            await waitUntil { model.presetLibrary.presets.first?.name == "Brighter" }
 
-            model.renameAdjustmentPresetCollection("Mine", to: " Ours ")
-            await waitUntil { model.adjustmentPresets.first?.collection == "Ours" }
-            #expect(model.adjustmentPresetCollectionNames == ["Ours"])
+            model.presetLibrary.renameCollection("Mine", to: " Ours ")
+            await waitUntil { model.presetLibrary.presets.first?.collection == "Ours" }
+            #expect(model.presetLibrary.collectionNames == ["Ours"])
 
-            model.saveAdjustmentPreset(named: "Other", collection: "")
-            await waitUntil { model.adjustmentPresets.count == 2 }
-            model.deleteAdjustmentPresetCollection("Ours")
-            await waitUntil { model.adjustmentPresets.count == 1 }
-            #expect(model.adjustmentPresets.map(\.name) == ["Other"])
+            model.presetLibrary.save(named: "Other", collection: "")
+            await waitUntil { model.presetLibrary.presets.count == 2 }
+            model.presetLibrary.deleteCollection("Ours")
+            await waitUntil { model.presetLibrary.presets.count == 1 }
+            #expect(model.presetLibrary.presets.map(\.name) == ["Other"])
 
-            model.deleteAdjustmentPreset(try #require(model.adjustmentPresets.first))
-            await waitUntil { model.adjustmentPresets.isEmpty }
+            model.presetLibrary.delete(try #require(model.presetLibrary.presets.first))
+            await waitUntil { model.presetLibrary.presets.isEmpty }
         }
     }
 
@@ -238,7 +238,7 @@ struct PresetLibraryTests {
     }
 
     static func summaryTitle(count: Int) -> String {
-        LibraryModel.summary(of: PresetImport.Result(imported: Array(repeating: preset("x", in: ""), count: count),
+        PresetLibraryModel.summary(of: PresetImport.Result(imported: Array(repeating: preset("x", in: ""), count: count),
                                                      unsupported: [:], failures: [], addedTables: 0)).title
     }
 }

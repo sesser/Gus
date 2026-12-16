@@ -641,22 +641,22 @@ enum DebugScript {
             case "heading":
                 await DebugPresetViewCommands.runHeading(Array(rest.dropFirst()), model: model, window: window)
             case "save":
-                model.saveAdjustmentPreset(named: name)
+                model.presetLibrary.save(named: name)
                 try? await Task.sleep(for: .milliseconds(300))
             case "import":
                 let urls = rest.dropFirst().map { URL(fileURLWithPath: $0) }
-                if let result = await model.importAdjustmentPresets(urls, showsSummary: false) {
+                if let result = await model.presetLibrary.importPresets(urls, showsSummary: false) {
                     if result.includesPacks {
                         print("debug-script: " + PresetReportText.lines(of: result).joined(separator: "\n"))
                     } else {
-                        let summary = LibraryModel.summary(of: result)
+                        let summary = PresetLibraryModel.summary(of: result)
                         print("debug-script: \(summary.title)\n\(summary.message)")
                     }
                 }
             case "report":
                 // preset report: the Import Report page's text, as it reads it (labels and values).
-                if let result = model.presetImportReport {
-                    print("debug-script: page \(model.presetManagerPage == .report ? "report" : "list")\n"
+                if let result = model.presetLibrary.importReport {
+                    print("debug-script: page \(model.presetLibrary.managerPage == .report ? "report" : "list")\n"
                           + PresetReportText.lines(of: result).joined(separator: "\n"))
                 } else {
                     print("debug-script: no import report")
@@ -667,7 +667,7 @@ enum DebugScript {
                 let attached = NSApp.windows.filter { $0.attachedSheet != nil }.count
                 let modals = LibraryModal.allCases.map { "\($0) \(model.isUp($0))" }.joined(separator: " ")
                 print("debug-script: sheets \(modals) presets \(model.showsPresetSheet) "
-                      + "page \(model.presetManagerPage == .report ? "report" : "list") "
+                      + "page \(model.presetLibrary.managerPage == .report ? "report" : "list") "
                       + "waits \(model.presetSheetWaits) attached \(attached)")
             case "close":
                 // preset close removal|summary|manager: answers the removal question (Cancel) or the summary alert (OK), or closes the preset manager.
@@ -680,21 +680,21 @@ enum DebugScript {
                 try? await Task.sleep(for: .milliseconds(500))
             case "reportpage":
                 // preset reportpage: the preset manager on its Import Report page (dimmed button: no report yet).
-                model.presetManagerPage = .report
+                model.presetLibrary.managerPage = .report
                 model.showsPresetSheet = true
                 try? await Task.sleep(for: .milliseconds(500))
             case "export":
                 // preset export <file> [name]: every preset, or the one named.
                 let url = URL(fileURLWithPath: rest.dropFirst().first ?? "")
                 let named = rest.dropFirst(2).joined(separator: " ")
-                let presets = model.adjustmentPresets.filter { named.isEmpty || $0.name == named }
+                let presets = model.presetLibrary.presets.filter { named.isEmpty || $0.name == named }
                 do {
-                    try model.writeAdjustmentPresets(presets, to: url)
+                    try model.presetLibrary.write(presets, to: url)
                 } catch {
                     print("debug-script: export failed: \(error)")
                 }
             case "preview":
-                if let preset = model.adjustmentPresets.first(where: { $0.name == name }) {
+                if let preset = model.presetLibrary.presets.first(where: { $0.name == name }) {
                     model.previewAdjustmentPreset(preset)
                     try? await Task.sleep(for: .milliseconds(600))
                 }
@@ -713,20 +713,20 @@ enum DebugScript {
                 }
                 WindowSnapshot.write(window, to: URL(fileURLWithPath: (name as NSString).expandingTildeInPath))
             case "summary":
-                if let result = await model.importAdjustmentPresets(rest.dropFirst().map { URL(fileURLWithPath: $0) }) {
+                if let result = await model.presetLibrary.importPresets(rest.dropFirst().map { URL(fileURLWithPath: $0) }) {
                     print("debug-script: imported \(result.imported.count)")
                 }
                 try? await Task.sleep(for: .milliseconds(500))
             case "apply":
-                if let preset = model.adjustmentPresets.first(where: { $0.name == name }) { model.applyAdjustmentPreset(preset) }
+                if let preset = model.presetLibrary.presets.first(where: { $0.name == name }) { model.applyAdjustmentPreset(preset) }
                 await waitForBatchMeasuring(model)
             case "delete":
-                if let preset = model.adjustmentPresets.first(where: { $0.name == name }) {
-                    model.deleteAdjustmentPreset(preset)
+                if let preset = model.presetLibrary.presets.first(where: { $0.name == name }) {
+                    model.presetLibrary.delete(preset)
                     try? await Task.sleep(for: .milliseconds(300))
                 }
             default:
-                print("debug-script: presets " + model.adjustmentPresets.map {
+                print("debug-script: presets " + model.presetLibrary.presets.map {
                     ($0.collection.isEmpty ? "" : "\($0.collection)/") + $0.name + " [\(PresetText.groups($0))]"
                 }.joined(separator: ", "))
             }

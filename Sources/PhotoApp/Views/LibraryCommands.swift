@@ -754,9 +754,9 @@ struct LibraryCommands: Commands {
             }
             .disabled(!can { $0.canShowFringeMap })
             Divider()
-            Button("Save Adjustments as Preset…") { model?.promptForAdjustmentPreset() }
+            Button("Save Adjustments as Preset…") { model?.presetLibrary.promptToSave() }
                 .disabled(!can { $0.canSaveAsPreset })
-            Button("Import Presets…") { model?.chooseAdjustmentPresetImport() }
+            Button("Import Presets…") { model?.presetLibrary.chooseImport() }
                 .disabled(!can())
             Button("Manage Presets…") { model?.showsPresetSheet = true }
                 .disabled(!can())

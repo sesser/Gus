@@ -172,6 +172,8 @@ final class LibraryModel {
     let publish = PublishModel()
     /// The loupe's History panel (`HistoryPanelModel`).
     let history = HistoryPanelModel()
+    /// The adjustment presets and the preset manager (`PresetLibraryModel`).
+    let presetLibrary = PresetLibraryModel()
     /// The video loupe's player (View ▸ Play / Pause).
     let playback = VideoPlayback()
     /// The trim of the video in the loupe (issue #368).
@@ -183,7 +185,6 @@ final class LibraryModel {
     /// The catalog read before the sheet opens, outside the loupe: a second
     /// request meanwhile does nothing (design §2).
     @ObservationIgnored var copySheetRead: Task<Void, Never>?
-    var adjustmentPresets: [AdjustmentPreset] = []
     let lookTables: LookTableStore
     /// Copies of the audio files added to videos (issue #370), in the library.
     let audioFiles: AudioFileStore
@@ -262,18 +263,9 @@ final class LibraryModel {
     }
     /// What the last preset import did, shown in an alert.
     var presetImportSummary: PresetImportSummary?
-    /// What the last import with a preset pack did, read on the preset
-    /// manager's Import Report page; replaced by the next, never stored.
-    var presetImportReport: PresetImport.Result?
-    /// The preset manager's page: its presets, or the import report.
-    var presetManagerPage = PresetManagerPage.list
     /// A pack import ended while the Export or look-up table sheet was up:
     /// the preset manager opens on its report when that sheet has closed.
     var presetSheetWaits = false
-    /// Preset imports started and not finished; they run one after another.
-    var pendingPresetImports = 0
-    /// The newest preset import, which the next one waits for.
-    var presetImportChain: Task<Void, Never>?
     /// Open the import window when a card is inserted (Settings).
     var opensImportOnCard: Bool {
         didSet { UserDefaults.standard.set(opensImportOnCard, forKey: Self.opensImportOnCardKey) }
@@ -883,6 +875,7 @@ final class LibraryModel {
         merge.library = self
         publish.library = self
         history.library = self
+        presetLibrary.library = self
         PublishJob.removeLeftovers()
     }
 
@@ -933,7 +926,7 @@ final class LibraryModel {
         await refreshKeywords()
         reloadItems(keepFocus: false)
         scheduleSidecarSync()
-        await refreshAdjustmentPresets()
+        await presetLibrary.refresh()
         await lookTableLibrary.reload()
         let lookTables = self.lookTables
         Task.detached(priority: .utility) { lookTables.installBuiltIns() }

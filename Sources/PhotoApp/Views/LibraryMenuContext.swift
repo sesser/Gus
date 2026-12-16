@@ -335,7 +335,7 @@ struct LibraryMenuState: Equatable {
         isFiltered = model.isFiltered
         copiedSummary = model.copiedAdjustments?.summary
         canCopyAdjustments = model.canCopyAdjustments
-        presetCollections = model.adjustmentPresetCollections
+        presetCollections = model.presetLibrary.collections
         canApplyPreset = !presetCollections.isEmpty && !model.actionTargets.isEmpty && !model.isComparing
         albums = model.albums
         isInAlbum = model.currentAlbumID != nil

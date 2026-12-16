@@ -106,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         let presets = urls.filter { PresetFile.fileExtensions.contains($0.pathExtension.lowercased()) }
         guard !presets.isEmpty, let library = Self.library else { return }
-        Task { _ = await library.importAdjustmentPresets(presets) }
+        Task { _ = await library.presetLibrary.importPresets(presets) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

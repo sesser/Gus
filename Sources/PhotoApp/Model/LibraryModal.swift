@@ -74,7 +74,7 @@ extension LibraryModel {
         if publish.sheetDidClose() { return }
         if presetSheetWaits, !otherModalIsUp {
             presetSheetWaits = false
-            presetManagerPage = .report
+            presetLibrary.managerPage = .report
             showsPresetSheet = true
         }
         // After the report, when both wait: it is up now, so the results wait for its close.

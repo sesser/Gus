@@ -11,22 +11,6 @@ struct PresetImportSummary: Identifiable {
 }
 
 extension LibraryModel {
-    // MARK: Listing
-
-    func refreshAdjustmentPresets() async {
-        adjustmentPresets = (try? await catalog.adjustmentPresets()) ?? []
-    }
-
-    /// Presets in no collection first, then each collection.
-    var adjustmentPresetCollections: [AdjustmentPresetCollection] {
-        AdjustmentPresetCollection.grouping(adjustmentPresets)
-    }
-
-    /// Names of the collections presets are in.
-    var adjustmentPresetCollectionNames: [String] {
-        adjustmentPresetCollections.map(\.name).filter { !$0.isEmpty }
-    }
-
     // MARK: Applying
 
     /// Gives the selection (grid) or the photo on screen (loupe) the preset's groups.
@@ -134,7 +118,8 @@ extension LibraryModel {
     // MARK: Saving
 
     /// The focused photo's adjustments, from the editor when it has them loaded.
-    private func focusedAdjustments() async -> Adjustments? {
+    /// Also read by Save Adjustments as Preset (`PresetLibraryModel.save`).
+    func focusedAdjustments() async -> Adjustments? {
         guard let item = focusedItem else { return nil }
         if editor.item?.versionID == item.versionID, editor.state == .ready { return editor.adjustments }
         do {
@@ -153,187 +138,6 @@ extension LibraryModel {
     var canSaveAdjustmentPreset: Bool {
         guard let item = focusedItem, !item.isVideo else { return false }
         return mode == .grid || editor.state == .ready
-    }
-
-    /// Saves the focused photo's adjustments under `name` in `collection`
-    /// (replacing a preset of that name there), with `groups` or the photo's
-    /// modified ones.
-    func saveAdjustmentPreset(named name: String, collection: String = "", groups: Set<Adjustments.Group>? = nil) {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        let collection = collection.trimmingCharacters(in: .whitespacesAndNewlines)
-        Task {
-            guard let values = await focusedAdjustments() else { return }
-            let preset = AdjustmentPreset(name: name, collection: collection, groups: groups ?? values.modifiedGroups,
-                                          adjustments: values)
-            do {
-                _ = try await catalog.saveAdjustmentPreset(preset)
-            } catch {
-                report(String(localized: "Could not save the preset: \(error.localizedDescription)"), action: ActivityTitle.saveAsPreset,
-                       warning: true)
-            }
-            await refreshAdjustmentPresets()
-        }
-    }
-
-    /// Asks for a name, a collection and the groups to include, then saves a preset.
-    func promptForAdjustmentPreset() {
-        Task {
-            guard let values = await focusedAdjustments() else { return }
-            let dialog = PresetSaveDialog(collections: adjustmentPresetCollectionNames, modified: values.modifiedGroups)
-            guard let answer = await dialog.run() else { return }
-            saveAdjustmentPreset(named: answer.name, collection: answer.collection, groups: answer.groups)
-        }
-    }
-
-    // MARK: Managing
-
-    /// Writes a changed preset (name, collection or groups) in place.
-    func updateAdjustmentPreset(_ preset: AdjustmentPreset) {
-        guard preset.id != nil, !preset.name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        Task {
-            _ = try? await catalog.saveAdjustmentPresets([preset])
-            await refreshAdjustmentPresets()
-        }
-    }
-
-    func deleteAdjustmentPreset(_ preset: AdjustmentPreset) {
-        guard let id = preset.id else { return }
-        Task {
-            try? await catalog.deleteAdjustmentPreset(id: id)
-            await refreshAdjustmentPresets()
-        }
-    }
-
-    func renameAdjustmentPresetCollection(_ collection: String, to name: String) {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard name != collection else { return }
-        Task {
-            try? await catalog.renameAdjustmentPresetCollection(collection, to: name)
-            await refreshAdjustmentPresets()
-        }
-    }
-
-    func deleteAdjustmentPresetCollection(_ collection: String) {
-        Task {
-            try? await catalog.deleteAdjustmentPresets(inCollection: collection)
-            await refreshAdjustmentPresets()
-        }
-    }
-
-    // MARK: Importing
-
-    static var presetFileTypes: [UTType] {
-        PresetImport.fileExtensions.compactMap { UTType(filenameExtension: $0) }
-    }
-
-    /// True while a preset import runs (or waits for one that does).
-    var isImportingPresets: Bool { pendingPresetImports > 0 }
-
-    /// Asks for preset files or folders, then imports them.
-    func chooseAdjustmentPresetImport() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = true
-        panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = Self.presetFileTypes
-        panel.prompt = String(localized: "Import")
-        panel.message = String(localized: "Choose presets (.\(PresetFile.fileExtension), .lrtemplate, .xmp, .dng or .lnpc), or folders of them.")
-        Task {
-            guard await WindowModal.run(panel), !panel.urls.isEmpty else { return }
-            await importAdjustmentPresets(panel.urls)
-        }
-    }
-
-    /// Reads and saves the presets in `urls`, then shows what was imported:
-    /// the preset manager's Import Report page when a preset pack was among
-    /// the files (the sheet opens on it if it is not up), otherwise an alert.
-    /// Imports run one after another.
-    @discardableResult
-    func importAdjustmentPresets(_ urls: [URL], showsSummary: Bool = true) async -> PresetImport.Result? {
-        let previous = presetImportChain
-        pendingPresetImports += 1
-        let task = Task { @MainActor () -> PresetImport.Result? in
-            await previous?.value
-            defer { self.pendingPresetImports -= 1 }
-            return await self.runPresetImport(urls, showsSummary: showsSummary)
-        }
-        presetImportChain = Task { _ = await task.value }
-        return await task.value
-    }
-
-    private func runPresetImport(_ urls: [URL], showsSummary: Bool) async -> PresetImport.Result? {
-        let language = PresetImport.systemLanguage
-        let scan = await Task.detached(priority: .userInitiated) { PresetImport.scan(urls, language: language) }.value
-        let result: PresetImport.Result
-        do {
-            result = try await PresetImport.run(scan, catalog: catalog, store: lookTables)
-        } catch {
-            report(String(localized: "Could not import the presets: \(error.localizedDescription)"), action: ActivityTitle.importPresets,
-                   warning: true)
-            return nil
-        }
-        await refreshAdjustmentPresets()
-        if result.addedTables > 0 { await lookTableLibrary.reload() }
-        if result.includesPacks {
-            presetImportReport = result
-            if showsSummary {
-                presetManagerPage = .report
-                openPresetSheetWhenFree()
-                AccessibilityText.announce(PresetReportText.summary(of: result), priority: .medium)
-            }
-        } else if showsSummary {
-            presetImportSummary = Self.summary(of: result)
-        }
-        return result
-    }
-
-    static func summary(of result: PresetImport.Result) -> PresetImportSummary {
-        var lines: [String] = []
-        let collections = Array(Set(result.imported.map(\.collection).filter { !$0.isEmpty })).sorted()
-        if !collections.isEmpty {
-            lines.append(String(localized: "Collections: \(collections.formatted(.list(type: .and)))"))
-        }
-        if !result.unsupported.isEmpty {
-            let features = CameraRawFeature.allCases.compactMap { feature in
-                result.unsupported[feature].map { String(localized: "\(PresetText.title(feature)) (\($0))") }
-            }
-            lines.append(String(localized: "Some settings have no equivalent here and were left out or approximated (number of presets): \(features.formatted(.list(type: .and)))."))
-        }
-        if result.addedTables > 0 {
-            lines.append(String(localized: "Look-up tables added to the library: \(result.addedTables)"))
-        }
-        if !result.failures.isEmpty {
-            let files = result.failures.prefix(8).map { "\($0.url.lastPathComponent) (\($0.reason))" }
-            lines.append(String(localized: "Files that could not be read: \(files.formatted(.list(type: .and)))"))
-        }
-        let title = result.imported.isEmpty ? String(localized: "No Presets Imported")
-            : String(localized: "Presets imported: \(result.imported.count)")
-        return PresetImportSummary(title: title, message: lines.joined(separator: "\n\n"))
-    }
-
-    // MARK: Exporting
-
-    /// Asks where to save `presets` as one preset file.
-    func exportAdjustmentPresets(_ presets: [AdjustmentPreset], suggestedName: String) {
-        guard !presets.isEmpty else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = UTType(filenameExtension: PresetFile.fileExtension).map { [$0] } ?? []
-        panel.nameFieldStringValue = "\(suggestedName).\(PresetFile.fileExtension)"
-        panel.message = String(localized: "Look-up tables the presets use are saved in the file.")
-        Task {
-            guard await WindowModal.run(panel), let url = panel.url else { return }
-            do {
-                try writeAdjustmentPresets(presets, to: url)
-            } catch {
-                report(String(localized: "Could not export the presets: \(error.localizedDescription)"), action: ActivityTitle.exportPresets,
-                       warning: true)
-            }
-        }
-    }
-
-    func writeAdjustmentPresets(_ presets: [AdjustmentPreset], to url: URL) throws {
-        try PresetFile(presets: presets, store: lookTables).data().write(to: url, options: .atomic)
     }
 }
 
