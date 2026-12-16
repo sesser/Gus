@@ -482,4 +482,46 @@ the fault is in `HistoryTable.updateNSView` instead. It is the same on
 
 ### Follow-up
 
-(Second pass: each finding with Fixed, Not fixed (and why) or Withdrawn, and the commit.)
+| # | Result | Commit |
+|---|--------|--------|
+| C4 | Fixed. The test now checks the panes are empty right after entering, before anything is written | `e74919a` |
+| C5 | Fixed. The test now makes a real failed read and checks the list and the panel's state | `e74919a` |
+
+## Part 2, second pass
+
+Date: 2026-12-16. Reviewed: `b9983a1..e74919a` (`LibraryPanelTests.swift`
+and `status.md` only; no source change). Build and tests:
+`swift build --build-tests` clean; `swift test --filter PhotoAppTests`:
+"Test run with 69 tests in 11 suites passed after 3.797 seconds".
+
+**Verdict.** C4 and C5 are fixed, and I checked each with my own mutations.
+No new findings. Part 2 is ready for QA.
+
+| Mutation (each reverted, tree clean after) | Result |
+|----------|--------|
+| `loupeDisplay.comparisonEnded()` removed from `enterComparison` (`ComparisonActions.swift:62`) | "Test run with 69 tests in 11 suites failed after 3.811 seconds with 3 issues": `LibraryPanelTests.swift:317-319`, the three `isEmpty` checks in `expectCleared()`, from the check right after `enterAB()`. Before the fix this passed |
+| `failed: true` → `failed: false` in `HistoryPanelModel.load`'s catch | "… failed after 3.825 seconds with 2 issues": `:108` `model.history.list.failed`, `:109` `model.history.state == .unavailable(.failed)`. Before the fix this passed |
+
+### Checked and fine
+
+- **C4.** The test fills both panes after `endComparison()` and then enters,
+  so entering is the only thing left that can clear them. The check runs
+  before `fillBothPanes()` writes the new panes' values.
+- **C5: the failed read is genuine.** `ALTER TABLE editHistory RENAME TO
+  editHistoryAway` makes `Catalog.editHistory(forVersion:)` fail with
+  "no such table". The mutation result shows the catch path really ran. No
+  trigger or view in `CatalogSchema.swift` refers to `editHistory`, so the
+  rename and the rename back change nothing else.
+- **C5: nothing is left behind.** The rename back runs in the same test
+  (`#expect` doesn't throw, so it is always reached unless a `try` throws),
+  and the next read lists the entry again. Each `ScratchLibrary.with` makes
+  its own catalog under a fresh `PhotoAppTests-<UUID>` folder
+  (`ScratchLibrary.swift:57-58`), so even a test that stopped midway could
+  not affect another test.
+- **`import GRDB` in PhotoAppTests.** `FailedSaveTests` already imports it.
+  `catalog.database` is public.
+- **The test now sets `model.mode = .loupe`.** It needs that for
+  `history.state` to say `.entries(1)` and then `.unavailable(.failed)`.
+- **Stability.** 20 of 20 runs of the three panel suites passed (about
+  0.63 s each). The added checks are synchronous after the awaited loads, so
+  they add no timing.
