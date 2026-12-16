@@ -297,4 +297,14 @@ Remove it afterwards with `rm -rf ~/gus-404-qa`.
 
 ## Follow-up
 
-(Empty: no findings to confirm; sign-off not yet recorded.)
+No findings to confirm.
+
+**Sign-off, 2026-12-16 (relayed by the main session).** The main session
+prepared a scratch copy at `~/gus-qa404`: a bundle built from this branch at
+09:15 (source head `1e7f672`, tests head `709df48`) and a scratch library of
+6 JPEGs and 4 DNGs. The owner launched it themself on that scratch library,
+removed it about two minutes later, and answered "Sign off". They did not say
+what P1 to P3 showed, so P1, P2 and P3 stay open (not recorded as observed or
+passed). Nothing else was run at sign-off.
+
+Checks left open: P1, P2, P3.
