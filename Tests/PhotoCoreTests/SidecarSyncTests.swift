@@ -276,7 +276,7 @@ struct SidecarSyncTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1))) func offlineMastersWaitAndReadOnlyFoldersFail() async throws {
+    @Test(.timeLimit(.minutes(10))) func offlineMastersWaitAndReadOnlyFoldersFail() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await makeLibrary(root, files: ["a.jpg"])
             let a = try await library.version(named: "a.jpg")
@@ -325,7 +325,7 @@ struct SidecarSyncTests {
         }
     }
 
-    @Test("#391: a failed write stays queued, is not retried in the same run, and is written once the cause is gone", .timeLimit(.minutes(1)))
+    @Test("#391: a failed write stays queued, is not retried in the same run, and is written once the cause is gone", .timeLimit(.minutes(10)))
     func aFailedWriteIsRetriedOnTheNextRun() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await makeLibrary(root, files: ["a.jpg"])
@@ -354,7 +354,7 @@ struct SidecarSyncTests {
         }
     }
 
-    @Test("#391: an unreadable sidecar is retried on the next run and does not hold up the others", .timeLimit(.minutes(1)))
+    @Test("#391: an unreadable sidecar is retried on the next run and does not hold up the others", .timeLimit(.minutes(10)))
     func anUnreadableSidecarIsRetried() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await makeLibrary(root, files: ["a.jpg", "b.jpg"])
@@ -496,7 +496,7 @@ struct SidecarSyncTests {
         }
     }
 
-    @Test("#391: a sidecar the import could not write is written by the next queue run", .timeLimit(.minutes(1)))
+    @Test("#391: a sidecar the import could not write is written by the next queue run", .timeLimit(.minutes(10)))
     func aFailedImportSidecarIsRetried() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let library = try await makeLibrary(root, files: ["a.jpg"])

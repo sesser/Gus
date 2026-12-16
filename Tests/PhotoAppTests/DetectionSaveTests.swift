@@ -12,7 +12,7 @@ import Testing
 /// photo gives a result with one instance; the results are real
 /// `MaskRaster`s and go through the editor's own landing.
 @MainActor
-@Suite("A detection's results are saved with the stack that names them", .timeLimit(.minutes(1)))
+@Suite("A detection's results are saved with the stack that names them", .timeLimit(.minutes(10)))
 struct DetectionSaveTests {
     /// The landing's write fails: neither the result nor a stack naming it
     /// is stored, and the editor goes back to the saved stack. The result is

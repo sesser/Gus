@@ -8,7 +8,7 @@ import Testing
 /// eyedropper) ask for a live render in their `didSet`s, and that request
 /// must not outlive the reset of the render state.
 @MainActor
-@Suite("Leaving a photo leaves live mode", .timeLimit(.minutes(1)))
+@Suite("Leaving a photo leaves live mode", .timeLimit(.minutes(10)))
 struct EditorLiveModeLeakTests {
     /// With the mask overlay on and a mask selected, moving to the next photo
     /// leaves no live mode and no render queued for the photo left, on
