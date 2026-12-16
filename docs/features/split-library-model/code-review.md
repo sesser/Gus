@@ -340,3 +340,146 @@ was run in this pass.
   - **Consistency.** This matches what the owner signed off for the other
     app suites in #410/#413 (`EditorLiveModeLeakTests` already carries 10
     minutes). Not a finding.
+
+## Part 2: the library panels (L0 to L3)
+
+Owner: code-reviewer. Date: 2026-12-16. Step 4 of `docs/WORKFLOW.md`.
+Reviewed: `feature/split-library-model-part2`, `origin/develop..HEAD`
+(`7d4f224..f419ebb`: L0 `9bff589`, L1 `bbb3095`, L2 `2902134`, L3 `e9e11f7`,
+status `f419ebb`). Build and tests: `swift build --build-tests` clean;
+`swift test --filter PhotoAppTests`: "Test run with 69 tests in 11 suites
+passed after 3.749 seconds". The full `swift test` was not run.
+
+### Verdict
+
+Ready for QA once C4 is fixed. I read every changed call site against the
+code it replaced, and the move preserves behavior. Each moved property keeps
+its observation mark. Nothing moved runs inside `persist`, an undo step or
+`finishRestore`, apart from the `historyChanged()` forwarder, which is
+unchanged in place. The defaults key, debug-script commands and strings are
+unchanged. The one real gap is a test check that cannot fail (C4).
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|----------|-------|----------|---------|------|
+| C4 | Should fix | `Tests/PhotoAppTests/LibraryPanelTests.swift:308-311` | "Entering clears what an earlier comparison left" can't fail. It sets `comparisonHDRStatus[.left] = .loading` and calls `compareAB()`. `compareAB()` enters the comparison and then itself writes a status for both sides, so `comparisonHDRStatus.count == 2` holds whether entering cleared anything or not. | Mutation: `loupeDisplay.comparisonEnded()` removed from `enterComparison` (`ComparisonActions.swift:62`). Result: "Test run with 69 tests in 11 suites passed after 3.748 seconds". A real regression there would leave the previous comparison's badge or spinner on a new pane until it renders. Fix: check `comparisonHDRStatus.isEmpty` (and the other two) right after `enterComparison()`, before the values are set; for example, split `compareAB()` into entering and setting. About 5 lines | Tests check what they say |
+| C5 | Nit | `Tests/PhotoAppTests/LibraryPanelTests.swift:87-101` | The doc comment says "A failed read leaves the list not loaded and says so", but the test only reads A and then B. No read fails. | Mutation: `failed: true` → `failed: false` in `HistoryPanelModel.load`'s catch. Result: "Test run with 69 tests in 11 suites passed after 3.828 seconds". Either drop that sentence, or test the failed read if the harness can make one fail | Tests check what they say |
+
+### Questions
+
+None for the designer or product manager. Complexity `Hard` holds (the
+failed-save restore's fan-out, `historyChanged()`), although the diff is
+mostly mechanical.
+
+### Checked and fine
+
+- **Observation.** Every moved property keeps its mark, compared one by one
+  with `origin/develop`:
+  - History: `showsHistory`, `history`, `historyRevision` and
+    `historyWantsKeyboard` were observed, and `isExpanded`, `list`,
+    `revision` and `wantsKeyboard` are observed.
+  - Presets: all five were observed, `presetImportChain` included, and so are
+    the new five.
+  - Loupe display: the observed ones stay observed (`loupeZoom`, the three
+    `loupeHDR*` and `loupeHistogramIsHDR`, the four `comparisonHDR*`,
+    `debugDisplayHeadroom`, `debugNoExtendedRange`). The ignored ones stay
+    ignored (`gainMapFiles`, `displayHeadrooms`, `debugFlatScreen`,
+    `debugFailsGainMapHDR`, `loupeGainMapReport`, `loupeFitCount`).
+
+  The three models are `let`s, so reading one registers nothing on
+  `LibraryModel` and needs nothing there: a `let` never changes. The derived
+  values (`history.state`, `canShow`, `isOpen`) read the library's own
+  observed properties through the ignored `weak var library`. `library` is
+  set once in `init`, so they track `focusedItem`, `mode`, `editor.state`,
+  `video.state` and `showsInspector` as before. No `withObservationTracking`
+  in `Sources/PhotoApp` lists the moved names. No old name remains in
+  `Sources`, `Tests` or `Scripts`, apart from `LibraryMenuState.loupeZoom`,
+  which is that struct's own field.
+- **Ordering and the write chain.** `historyChanged()` stays on
+  `LibraryModel` as a forwarder (`HistoryActions.swift:18`). The editor's
+  write closure, `VideoEditor` and `finishRestore`
+  (`LibraryModel.swift:1779`) call it at the same points as before, and
+  `FailedSaveTests`' restore test still checks the revision. Reverting from
+  History, applying and previewing presets, `presetSheetWaits` and
+  `presetImportSummary` did not move. Preset save, update, delete and rename
+  were never on the write chain and still aren't.
+  `LibraryModal.modalDidClose` sets `presetLibrary.managerPage = .report` at
+  the same point.
+- **Lifetimes.** All three models are `let`s made with the library.
+  `history.library` and `presetLibrary.library` are `@ObservationIgnored weak`
+  and set at the end of `LibraryModel.init`
+  (`LibraryModel.swift:814-815`), as for `export` and `merge`.
+  `LoupeDisplayModel` holds no back-reference. The models' tasks capture the
+  model and either the library (`save`, `promptToSave`, as `self` did
+  before) or the catalog. Nothing reads the models before `init` ends, so the
+  `library == nil` guards can only fire after the library is gone, which
+  doesn't happen while a window is open. They are unreachable in practice,
+  as `status.md` says.
+- **Comparison end.** The four sites (enter, Stop Comparing, ending without
+  animation, `reconcileComparison`'s `.ended`) each wrote the same three
+  clears in the same order (headroom, status, spinner) before, and none
+  cleared the histogram. `comparisonEnded()` does exactly that, called at the
+  same point in each. `walkComparison`'s three per-pane lines are exactly
+  `forgetComparisonPane(_:)`.
+- **Unchanged.**
+  - The defaults key `inspector.showsHistory` is the same, read in the
+    model's `init` without its `didSet`, as before.
+  - Debug-script commands and their printed lines are unchanged; only the
+    property paths behind them changed.
+  - The localized strings moved file with the same literals.
+  - `NotificationCenter` `.browserShouldTakeFocus` still posts with the
+    library as its object.
+  - The menus still call through the focused `model`.
+- **The tests.**
+  - The L0 tests pass on the unsplit model: `Sources` and `Tests` at
+    `9bff589`, with the three new files removed, gave "Test run with 11 tests
+    in 3 suites passed after 0.637 seconds". The tree was restored after.
+  - At HEAD: 30 of 30 runs of the three suites passed unloaded (about
+    0.62 s each), and 8 of 8 with 28 CPU-bound processes (about 1.8 s each).
+    I stopped the burners by PID and none were left.
+  - The waits are `waitUntil` on observed properties, `pollUntil` on undo
+    registrations, and `settle()`. There are no sleeps.
+  - The two mutations that fail only at the ten-minute limit come from
+    `save`, `update`, `renameCollection` and `deleteCollection` being
+    fire-and-forget `Task`s. The only completion signal is the list changing,
+    so a broken refresh can only fail at the suite's limit. That needs a
+    harness change (a per-wait bound), not a test fix. I did not re-run those
+    two.
+  - The `reconcileComparison` `.ended` site is untested, as `status.md` says.
+    Mutation: removing its `comparisonEnded()` gives "69 tests … passed".
+
+### The History bug (`status.md`, "Found on the way")
+
+I can't see the cause from reading the code. What the code rules out:
+
+- `Catalog.recordHistory` adds one row per saved write, in the write's own
+  transaction, and does not merge rows.
+- `historyChanged()` runs in each landed write's closure, so `revision` goes
+  up once per write whether or not the inspector is shown.
+- `HistoryPanelModel.load` reads `editHistory(forVersion:)` straight from the
+  catalog, without filtering.
+
+So with both writes awaited, a load that runs after them must list two
+entries. The fault is in when `HistoryPanel`'s `.task(id: Reload(…))` runs.
+The panel lives inside `.inspector(isPresented: $model.showsInspector)`
+(`MainView.swift:17`, `InspectorView.swift:48`), and one entry means a load
+ran after the first write but none after the second. That behavior is
+SwiftUI's handling of a hidden inspector's content, which only an app run
+can show. A question for that run: is the number seen the model's
+(`entries N` in `history`'s line) or the table's (`rows N`)? If they differ,
+the fault is in `HistoryTable.updateNSView` instead. It is the same on
+`develop`, so it is not part of this diff.
+
+### Not filed (part 2)
+
+- `comparisonHDRHistogram` still isn't cleared when a comparison ends, as
+  before the split (`status.md`'s note). That is unchanged behavior.
+- `HistoryPanel.header` declares `@Bindable var history = model.history`
+  inside a helper function. It builds and works, but nearby code binds
+  through the view's own `@Bindable` model. This is style only, so it is not
+  a finding.
+
+### Follow-up
+
+(Second pass: each finding with Fixed, Not fixed (and why) or Withdrawn, and the commit.)
