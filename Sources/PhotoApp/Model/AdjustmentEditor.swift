@@ -74,9 +74,12 @@ final class AdjustmentEditor {
     /// Nil exactly when `isRaw` is false.
     private(set) var rawDefaults: RawDefaults? { get { visit.rawDefaults } set { visit.rawDefaults = newValue } }
     /// Current values, ahead of the catalog while a slider is dragged.
-    private(set) var adjustments = Adjustments() {
+    private(set) var adjustments: Adjustments {
         // An undo, a revert or a delete that took the selected spot away deselects it (design §10).
-        didSet {
+        get { visit.adjustments }
+        set {
+            let oldValue = visit.adjustments
+            visit.adjustments = newValue
             if let id = selectedSpotID, !adjustments.spots.spots.contains(where: { $0.id == id }) { selectedSpotID = nil }
             // Detection results named for the first time (an undo, a revert, a landing) are read for their captions.
             if adjustments.local != oldValue.local {
@@ -116,8 +119,11 @@ final class AdjustmentEditor {
     private(set) var isAwaitingSharpFrame: Bool { get { visit.isAwaitingSharpFrame } set { visit.isAwaitingSharpFrame = newValue } }
     /// The loupe is loading the full rendition that replaces a sharp frame
     /// after a change was saved (a kind of wait §2.1 names).
-    @ObservationIgnored var loupeAwaitsFullRendition = false {
-        didSet {
+    var loupeAwaitsFullRendition: Bool {
+        get { visit.loupeAwaitsFullRendition }
+        set {
+            let oldValue = visit.loupeAwaitsFullRendition
+            visit.loupeAwaitsFullRendition = newValue
             guard loupeAwaitsFullRendition != oldValue else { return }
             if loupeAwaitsFullRendition { debugFullRenditionWaits += 1 }
             refreshSharpFrameWait()
@@ -125,8 +131,13 @@ final class AdjustmentEditor {
     }
     /// A full rendition is loading. The texture's decode waits for it: on the
     /// same GPU it lengthens the rendition's render.
-    @ObservationIgnored var loupeLoadsFullRendition = false {
-        didSet { if oldValue, !loupeLoadsFullRendition { scheduleRegionPrepare() } }
+    var loupeLoadsFullRendition: Bool {
+        get { visit.loupeLoadsFullRendition }
+        set {
+            let oldValue = visit.loupeLoadsFullRendition
+            visit.loupeLoadsFullRendition = newValue
+            if oldValue, !loupeLoadsFullRendition { scheduleRegionPrepare() }
+        }
     }
     private var sharpWaitTask: Task<Void, Never>? { get { visit.sharpWaitTask } set { visit.sharpWaitTask = newValue } }
     /// When the person last changed a value or moved the photo.
@@ -139,7 +150,10 @@ final class AdjustmentEditor {
     private(set) var cropImage: CGImage? { get { visit.cropImage } set { visit.cropImage = newValue } }
     /// The mask the Masks heading and the loupe's handles edit.
     var selectedMaskID: UUID? {
-        didSet {
+        get { visit.selectedMaskID }
+        set {
+            let oldValue = visit.selectedMaskID
+            visit.selectedMaskID = newValue
             guard oldValue != selectedMaskID else { return }
             // Selecting another mask ends a detection's overlay flash (ai-masks design §9).
             endOverlayFlash()
@@ -202,9 +216,11 @@ final class AdjustmentEditor {
         values.hdrIsOn ? hdrDisplayHeadroom : nil
     }
     /// Drags on the photo paint into the selected mask's brush.
-    var isBrushing = false {
+    var isBrushing: Bool {
         // Painting needs the photo on screen.
-        didSet {
+        get { visit.isBrushing }
+        set {
+            visit.isBrushing = newValue
             if isBrushing {
                 endSharpeningMap()
                 pickingFringeSlot = nil
@@ -215,8 +231,10 @@ final class AdjustmentEditor {
     /// The settings the next stroke paints with (its points are unused).
     var brushTemplate = BrushStroke(size: 0.03)
     /// Clicks on the photo add a color to the selected mask's color range.
-    var isSamplingColor = false {
-        didSet {
+    var isSamplingColor: Bool {
+        get { visit.isSamplingColor }
+        set {
+            visit.isSamplingColor = newValue
             if isSamplingColor {
                 endSharpeningMap()
                 pickingFringeSlot = nil
@@ -272,8 +290,11 @@ final class AdjustmentEditor {
     /// Edit Spots is on: a click on the photo adds a spot, a click on one
     /// selects it, a drag moves it. Never saved, never an undo step; one
     /// on-photo tool at a time, the last asked for wins (design §4).
-    var isEditingSpots = false {
-        didSet {
+    var isEditingSpots: Bool {
+        get { visit.isEditingSpots }
+        set {
+            let oldValue = visit.isEditingSpots
+            visit.isEditingSpots = newValue
             guard oldValue != isEditingSpots else { return }
             spotNotice = nil
             if isEditingSpots {
@@ -294,7 +315,12 @@ final class AdjustmentEditor {
     }
     /// The spot the Spots heading and the loupe's handles edit.
     var selectedSpotID: UUID? {
-        didSet { if oldValue != selectedSpotID { commitSpotNudge() } }
+        get { visit.selectedSpotID }
+        set {
+            let oldValue = visit.selectedSpotID
+            visit.selectedSpotID = newValue
+            if oldValue != selectedSpotID { commitSpotNudge() }
+        }
     }
     /// The spot rings and the selected spot's source are drawn; hidden, every click adds.
     var showsSpotOverlay = true
@@ -337,8 +363,11 @@ final class AdjustmentEditor {
     var commitSkipsLensQuestion: Bool { get { visit.commitSkipsLensQuestion } set { visit.commitSkipsLensQuestion = newValue } }
 
     /// Shows the photo without adjustments (before/after).
-    var showsOriginal = false {
-        didSet {
+    var showsOriginal: Bool {
+        get { visit.showsOriginal }
+        set {
+            let oldValue = visit.showsOriginal
+            visit.showsOriginal = newValue
             guard oldValue != showsOriginal, state == .ready else { return }
             // Show Original ends the sharpening map, by any path: the last asked for wins (design §6).
             if showsOriginal { endSharpeningMap() }
@@ -383,7 +412,10 @@ final class AdjustmentEditor {
     /// The fringe slot whose eyedropper is armed (1 or 2), nil when none
     /// (chromatic-aberration design §4). Never saved, never an undo step.
     var pickingFringeSlot: Int? {
-        didSet {
+        get { visit.pickingFringeSlot }
+        set {
+            let oldValue = visit.pickingFringeSlot
+            visit.pickingFringeSlot = newValue
             guard oldValue != pickingFringeSlot else { return }
             fringePickRefused = false
             if pickingFringeSlot != nil { fringePixelsUnreadable = false }
@@ -560,7 +592,7 @@ final class AdjustmentEditor {
         }
         // Moving to another photo (or closing the loupe) keeps the crop being edited.
         endCrop(save: true)
-        finishSession()
+        endVisit()
         item = newItem
         isPreviewing = false
         previewValues = nil
@@ -694,8 +726,16 @@ final class AdjustmentEditor {
         follow(current)
     }
 
-    private func finishSession() {
-        // Leaving the photo stops a detection and adds nothing (AC3); a flash ends.
+    /// Ends the visit to the photo open now (issue #404): the saves the visit
+    /// owes that photo, what outlives it, then a new `PhotoVisit`. The crop
+    /// being edited is saved before this (`follow`).
+    private func endVisit() {
+        // 1. A run of spot nudges still waiting is saved to the photo being
+        // left, as one undo step, while it is ready and `committed` still
+        // holds its values (status.md R1).
+        commitSpotNudge()
+        // 2. Leaving the photo stops a detection and adds nothing (AC3); a
+        // flash ends, turning the overlay (a preference) off (R2).
         cancelDetection(announcing: false)
         endOverlayFlash()
         // The tools' own resets come first: with the mask overlay on, or a filled
@@ -715,7 +755,8 @@ final class AdjustmentEditor {
         cameraMatteTask = nil
         cameraMatteSurvey = nil
         cameraMatteWarned = false
-        // Another photo, or no loupe: the map ends, the overlay's preference stays.
+        // 3. Another photo, or no loupe: the map ends, the overlay's
+        // preference it suspended comes back at the end (R3).
         let restore = sharpeningMap.end()
         stopMapRefinement()
         mapRefiner = nil
@@ -795,6 +836,7 @@ final class AdjustmentEditor {
         previewWasCached = true
         if machineLearning != nil { machineLearning = nil }
         if machineLearningNotApplied != nil { machineLearningNotApplied = nil }
+        // 4. The renditions of intermediate edits go, read before the values reset (R4).
         pruneRenditions()
         adjustments = Adjustments()
         committed = Adjustments()
@@ -1144,9 +1186,10 @@ final class AdjustmentEditor {
                                       redoing: library.undoManager.isRedoing)
         // Landed detections' results this stack names, saved with it.
         let rasters = unsavedRasters(namedBy: stack)
-        library.persist { [weak self] in
+        library.persist { [weak self, visit] in
             try await catalog.setEditStack(stack, forVersion: versionID, historyLabel: label, storing: rasters)
-            for raster in rasters { self?.unsavedRasters[raster.digest] = nil }
+            // The visit they were landed in: the photo may have been left since.
+            for raster in rasters { visit.unsavedRasters[raster.digest] = nil }
             self?.showSaved(stack, forVersion: versionID)
             self?.library?.historyChanged()
         }
@@ -1271,7 +1314,7 @@ final class AdjustmentEditor {
             catalogChanged(stack, forVersion: versionID)
             if cropSession != nil { renderCropImage() }
         case .failure(let error):
-            finishSession()
+            endVisit()
             state = .unreadable(EditStack.ReadFailure(error))
         }
     }

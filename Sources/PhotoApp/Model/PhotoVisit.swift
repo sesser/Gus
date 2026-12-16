@@ -31,6 +31,8 @@ final class PhotoVisit {
     @ObservationIgnored var offlineAsksMachineLearning: Bool = false
 
     // MARK: Values
+    var adjustments = Adjustments()
+    var showsOriginal = false
     @ObservationIgnored var committed: Adjustments = Adjustments()
     @ObservationIgnored var sessionHashes: Set<String> = []
     @ObservationIgnored var isChanging: Bool = false
@@ -38,6 +40,8 @@ final class PhotoVisit {
     @ObservationIgnored var commitSkipsLensQuestion: Bool = false
 
     // MARK: Rendering
+    @ObservationIgnored var loupeAwaitsFullRendition = false
+    @ObservationIgnored var loupeLoadsFullRendition = false
     @ObservationIgnored var session: LiveRenderSession?
     @ObservationIgnored var regionRenderer: LiveRegionRenderer?
     @ObservationIgnored var loadTask: Task<Void, Never>?
@@ -75,6 +79,9 @@ final class PhotoVisit {
     @ObservationIgnored var cropImageTask: Task<Void, Never>?
 
     // MARK: Masks and detection
+    var selectedMaskID: UUID?
+    var isBrushing = false
+    var isSamplingColor = false
     @ObservationIgnored var paintingStroke: (mask: UUID, component: Int, stroke: Int)?
     var pendingDetection: PendingDetection?
     @ObservationIgnored var detectionTask: Task<Void, Never>?
@@ -90,6 +97,8 @@ final class PhotoVisit {
     @ObservationIgnored var cameraMatteWarned: Bool = false
 
     // MARK: Spots
+    var isEditingSpots = false
+    var selectedSpotID: UUID?
     var spotNotice: SpotNotice?
     @ObservationIgnored var spotPlacements: [CGPoint] = []
     @ObservationIgnored var spotPlacementTask: Task<Void, Never>?
@@ -108,6 +117,7 @@ final class PhotoVisit {
     @ObservationIgnored var mapRefinement: RenderCancellation?
 
     // MARK: Fringes and alignment
+    var pickingFringeSlot: Int?
     var fringeSamplePixels: FringeSamplePixels?
     @ObservationIgnored var samplePixelsTask: Task<FringeSamplePixels?, Never>?
     @ObservationIgnored var samplePixelsKey: AdjustmentEditor.SamplePixelsKey?
