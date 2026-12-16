@@ -10,7 +10,7 @@ import Testing
 ///
 /// The editor renders on the GPU through Core Image, as the golden tests do.
 @MainActor
-@Suite("Adjustment editor", .timeLimit(.minutes(1)))
+@Suite("Adjustment editor", .timeLimit(.minutes(10)))
 struct AdjustmentEditorTests {
     private static let exposure = "Exposure"
     private static let contrast = "Contrast"

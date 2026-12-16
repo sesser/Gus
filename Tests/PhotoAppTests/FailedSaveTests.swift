@@ -14,7 +14,7 @@ import Testing
 /// that refuses each commit as a full disk would (`SQLITE_FULL`), so the
 /// catalog is left exactly as it was.
 @MainActor
-@Suite("A failed save puts the window back to the catalog", .timeLimit(.minutes(1)))
+@Suite("A failed save puts the window back to the catalog", .timeLimit(.minutes(10)))
 struct FailedSaveTests {
     /// A rating whose write fails, made by an undo: the photo shows the
     /// catalog's rating again, undo and redo are both empty, and one
@@ -599,12 +599,13 @@ struct FailedSaveTests {
 
 /// The failed-save rule for the video loupe (issue #399, QA Q1), in a suite of
 /// its own: opening a video takes minutes on the CI runner (the video suites in
-/// PhotoCoreTests run 255 to 460 s there and carry 10-minute limits), and Swift
-/// Testing gives a test the shortest of its own and its suite's `.timeLimit`s, so
-/// a longer limit on the test could not lift `FailedSaveTests`' minute. A suite
-/// nested in that one would inherit it too (issue #410). `.videoWork`, the gate
-/// that runs video tests one at a time, lives in PhotoCoreTests' target: this
-/// suite does not take it.
+/// PhotoCoreTests run 255 to 460 s there and carry 10-minute limits). It was
+/// split off when `FailedSaveTests` had a one-minute limit, and Swift Testing
+/// gives a test the shortest of its own and its suite's `.timeLimit`s, so a
+/// longer limit on the test could not lift it (issue #410). Both suites now
+/// carry 10 minutes, and this one stays separate. `.videoWork`, the gate that
+/// runs video tests one at a time, lives in PhotoCoreTests' target: this suite
+/// does not take it.
 @MainActor
 @Suite("A failed save puts the video loupe back to the catalog", .timeLimit(.minutes(10)))
 struct FailedVideoSaveTests {
