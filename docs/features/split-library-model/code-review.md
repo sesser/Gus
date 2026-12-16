@@ -147,6 +147,7 @@ touches shared mutable state across tasks and the undo and `persist` chain.
 |---|--------|--------|
 | C1 | Fixed. E-T8 now checks that the detection's task is cancelled. The new E-T15 checks every task and token of the visit (see Pass 2 for the shapes it does not catch, C3) | `1e7f672` |
 | C2 | Fixed. The closure is now `[weak self, weak visit]` with `visit?.unsavedRasters[…] = nil`, and the new E-T16 pins both the visit's release and which visit's rasters its save clears | `1e7f672` |
+| C3 | Fixed (pass 3). E-T15 now records an issue for any property whose type name holds `Task<` or `RenderCancellation` that no branch handles, and handles `spotNudge` and `pendingRender` by name | `709df48` |
 
 ## Pass 2
 
@@ -244,3 +245,57 @@ structural argument above covers the rest.
 - E-T15's tasks sleep for an hour, so under a mutation that doesn't cancel them
   they stay alive until the test process exits. Harmless, and only under a
   mutation.
+
+## Pass 3
+
+Date: 2026-12-16. Reviewed: `58fd909..709df48` (test and `status.md` only;
+no source change). Build and tests: `swift build --build-tests` clean;
+`swift test --filter PhotoAppTests`: "Test run with 58 tests in 8 suites
+passed after 3.417 seconds".
+
+**Verdict.** C3 is fixed, and I checked it with my own mutations. No new
+findings. The branch is ready for QA.
+
+### Mutations of `PhotoVisit` (each reverted, tree clean after; E-T15 alone)
+
+| Mutation | Result |
+|----------|--------|
+| A new `@ObservationIgnored var extraTask: Task<Bool, Never>?` | Fails: "recorded an issue at EditorVisitTests.swift:448:33: Issue recorded" (the catch-all) |
+| A new `extraRun: (id: Int, task: Task<Void, Never>)?` | Fails, the same catch-all |
+| A new `extraTasks: [Task<Void, Never>] = []` | Fails, the same catch-all |
+| A new observed `var observedExtra: Task<Void, Never>?` (stored as `_observedExtra`) | Fails: `task != nil`, `task?.isCancelled == true`, `checked.count == 26` |
+| `spotNudge?.task` dropped from `cancelAll` | Fails: `EditorVisitTests.swift:439:17: Expectation failed: task?.isCancelled == true` |
+| `pendingRender?.cancellation` dropped from `cancelAll` | Fails: `EditorVisitTests.swift:443:17: Expectation failed: token?.isCancelled == true` |
+| A nested `struct MutationHolder { var task: Task<Void, Never>? }` held as `holder`, with a running task | Passes, as the new comment and the `status.md` row say ("a task held inside another type whose name doesn't say so") |
+
+### The type-name match
+
+- **False positives.** It cannot misfire on an existing property. E-T15 passes
+  at `709df48`, so no current property reaches the catch-all with `Task<` or
+  `RenderCancellation` in its type name. The 26 handled ones are pinned by
+  `checked.count == 26`: 19 `Task<Void, Never>?`, the sample-pixel task, 4
+  `RenderCancellation?`, `spotNudge` and `pendingRender`.
+- **Skipped properties.** It does not skip one today. The match uses
+  `String(describing:)` of the dynamic type, which spells out generics,
+  optionals, tuples and collections. It sees through typealiases, and the
+  labels are un-prefixed, so observed properties match too (shown by the
+  `_observedExtra` mutation).
+- **The gap it leaves.** The only gap is the one documented: a task or token
+  held inside another named type. I looked for one in the stored fields of
+  the value types the visit holds (`PendingDetection`, `CropSession`,
+  `CameraMatteSurvey`, `SharpeningMapState`, `SharpeningMapLiveFrame`,
+  `FringeSamplePixels`, `SpotNotice`) and found none. The actors
+  (`LiveRenderSession`, `LiveRegionRenderer`, `SharpeningMapRefiner`) hold
+  none of the visit's tasks.
+- **The comment and the `status.md` row** say what the test now does and what
+  it leaves unseen. The 26 in the row matches the test.
+
+### Stability
+
+`EditorVisitTests|EditorLiveModeLeakTests` (18 tests):
+
+- 10 of 10 passed unloaded ("Test run with 18 tests in 2 suites passed after
+  1.471 seconds").
+- 5 of 5 passed with 28 CPU-bound processes (3.195 to 3.485 s).
+
+E-T15 is synchronous after setup, so the change adds no timing.
