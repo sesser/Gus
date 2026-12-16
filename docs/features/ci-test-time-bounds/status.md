@@ -233,7 +233,8 @@ here:
   bound in them, and it is the one raised.
 - A test now fails on the limit only if it takes more than 600 s. The worst time
   seen for any of these tests in the failed run is 114 s (and 124 s in an
-  earlier run, per part 1's code review): 600 s is 5 times the worst. The slowest
+  earlier run, per part 1's code review): 600 s is about 5 times
+  the worst: 5.3 times the 114 s of this run, 4.8 times the 124 s of the earlier one. The slowest
   CI test of any kind seen (the video suites, 255 to 460 s) already runs under
   the same 10-minute limit. This is a margin, not a proof that no stall can
   exceed it: a stall longer than 10 minutes would also exhaust the 30-minute
@@ -264,6 +265,11 @@ here:
   the check (QA's P1 for part 1 applies again).
 - Not run: the full `swift test` (it has hung on this Mac, #376; the main session
   runs it).
+
+### Review findings (part 2)
+
+- C1 (ratio wording in the structural argument): fixed. It now gives 5.3 times the
+  114 s of this run and 4.8 times the 124 s of the earlier one.
 
 ### Not changed, as the brief says
 
