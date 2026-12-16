@@ -1086,10 +1086,12 @@ final class AdjustmentEditor {
                                       redoing: library.undoManager.isRedoing)
         // Landed detections' results this stack names, saved with it.
         let rasters = unsavedRasters(namedBy: stack)
-        library.persist { [weak self, visit] in
+        library.persist { [weak self, weak visit] in
             try await catalog.setEditStack(stack, forVersion: versionID, historyLabel: label, storing: rasters)
             // The visit they were landed in: the photo may have been left since.
-            for raster in rasters { visit.unsavedRasters[raster.digest] = nil }
+            // Held weakly: a visit that has ended frees its session and frames at
+            // once, and nothing is left to read its rasters.
+            for raster in rasters { visit?.unsavedRasters[raster.digest] = nil }
             self?.showSaved(stack, forVersion: versionID)
             self?.library?.historyChanged()
         }

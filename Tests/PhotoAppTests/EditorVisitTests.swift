@@ -160,9 +160,12 @@ struct EditorVisitTests {
             editor.maskDetector = DebugMaskDetector(mode: .hang)
             editor.addDetectionMask(.subject)
             #expect(editor.pendingDetection != nil)
+            let detection = try #require(editor.detectionTask)
 
             let b = try library.item("B.JPG")
             library.inEvent { editor.follow(b) }
+            // Stopped, not only forgotten: the detector never lands by itself.
+            #expect(detection.isCancelled)
             #expect(editor.pendingDetection == nil)
             #expect(editor.unsavedRasters.isEmpty)
             #expect(editor.failedUpdates.isEmpty)
@@ -368,6 +371,101 @@ struct EditorVisitTests {
             })
             #expect(stored.subtracting(outlives).sorted() == [], "per-photo state belongs in PhotoVisit")
             #expect(outlives.subtracting(stored).sorted() == [], "no longer stored on the editor: drop it from the list")
+        }
+    }
+
+    /// E-T15. `cancelAll` stops every task and render token the visit holds
+    /// (R5, F2, F3). The visit's own properties are read back by reflection:
+    /// a task or token added to `PhotoVisit` fails this until the test sets
+    /// it, and then until `cancelAll` cancels it.
+    @Test func endingAVisitCancelsEveryTaskAndToken() async throws {
+        let visit = PhotoVisit()
+        // Run until cancelled; a cancelled sleep ends at once.
+        func task() -> Task<Void, Never> { Task { try? await Task.sleep(for: .seconds(3600)) } }
+        visit.loadTask = task()
+        visit.renderTask = task()
+        visit.refineTask = task()
+        visit.prefillTask = task()
+        visit.regionPrepareTask = task()
+        visit.sharpWaitTask = task()
+        visit.hoverAlignmentTask = task()
+        visit.cropImageTask = task()
+        visit.detectionTask = task()
+        visit.overlayFlashTask = task()
+        visit.cameraMatteTask = task()
+        visit.spotPlacementTask = task()
+        visit.spotSourceTask = task()
+        visit.mapRefineTask = task()
+        visit.fringePickTask = task()
+        visit.swatchTask = task()
+        visit.alignmentTask = task()
+        visit.autoMeasureTask = task()
+        visit.machineLearningSpinnerTask = task()
+        visit.samplePixelsTask = Task { try? await Task.sleep(for: .seconds(3600)); return nil }
+        let nudge = task()
+        visit.spotNudge = (SpotText.moveSpot, nudge)
+        let pending = RenderCancellation()
+        visit.pendingRender = (Adjustments(), false, pending)
+        visit.refinement = RenderCancellation()
+        visit.prefill = RenderCancellation()
+        visit.regionPrepareCancellation = RenderCancellation()
+        visit.mapRefinement = RenderCancellation()
+
+        visit.cancelAll()
+
+        var checked = 0
+        for child in Mirror(reflecting: visit).children {
+            let name = child.label ?? "?"
+            let type = type(of: child.value)
+            if type == Optional<Task<Void, Never>>.self {
+                let task = child.value as? Task<Void, Never>
+                #expect(task != nil, "\(name): a task this test does not set")
+                #expect(task?.isCancelled == true, "\(name) is not cancelled")
+                checked += 1
+            } else if type == Optional<Task<FringeSamplePixels?, Never>>.self {
+                let task = child.value as? Task<FringeSamplePixels?, Never>
+                #expect(task?.isCancelled == true, "\(name) is not cancelled")
+                checked += 1
+            } else if type == Optional<RenderCancellation>.self {
+                let token = child.value as? RenderCancellation
+                #expect(token != nil, "\(name): a token this test does not set")
+                #expect(token?.isCancelled == true, "\(name) is not cancelled")
+                checked += 1
+            }
+        }
+        #expect(checked == 24)
+        #expect(nudge.isCancelled)
+        #expect(pending.isCancelled)
+    }
+
+    /// E-T16. A save still queued when its photo is left (here a landed
+    /// detection's, behind a held chain) clears the waiting results of the
+    /// visit it was made in, not the next photo's, and does not keep that
+    /// visit (its render session, frames) alive while it waits.
+    @Test func aQueuedSaveClearsItsOwnVisitAndDoesNotKeepIt() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let editor = model.editor
+            try await library.open("A.JPG")
+            editor.maskDetector = DebugMaskDetector(mode: .disc)
+            let gate = Gate()
+            defer { gate.open() }
+            model.persist { await gate.wait() }
+            editor.addDetectionMask(.subject)
+            await waitUntil { editor.pendingDetection == nil }
+            let (digest, raster) = try #require(editor.unsavedRasters.first)
+            weak let left = editor.visit
+
+            let b = try library.item("B.JPG")
+            library.inEvent { editor.follow(b) }
+            #expect(left == nil, "the queued save keeps the visit it left")
+            // The next photo waits for the same result (same content, same digest).
+            editor.unsavedRasters[digest] = raster
+
+            gate.open()
+            await library.settle()
+            #expect(try await library.catalog.maskRasterDigests() == [digest])
+            #expect(editor.unsavedRasters[digest] != nil)
         }
     }
 }
