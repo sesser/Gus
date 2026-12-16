@@ -2,12 +2,29 @@ Issue: #404 · Complexity: Hard
 
 # Split state out of LibraryModel and AdjustmentEditor: proposal
 
-Status: Proposal, waiting for the owner
+Status: In progress: part 1 of 3, the editor (steps E0 to E3)
 
-This round is the proposal only, as the issue asks ("the engineer proposes the
-cut before making it"). No source or test is changed on this branch. The
-analysis is of `origin/develop` at `e68d1b0` (it includes #399's failed-save
-restore in `LibraryModel`, `AdjustmentEditor` and `VideoEditor`).
+## Owner's rulings (2026-12-15, recorded on #404)
+
+1. F1 was fixed first, as its own bug: #409, merged to `develop` as
+   `2c25e92`. `finishSession()` now cancels the refinement and clears
+   `selectedMaskID` and `pickingFringeSlot` before the render-state reset.
+   Its tests are `Tests/PhotoAppTests/EditorLiveModeLeakTests.swift`, with the
+   hooks `debugHasPendingRender` and `debugRefinement`. The split keeps that
+   fix, and those four tests stay green unchanged.
+2. `PhotoVisit` is an `@Observable` class, replaced whole in `endVisit()`
+   (Q2).
+3. Three pull requests. This one is the editor only ("Part of #404"). L1 to L6
+   are not touched in this part (Q3).
+4. The scope is the six models L1 to L6. The sidebar lists (L7) and the
+   preferences (L8) stay in `LibraryModel` (Q4).
+
+Part 1 started 2026-12-16, after merging `origin/develop` (which brings #409
+and #410) into this branch.
+
+The proposal below was written against `origin/develop` at `e68d1b0` (which
+includes #399's failed-save restore in `LibraryModel`, `AdjustmentEditor` and
+`VideoEditor`).
 
 ## Baseline
 
