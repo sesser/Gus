@@ -143,4 +143,104 @@ touches shared mutable state across tasks and the undo and `persist` chain.
 
 ## Follow-up
 
-(Second pass: each finding with Fixed, Not fixed (and why) or Withdrawn, and the commit.)
+| # | Result | Commit |
+|---|--------|--------|
+| C1 | Fixed. E-T8 now checks that the detection's task is cancelled. The new E-T15 checks every task and token of the visit (see Pass 2 for the shapes it does not catch, C3) | `1e7f672` |
+| C2 | Fixed. The closure is now `[weak self, weak visit]` with `visit?.unsavedRasters[…] = nil`, and the new E-T16 pins both the visit's release and which visit's rasters its save clears | `1e7f672` |
+
+## Pass 2
+
+Date: 2026-12-16. Reviewed: `b843d3c..1849abc` (`1e7f672` code and tests,
+`1849abc` status). Build and tests: `swift build --build-tests` clean; the
+Xcode 26.3 test build (`--scratch-path .build-xcode26.3`): "Build complete!
+(4.62s)"; `swift test --filter PhotoAppTests`: "Test run with 58 tests in 8
+suites passed after 3.424 seconds".
+
+**Verdict.** C1 and C2 are fixed, and I checked each with my own mutations.
+The branch is ready for QA. C3 is a Nit on E-T15's coverage claim.
+
+### Mutations (each reverted, tree clean after)
+
+| Mutation | Result |
+|----------|--------|
+| `cancelAll()` cancels no task (`_ = tasks` in place of the task loop and `samplePixelsTask?.cancel()`; tokens still cancelled) | "Test run with 58 tests in 8 suites failed after 3.528 seconds with 22 issues": E-T15 21 issues (the 19 `Task<Void, Never>?` properties, the sample-pixel task, `nudge.isCancelled`), E-T8 `EditorVisitTests.swift:168:13: Expectation failed: detection.isCancelled` |
+| `visit.cancelAll()` removed from `endVisit()` | "… failed after 3.545 seconds with 3 issues": E-T8 (`detection.isCancelled`) and the two #409 `inFlight.isCancelled` tests. E-T15 still passes, as it should: it calls `cancelAll()` itself |
+| Strong capture again (`[weak self, visit]`, `visit.unsavedRasters[…] = nil`) | "… failed after 3.537 seconds with 1 issue": `EditorVisitTests.swift:461:13: Expectation failed: left == nil` |
+| `self?.unsavedRasters[…] = nil` in the closure | "… failed after 3.550 seconds with 1 issue": `EditorVisitTests.swift:468:13: Expectation failed: editor.unsavedRasters[digest] != nil` |
+| A new `@ObservationIgnored var extraTask: Task<Void, Never>?` on `PhotoVisit`, not cancelled | E-T15 fails: `task != nil`, `task?.isCancelled == true`, `checked == 24` |
+| A new `extraTask: Task<Bool, Never>?` | E-T15 passes ("1 test in 1 suite passed") |
+| A new `extraRun: (id: Int, task: Task<Void, Never>)?` | E-T15 passes |
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|----------|-------|----------|---------|------|
+| C3 | Nit | `Tests/PhotoAppTests/EditorVisitTests.swift:377-380` (E-T15's doc comment); `status.md` E-T15 row | Both say "a task or token added to the visit fails the test", but the reflective check only matches `Optional<Task<Void, Never>>`, `Optional<Task<FringeSamplePixels?, Never>>` and `Optional<RenderCancellation>`. The two tuple-held ones (`spotNudge`, `pendingRender`) are checked by name. | Shown by the last two mutations above: a new `Task<Bool, Never>?`, or a task in a tuple like `spotNudge`, that `cancelAll` does not cancel passes E-T15. Either narrow the comment to what the test catches, or make any child whose type name contains `Task<` or `RenderCancellation` that no branch handled fail the test | Test claims match what the test checks |
+
+### The weak capture: does anything read the left photo's `unsavedRasters`?
+
+No. `PhotoVisit` instances are held only by `AdjustmentEditor.visit`
+(`AdjustmentEditor.swift:43`) and, now weakly, by `apply`'s write closure.
+I searched `Sources/PhotoApp` for any other capture, local or property holding
+a visit, and found none. Every reader of `unsavedRasters` goes through the
+editor's forwarder to the current visit:
+
+- `unsavedRasters(namedBy:)`, which `apply` reads at call time;
+- `MaskDetectionEditing.swift:302`, the landing;
+- the tests.
+
+`LibraryModel`'s failed-save restore (`restoreAfterFailedSaves`,
+`finishRestore`) never touches it. `restoreSaved` acts only on the current
+visit, and a visit that has been left was never the current one again. So
+once the editor drops a visit, nothing can reach its rasters, and skipping
+their removal loses nothing. This also matches the behavior before the split:
+`finishSession()` emptied `unsavedRasters` on leaving, so a save landing
+afterwards had nothing of the left photo to clear.
+
+The two failure cases behave as before:
+
+- **The save fails while the photo is still open.** The closure throws before
+  the removal, so the rasters stay in the live visit for a later write that
+  names them. Unchanged.
+- **The save fails after the photo was left.** The rasters went with the
+  visit, as they went with the reset before the split.
+
+### Determinism (E-T15, E-T16)
+
+Neither test uses a sleep as a wait.
+
+- **E-T15** is synchronous after setup. Its `Task.sleep(for: .seconds(3600))`
+  calls are only the bodies of the tasks it cancels. It checks `isCancelled`,
+  never that the tasks have finished. Under a mutation that leaves them
+  running, they outlive the test harmlessly.
+- **E-T16** waits on `waitUntil { editor.pendingDetection == nil }`, an
+  observed property. `land` is synchronous on the main actor, so the save is
+  queued, behind the `Gate`, by the time the wait wakes. It then uses the
+  `Gate` and `settle()`. `left == nil` is checked synchronously right after
+  `follow`, and the only other holder of the visit is the weak capture.
+
+Runs of `EditorVisitTests|EditorLiveModeLeakTests` (18 tests):
+
+- 30 of 30 passed unloaded ("Test run with 18 tests in 2 suites passed after
+  1.486 seconds").
+- 15 of 15 passed with 28 CPU-bound processes on 14 cores (3.157 to 3.525 s
+  each).
+
+45 clean runs rule out a flake rate of about 1 in 15 at roughly 95%. The
+structural argument above covers the rest.
+
+### Checked and fine (pass 2)
+
+- The diff is exactly the capture change, the E-T8 assertion, E-T15, E-T16
+  and `status.md`.
+- E-T15's count of 24 is right: 19 `Task<Void, Never>?`, the sample-pixel
+  task and 4 `RenderCancellation?`. The tuple-held `spotNudge.task` and
+  `pendingRender.cancellation` are checked by name.
+- `weak let` in E-T16 builds under the CI toolchain (Swift 6.2.4, Xcode 26.3).
+- No other source change; no `/security-review` needed.
+
+### Not filed (pass 2)
+
+- E-T15's tasks sleep for an hour, so under a mutation that doesn't cancel them
+  they stay alive until the test process exits. Harmless, and only under a
+  mutation.
