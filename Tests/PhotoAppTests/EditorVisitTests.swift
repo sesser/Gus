@@ -375,9 +375,12 @@ struct EditorVisitTests {
     }
 
     /// E-T15. `cancelAll` stops every task and render token the visit holds
-    /// (R5, F2, F3). The visit's own properties are read back by reflection:
+    /// (R5, F2, F3). The visit's own properties are read back by reflection,
+    /// and any whose type names a `Task` or a `RenderCancellation` (alone, in
+    /// an optional, a tuple or a collection) must be one this test handles:
     /// a task or token added to `PhotoVisit` fails this until the test sets
-    /// it, and then until `cancelAll` cancels it.
+    /// it and `cancelAll` cancels it. Not seen: one held inside another type
+    /// whose name doesn't say so (a struct or class with a task field).
     @Test func endingAVisitCancelsEveryTaskAndToken() async throws {
         let visit = PhotoVisit()
         // Run until cancelled; a cancelled sleep ends at once.
@@ -413,29 +416,42 @@ struct EditorVisitTests {
 
         visit.cancelAll()
 
-        var checked = 0
+        var checked: Set<String> = []
         for child in Mirror(reflecting: visit).children {
-            let name = child.label ?? "?"
+            // Observed properties are stored as `_name`.
+            let name = child.label.map { $0.hasPrefix("_") ? String($0.dropFirst()) : $0 } ?? "?"
             let type = type(of: child.value)
             if type == Optional<Task<Void, Never>>.self {
                 let task = child.value as? Task<Void, Never>
                 #expect(task != nil, "\(name): a task this test does not set")
                 #expect(task?.isCancelled == true, "\(name) is not cancelled")
-                checked += 1
             } else if type == Optional<Task<FringeSamplePixels?, Never>>.self {
                 let task = child.value as? Task<FringeSamplePixels?, Never>
+                #expect(task != nil, "\(name): a task this test does not set")
                 #expect(task?.isCancelled == true, "\(name) is not cancelled")
-                checked += 1
             } else if type == Optional<RenderCancellation>.self {
                 let token = child.value as? RenderCancellation
                 #expect(token != nil, "\(name): a token this test does not set")
                 #expect(token?.isCancelled == true, "\(name) is not cancelled")
-                checked += 1
+            } else if name == "spotNudge" {
+                let task = visit.spotNudge?.task
+                #expect(task == nudge, "spotNudge: a task this test does not set")
+                #expect(task?.isCancelled == true, "spotNudge's task is not cancelled")
+            } else if name == "pendingRender" {
+                let token = visit.pendingRender?.cancellation
+                #expect(token === pending, "pendingRender: a token this test does not set")
+                #expect(token?.isCancelled == true, "pendingRender's token is not cancelled")
+            } else {
+                // Any other shape holding a task or token must be handled above, on purpose.
+                let typeName = String(describing: type)
+                if typeName.contains("Task<") || typeName.contains("RenderCancellation") {
+                    Issue.record("\(name): \(typeName) holds a task or token this test does not handle")
+                }
+                continue
             }
+            checked.insert(name)
         }
-        #expect(checked == 24)
-        #expect(nudge.isCancelled)
-        #expect(pending.isCancelled)
+        #expect(checked.count == 26)
     }
 
     /// E-T16. A save still queued when its photo is left (here a landed
