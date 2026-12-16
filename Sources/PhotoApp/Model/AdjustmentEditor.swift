@@ -37,6 +37,11 @@ final class AdjustmentEditor {
 
     @ObservationIgnored weak var library: LibraryModel?
 
+    /// What is held for the photo open now (`PhotoVisit`): replaced whole
+    /// when the editor leaves it. The properties below that read and write
+    /// `visit` are its; the others outlive a visit.
+    private(set) var visit = PhotoVisit()
+
     private(set) var state = State.idle
     /// The photo being edited.
     private(set) var item: CatalogItem?
@@ -44,16 +49,16 @@ final class AdjustmentEditor {
     /// settings apply (`SystemRAWDecoder`): the Adjust tab offers the
     /// decoder's noise reduction (Color, Use machine learning). False for a
     /// raw LibRaw decodes, which has neither.
-    private(set) var isRaw = false
+    private(set) var isRaw: Bool { get { visit.isRaw } set { visit.isRaw = newValue } }
     /// A raw file the system's RAW decoder gives no image for, decoded by
     /// LibRaw (issue #161): the machine learning captions say what that
     /// leaves out.
-    private(set) var usesFallbackDecoder = false
+    private(set) var usesFallbackDecoder: Bool { get { visit.usesFallbackDecoder } set { visit.usesFallbackDecoder = newValue } }
     /// What the White Balance group offers this photo: Kelvin and tint from
     /// the as-shot values for a raw by either decoder, relative values for
     /// other files, nothing for a raw whose color data LibRaw cannot use
     /// (`WhiteBalanceControls`, issue #170).
-    private(set) var whiteBalanceControls = WhiteBalanceControls.relative
+    private(set) var whiteBalanceControls: WhiteBalanceControls { get { visit.whiteBalanceControls } set { visit.whiteBalanceControls = newValue } }
     /// The decode as the renderer sees it, for renders made without one
     /// (swatches): a raw the system decoder reads has its Exposure below 0
     /// from the decode, so a swatch never applies it a second time (design
@@ -64,14 +69,17 @@ final class AdjustmentEditor {
     }
     /// The photo's file is known to hold no color (`SourceColorModel`): the
     /// Black & White heading says its filters change nothing (design §6).
-    private(set) var sourceIsMonochrome = false
+    private(set) var sourceIsMonochrome: Bool { get { visit.sourceIsMonochrome } set { visit.sourceIsMonochrome = newValue } }
     /// What the decoder chose for a RAW file (as-shot white balance, defaults).
     /// Nil exactly when `isRaw` is false.
-    private(set) var rawDefaults: RawDefaults?
+    private(set) var rawDefaults: RawDefaults? { get { visit.rawDefaults } set { visit.rawDefaults = newValue } }
     /// Current values, ahead of the catalog while a slider is dragged.
-    private(set) var adjustments = Adjustments() {
+    private(set) var adjustments: Adjustments {
         // An undo, a revert or a delete that took the selected spot away deselects it (design §10).
-        didSet {
+        get { visit.adjustments }
+        set {
+            let oldValue = visit.adjustments
+            visit.adjustments = newValue
             if let id = selectedSpotID, !adjustments.spots.spots.contains(where: { $0.id == id }) { selectedSpotID = nil }
             // Detection results named for the first time (an undo, a revert, a landing) are read for their captions.
             if adjustments.local != oldValue.local {
@@ -84,23 +92,23 @@ final class AdjustmentEditor {
         }
     }
     /// Histogram of the latest frame: the SDR version's (the Tone Curve's backdrop, issue #282 design §7.3).
-    private(set) var histogram: Histogram?
+    private(set) var histogram: Histogram? { get { visit.histogram } set { visit.histogram = newValue } }
     /// The whole HDR version's histogram, from the latest HDR frame of a
     /// gain-map photo (issue #282, R10); kept until the next one, so it never
     /// falls back to SDR counts while HDR is on screen (design §7.2).
-    private(set) var hdrHistogram: HDRHistogram?
+    private(set) var hdrHistogram: HDRHistogram? { get { visit.hdrHistogram } set { visit.hdrHistogram = newValue } }
     /// The values `hdrHistogram` was counted for.
-    @ObservationIgnored private var hdrHistogramValues: Adjustments?
+    private var hdrHistogramValues: Adjustments? { get { visit.hdrHistogramValues } set { visit.hdrHistogramValues = newValue } }
     /// Auto Tone or white balance is measuring.
-    private(set) var isMeasuring = false
+    private(set) var isMeasuring: Bool { get { visit.isMeasuring } set { visit.isMeasuring = newValue } }
     /// The loupe should show `frame` rather than its cached renditions.
-    private(set) var showsLive = false
+    private(set) var showsLive: Bool { get { visit.showsLive } set { visit.showsLive = newValue } }
     /// Bumped for every new frame.
     private(set) var frameRevision = 0
-    @ObservationIgnored private(set) var frame: LiveRenderSession.Frame?
+    private(set) var frame: LiveRenderSession.Frame? { get { visit.frame } set { visit.frame = newValue } }
     /// The newest sharp frame of the part of the photo on screen, at 100%
     /// and above (viewport-render-1to1); nil when none applies.
-    @ObservationIgnored private(set) var regionFrame: LiveRegionRenderer.Frame?
+    private(set) var regionFrame: LiveRegionRenderer.Frame? { get { visit.regionFrame } set { visit.regionFrame = newValue } }
     /// The part of the photo on screen at 100% and above, in unit coordinates
     /// of the photo as shown, origin at the top left; nil below 100%. A map or
     /// crop session over the photo doesn't change it: `canRenderRegion` says
@@ -108,11 +116,14 @@ final class AdjustmentEditor {
     @ObservationIgnored private(set) var loupeViewport: CGRect?
     /// The caption's spinner while the loupe waits for a sharp frame of what
     /// was asked for (design §2.1).
-    private(set) var isAwaitingSharpFrame = false
+    private(set) var isAwaitingSharpFrame: Bool { get { visit.isAwaitingSharpFrame } set { visit.isAwaitingSharpFrame = newValue } }
     /// The loupe is loading the full rendition that replaces a sharp frame
     /// after a change was saved (a kind of wait §2.1 names).
-    @ObservationIgnored var loupeAwaitsFullRendition = false {
-        didSet {
+    var loupeAwaitsFullRendition: Bool {
+        get { visit.loupeAwaitsFullRendition }
+        set {
+            let oldValue = visit.loupeAwaitsFullRendition
+            visit.loupeAwaitsFullRendition = newValue
             guard loupeAwaitsFullRendition != oldValue else { return }
             if loupeAwaitsFullRendition { debugFullRenditionWaits += 1 }
             refreshSharpFrameWait()
@@ -120,21 +131,29 @@ final class AdjustmentEditor {
     }
     /// A full rendition is loading. The texture's decode waits for it: on the
     /// same GPU it lengthens the rendition's render.
-    @ObservationIgnored var loupeLoadsFullRendition = false {
-        didSet { if oldValue, !loupeLoadsFullRendition { scheduleRegionPrepare() } }
+    var loupeLoadsFullRendition: Bool {
+        get { visit.loupeLoadsFullRendition }
+        set {
+            let oldValue = visit.loupeLoadsFullRendition
+            visit.loupeLoadsFullRendition = newValue
+            if oldValue, !loupeLoadsFullRendition { scheduleRegionPrepare() }
+        }
     }
-    @ObservationIgnored private var sharpWaitTask: Task<Void, Never>?
+    private var sharpWaitTask: Task<Void, Never>? { get { visit.sharpWaitTask } set { visit.sharpWaitTask = newValue } }
     /// When the person last changed a value or moved the photo.
     @ObservationIgnored private var lastInputDate: Date = .distantPast
     /// The crop being edited, while the loupe shows the crop frame.
-    private(set) var cropSession: CropSession?
+    private(set) var cropSession: CropSession? { get { visit.cropSession } set { visit.cropSession = newValue } }
     /// A version whose crop session starts once it has loaded (Crop from the grid).
     @ObservationIgnored private var cropsWhenReady: Int64?
     /// The whole photo with its other adjustments, under the crop frame.
-    private(set) var cropImage: CGImage?
+    private(set) var cropImage: CGImage? { get { visit.cropImage } set { visit.cropImage = newValue } }
     /// The mask the Masks heading and the loupe's handles edit.
     var selectedMaskID: UUID? {
-        didSet {
+        get { visit.selectedMaskID }
+        set {
+            let oldValue = visit.selectedMaskID
+            visit.selectedMaskID = newValue
             guard oldValue != selectedMaskID else { return }
             // Selecting another mask ends a detection's overlay flash (ai-masks design §9).
             endOverlayFlash()
@@ -189,7 +208,7 @@ final class AdjustmentEditor {
     }
     /// The photo's file has a gain map macOS reads (`GainMap.exists`), so it
     /// has an HDR choice (issue #282, R1): known before the editor is ready.
-    private(set) var hasGainMap = false
+    private(set) var hasGainMap: Bool { get { visit.hasGainMap } set { visit.hasGainMap = newValue } }
 
     /// The headroom a frame of `values` is rendered for: HDR only for values
     /// whose HDR choice is on (`LiveRenderSession` gives other files SDR).
@@ -197,9 +216,11 @@ final class AdjustmentEditor {
         values.hdrIsOn ? hdrDisplayHeadroom : nil
     }
     /// Drags on the photo paint into the selected mask's brush.
-    var isBrushing = false {
+    var isBrushing: Bool {
         // Painting needs the photo on screen.
-        didSet {
+        get { visit.isBrushing }
+        set {
+            visit.isBrushing = newValue
             if isBrushing {
                 endSharpeningMap()
                 pickingFringeSlot = nil
@@ -210,8 +231,10 @@ final class AdjustmentEditor {
     /// The settings the next stroke paints with (its points are unused).
     var brushTemplate = BrushStroke(size: 0.03)
     /// Clicks on the photo add a color to the selected mask's color range.
-    var isSamplingColor = false {
-        didSet {
+    var isSamplingColor: Bool {
+        get { visit.isSamplingColor }
+        set {
+            visit.isSamplingColor = newValue
             if isSamplingColor {
                 endSharpeningMap()
                 pickingFringeSlot = nil
@@ -223,8 +246,8 @@ final class AdjustmentEditor {
 
     /// A detection under way, until its result lands or it is cancelled: the
     /// stack does not hold it yet (design A3).
-    var pendingDetection: PendingDetection?
-    @ObservationIgnored var detectionTask: Task<Void, Never>?
+    var pendingDetection: PendingDetection? { get { visit.pendingDetection } set { visit.pendingDetection = newValue } }
+    var detectionTask: Task<Void, Never>? { get { visit.detectionTask } set { visit.detectionTask = newValue } }
     /// What is known of the stored results the masks name, for captions; read off the main actor.
     var detectionResults: [String: MaskRasterStore.Lookup] = [:]
     @ObservationIgnored var detectionResultLoads: Set<String> = []
@@ -235,18 +258,18 @@ final class AdjustmentEditor {
     /// A result leaves only when such a write has succeeded, or when the
     /// session ends; a write of a stack that doesn't name it (a waiting spot
     /// nudge) leaves it alone.
-    @ObservationIgnored var unsavedRasters: [String: MaskRaster] = [:]
+    var unsavedRasters: [String: MaskRaster] { get { visit.unsavedRasters } set { visit.unsavedRasters = newValue } }
     /// Requests this session found unable to run on this Mac (design §4,
     /// Unavailable). Kept across photos: it is the Mac's, not the photo's.
     var unavailableRequests: Set<MaskRaster.Request> = []
     /// Components whose Update failed on this visit to the photo: the old
     /// result still applies, the caption says Failed (design §7).
-    var failedUpdates: Set<DetectionComponentKey> = []
+    var failedUpdates: Set<DetectionComponentKey> { get { visit.failedUpdates } set { visit.failedUpdates = newValue } }
     /// The overlay is on only for the flash after a result lands (design §9).
-    var isFlashingOverlay = false
-    @ObservationIgnored var overlayFlashTask: Task<Void, Never>?
+    var isFlashingOverlay: Bool { get { visit.isFlashingOverlay } set { visit.isFlashingOverlay = newValue } }
+    var overlayFlashTask: Task<Void, Never>? { get { visit.overlayFlashTask } set { visit.overlayFlashTask = newValue } }
     /// The flash itself is turning the overlay on or off.
-    @ObservationIgnored var overlayFlashSets = false
+    var overlayFlashSets: Bool { get { visit.overlayFlashSets } set { visit.overlayFlashSets = newValue } }
     /// What detections run with: Vision, or the debug script's stand-in (`DebugMaskDetector`).
     @ObservationIgnored var maskDetector: any MaskDetecting = VisionMaskDetector()
 
@@ -254,10 +277,10 @@ final class AdjustmentEditor {
 
     /// The open photo's camera mattes, read off the main actor when it opens;
     /// nil until then (Loading), and for a photo not open.
-    var cameraMatteSurvey: CameraMatteSurvey?
-    @ObservationIgnored var cameraMatteTask: Task<Void, Never>?
+    var cameraMatteSurvey: CameraMatteSurvey? { get { visit.cameraMatteSurvey } set { visit.cameraMatteSurvey = newValue } }
+    var cameraMatteTask: Task<Void, Never>? { get { visit.cameraMatteTask } set { visit.cameraMatteTask = newValue } }
     /// This visit to the photo has posted its Can't be read warning (design §7).
-    @ObservationIgnored var cameraMatteWarned = false
+    var cameraMatteWarned: Bool { get { visit.cameraMatteWarned } set { visit.cameraMatteWarned = newValue } }
     /// States the debug script forces (design §12, 3): never a setting, kept
     /// until the script changes them.
     var cameraMatteOverride: [CameraMatteKind: CameraMatteRowState] = [:]
@@ -267,8 +290,11 @@ final class AdjustmentEditor {
     /// Edit Spots is on: a click on the photo adds a spot, a click on one
     /// selects it, a drag moves it. Never saved, never an undo step; one
     /// on-photo tool at a time, the last asked for wins (design §4).
-    var isEditingSpots = false {
-        didSet {
+    var isEditingSpots: Bool {
+        get { visit.isEditingSpots }
+        set {
+            let oldValue = visit.isEditingSpots
+            visit.isEditingSpots = newValue
             guard oldValue != isEditingSpots else { return }
             spotNotice = nil
             if isEditingSpots {
@@ -289,7 +315,12 @@ final class AdjustmentEditor {
     }
     /// The spot the Spots heading and the loupe's handles edit.
     var selectedSpotID: UUID? {
-        didSet { if oldValue != selectedSpotID { commitSpotNudge() } }
+        get { visit.selectedSpotID }
+        set {
+            let oldValue = visit.selectedSpotID
+            visit.selectedSpotID = newValue
+            if oldValue != selectedSpotID { commitSpotNudge() }
+        }
     }
     /// The spot rings and the selected spot's source are drawn; hidden, every click adds.
     var showsSpotOverlay = true
@@ -298,42 +329,45 @@ final class AdjustmentEditor {
         didSet { if spotTemplate != oldValue { spotTemplate.store() } }
     }
     /// Why the last click added nothing, until the next action (design §3's caption).
-    var spotNotice: SpotNotice?
+    var spotNotice: SpotNotice? { get { visit.spotNotice } set { visit.spotNotice = newValue } }
     /// Clicks waiting for their automatic source, in order (output unit coordinates).
-    @ObservationIgnored var spotPlacements: [CGPoint] = []
-    @ObservationIgnored var spotPlacementTask: Task<Void, Never>?
+    var spotPlacements: [CGPoint] { get { visit.spotPlacements } set { visit.spotPlacements = newValue } }
+    var spotPlacementTask: Task<Void, Never>? { get { visit.spotPlacementTask } set { visit.spotPlacementTask = newValue } }
     /// Choose Source Automatically, while it finds the source.
-    @ObservationIgnored var spotSourceTask: Task<Void, Never>?
+    var spotSourceTask: Task<Void, Never>? { get { visit.spotSourceTask } set { visit.spotSourceTask = newValue } }
     /// A held option-arrow nudge: committed as one undo step once the keys stop (design §6).
-    @ObservationIgnored var spotNudge: (name: String, task: Task<Void, Never>)?
+    var spotNudge: (name: String, task: Task<Void, Never>)? { get { visit.spotNudge } set { visit.spotNudge = newValue } }
     /// One screen point of the loupe at its zoom, in output unit coordinates:
     /// how far an option-arrow nudge moves (design §6). Set by the loupe.
     @ObservationIgnored var spotNudgeStep = CGSize(width: 0.001, height: 0.001)
 
     /// The mask frame's size in pixels, from the latest frame: its proportions
     /// place masks on screen.
-    private(set) var maskFrameSize: CGSize?
+    private(set) var maskFrameSize: CGSize? { get { visit.maskFrameSize } set { visit.maskFrameSize = newValue } }
     /// The stroke being painted: its mask, component and index.
-    @ObservationIgnored var paintingStroke: (mask: UUID, component: Int, stroke: Int)?
+    var paintingStroke: (mask: UUID, component: Int, stroke: Int)? { get { visit.paintingStroke } set { visit.paintingStroke = newValue } }
     /// The camera's crop of a RAW file's whole sensor, if it has one.
-    @ObservationIgnored private(set) var cameraRect: CropRect?
+    private(set) var cameraRect: CropRect? { get { visit.cameraRect } set { visit.cameraRect = newValue } }
     /// What the open photo's file says about correcting its lens (issue #87):
     /// read with the photo, by the rule every render of it uses.
-    private(set) var lensState: CameraLensState?
+    private(set) var lensState: CameraLensState? { get { visit.lensState } set { visit.lensState = newValue } }
     /// The frame question (design §6) was answered Change on this visit to
     /// the photo, with this many masks and spots: asked again only after one
     /// is added, or on the next visit.
-    @ObservationIgnored var lensFrameAnswer: Int?
+    var lensFrameAnswer: Int? { get { visit.lensFrameAnswer } set { visit.lensFrameAnswer = newValue } }
     /// The frame question is up; the change waits for its answer.
     var isAskingLensFrame = false
     /// Changes once the Lens kernels' compile has ended (`lensStatus`).
     private(set) var lensKernelsRevision = 0
     /// The next commit is Reset All, which never asks (design §6).
-    @ObservationIgnored var commitSkipsLensQuestion = false
+    var commitSkipsLensQuestion: Bool { get { visit.commitSkipsLensQuestion } set { visit.commitSkipsLensQuestion = newValue } }
 
     /// Shows the photo without adjustments (before/after).
-    var showsOriginal = false {
-        didSet {
+    var showsOriginal: Bool {
+        get { visit.showsOriginal }
+        set {
+            let oldValue = visit.showsOriginal
+            visit.showsOriginal = newValue
             guard oldValue != showsOriginal, state == .ready else { return }
             // Show Original ends the sharpening map, by any path: the last asked for wins (design §6).
             if showsOriginal { endSharpeningMap() }
@@ -358,14 +392,14 @@ final class AdjustmentEditor {
     /// Whether a map is asked for, and what it suspended (design §6). One
     /// slot serves both maps (chromatic-aberration design §6): `mapKind` says
     /// which; switching maps keeps what the first suspended.
-    private(set) var sharpeningMap = SharpeningMapState()
+    private(set) var sharpeningMap: SharpeningMapState { get { visit.sharpeningMap } set { visit.sharpeningMap = newValue } }
     /// The map the slot holds while `sharpeningMap.isShown`.
-    private(set) var mapKind = LiveRenderSession.Content.sharpeningMap
+    private(set) var mapKind: LiveRenderSession.Content { get { visit.mapKind } set { visit.mapKind = newValue } }
     var showsSharpeningMap: Bool { sharpeningMap.isShown && mapKind == .sharpeningMap }
     var showsFringeMap: Bool { sharpeningMap.isShown && mapKind == .fringeMap }
     /// What the fringe map on screen says (badge, legend, VoiceOver); nil
     /// while it is not on screen.
-    private(set) var shownFringeMap: FringeMapStatus?
+    private(set) var shownFringeMap: FringeMapStatus? { get { visit.shownFringeMap } set { visit.shownFringeMap = newValue } }
     /// What frames show now: the photo, or the map asked for. The fringe map
     /// is suspended while an eyedropper is armed (chromatic-aberration design §6).
     var currentContent: LiveRenderSession.Content {
@@ -378,7 +412,10 @@ final class AdjustmentEditor {
     /// The fringe slot whose eyedropper is armed (1 or 2), nil when none
     /// (chromatic-aberration design §4). Never saved, never an undo step.
     var pickingFringeSlot: Int? {
-        didSet {
+        get { visit.pickingFringeSlot }
+        set {
+            let oldValue = visit.pickingFringeSlot
+            visit.pickingFringeSlot = newValue
             guard oldValue != pickingFringeSlot else { return }
             fringePickRefused = false
             if pickingFringeSlot != nil { fringePixelsUnreadable = false }
@@ -400,12 +437,12 @@ final class AdjustmentEditor {
     }
     /// The pixels picks sample, held while a slot is picking (status.md OQ14);
     /// nil until the first render is done, or after a change that alters them.
-    private(set) var fringeSamplePixels: FringeSamplePixels?
-    @ObservationIgnored private var samplePixelsTask: Task<FringeSamplePixels?, Never>?
-    @ObservationIgnored private var samplePixelsKey: SamplePixelsKey?
+    private(set) var fringeSamplePixels: FringeSamplePixels? { get { visit.fringeSamplePixels } set { visit.fringeSamplePixels = newValue } }
+    private var samplePixelsTask: Task<FringeSamplePixels?, Never>? { get { visit.samplePixelsTask } set { visit.samplePixelsTask = newValue } }
+    private var samplePixelsKey: AdjustmentEditor.SamplePixelsKey? { get { visit.samplePixelsKey } set { visit.samplePixelsKey = newValue } }
     /// A context of its own, so holding the pixels never queues behind a preview or slows a live frame.
     @ObservationIgnored private lazy var samplePixelsEngine = RenderEngine(contextCount: 1, name: "pixel-magnifier")
-    private struct SamplePixelsKey: Equatable {
+    struct SamplePixelsKey: Equatable {
         var source: URL
         var settings: RAWDecodeSettings
         var alignment: ColorAlignment
@@ -413,36 +450,36 @@ final class AdjustmentEditor {
         var lens: LensCorrectionPlan
     }
     /// The last click while picking found almost no color (design §4).
-    private(set) var fringePickRefused = false
+    private(set) var fringePickRefused: Bool { get { visit.fringePickRefused } set { visit.fringePickRefused = newValue } }
     /// Picking ended because the pixels couldn't be read (design §19 DQ-4).
-    private(set) var fringePixelsUnreadable = false
+    private(set) var fringePixelsUnreadable: Bool { get { visit.fringePixelsUnreadable } set { visit.fringePixelsUnreadable = newValue } }
     /// The debug script's way to make the sampled render fail (DR22) without touching a file.
     @ObservationIgnored var debugFailsSamplePixels = false
     /// The last sample: where it was taken (mask frame, unit) and whether it was refused.
-    @ObservationIgnored private(set) var lastFringeSample: (point: CGPoint, refused: Bool)?
-    @ObservationIgnored private var fringePickTask: Task<Void, Never>?
+    private(set) var lastFringeSample: (point: CGPoint, refused: Bool)? { get { visit.lastFringeSample } set { visit.lastFringeSample = newValue } }
+    private var fringePickTask: Task<Void, Never>? { get { visit.fringePickTask } set { visit.fringePickTask = newValue } }
     /// When the last pick landed (the double-click after it is ignored).
-    @ObservationIgnored var lastFringePick: Date?
+    var lastFringePick: Date? { get { visit.lastFringePick } set { visit.lastFringePick = newValue } }
     /// The full-resolution frame of a replaced slot's preview is still rendering 0.5 s on.
-    private(set) var isRefiningPickPreview = false
+    private(set) var isRefiningPickPreview: Bool { get { visit.isRefiningPickPreview } set { visit.isRefiningPickPreview = newValue } }
     /// Each filled slot's color as a pixel of it looks in the photo now (linear Rec. 2020).
-    private(set) var fringeSwatches: [Int: SIMD3<Double>] = [:]
-    @ObservationIgnored private var swatchTask: Task<Void, Never>?
+    private(set) var fringeSwatches: [Int: SIMD3<Double>] { get { visit.fringeSwatches } set { visit.fringeSwatches = newValue } }
+    private var swatchTask: Task<Void, Never>? { get { visit.swatchTask } set { visit.swatchTask = newValue } }
     /// Align automatically is measuring this photo.
-    private(set) var isMeasuringAlignment = false
+    private(set) var isMeasuringAlignment: Bool { get { visit.isMeasuringAlignment } set { visit.isMeasuringAlignment = newValue } }
     /// The last measurement of this photo failed (its original could not be read).
-    private(set) var alignmentMeasureFailed = false
-    @ObservationIgnored private var alignmentTask: Task<Void, Never>?
+    private(set) var alignmentMeasureFailed: Bool { get { visit.alignmentMeasureFailed } set { visit.alignmentMeasureFailed = newValue } }
+    private var alignmentTask: Task<Void, Never>? { get { visit.alignmentTask } set { visit.alignmentTask = newValue } }
     /// Auto Tone or Auto White Balance, measuring (`measure`): cancelled with the photo.
-    @ObservationIgnored private var autoMeasureTask: Task<Void, Never>?
+    private var autoMeasureTask: Task<Void, Never>? { get { visit.autoMeasureTask } set { visit.autoMeasureTask = newValue } }
     /// Measures a hovered preset's automatic alignment on this photo.
-    @ObservationIgnored private var hoverAlignmentTask: Task<Void, Never>?
+    private var hoverAlignmentTask: Task<Void, Never>? { get { visit.hoverAlignmentTask } set { visit.hoverAlignmentTask = newValue } }
     /// What the sharpening map on screen says (badge, legend, VoiceOver);
     /// nil while the photo is on screen. Set with the frame that shows it,
     /// so nothing claims a map that is not on screen (design §5).
-    private(set) var shownSharpeningMap: SharpeningMapStatus?
+    private(set) var shownSharpeningMap: SharpeningMapStatus? { get { visit.shownSharpeningMap } set { visit.shownSharpeningMap = newValue } }
     /// The full-resolution map is still rendering about 0.5 s after the last input.
-    private(set) var isRefiningSharpeningMap = false
+    private(set) var isRefiningSharpeningMap: Bool { get { visit.isRefiningSharpeningMap } set { visit.isRefiningSharpeningMap = newValue } }
     /// The loupe is zoomed in: the refined map renders at full size, not the fit size.
     @ObservationIgnored var loupeIsZoomed = false {
         didSet {
@@ -452,12 +489,12 @@ final class AdjustmentEditor {
             if refinementWanted != nil { scheduleMapRefinement() }
         }
     }
-    @ObservationIgnored private var mapRefiner: SharpeningMapRefiner?
+    private var mapRefiner: SharpeningMapRefiner? { get { visit.mapRefiner } set { visit.mapRefiner = newValue } }
     /// Map frames drawn from the refiner's kept input at this zoom: after a
     /// run of them over the live frames' budget, the estimate again until
     /// the zoom or the photo changes, or the map is shown anew (issue #72,
     /// designer review F1).
-    @ObservationIgnored private var keptMapFrames = SharpeningMapLiveFrame.KeptFrames()
+    private var keptMapFrames: SharpeningMapLiveFrame.KeptFrames { get { visit.keptMapFrames } set { visit.keptMapFrames = newValue } }
     /// Map frames are estimates again because kept-input ones were too slow (for the debug script).
     var keptMapFramesOverBudget: Bool { !keptMapFrames.usesKeptInput }
     /// The size a refinement of the map renders at now: the session's frame size at fit, whole zoomed in.
@@ -466,8 +503,8 @@ final class AdjustmentEditor {
     @ObservationIgnored private(set) var debugKeptMapFrames = 0
     /// The full-resolution map's input is held (for the debug script).
     var holdsFullResolutionMap: Bool { mapRefiner != nil }
-    @ObservationIgnored private var mapRefineTask: Task<Void, Never>?
-    @ObservationIgnored private var mapRefinement: RenderCancellation?
+    private var mapRefineTask: Task<Void, Never>? { get { visit.mapRefineTask } set { visit.mapRefineTask = newValue } }
+    private var mapRefinement: RenderCancellation? { get { visit.mapRefinement } set { visit.mapRefinement = newValue } }
     /// Tells the spinner of a superseded refinement from the current one's.
     @ObservationIgnored private var mapRefineGeneration = 0
 
@@ -476,73 +513,72 @@ final class AdjustmentEditor {
     /// What machine learning noise reduction does for the values being
     /// edited (ml-denoise design §3): the inspector's check box, caption,
     /// and Color row read it. Nil until the photo is ready.
-    private(set) var machineLearning: MachineLearningNoiseReduction.Status?
+    private(set) var machineLearning: MachineLearningNoiseReduction.Status? { get { visit.machineLearning } set { visit.machineLearning = newValue } }
     /// Why the values on screen (a hover preview's included) asked for it
     /// and did not get it: the caption's badge and the canvas's VoiceOver
     /// value (design §6). Changes with the frame that shows it.
-    private(set) var machineLearningNotApplied: MachineLearningNoiseReduction.Reason?
+    private(set) var machineLearningNotApplied: MachineLearningNoiseReduction.Reason? { get { visit.machineLearningNotApplied } set { visit.machineLearningNotApplied = newValue } }
     /// The loupe has waited more than 0.5 s for a frame decoded with it (design §6).
-    private(set) var isAwaitingMachineLearningFrame = false
+    private(set) var isAwaitingMachineLearningFrame: Bool { get { visit.isAwaitingMachineLearningFrame } set { visit.isAwaitingMachineLearningFrame = newValue } }
     /// The latest values asked for whose frame decodes with it, until that frame arrives.
-    @ObservationIgnored private var awaitedMachineLearningValues: Adjustments?
-    @ObservationIgnored private var machineLearningSpinnerTask: Task<Void, Never>?
+    private var awaitedMachineLearningValues: Adjustments? { get { visit.awaitedMachineLearningValues } set { visit.awaitedMachineLearningValues = newValue } }
+    private var machineLearningSpinnerTask: Task<Void, Never>? { get { visit.machineLearningSpinnerTask } set { visit.machineLearningSpinnerTask = newValue } }
     /// The loupe had the photo's preview cached when it arrived, so the
     /// first frame (for the histogram) is not something the person waits on.
-    @ObservationIgnored private var previewWasCached = true
+    private var previewWasCached: Bool { get { visit.previewWasCached } set { visit.previewWasCached = newValue } }
     /// An offline photo's stack asks for it (only "this Mac" can be told then).
-    @ObservationIgnored private var offlineAsksMachineLearning = false
+    private var offlineAsksMachineLearning: Bool { get { visit.offlineAsksMachineLearning } set { visit.offlineAsksMachineLearning = newValue } }
     /// The cached preview the photo arrived with is a fallback from a failed
     /// machine learning decode of the saved values: S8 shows with it until a
     /// frame says otherwise (design §15, DQ-3).
-    @ObservationIgnored private var arrivedWithFailedFallback = false
+    private var arrivedWithFailedFallback: Bool { get { visit.arrivedWithFailedFallback } set { visit.arrivedWithFailedFallback = newValue } }
 
-    @ObservationIgnored private var committed = Adjustments()
+    private var committed: Adjustments { get { visit.committed } set { visit.committed = newValue } }
 
     /// The values last saved for the photo; `adjustments` runs ahead of them
     /// while a control is being dragged.
     var savedAdjustments: Adjustments { committed }
-    @ObservationIgnored private(set) var sourceURL: URL?
-    @ObservationIgnored private var session: LiveRenderSession?
+    private(set) var sourceURL: URL? { get { visit.sourceURL } set { visit.sourceURL = newValue } }
+    private var session: LiveRenderSession? { get { visit.session } set { visit.session = newValue } }
     /// Full-resolution region frames at 100% and above.
-    @ObservationIgnored private var regionRenderer: LiveRegionRenderer?
-    @ObservationIgnored private var regionPrepareTask: Task<Void, Never>?
-    @ObservationIgnored private var regionPrepareCancellation: RenderCancellation?
-    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    private var regionRenderer: LiveRegionRenderer? { get { visit.regionRenderer } set { visit.regionRenderer = newValue } }
+    private var regionPrepareTask: Task<Void, Never>? { get { visit.regionPrepareTask } set { visit.regionPrepareTask = newValue } }
+    private var regionPrepareCancellation: RenderCancellation? { get { visit.regionPrepareCancellation } set { visit.regionPrepareCancellation = newValue } }
+    private var loadTask: Task<Void, Never>? { get { visit.loadTask } set { visit.loadTask = newValue } }
     /// The load that is ready but has yet to ask for its first frame (it
     /// waits 250 ms for one), by `loads`: `isRenderSettled` holds only after
     /// that. Numbered so a cancelled load of the same photo, opened again,
     /// can't clear the new load's.
-    @ObservationIgnored private var loadAwaitingFirstFrame: Int?
+    private var loadAwaitingFirstFrame: Int? { get { visit.loadAwaitingFirstFrame } set { visit.loadAwaitingFirstFrame = newValue } }
     @ObservationIgnored private var loads = 0
-    @ObservationIgnored private var renderTask: Task<Void, Never>?
-    @ObservationIgnored private var cropImageTask: Task<Void, Never>?
-    @ObservationIgnored private var pendingRender: (values: Adjustments, interactive: Bool,
-                                                    cancellation: RenderCancellation?)?
+    private var renderTask: Task<Void, Never>? { get { visit.renderTask } set { visit.renderTask = newValue } }
+    private var cropImageTask: Task<Void, Never>? { get { visit.cropImageTask } set { visit.cropImageTask = newValue } }
+    private var pendingRender: (values: Adjustments, interactive: Bool, cancellation: RenderCancellation?)? { get { visit.pendingRender } set { visit.pendingRender = newValue } }
     /// The full-quality render that follows a drag (on release, or after a
     /// pause), cancelled when new input arrives.
-    @ObservationIgnored private var refinement: RenderCancellation?
-    @ObservationIgnored private var refineTask: Task<Void, Never>?
+    private var refinement: RenderCancellation? { get { visit.refinement } set { visit.refinement = newValue } }
+    private var refineTask: Task<Void, Never>? { get { visit.refineTask } set { visit.refineTask = newValue } }
     /// Fills the session's stage cache for the selected mask on idle.
-    @ObservationIgnored private var prefill: RenderCancellation?
-    @ObservationIgnored private var prefillTask: Task<Void, Never>?
-    @ObservationIgnored private var lastFrameWasInteractive = false
+    private var prefill: RenderCancellation? { get { visit.prefill } set { visit.prefill = newValue } }
+    private var prefillTask: Task<Void, Never>? { get { visit.prefillTask } set { visit.prefillTask = newValue } }
+    private var lastFrameWasInteractive: Bool { get { visit.lastFrameWasInteractive } set { visit.lastFrameWasInteractive = newValue } }
     /// `frame` (the whole-photo one) is a draft of a change under way.
-    @ObservationIgnored private var wholeFrameIsInteractive = false
+    private var wholeFrameIsInteractive: Bool { get { visit.wholeFrameIsInteractive } set { visit.wholeFrameIsInteractive = newValue } }
     /// The frame being rendered is a draft.
-    @ObservationIgnored private var renderingInteractive = false
-    @ObservationIgnored private var isChanging = false
+    private var renderingInteractive: Bool { get { visit.renderingInteractive } set { visit.renderingInteractive = newValue } }
+    private var isChanging: Bool { get { visit.isChanging } set { visit.isChanging = newValue } }
     /// Values shown without being applied (a table hovered in a menu).
-    @ObservationIgnored private var previewValues: Adjustments?
+    private var previewValues: Adjustments? { get { visit.previewValues } set { visit.previewValues = newValue } }
     /// Values are being previewed (a hovered preset or table); read by the
     /// debug script's `hover`.
-    @ObservationIgnored private(set) var isPreviewing = false
+    private(set) var isPreviewing: Bool { get { visit.isPreviewing } set { visit.isPreviewing = newValue } }
     /// The values a preview shows, for the debug script's `hover`.
     var debugPreviewValues: Adjustments? { previewValues }
     /// The loupe showed its cached rendition when the preview began.
-    @ObservationIgnored private var previewRestoresCache = false
+    private var previewRestoresCache: Bool { get { visit.previewRestoresCache } set { visit.previewRestoresCache = newValue } }
     /// Hashes saved while this photo was open; their renditions are deleted
     /// when it closes, except the last one.
-    @ObservationIgnored private var sessionHashes: Set<String> = []
+    private var sessionHashes: Set<String> { get { visit.sessionHashes } set { visit.sessionHashes = newValue } }
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "edits")
 
@@ -556,10 +592,8 @@ final class AdjustmentEditor {
         }
         // Moving to another photo (or closing the loupe) keeps the crop being edited.
         endCrop(save: true)
-        finishSession()
+        endVisit()
         item = newItem
-        isPreviewing = false
-        previewValues = nil
         guard let newItem, let library else {
             state = .idle
             return
@@ -577,11 +611,6 @@ final class AdjustmentEditor {
         sourceURL = url
         // The camera's mattes, on their own: the photo is ready without them (design §3).
         surveyCameraMattes(url, versionID: newItem.versionID)
-        // Known once the file's header is read, with the defaults below.
-        isRaw = false
-        usesFallbackDecoder = false
-        whiteBalanceControls = .relative
-        sourceIsMonochrome = false
         let catalog = library.catalog
         let generator = library.previews.interactiveGenerator
         let colorSpace = library.previews.displayColorSpace
@@ -690,110 +719,35 @@ final class AdjustmentEditor {
         follow(current)
     }
 
-    private func finishSession() {
-        // Leaving the photo stops a detection and adds nothing (AC3); a flash ends.
-        cancelDetection(announcing: false)
+    /// Ends the visit to the photo open now (issue #404): the saves the visit
+    /// owes that photo, what outlives it, then a new `PhotoVisit`. The crop
+    /// being edited is saved before this (`follow`). Nothing of the photo is
+    /// reset by hand: replacing the visit runs none of its properties'
+    /// handlers, so none can ask for a render or a save for the photo being
+    /// left (issue #409).
+    private func endVisit() {
+        // 1. A run of spot nudges still waiting is saved to the photo being
+        // left, as one undo step, while it is ready and `committed` still
+        // holds its values (status.md R1).
+        commitSpotNudge()
+        // 2. What outlives the visit: a flash ends, turning the overlay (a
+        // preference) off (R2); the map ends, and the overlay it suspended
+        // comes back below (R3). Leaving the photo stops a detection and
+        // adds nothing (AC3): its task is cancelled with the others.
         endOverlayFlash()
-        // The tools' own resets come first: with the mask overlay on, or a filled
-        // fringe slot armed, their didSets ask for a live render. Run after the
-        // render state below is reset, they left `showsLive` and a pending
-        // render for the photo being left on the next photo (issue #409).
-        // `requestRender` replaces `refinement` without cancelling it: end the
-        // render in flight for this photo first.
-        refinement?.cancel()
-        refinement = nil
-        selectedMaskID = nil
-        pickingFringeSlot = nil
-        failedUpdates = []
-        // Results no write of this photo's stack took: nothing will name them now.
-        unsavedRasters = [:]
-        cameraMatteTask?.cancel()
-        cameraMatteTask = nil
-        cameraMatteSurvey = nil
-        cameraMatteWarned = false
-        // Another photo, or no loupe: the map ends, the overlay's preference stays.
         let restore = sharpeningMap.end()
-        stopMapRefinement()
-        mapRefiner = nil
-        keptMapFrames.reset()
-        shownSharpeningMap = nil
-        loadTask?.cancel()
-        loadTask = nil
-        loadAwaitingFirstFrame = nil
-        renderTask?.cancel()
-        renderTask = nil
-        pendingRender = nil
-        refineTask?.cancel()
-        refineTask = nil
-        refinement?.cancel()
-        refinement = nil
-        prefillTask?.cancel()
-        prefill?.cancel()
-        session = nil
-        frame = nil
-        regionFrame = nil
-        regionRenderer = nil
-        regionPrepareTask?.cancel()
-        regionPrepareCancellation?.cancel()
-        regionPrepareTask = nil
-        sharpWaitTask?.cancel()
-        sharpWaitTask = nil
-        isAwaitingSharpFrame = false
-        loupeAwaitsFullRendition = false
-        loupeLoadsFullRendition = false
-        cropSession = nil
-        cropImage = nil
-        cropImageTask?.cancel()
-        cropImageTask = nil
-        histogram = nil
-        hdrHistogram = nil
-        hdrHistogramValues = nil
-        showsLive = false
-        showsOriginal = false
-        isChanging = false
-        rawDefaults = nil
-        isRaw = false
-        usesFallbackDecoder = false
-        whiteBalanceControls = .relative
-        sourceIsMonochrome = false
-        hasGainMap = false
-        sourceURL = nil
-        cameraRect = nil
-        lensState = nil
-        lensFrameAnswer = nil
-        commitSkipsLensQuestion = false
-        paintingStroke = nil
-        isBrushing = false
-        isSamplingColor = false
-        isEditingSpots = false
-        spotPlacementTask?.cancel()
-        spotPlacementTask = nil
-        maskFrameSize = nil
-        stopAwaitingMachineLearning()
-        fringePickTask?.cancel()
-        fringePickTask = nil
-        lastFringeSample = nil
-        lastFringePick = nil
-        fringePixelsUnreadable = false
-        shownFringeMap = nil
-        mapKind = .sharpeningMap
-        swatchTask?.cancel()
-        if !fringeSwatches.isEmpty { fringeSwatches = [:] }
-        alignmentTask?.cancel()
-        alignmentTask = nil
-        isMeasuringAlignment = false
-        autoMeasureTask?.cancel()
-        autoMeasureTask = nil
-        isMeasuring = false
-        alignmentMeasureFailed = false
-        offlineAsksMachineLearning = false
-        arrivedWithFailedFallback = false
-        previewWasCached = true
-        if machineLearning != nil { machineLearning = nil }
-        if machineLearningNotApplied != nil { machineLearningNotApplied = nil }
+        // Show Original turned off by leaving was input: the caption
+        // spinner's clock restarts (its handler's `noteInput`, R9).
+        if showsOriginal, state == .ready { lastInputDate = Date() }
+        // 3. The renditions of this visit's intermediate edits (R4).
         pruneRenditions()
-        adjustments = Adjustments()
-        committed = Adjustments()
+        // 4. Everything the visit started stops (R5), the two tasks no hand
+        // reset cancelled included (F2, F3). A map refinement's spinner
+        // checks the generation, which outlives the visit.
+        visit.cancelAll()
+        mapRefineGeneration += 1
+        // 5. The next photo starts from nothing (F4, F6).
+        visit = PhotoVisit()
         if restore.overlay {
             // With no session this renders nothing; drop what it asked for.
             showsMaskOverlay = true
@@ -1132,9 +1086,12 @@ final class AdjustmentEditor {
                                       redoing: library.undoManager.isRedoing)
         // Landed detections' results this stack names, saved with it.
         let rasters = unsavedRasters(namedBy: stack)
-        library.persist { [weak self] in
+        library.persist { [weak self, weak visit] in
             try await catalog.setEditStack(stack, forVersion: versionID, historyLabel: label, storing: rasters)
-            for raster in rasters { self?.unsavedRasters[raster.digest] = nil }
+            // The visit they were landed in: the photo may have been left since.
+            // Held weakly: a visit that has ended frees its session and frames at
+            // once, and nothing is left to read its rasters.
+            for raster in rasters { visit?.unsavedRasters[raster.digest] = nil }
             self?.showSaved(stack, forVersion: versionID)
             self?.library?.historyChanged()
         }
@@ -1259,7 +1216,7 @@ final class AdjustmentEditor {
             catalogChanged(stack, forVersion: versionID)
             if cropSession != nil { renderCropImage() }
         case .failure(let error):
-            finishSession()
+            endVisit()
             state = .unreadable(EditStack.ReadFailure(error))
         }
     }
