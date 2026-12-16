@@ -71,3 +71,78 @@ Before the sign-off the main session ran the full `swift test` on the branch (21
 
 Check left open at sign-off:
 - P1: watch CI's "Build and test" run on `develop` after the merge, and confirm `DebugScriptCheckTests.comesTrueLater` and `FailedVideoSaveTests.aFailedTrimShowsTheStoredTrimAgain` pass. Not yet reported done by the owner.
+
+Update, 2026-12-16 (added with part 2): P1 passed on CI. In the run for the #411 merge (https://github.com/sesser/Gus/actions/runs/49829102161, `develop` at 7dabbf3, success) the suite "Debug script checks" passed (after 71 s) and `aFailedTrimShowsTheStoredTrimAgain` passed after 131 s. In the #412 run (https://github.com/sesser/Gus/actions/runs/49838008319) the same suite passed (71 s) and the trim test passed after 114 s, while another test of the old one-minute limits failed: that is part 2. P1 is therefore closed for those two tests; it is a pass, not a proof, since the #411 run was also green with the old limits on the other tests.
+
+---
+
+# Part 2: every one-minute test limit raised to ten minutes
+
+Owner: qa-tester. Date: 2026-12-16. Step 4 of `docs/WORKFLOW.md`, for the reopened #410.
+Tested: `bug/ci-test-time-limits` at 5b45fc3 (fix eb9f334, code review 93a388d, then only `status.md` wording; on `develop` 2c25e92), on an Apple M4 Pro, macOS 27.3; default toolchain, and Xcode 26.3 (Swift 6.2.4, the CI toolchain). The app was not launched: no app behavior changed, so there is no Script row, and no scratch library or bundle was made.
+
+## Verdict (part 2)
+Passes as far as this Mac can show: all ten one-minute limits are now ten minutes, no `.timeLimit(.minutes(1))` is left under `Tests/`, no test was added, removed or otherwise changed, and the eight affected suites pass on both toolchains. Whether the fix works is proven only by CI's "Build and test" on `develop` after the merge: the stall exists only on the runner and ten minutes is a margin over the 114 s seen (124 s in an earlier run), not a proof (P2).
+
+## Acceptance criteria (part 2)
+Criteria are the **Part 2** section of `status.md` and the reopening comment on issue #410 (scope: raise every one-minute test limit to ten minutes, tests only).
+
+| Item | How | Evidence | Result |
+|---|---|---|---|
+| Expected: the failed-save tests, the other one-minute app suites and the four `SidecarSyncTests` tests no longer fail on the one-minute limit when the runner stalls | Test (compiles and passes locally) + Person | The eight suites below pass on both toolchains. Under the runner's stall: P2 | Open (P2) |
+| Actual 1: `FailedSaveTests.theRestoreWaitsForQueuedWritesAndEmptiesUndoAgain` hit "Time limit was exceeded: 60.000 seconds" after 110 s (run 49838008319) | Test | `FailedSaveTests` suite limit is `.timeLimit(.minutes(10))` (`FailedSaveTests.swift:17`); the test is among its 19 and passes (0.1 to 2.5 s locally). Whether it survives the stall: P2 | Pass (locally); CI Open (P2) |
+| Root cause: every one-minute limit can fire during the stall (app suites ran 100 to 107 s, the four `SidecarSyncTests` tests 81 to 90 s) | Check | The ten limits: six suites (`AdjustmentEditorTests`, `CullingUndoTests`, `DetectionSaveTests`, `EditorLiveModeLeakTests`, `FailedSaveTests`, `PublishModelTests`) and four `SidecarSyncTests` tests (`offlineMastersWaitAndReadOnlyFoldersFail`, `aFailedWriteIsRetriedOnTheNextRun`, `anUnreadableSidecarIsRetried`, `aFailedImportSidecarIsRetried`). All ten changed, one line each (`git diff 2c25e92..HEAD --numstat -- Tests`: 1/1 per file, 4/4 in `SidecarSyncTests`, 8/7 in `FailedSaveTests` with the comment). Run durations are the engineer's reading of CI's log; I confirmed only the failure line and the green #411 run | Pass |
+| No `.timeLimit(.minutes(1))` left | Check | `git grep -n "minutes(1)" -- Tests` finds nothing (exit 1). Every remaining `.timeLimit` in `Tests/` (19 occurrences, including three doc comments) is `.minutes(10)` or prose: `git grep -n timeLimit -- Tests \| grep -v "minutes(10)"` lists only the comments in `FailedSaveTests.swift:604` and `Support/Waiting.swift:9, 94`. `DebugScriptCheckTests` has a 10-minute suite limit from part 1 | Pass |
+| Tests only; no test added, removed or otherwise changed | Check | `git diff 2c25e92..HEAD --stat -- Sources Scripts .github Package.swift` is empty. The non-limit lines changed in `Tests/` are the six comment lines of the `FailedVideoSaveTests` doc comment; counts below | Pass |
+| The doc comment on `FailedVideoSaveTests` is true | Check, by reading | It says the suite was split off when `FailedSaveTests` had a one-minute limit, that Swift Testing gives a test the shortest of its own and its suite's limits, and that both now carry ten minutes. Matches the code (lines 17 and 610) | Pass |
+| A wait that never comes true still ends (the limit is not removed) | Check, by reading | `Support/Waiting.swift:9, 94` say the suite's `.timeLimit` cancels the task and the wait returns; the ten-minute limit does this at 10 minutes. Not run to the limit (a ten-minute run per check; part 1's throwaway package showed that the limit cancels) | Pass (by reading) |
+
+### No test added or removed (counts, `@Test` and `@Suite` in the file, `2c25e92` then HEAD)
+
+| File | `@Test` | `@Suite` | Tests in the filtered run |
+|---|---|---|---|
+| `Tests/PhotoAppTests/AdjustmentEditorTests.swift` | 7 -> 7 | 1 -> 1 | |
+| `Tests/PhotoAppTests/CullingUndoTests.swift` | 8 -> 8 | 1 -> 1 | |
+| `Tests/PhotoAppTests/DetectionSaveTests.swift` | 2 -> 2 | 1 -> 1 | |
+| `Tests/PhotoAppTests/EditorLiveModeLeakTests.swift` | 4 -> 4 | 1 -> 1 | |
+| `Tests/PhotoAppTests/FailedSaveTests.swift` | 19 -> 19 | 2 -> 2 | |
+| `Tests/PhotoAppTests/PublishModelTests.swift` | 4 -> 4 | 1 -> 1 | |
+| `Tests/PhotoAppTests/*` above | 44 -> 44 | 7 -> 7 | 44 tests in 7 suites (default toolchain) |
+| `Tests/PhotoCoreTests/SidecarSyncTests.swift` | 19 -> 19 | 1 -> 1 | 19 tests in 1 suite |
+
+44 + 19 = 63, the count Xcode 26.3's single run reports (63 tests in 8 suites; it merges the two runs). The counts of `@Test` before and after come from `git show 2c25e92:<file> | grep -c '@Test'` against the working copy. They match the per-suite counts in part 1 (`FailedSaveTests` 18 + `FailedVideoSaveTests` 1).
+
+## Findings (part 2)
+None. Code review's Nit C1 (the "5 times" wording in `status.md`, 124 s gives 4.8) was corrected in 5b45fc3; it does not touch tests.
+
+## Scripts (part 2)
+No debug script; the app was not launched. Commands run, filtered and bounded, in the worktree:
+
+```
+perl -e 'alarm 1200; exec @ARGV' swift test --filter "AdjustmentEditorTests|CullingUndoTests|DetectionSaveTests|EditorLiveModeLeakTests|FailedSaveTests|FailedVideoSaveTests|PublishModelTests|SidecarSync"
+DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer perl -e 'alarm 1200; exec @ARGV' swift test --scratch-path .build-xcode26.3 --filter "AdjustmentEditorTests|CullingUndoTests|DetectionSaveTests|EditorLiveModeLeakTests|FailedSaveTests|FailedVideoSaveTests|PublishModelTests|SidecarSync"
+git grep -n "minutes(1)" -- Tests
+git diff 2c25e92..HEAD --stat -- Sources Scripts .github Package.swift
+```
+
+| Run | Result |
+|---|---|
+| Default toolchain (Swift 6.4.4) | Two test runs, both passed: 19 tests in 1 suite (`Sidecar sync`, 0.101 s) and 44 tests in 7 suites (Publish model, Culling and undo, Failed save, Failed video save, Detection save, Adjustment editor, Leaving a photo leaves live mode; 2.67 s). No errors or warnings in the output |
+| Xcode 26.3 (Swift 6.2.4) | 63 tests in 8 suites passed in 2.90 s; each of the eight suites passed. No errors or warnings |
+| `git grep "minutes(1)" -- Tests` | no output |
+| `git diff ... -- Sources Scripts .github Package.swift` | no output |
+
+What the runs show: the edit compiles and the tests still pass. They do not show the stall is survived: the stall (nothing finishing for 60 to 114 s) exists only on the runner and was not reproduced here; the old limits also pass locally. No test in these suites can fail without the change on this Mac, so there is no failing run of the unfixed code to show; the failing run is CI's (49838008319). Not run, as agreed: the full `swift test` (#376; the main session runs it).
+
+Safety checks: the app was never launched; `pgrep -x Gus` finds none; no file in the owner's library folder (`~/Library/Application Support/Gus/Library`) is newer than the start of this run.
+
+## For a person (part 2)
+- **P2: watch CI's "Build and test (macos-26)" on `develop` after the merge, and for the next few merges.** In the Test step's log, look for the eight suites above passing (none of them with "Time limit was exceeded") and the Test step ending green. A single green run is weak evidence: the #411 merge run was green with the old limits. If a test fails on a time limit again, read the duration it reports: under 600 s means something other than these ten limits; at 600 s the stall has outgrown the margin and #410 reopens. No designer M-number applies (no UI). Not yet reported done by the owner.
+
+## Not filed (part 2)
+- Other tests with a wall-clock bound that a stall of this length could reach (`DispatchSemaphore.wait(timeout:)` of 30 or 60 s in `RemoteReviewFixTests` and `LibraryLockFailOpenTests`, 60 s bounds in `PublishJobTests` and `RemoteSessionTests`): none failed in CI's log and the owner scoped the change to the one-minute limits; the same as in part 1 and in `status.md`.
+- Tests without any `.timeLimit` are unbounded locally; the Test step's 30-minute limit in `build.yml` bounds them in CI. Not changed; nothing was failing.
+- `FailedVideoSaveTests` stays a separate suite although the reason for the split is gone; harmless, the engineer chose not to churn it.
+
+## Follow-up (part 2)
+Not yet signed off. P2 is open.
