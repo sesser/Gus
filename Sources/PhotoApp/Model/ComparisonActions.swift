@@ -59,9 +59,7 @@ extension LibraryModel {
             let animates = isLoupe && focusedItem?.isVideo == false && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             comparisonEntersFrom = animates ? focusedItem.flatMap { state.side(of: $0.versionID) } : nil
             comparisonLeaving = nil
-            comparisonHDRHeadroom = [:]
-        comparisonHDRStatus = [:]
-        comparisonHDRSpinner = []
+            loupeDisplay.comparisonEnded()
             comparison = state
             rememberComparison(state)
             selectComparison(state)
@@ -76,9 +74,7 @@ extension LibraryModel {
         guard let state = comparison else { return }
         comparisonLeaving = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : state
         comparison = nil
-        comparisonHDRHeadroom = [:]
-        comparisonHDRStatus = [:]
-        comparisonHDRSpinner = []
+        loupeDisplay.comparisonEnded()
         comparisonDidEnd()
         announceLoupePhoto()
     }
@@ -90,9 +86,7 @@ extension LibraryModel {
         let wasComparing = comparison != nil
         comparison = nil
         comparisonLeaving = nil
-        comparisonHDRHeadroom = [:]
-        comparisonHDRStatus = [:]
-        comparisonHDRSpinner = []
+        loupeDisplay.comparisonEnded()
         if wasComparing { comparisonDidEnd() }
     }
 
@@ -153,9 +147,7 @@ extension LibraryModel {
         let item = items[index]
         state[state.active] = item.versionID
         comparison = state
-        comparisonHDRHeadroom[state.active] = nil
-        comparisonHDRStatus[state.active] = nil
-        comparisonHDRSpinner.remove(state.active)
+        loupeDisplay.forgetComparisonPane(state.active)
         rememberComparison(state)
         selectComparison(state)
         if announces {

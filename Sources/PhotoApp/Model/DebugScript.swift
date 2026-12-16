@@ -589,13 +589,13 @@ enum DebugScript {
                 // Issue #282: what the loupe takes the screen to allow now (a settled reading), `sdr`:
                 // a screen without extended range, `system`: the screen's own.
                 let value = rest.dropFirst().first
-                model.debugNoExtendedRange = value == "sdr"
+                model.loupeDisplay.debugNoExtendedRange = value == "sdr"
                 // `flat`: the screen's potential reads 1 in place (review F6); anything else ends it.
-                model.debugFlatScreen = value == "flat"
-                model.debugDisplayHeadroom = value.flatMap(Float.init)
+                model.loupeDisplay.debugFlatScreen = value == "flat"
+                model.loupeDisplay.debugDisplayHeadroom = value.flatMap(Float.init)
             } else if rest.first == "fail" {
                 // Issue #282: gain-map photos' HDR versions fail from the next opening (design §5, reason 4).
-                model.debugFailsGainMapHDR = rest.dropFirst().first != "off"
+                model.loupeDisplay.debugFailsGainMapHDR = rest.dropFirst().first != "off"
             } else {
                 model.showsHDR = rest.first != "off"
             }
@@ -959,8 +959,8 @@ enum DebugScript {
             } else if rest.first == "filmstrip" {
                 let strip = window.flatMap(filmStrip(in:))
                 print("debug-script: filmstrip setting \(model.showsFilmStrip) stored \(model.filmStripSize) shown \(strip != nil)"
-                      + (strip.map { " " + $0.debugState } ?? "") + " fits \(model.loupeFitCount)")
-                model.loupeFitCount = 0
+                      + (strip.map { " " + $0.debugState } ?? "") + " fits \(model.loupeDisplay.fitCount)")
+                model.loupeDisplay.fitCount = 0
             } else if rest.first == "presetsbar" {
                 DebugPresetViewCommands.printBar(in: window)
             } else if rest.first == "inspectorwidth" {
@@ -1635,11 +1635,11 @@ enum DebugScript {
         case "hdr":
             let potential = window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
             let current = window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1
-            let headroom = model.loupeHDRHeadroom.map { String(format: "%.2f", $0) } ?? "none"
+            let headroom = model.loupeDisplay.hdrHeadroom.map { String(format: "%.2f", $0) } ?? "none"
             print("debug-script: hdr setting \(model.showsHDR) screen potential \(potential) current \(current)"
                   + " loupe headroom \(headroom)")
             // Issue #282: a gain-map photo in HDR (the temporary switch, then the visit).
-            let report = model.loupeGainMapReport
+            let report = model.loupeDisplay.gainMapReport
             func value(_ number: Float?) -> String { number.map { String(format: "%.2f", $0) } ?? "none" }
             let frame = model.editor.frame.map { $0.headroom.map { String(format: "hdr %.2f", $0) } ?? "sdr" } ?? "none"
             // The region frame at 100% and above (review F1, F11).
@@ -1650,7 +1650,7 @@ enum DebugScript {
                   + " item \(item?.hdr ?? false) wants \(report.wantsHDR)"
                   + " gain-map \(report.isGainMap) shown \(report.visit.shown?.rawValue ?? "none")"
                   + " changes \(report.visit.changes) versions \(report.shownVersions.map(\.rawValue).joined(separator: ","))"
-                  + " badge '\(report.badge)' spinner \(model.loupeHDRSpinner) failed \(report.failed)"
+                  + " badge '\(report.badge)' spinner \(model.loupeDisplay.hdrSpinner) failed \(report.failed)"
                   + " rendered \(value(report.visit.renderedHeadroom)) display \(value(report.displayHeadroom))"
                   + " allowed \(value(report.allowedHeadroom)) allowed now \(value(report.allowedNow))"
                   + " known limit \(value(report.settledReading)) request \(value(report.requestedHeadroom))"
@@ -1658,10 +1658,10 @@ enum DebugScript {
                   + " live frame \(frame) tile \(tile) showsLive \(model.editor.showsLive)"
                   + " crop image \(model.editor.cropImage.map { String(format: "%.2f", $0.contentHeadroom) } ?? "none")"
                   + " histogram \(model.editor.hdrHistogram.map { String(format: "hdr above white %.3f", $0.shareAboveWhite) } ?? "none")"
-                  + " shows hdr histogram \(model.loupeHistogramIsHDR)"
+                  + " shows hdr histogram \(model.loupeDisplay.histogramIsHDR)"
                   + " inspector histogram \(model.showsHDRHistogram ? (model.hdrHistogramCounts == nil ? "hdr empty" : "hdr") : "sdr")")
-            print("debug-script: hdr badge text '\(HDRText.badge(model.loupeHDRStatus) ?? "")'"
-                  + " help '\(HDRText.help(model.loupeHDRStatus) ?? "")'")
+            print("debug-script: hdr badge text '\(HDRText.badge(model.loupeDisplay.hdrStatus) ?? "")'"
+                  + " help '\(HDRText.help(model.loupeDisplay.hdrStatus) ?? "")'")
         case "messages":
             // Every Activity row, oldest first, and whether an alert or sheet is up.
             for message in model.activity.messages {

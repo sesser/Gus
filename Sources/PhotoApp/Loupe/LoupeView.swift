@@ -84,8 +84,8 @@ struct LoupeCanvas: NSViewRepresentable {
         // Reading these registers observation, so focus changes from the keyboard,
         // auto-advance or the grid all land here.
         _ = model.itemsRevision
-        context.coordinator.hdrSetting = model.showsHDR && !model.debugNoExtendedRange
-        context.coordinator.debugHeadroom = model.debugDisplayHeadroom
+        context.coordinator.hdrSetting = model.showsHDR && !model.loupeDisplay.debugNoExtendedRange
+        context.coordinator.debugHeadroom = model.loupeDisplay.debugDisplayHeadroom
         // The HDR choice of the photo being edited (issue #282): turning it on or off reloads the photo.
         _ = (model.editor.adjustments.hdrIsOn, model.editor.state, model.editor.hasGainMap)
         context.coordinator.show(index: model.focusIndex)
@@ -211,8 +211,8 @@ final class LoupeController: NSObject {
     /// What the window's screen allows now (R6), remembered per screen by
     /// the model for as long as the app runs (design §18.1).
     private var headroomReading: DisplayHeadroomReading {
-        get { screenNumber.map { model.displayHeadrooms[$0] } ?? DisplayHeadroomReading() }
-        set { if let screen = screenNumber { model.displayHeadrooms[screen] = newValue } }
+        get { screenNumber.map { model.loupeDisplay.displayHeadrooms[$0] } ?? DisplayHeadroomReading() }
+        set { if let screen = screenNumber { model.loupeDisplay.displayHeadrooms[screen] = newValue } }
     }
 
     private var screenNumber: UInt32? {
@@ -354,10 +354,10 @@ final class LoupeController: NSObject {
         hdrTask?.cancel()
         fullTask?.cancel()
         sizeTask?.cancel()
-        model.loupeHDRHeadroom = nil
-        model.loupeHDRStatus = .none
-        model.loupeHDRSpinner = false
-        model.loupeHistogramIsHDR = false
+        model.loupeDisplay.hdrHeadroom = nil
+        model.loupeDisplay.hdrStatus = .none
+        model.loupeDisplay.hdrSpinner = false
+        model.loupeDisplay.histogramIsHDR = false
         spinnerTask?.cancel()
         model.editor.hdrDisplayHeadroom = nil
         clearRequest()
@@ -413,7 +413,7 @@ final class LoupeController: NSObject {
                 forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.model.displayHeadrooms.becameActive()
+                    self?.model.loupeDisplay.displayHeadrooms.becameActive()
                     self?.followHeadroom()
                 }
             }
@@ -534,7 +534,7 @@ final class LoupeController: NSObject {
             }
             if hdrAllowed {
                 let gainMapHeadroom = self.gainMapHeadroom
-                let failsOnPurpose = model.debugFailsGainMapHDR
+                let failsOnPurpose = model.loupeDisplay.debugFailsGainMapHDR
                 hdrTask = Task { [weak self] in
                     // A gain-map photo with its HDR choice on (issue #282): its HDR version or a failure,
                     // never an HLG, PQ or DNG rendition.
@@ -565,7 +565,7 @@ final class LoupeController: NSObject {
     /// Whatever is already decoded: the HDR or SDR preview, or an enlarged thumbnail.
     private func immediateImage(for item: CatalogItem) -> (image: CGImage, rendition: Rendition)? {
         if let request = model.previewRequest(for: item, tier: .preview) {
-            if let headroom = gainMapHeadroom, !model.debugFailsGainMapHDR,
+            if let headroom = gainMapHeadroom, !model.loupeDisplay.debugFailsGainMapHDR,
                let image = model.previews.memoryCachedGainMapHDRImage(for: request, displayHeadroom: headroom) {
                 visitIsGainMap = true
                 return (image, .hdrPreview)
@@ -631,7 +631,7 @@ final class LoupeController: NSObject {
         rendition = .live
         // Live frames of other files are SDR: the HLG, PQ and DNG badge goes (R16). A gain-map
         // photo's version badge follows the frame (issue #282).
-        if model.loupeHDRHeadroom != nil { model.loupeHDRHeadroom = nil }
+        if model.loupeDisplay.hdrHeadroom != nil { model.loupeDisplay.hdrHeadroom = nil }
         if let regionFrame = editor.regionFrame, editor.loupeViewport != nil, tileFits {
             showTile(regionFrame)
         } else if imageView.hasTile {
@@ -784,7 +784,7 @@ final class LoupeController: NSObject {
         setImage(image, extendedRange: kind.isHDR)
         // The HLG, PQ and DNG badge; a gain-map photo has its version badge instead (issue #282).
         let headroom: Float? = kind.isHDR && !visitIsGainMap ? image?.contentHeadroom : nil
-        if model.loupeHDRHeadroom != headroom { model.loupeHDRHeadroom = headroom }
+        if model.loupeDisplay.hdrHeadroom != headroom { model.loupeDisplay.hdrHeadroom = headroom }
         updateFiltering()
         if kind == .full || kind == .hdrFull {
             // Real pixels of the saved values now under the tile: it has served.
@@ -805,7 +805,7 @@ final class LoupeController: NSObject {
     /// HDR is shown when the setting is on and the window's display has extended
     /// dynamic range (its potential, not the headroom available right now).
     private var hdrAllowed: Bool {
-        guard model.showsHDR, !model.debugNoExtendedRange, !model.debugFlatScreen,
+        guard model.showsHDR, !model.loupeDisplay.debugNoExtendedRange, !model.loupeDisplay.debugFlatScreen,
               let screen = hostView.window?.screen else { return false }
         return screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1
     }
@@ -827,7 +827,7 @@ final class LoupeController: NSObject {
     /// display` overrides it.
     private var allowedHeadroom: Float? {
         guard hdrAllowed, let screen = hostView.window?.screen else { return nil }
-        if let override = model.debugDisplayHeadroom { return override }
+        if let override = model.loupeDisplay.debugDisplayHeadroom { return override }
         return headroomReading.headroom(potential: Float(screen.maximumPotentialExtendedDynamicRangeColorComponentValue))
     }
 
@@ -886,7 +886,7 @@ final class LoupeController: NSObject {
         visitHDRPossible = possibleHeadroom != nil
         refitTask?.cancel()
         refitTask = nil
-        model.loupeGainMapReport = LoupeGainMapReport()
+        model.loupeDisplay.gainMapReport = LoupeGainMapReport()
         report()
         restartSpinnerWait()
     }
@@ -900,7 +900,7 @@ final class LoupeController: NSObject {
     private func failVisit() {
         guard !visitFailed else { return }
         visitFailed = true
-        model.loupeGainMapReport.failures += 1
+        model.loupeDisplay.gainMapReport.failures += 1
         model.editor.hdrDisplayHeadroom = nil
         report()
         if visit.shown == .hdr, rendition != .live, let index = shownIndex {
@@ -915,7 +915,7 @@ final class LoupeController: NSObject {
         let before = visit.shown
         let accepted = visit.accept(version, isMap: isMap, wantsHDR: gainMapHeadroom != nil && visitIsGainMap,
                                     headroom: headroom)
-        if accepted, !isMap, before != version { model.loupeGainMapReport.shownVersions.append(version) }
+        if accepted, !isMap, before != version { model.loupeDisplay.gainMapReport.shownVersions.append(version) }
         report()
         return accepted
     }
@@ -928,27 +928,27 @@ final class LoupeController: NSObject {
     }
 
     private func report() {
-        var report = model.loupeGainMapReport
+        var report = model.loupeDisplay.gainMapReport
         report.wantsHDR = gainMapHeadroom != nil
         report.isGainMap = visitIsGainMap
         report.visit = visit
         report.displayHeadroom = gainMapHeadroom
         report.allowedHeadroom = allowedHeadroom
         report.settledReading = headroomReading.estimate
-        report.allowedNow = model.debugDisplayHeadroom ?? headroomReading.allowedNow
+        report.allowedNow = model.loupeDisplay.debugDisplayHeadroom ?? headroomReading.allowedNow
         report.requestedHeadroom = headroomReading.request
         report.fileHeadroom = shownGainMap?.file
         report.ceiling = shownGainMap?.ceiling
         report.failed = visitFailed
-        model.loupeGainMapReport = report
+        model.loupeDisplay.gainMapReport = report
         updateHDRStatus()
     }
 
     /// The version badge of the shown photo (design §4, §5), published for the caption.
     func updateHDRStatus() {
         guard let index = shownIndex, model.items.indices.contains(index) else {
-            if model.loupeHDRStatus != .none { model.loupeHDRStatus = .none }
-            if model.loupeHistogramIsHDR { model.loupeHistogramIsHDR = false }
+            if model.loupeDisplay.hdrStatus != .none { model.loupeDisplay.hdrStatus = .none }
+            if model.loupeDisplay.histogramIsHDR { model.loupeDisplay.histogramIsHDR = false }
             return
         }
         let item = model.items[index]
@@ -957,28 +957,28 @@ final class LoupeController: NSObject {
         let isMap = editor.item?.versionID == item.versionID
             && (editor.shownSharpeningMap != nil || editor.shownFringeMap != nil)
         let status = HDRVersionBadge(
-            hasGainMap: editorHasIt || model.knowsGainMap(item), choice: shownKey?.hdrChoice ?? item.hdr,
+            hasGainMap: editorHasIt || model.loupeDisplay.knowsGainMap(item), choice: shownKey?.hdrChoice ?? item.hdr,
             offline: model.isOffline(item), viewSetting: model.showsHDR,
-            extendedRange: !model.debugNoExtendedRange && !model.debugFlatScreen
+            extendedRange: !model.loupeDisplay.debugNoExtendedRange && !model.loupeDisplay.debugFlatScreen
                 && (hostView.window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1,
             failed: visitFailed, shown: visitIsGainMap ? visit.shown : (visit.shown == .sdr ? .sdr : nil),
             isMap: isMap, fileHeadroom: shownGainMap?.file,
-            allowedNow: model.debugDisplayHeadroom ?? headroomReading.allowedNow)
-        if model.loupeHDRStatus != status { model.loupeHDRStatus = status }
+            allowedNow: model.loupeDisplay.debugDisplayHeadroom ?? headroomReading.allowedNow)
+        if model.loupeDisplay.hdrStatus != status { model.loupeDisplay.hdrStatus = status }
         let histogramIsHDR = visitIsGainMap && visit.shown == .hdr && gainMapHeadroom != nil
-        if model.loupeHistogramIsHDR != histogramIsHDR { model.loupeHistogramIsHDR = histogramIsHDR }
-        if status != .loading, model.loupeHDRSpinner { model.loupeHDRSpinner = false }
-        if model.loupeGainMapReport.badge != status.name { model.loupeGainMapReport.badge = status.name }
+        if model.loupeDisplay.histogramIsHDR != histogramIsHDR { model.loupeDisplay.histogramIsHDR = histogramIsHDR }
+        if status != .loading, model.loupeDisplay.hdrSpinner { model.loupeDisplay.hdrSpinner = false }
+        if model.loupeDisplay.gainMapReport.badge != status.name { model.loupeDisplay.gainMapReport.badge = status.name }
     }
 
     /// The spinner shows once the HDR version has been loading for 0.5 s (design §4).
     private func restartSpinnerWait() {
         spinnerTask?.cancel()
-        if model.loupeHDRSpinner { model.loupeHDRSpinner = false }
+        if model.loupeDisplay.hdrSpinner { model.loupeDisplay.hdrSpinner = false }
         spinnerTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled, let self, self.model.loupeHDRStatus == .loading else { return }
-            self.model.loupeHDRSpinner = true
+            guard !Task.isCancelled, let self, self.model.loupeDisplay.hdrStatus == .loading else { return }
+            self.model.loupeDisplay.hdrSpinner = true
         }
     }
 
@@ -999,12 +999,12 @@ final class LoupeController: NSObject {
         if requestScreen != screen { clearRequest() }
         guard let screen else { return }
         requestScreen = request == nil ? nil : screen
-        model.displayHeadrooms[screen].setRequest(request, at: ProcessInfo.processInfo.systemUptime)
+        model.loupeDisplay.displayHeadrooms[screen].setRequest(request, at: ProcessInfo.processInfo.systemUptime)
     }
 
     private func clearRequest() {
         guard let screen = requestScreen else { return }
-        model.displayHeadrooms[screen].setRequest(nil, at: ProcessInfo.processInfo.systemUptime)
+        model.loupeDisplay.displayHeadrooms[screen].setRequest(nil, at: ProcessInfo.processInfo.systemUptime)
         requestScreen = nil
     }
 
@@ -1015,7 +1015,7 @@ final class LoupeController: NSObject {
     /// allowing HDR, the photo is loaded again (SDR).
     private func followHeadroom() {
         if let screen = hostView.window?.screen, let number = screenNumber {
-            model.displayHeadrooms[number].read(Float(screen.maximumExtendedDynamicRangeColorComponentValue),
+            model.loupeDisplay.displayHeadrooms[number].read(Float(screen.maximumExtendedDynamicRangeColorComponentValue),
                                                 at: ProcessInfo.processInfo.systemUptime,
                                                 remembers: NSApp?.isActive ?? true)
         }
@@ -1042,7 +1042,7 @@ final class LoupeController: NSObject {
             guard !Task.isCancelled, let self else { return }
             self.refitTask = nil
             guard let image, self.shownKey == key, self.rendition == (full ? .hdrFull : .hdrPreview) else { return }
-            self.model.loupeGainMapReport.refits += 1
+            self.model.loupeDisplay.gainMapReport.refits += 1
             self.display(image, as: full ? .hdrFull : .hdrPreview, gainMap: true)
             // The reading may have moved on while this rendered.
             self.followHeadroom()
@@ -1406,7 +1406,7 @@ final class LoupeController: NSObject {
                                    canZoomIn: LoupeZoomSteps.zoomIn(from: current, fit: fit) != nil,
                                    canZoomOut: zoom != .fit && LoupeZoomSteps.zoomOut(from: current, fit: fit) != nil,
                                    isActualSize: zoom != .fit && abs(current - 1) < 0.01)
-        if model.loupeZoom != state { model.loupeZoom = state }
+        if model.loupeDisplay.zoom != state { model.loupeDisplay.zoom = state }
         updateLoupeViewport(magnification: current)
     }
 
@@ -1434,7 +1434,7 @@ final class LoupeController: NSObject {
         let size = scrollView.frame.size
         guard size != fittedSize else { return }
         fittedSize = size
-        model.loupeFitCount += 1
+        model.loupeDisplay.fitCount += 1
         let animated = Date() < animatesFitUntil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         animatesFitUntil = .distantPast
         if zoom == .fit { applyZoom(animated: animated) }
@@ -1493,7 +1493,7 @@ final class LoupeController: NSObject {
     private func accessibilityValue(withVersion: Bool) -> String? {
         guard let item = accessibilityItem, let index = model.focusIndex else { return nil }
         var notes = model.editor.machineLearningNotApplied == nil ? [] : [MachineLearningText.canvasValue]
-        if withVersion, let version = HDRText.accessibilityLabel(model.loupeHDRStatus) { notes.append(version) }
+        if withVersion, let version = HDRText.accessibilityLabel(model.loupeDisplay.hdrStatus) { notes.append(version) }
         let value = PhotoAccessibility.loupeValue(for: item, offline: model.isOffline(item), notes: notes, index: index,
                                                   count: model.items.count)
         if model.editor.pixelMagnifierIsPicking { return LensText.pickingCanvasValue(value) }
@@ -2083,10 +2083,10 @@ struct LoupeCaption: View {
                     .accessibilityLabel(label)
                     .fixedSize()
             }
-            if model.loupeHDRStatus != .none {
+            if model.loupeDisplay.hdrStatus != .none {
                 // A gain-map photo's one version badge (issue #282, design §4): never dropped.
-                HDRVersionBadgeView(status: model.loupeHDRStatus, compact: level.form(of: .versionBadge) == .short)
-            } else if let headroom = model.loupeHDRHeadroom {
+                HDRVersionBadgeView(status: model.loupeDisplay.hdrStatus, compact: level.form(of: .versionBadge) == .short)
+            } else if let headroom = model.loupeDisplay.hdrHeadroom {
                 CaptionBadge(title: String(localized: "HDR"),
                              help: String(localized: "Highlights up to \(headroom.formatted(.number.precision(.fractionLength(1))))× SDR white are shown with the display's extended range"))
                     .fixedSize()
@@ -2202,7 +2202,7 @@ extension LoupeCaption {
         if model.editor.isRefiningPickPreview { return LensText.refiningPhoto }
         if model.editor.isAwaitingMachineLearningFrame { return MachineLearningText.spinner }
         // The HDR version loading for more than 0.5 s (issue #282, design §4).
-        if model.loupeHDRSpinner, model.loupeHDRStatus == .loading { return HDRText.loading }
+        if model.loupeDisplay.hdrSpinner, model.loupeDisplay.hdrStatus == .loading { return HDRText.loading }
         // Last, so the maps and machine learning keep their labels (design §2.1).
         return model.editor.isAwaitingSharpFrame ? LensText.refiningPhoto : nil
     }

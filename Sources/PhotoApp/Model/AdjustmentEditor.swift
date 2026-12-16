@@ -675,7 +675,7 @@ final class AdjustmentEditor {
                     lensState = lens
                     sourceIsMonochrome = monochrome
                     hasGainMap = gainMap
-                    library.noteGainMap(gainMap, for: newItem)
+                    library.loupeDisplay.noteGainMap(gainMap, for: newItem)
                     if newItem.hdr != stack.hdrChoice {
                         // The catalog's copy of the choice disagrees with the stack (a write by an older
                         // build): the stack wins.

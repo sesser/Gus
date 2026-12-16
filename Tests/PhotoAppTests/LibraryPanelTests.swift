@@ -254,20 +254,20 @@ struct LoupeDisplayTests {
         try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
             let model = library.model
             let b = try library.item("B.JPG")
-            #expect(model.gainMapKnown(b) == nil)
-            #expect(!model.knowsGainMap(b))
-            model.noteGainMap(true, for: b)
-            #expect(model.gainMapKnown(b) == true)
-            #expect(model.knowsGainMap(b))
-            model.noteGainMap(false, for: b)
-            #expect(model.gainMapKnown(b) == false)
-            #expect(!model.knowsGainMap(b))
+            #expect(model.loupeDisplay.gainMapKnown(b) == nil)
+            #expect(!model.loupeDisplay.knowsGainMap(b))
+            model.loupeDisplay.noteGainMap(true, for: b)
+            #expect(model.loupeDisplay.gainMapKnown(b) == true)
+            #expect(model.loupeDisplay.knowsGainMap(b))
+            model.loupeDisplay.noteGainMap(false, for: b)
+            #expect(model.loupeDisplay.gainMapKnown(b) == false)
+            #expect(!model.loupeDisplay.knowsGainMap(b))
 
             // Opening a photo notes its file: a plain JPEG has none.
             let a = try library.item("A.JPG")
-            #expect(model.gainMapKnown(a) == nil)
+            #expect(model.loupeDisplay.gainMapKnown(a) == nil)
             try await library.open("A.JPG")
-            #expect(model.gainMapKnown(a) == false)
+            #expect(model.loupeDisplay.gainMapKnown(a) == false)
         }
     }
 
@@ -284,39 +284,39 @@ struct LoupeDisplayTests {
                 model.enterComparison()
                 try #require(model.isComparing)
                 for side in ComparisonSide.allCases {
-                    model.comparisonHDRHeadroom[side] = 2
-                    model.comparisonHDRStatus[side] = .hdr(fileHeadroom: 4, allowedNow: 2)
-                    model.comparisonHDRSpinner.insert(side)
+                    model.loupeDisplay.comparisonHDRHeadroom[side] = 2
+                    model.loupeDisplay.comparisonHDRStatus[side] = .hdr(fileHeadroom: 4, allowedNow: 2)
+                    model.loupeDisplay.comparisonHDRSpinner.insert(side)
                 }
-                model.comparisonHDRHistogram = HDRHistogram(red: [], green: [], blue: [], luminance: [], shareAboveWhite: 0.25)
+                model.loupeDisplay.comparisonHDRHistogram = HDRHistogram(red: [], green: [], blue: [], luminance: [], shareAboveWhite: 0.25)
             }
             @MainActor func expectCleared() {
-                #expect(model.comparisonHDRHeadroom.isEmpty)
-                #expect(model.comparisonHDRStatus.isEmpty)
-                #expect(model.comparisonHDRSpinner.isEmpty)
+                #expect(model.loupeDisplay.comparisonHDRHeadroom.isEmpty)
+                #expect(model.loupeDisplay.comparisonHDRStatus.isEmpty)
+                #expect(model.loupeDisplay.comparisonHDRSpinner.isEmpty)
             }
 
             try compareAB()
             model.stopComparing()
             expectCleared()
-            #expect(model.comparisonHDRHistogram != nil)
+            #expect(model.loupeDisplay.comparisonHDRHistogram != nil)
 
             try compareAB()
             model.endComparison()
             expectCleared()
 
             // Entering clears what an earlier comparison left.
-            model.comparisonHDRStatus[.left] = .loading
+            model.loupeDisplay.comparisonHDRStatus[.left] = .loading
             try compareAB()
-            #expect(model.comparisonHDRStatus.count == 2)
+            #expect(model.loupeDisplay.comparisonHDRStatus.count == 2)
 
             // A new photo in the active pane: that pane's state goes, the other's stays.
             let active = try #require(model.comparison?.active)
             _ = model.walkComparison(.next, announces: false)
-            if model.comparison?.active == active, model.comparisonHDRHeadroom[active] == nil {
-                #expect(model.comparisonHDRStatus[active] == nil)
-                #expect(!model.comparisonHDRSpinner.contains(active))
-                #expect(model.comparisonHDRHeadroom[active == .left ? .right : .left] == 2)
+            if model.comparison?.active == active, model.loupeDisplay.comparisonHDRHeadroom[active] == nil {
+                #expect(model.loupeDisplay.comparisonHDRStatus[active] == nil)
+                #expect(!model.loupeDisplay.comparisonHDRSpinner.contains(active))
+                #expect(model.loupeDisplay.comparisonHDRHeadroom[active == .left ? .right : .left] == 2)
             } else {
                 Issue.record("the active pane did not take a new photo")
             }

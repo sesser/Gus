@@ -314,7 +314,7 @@ struct LibraryMenuState: Equatable {
         pixelMagnifierLevel = model.pixelMagnifierLevel
         sharpeningMapNotApplied = model.editor.shownSharpeningMap?.isNotApplied ?? false
         showsOriginal = showsLoupeVideo ? model.video.showsOriginal : model.editor.showsOriginal
-        loupeZoom = model.loupeZoom
+        loupeZoom = model.loupeDisplay.zoom
         showsInspector = model.showsInspector
         isReviewing = model.isReviewing
         isComparing = model.isComparing
