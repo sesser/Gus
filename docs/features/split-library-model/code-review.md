@@ -299,3 +299,44 @@ findings. The branch is ready for QA.
 - 5 of 5 passed with 28 CPU-bound processes (3.195 to 3.485 s).
 
 E-T15 is synchronous after setup, so the change adds no timing.
+
+## Pass 4
+
+Date: 2026-12-16. Reviewed by reading only, as asked: `f224776..bf17e31`
+(`c371c33` QA record, `a8a14e1` sign-off record, `4da164f` merge of
+`origin/develop` at `ae11068`, `bf17e31` the suite limit). No build or test
+was run in this pass.
+
+**Verdict.** No new findings. Since pass 3, the code changes are exactly what
+`develop` brought plus the one token in `bf17e31`.
+
+- **Diff against develop.** `git diff f224776..HEAD -- Sources Tests`,
+  leaving out `EditorVisitTests.swift`, is byte-identical (ignoring the
+  `index` lines) to `git diff 2c25e92..ae11068 -- Sources Tests`. That covers
+  7 test files: the #410/#413 limits, `FailedSaveTests.swift` and
+  `SidecarSyncTests.swift`. `2c25e92` is the `develop` commit the branch last
+  merged (`b31212b`'s second parent) and an ancestor of `ae11068`. The only
+  other code change is `bf17e31`'s
+  `.timeLimit(.minutes(1))` → `.timeLimit(.minutes(10))` on the
+  `EditorVisitTests` suite (`EditorVisitTests.swift:14`).
+- **The merge.** `git show --remerge-diff 4da164f` is empty, so no conflict
+  was resolved by hand. `git diff 4da164f^2 4da164f -- Sources Tests` touches
+  only part 1's three files (`AdjustmentEditor.swift`, `PhotoVisit.swift`,
+  `EditorVisitTests.swift`), which is the branch's own change on top of
+  `develop`. Every commit in the range is signed (`G`), except `ae11068`,
+  which is `develop`'s GitHub merge commit.
+- **The ten-minute limit.**
+  - **Correctness.** No test in the suite depends on the limit to pass or to
+    fail on purpose. Its waits (`waitUntil`, `pollUntil`, `settle`,
+    `awaitCompletion`) end only on their condition or on cancellation by the
+    limit, and each records an issue when cancelled. Every awaited condition
+    is one that comes true when the code works. E-T8's `.hang` detection,
+    E-T15's hour-long sleeps and E-T16's `Gate` (opened in a `defer`) are
+    never awaited past their checks.
+  - **Downside.** A wait that never comes true now fails after up to 10
+    minutes instead of 1. A `pollUntil` (E-T7, E-T10, and the #409 suite)
+    spins with `Task.yield()` on the main actor all that time. That makes a
+    regression slower and costlier to report, but the result is the same.
+  - **Consistency.** This matches what the owner signed off for the other
+    app suites in #410/#413 (`EditorLiveModeLeakTests` already carries 10
+    minutes). Not a finding.
