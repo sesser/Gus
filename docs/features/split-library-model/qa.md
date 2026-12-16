@@ -597,3 +597,120 @@ Remove it afterwards with `rm -rf ~/gus-404p2-qa` and `defaults delete me.sesser
   where the unwound exception surfaced, not a fault in the loupe.
 - `print undo` and the empty undo step after `key`, noted in part 1, are
   unchanged.
+
+# Part 2, recheck: Q1
+
+Date: 2026-12-16, 14:52 to 15:23, one sitting, on the same Mac (no
+other builds or test runs were going during the launches). Three bundles were
+built, each with exit 0, minos 15.0, sdk 27.3:
+
+| Name | Built from |
+|---|---|
+| **head** | the worktree at `59b4fc0c` (the fix is `a08890f1`, and the third code-review pass came after it) |
+| **pre** | `8581076` (the part 2 head before the fix), in a scratch tree |
+| **dev** | `develop` at `7d4f224`, in a scratch tree |
+
+The pre-fix source has no `index < $0.numberOfRows` guard, and HEAD has it.
+Each bundle was copied with the identifier `me.sesser.gus.debugtest`, signed
+ad hoc, and run only by its executable with `--library-root` on a fresh
+scratch library. Launches were never activated, and preferences were deleted
+before and after each one. The masters are the same set as part 2,
+regenerated: 4 JPEGs and 2 DNGs at 1600x1067, plus a float DNG merged from a
+raw bracket.
+
+## Q1: Fixed
+
+The two variants that crashed, 10 runs each per build, alternating pre and
+head:
+- **v3**: hidden inspector, 2 edits, `history open; history wait; history`, a
+  3rd edit (`adjust saturation 10; await render; await writes; history`), then
+  `history wait; history`.
+- **v0**: inspector shown and History opened first, then 2 edits, each
+  followed by `history`, then `history wait; history`.
+
+| Variant | Build | Clean exits | Runs where the table was short at a print | Runs that printed `drawn -` for a row the table lacks |
+|---|---|---|---|---|
+| v3 | pre | 1 of 10 (9 × exit 139) | 9 | 0 (it crashed instead) |
+| v3 | head | **10 of 10** | 10 | **10** |
+| v0 | pre | 8 of 10 (2 × exit 139) | 2 | 0 (it crashed instead) |
+| v0 | head | **10 of 10** | 3 | **3** |
+
+Every pre-fix run whose table was short at a print crashed (11 of 11). Every
+fixed run with a short table exited 0 (13 of 13). In each of those, the
+`state` line read `entries 3 … rows 1` (or `entries 2 … rows 1`), the rows
+the table lacked printed `drawn -`, and the next print showed the table caught
+up (`3/3`, `2/2`). For example, head v3 run 1:
+
+```
+history state entries(3) … entries 3 table true rows 1 enabled true keyboard true
+history row 0 Debug saturation | … drawn ✓ Debug exposure | 3:03 PM
+history row 1 Debug contrast | … drawn -
+history row 2 Debug exposure | … drawn -
+history state entries(3) … entries 3 table true rows 3 enabled true keyboard true
+```
+
+Row 0's `drawn` is the table's row 0 at that moment, which is still the older
+entry. The state line's counts show the mismatch. This is the engineer's
+stated behavior.
+
+**Correction to part 2.** The short table, and the crash, come at the
+`history` print **right after an edit's `await writes`**, not after `history
+wait`. In v3 it is the 4th print, right after the 3rd edit. In v0 it is the
+3rd print, right after the 2nd edit. The print after `history wait` always
+showed the table caught up. The part 2 text ("Right after `history wait`" in
+**Not filed**, and Q1's steps "ending in `history wait; history`") should be
+read that way. Whether the engineer's 21 unfixed runs printed right after the
+edit is for them to say. Here the pre-fix bundle crashed 9 times in 10 on v3.
+
+One launcher problem of my own, corrected before the counted runs: the first
+attempt's timeout helper kept the output pipe open for 3 minutes per launch.
+Only 3 of its launches finished (pre 139, head 0, pre 139), and they are not
+counted above. The helper was stopped by PID, and the launcher was fixed and
+checked to leave nothing behind.
+
+## Normal case unchanged
+
+The six part 2 scenarios ran twice on dev and on head, alternating, with the
+same masking as part 2. The scripts are verbatim in **Scripts (part 2)**.
+
+- `h_flow`, `p_flow`, `p_sheets`, `l_hdr`, `p_wait`: 0 lines differ between
+  builds and 0 between runs.
+- No `drawn -` appears in `h_flow` on either build, because the table had
+  every row at each print.
+- The exported `.guspreset` files decompress to the same JSON on both builds
+  once ids are masked (601 and 338 bytes).
+- `l_flow` differs by timing only, on both builds alike. I ran it 6 times on
+  each build.
+  - The second and third viewport prints (`zoom; await render; print
+    viewport`, which catch the zoom animation mid-way) read magnification
+    0.788, 0.795, 0.795, 0.805, 0.807 and 0.844 on dev, and 0.790, 0.791,
+    0.791, 0.797, 0.799 and 0.807 on head.
+  - The 2.000 print's visible origin was 0.1251 or 0.1246, and `nearest` was
+    true or false, on both builds.
+  - With magnification, visible origin and `nearest` masked, every line is
+    equal.
+  - In part 2's runs, those prints happened to come before the animation
+    began (0.745 throughout).
+
+## Tests
+
+- `swift build --build-tests` at `59b4fc0c`: exit 0, no warnings or errors
+  shown.
+- `perl -e 'alarm 600; exec @ARGV' swift test --skip-build --filter
+  PhotoAppTests`: 5 of 5 runs passed, "69 tests in 11 suites passed" (3.692
+  to 3.794 s).
+- `Scripts/test-app.sh --bundle build/Gus.app` (head): "7 passed, 0 failed
+  (32 s)".
+- The full `swift test` was not rerun. The fix is in a debug-script file only.
+
+## After the recheck
+
+- No Gus process was running.
+- The owner's library had 0 files newer than the start (14:52:25).
+- The `me.sesser.gus.debugtest` preferences are deleted.
+- No helper processes were left.
+- The scratch folder (three bundles, two source trees, libraries, logs) is
+  deleted.
+- `build/Gus.app` in the worktree is the usual gitignored build output.
+
+Q1: Fixed. No findings open. P4 and its launch command are unchanged.
