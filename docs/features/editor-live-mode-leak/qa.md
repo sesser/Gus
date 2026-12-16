@@ -118,4 +118,6 @@ Not asked for: VoiceOver, macOS 15 or 26, an HDR display.
 - N3: The reviewer's note that `finishSession()` still ends with `isEditingSpots = false`, whose `didSet` may ask for one render with a spot nudge pending, is left for #404 as the reviewer said. Not shown by any run here.
 
 ## Follow-up
-(Confirmations of fixes, not issues. None yet: there were no findings.)
+(Confirmations of fixes, not issues. No finding to confirm: there were none.)
+
+**Owner's sign-off, 2026-12-16.** The owner signed off on #409 ("Sign off"). Commit signed off: the scratch bundle they checked was built from `ffa89ad`. They launched the P1 check themself on the scratch copy (`~/gus-qa409`) with the launch command in **For a person**, then removed the scratch copy. They did not describe what the check showed, so P1 is recorded as run by the owner with no observation reported: it is not marked observed-pass, and B9 stays Open in the table above. Checks left open: none beyond that. Nothing else was run at sign-off.
