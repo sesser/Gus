@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 @testable import PhotoApp
 import PhotoCore
 import Testing
@@ -84,19 +85,35 @@ struct HistoryPanelTests {
         }
     }
 
-    /// A failed read leaves the list not loaded and says so; a later read
-    /// for another photo replaces it.
+    /// A list belongs to the photo it was read for. A failed read leaves the
+    /// list empty and marked failed, and the panel says so; a later read
+    /// replaces it. The read fails for real: the scratch catalog's history
+    /// table is renamed away, so SQLite answers "no such table".
     @Test func aListIsKeptForThePhotoItWasReadFor() async throws {
         try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
             let model = library.model
             let a = try await library.open("A.JPG")
+            model.mode = .loupe
             library.inEvent { model.editor.change("Exposure", phase: .committed) { $0.exposure.ev = 0.3 } }
             await library.settle()
             let b = try library.item("B.JPG").versionID
             await model.history.load(forVersion: a)
             #expect(model.history.list.versionID == a && model.history.list.entries.count == 1)
+            #expect(!model.history.list.failed)
+            #expect(model.history.state == .entries(1))
+
+            try library.catalog.database.write { try $0.execute(sql: "ALTER TABLE editHistory RENAME TO editHistoryAway") }
+            await model.history.load(forVersion: a)
+            #expect(model.history.list.versionID == a && model.history.list.entries.isEmpty)
+            #expect(model.history.list.failed)
+            #expect(model.history.state == .unavailable(.failed))
+
+            try library.catalog.database.write { try $0.execute(sql: "ALTER TABLE editHistoryAway RENAME TO editHistory") }
+            await model.history.load(forVersion: a)
+            #expect(model.history.list.entries.count == 1 && !model.history.list.failed)
             await model.history.load(forVersion: b)
             #expect(model.history.list.versionID == b && model.history.list.entries.isEmpty)
+            #expect(!model.history.list.failed)
         }
     }
 }
@@ -271,24 +288,30 @@ struct LoupeDisplayTests {
         }
     }
 
-    /// Stop Comparing, the loupe closing and a new photo in the active pane
-    /// clear the panes' HDR headroom, badge and spinner (the histogram is
-    /// left for the next frame to replace).
+    /// Stop Comparing, the loupe closing, entering a comparison and a new
+    /// photo in the active pane clear the panes' HDR headroom, badge and
+    /// spinner (the histogram is left for the next frame to replace).
     @Test func theComparisonsHDRStateEndsWithIt() async throws {
         try await ScratchLibrary.with([.jpeg("A"), .jpeg("B"), .jpeg("C")], loadsVolumes: true) { library throws in
             let model = library.model
-            @MainActor func compareAB() throws {
+            @MainActor func enterAB() throws {
                 model.gridSelectionChanged(IndexSet([try library.index("A.JPG"), try library.index("B.JPG")]),
                                            focus: try library.index("A.JPG"))
                 model.mode = .grid
                 model.enterComparison()
                 try #require(model.isComparing)
+            }
+            @MainActor func fillBothPanes() {
                 for side in ComparisonSide.allCases {
                     model.loupeDisplay.comparisonHDRHeadroom[side] = 2
                     model.loupeDisplay.comparisonHDRStatus[side] = .hdr(fileHeadroom: 4, allowedNow: 2)
                     model.loupeDisplay.comparisonHDRSpinner.insert(side)
                 }
                 model.loupeDisplay.comparisonHDRHistogram = HDRHistogram(red: [], green: [], blue: [], luminance: [], shareAboveWhite: 0.25)
+            }
+            @MainActor func compareAB() throws {
+                try enterAB()
+                fillBothPanes()
             }
             @MainActor func expectCleared() {
                 #expect(model.loupeDisplay.comparisonHDRHeadroom.isEmpty)
@@ -305,10 +328,12 @@ struct LoupeDisplayTests {
             model.endComparison()
             expectCleared()
 
-            // Entering clears what an earlier comparison left.
-            model.loupeDisplay.comparisonHDRStatus[.left] = .loading
-            try compareAB()
-            #expect(model.loupeDisplay.comparisonHDRStatus.count == 2)
+            // Entering clears what an earlier comparison left: checked right
+            // after entering, before anything is written for the new panes.
+            fillBothPanes()
+            try enterAB()
+            expectCleared()
+            fillBothPanes()
 
             // A new photo in the active pane: that pane's state goes, the other's stays.
             let active = try #require(model.comparison?.active)

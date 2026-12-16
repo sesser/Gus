@@ -243,7 +243,7 @@ observed properties only.
 |-------|------|------------|
 | The History panel | `anEditIsListedAndARevertIsOneUndoStep` | L-T1: an edit bumps the revision; the load lists Contrast, Exposure; reverting to Exposure is one undo step, named as the menu names it, listed first; undo brings Contrast back |
 | | `showAndHideHistory` | L-T1: outside the loupe the toggle does nothing; in the loupe it shows the inspector, expands, and asks for the keyboard; again collapses, keeps the inspector and drops the request |
-| | `aListIsKeptForThePhotoItWasReadFor` | The list read for one photo is not shown for another |
+| | `aListIsKeptForThePhotoItWasReadFor` | The list read for one photo is not shown for another; a failed read (the scratch catalog's `editHistory` table renamed away, so SQLite answers "no such table") leaves the list empty and failed, and the panel `.unavailable(.failed)`; a later read replaces it (C5) |
 | The preset library | `importingAPresetFileListsItAndShowsTheSummary` | L-T2: listed, summary alert, no report, List page, no sheet |
 | | `importingAPackOpensTheReport` | L-T2: a pack opens the Import Report page in the manager |
 | | `aPackReportWaitsForTheExportSheet` | L-T2: with the Export sheet up, `presetSheetWaits` and no sheet |
@@ -251,7 +251,7 @@ observed properties only.
 | | `savingAndManagingPresets` | L-T2: save (trimmed name), update, rename and delete a collection, delete |
 | | `applyingAPresetIsOneUndoStep` | L-T2: one step, "Apply Preset Warm" |
 | The loupe's display state | `gainMapsAreKnownOnceNoted` | L-T3 |
-| | `theComparisonsHDRStateEndsWithIt` | L-T3: Stop Comparing clears headroom, status and spinner (not the histogram flags); entering clears them; walking clears the replaced pane only |
+| | `theComparisonsHDRStateEndsWithIt` | L-T3: Stop Comparing clears headroom, status and spinner (not the histogram flags); entering clears them, checked right after entering (C4); walking clears the replaced pane only |
 
 Mutations, each applied to the moved code, run with `swift test --filter`,
 then restored (`git status` clean after each):
@@ -271,6 +271,8 @@ then restored (`git status` clean after each):
 | L3 | `noteGainMap` stores nothing | 4 issues |
 | L3 | `knowsGainMap` ignores what was noted | 1 issue (:261) |
 | L3 | Stop Comparing no longer calls `comparisonEnded()` (`ComparisonActions`) | 3 issues (:294 to :296) |
+| C4 | Entering no longer calls `comparisonEnded()` (`ComparisonActions.swift:62`) | Before the fix: passed (the review's finding). After: "69 tests in 11 suites failed after 3.788 seconds with 3 issues" (:317, :318, :319, the three `isEmpty` checks) |
+| C5 | `load`'s catch stores `failed: false` | Before the fix: passed. After: "69 tests in 11 suites failed after 3.828 seconds with 2 issues" (:108 `list.failed`, :109 `state == .unavailable(.failed)`) |
 
 Not covered by a test:
 
@@ -307,6 +309,20 @@ launch, not activated): with the History panel open, two edits list as
 “Debug exposure”" first and sets contrast back to 0; undo brings contrast 20
 back and lists "Undo Revert to “Debug exposure”"; `preset save Bright`
 lists "Bright [Tone]"; `hdr` prints the loupe's headroom. Exit 0.
+
+### Code review, part 2 (`code-review.md`, "Part 2", 2026-12-16)
+
+Both fixed in the tests only; no source change.
+
+| # | Finding | Fix |
+|---|---------|-----|
+| C4 (Should fix) | "Entering clears what an earlier comparison left" could not fail: `compareAB()` wrote both panes' status after entering | `compareAB()` is split into `enterAB()` and `fillBothPanes()`. The test fills both panes, enters, and checks the three collections are empty before anything is written. Mutation in the table above: now 3 issues |
+| C5 (Nit) | The comment claimed a failed read no test made | The test now makes the read fail for real: it renames the scratch catalog's `editHistory` table (`ALTER TABLE … RENAME`, through `catalog.database`, as `FailedSaveTests` writes raw rows), checks the list is empty and failed and the panel says `.unavailable(.failed)`, renames it back, and checks the next read replaces it. Mutation above: now 2 issues |
+
+After the fixes: `LibraryPanelTests`' two changed suites "5 tests in 2
+suites passed"; `PhotoAppTests` 4 runs, each "69 tests in 11 suites passed"
+(3.778 to 3.847 s); Xcode 26.3 `swift build --build-tests --scratch-path
+.build-xcode26.3`: "Build complete! (12.54s)", exit 0. No new warnings.
 
 ### Found on the way (not fixed)
 
