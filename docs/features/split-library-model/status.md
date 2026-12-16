@@ -104,8 +104,8 @@ visit, since only that would be lost by replacing it:
 | # | Disposition |
 |---|-------------|
 | F1 | Fixed by #409 before the split. Without the hand reset the cause is gone: replacing the visit runs no handler. `EditorLiveModeLeakTests` (4 tests) unchanged and green at every step |
-| F2 | `hoverAlignmentTask` is cancelled on leaving (from E1, by `cancelAll` in E3). Not covered by a test: it needs a hovered preset that measures alignment on a raw, held mid-measurement |
-| F3 | `spotSourceTask` is cancelled on leaving, as F2. Wasted work only, so no test |
+| F2 | `hoverAlignmentTask` is cancelled on leaving (from E1, by `cancelAll` in E3). E-T15 checks that `cancelAll` cancels it; leaving with a hovered preset still measuring is not run end to end (it needs a raw held mid-measurement) |
+| F3 | `spotSourceTask` is cancelled on leaving, as F2; E-T15 checks it |
 | F4 | Partly. `lastFrameWasInteractive` and `wholeFrameIsInteractive` start fresh with the new visit. `renderingInteractive` does not by construction: the cancelled render loop's `defer { renderingInteractive = false }` still runs after the visit is replaced and writes the new visit's field, as it wrote the reset field before. Unchanged behavior; see Not filed |
 | F5 | Unchanged, as ruled (`cropsWhenReady` stays on the editor) |
 | F6 | `restoreSaved`'s failure path goes through `endVisit()`, so `isPreviewing`, `previewValues` and `previewRestoresCache` go with the visit. No visible effect, as found before |
@@ -113,7 +113,7 @@ visit, since only that would be lost by replacing it:
 ### Tests
 
 `Tests/PhotoAppTests/EditorVisitTests.swift`, suite "Leaving a photo in the
-editor" (12 tests):
+editor" (14 tests):
 
 | Test | Name | Notes |
 |------|------|-------|
@@ -123,13 +123,24 @@ editor" (12 tests):
 | E-T4 | `leavingDuringAnOverlayFlashLeavesTheOverlayOff` | Flash started with `flashOverlay(on:)` directly, not through a detection |
 | E-T5, E-T6 | `EditorLiveModeLeakTests` (#409) | Not duplicated |
 | E-T7 | `leavingWhileAutoToneMeasuresAppliesNothing` | A guard on the result, not a proof of the timing: the measurement may finish before or after leaving |
-| E-T8 | `leavingWhileADetectionRunsAddsNothing` | `DebugMaskDetector(mode: .hang)` instead of a `Gate` |
+| E-T8 | `leavingWhileADetectionRunsAddsNothing` | `DebugMaskDetector(mode: .hang)` instead of a `Gate`. Since code review C1, it also checks that the detection's task is cancelled |
 | E-T9 | `preferencesAndCountersOutliveThePhoto` | Also the loupe's settings, the detector, `debugFailsSamplePixels`; `spotTemplate` compared, not changed (it writes the defaults) |
 | E-T10 | `followingTheSamePhotoKeepsTheVisit` | |
 | E-T11 | `aPhotoOpenedAgainBeforeItsSaveLandsShowsTheSave` | The chain held by a `Gate` through `persist` |
 | E-T12 | `afterAnUnreadableStackTheNextPhotoEditsNormally` | |
 | E-T13 | `theEditorHoldsOnlyWhatOutlivesAVisit` | Mirror over the editor: its stored properties must equal the list, both ways |
 | E-T14 (new) | `leavingDeletesTheRenditionsOfIntermediateEdits` | R4: the intermediate edit's disk rendition goes, the unedited and the last stay |
+| E-T15 (C1) | `endingAVisitCancelsEveryTaskAndToken` | Sets every task and render token on a `PhotoVisit`, calls `cancelAll`, then reads the visit back by reflection. Every `Task<Void, Never>?`, the sample-pixel task and every `RenderCancellation?` must be set and cancelled (24), as must the nudge's task and the pending render's token. A task or token added to the visit fails the test until the test sets it and `cancelAll` cancels it |
+| E-T16 (C2) | `aQueuedSaveClearsItsOwnVisitAndDoesNotKeepIt` | The chain is held by a `Gate`, and a detection lands on A, so its save waits. Then B opens. A's visit is released at once (a `weak` reference is nil). B is then given the same result digest as waiting: after A's save lands, the result is stored, and B's entry is still there |
+
+### Code review (`code-review.md`, 2026-12-16)
+
+| # | Finding | Answer |
+|---|---------|--------|
+| C1 (Should fix) | No test checked that leaving a photo cancels the visit's tasks | Fixed: E-T8 checks the detection's task, and the new E-T15 covers every task and token of the visit. Mutation: the reviewer's own (`_ = tasks` in place of the cancel loop and `samplePixelsTask?.cancel()`) gives "Test run with 58 tests in 8 suites failed after 3.575 seconds with 22 issues": 21 in E-T15 (`Expectation failed: task?.isCancelled == true`, and so on) and 1 in E-T8 (`EditorVisitTests.swift:168:13: Expectation failed: detection.isCancelled`). Reverted |
+| C2 (Nit) | `apply`'s `[weak self, visit]` keeps the visit it left alive until its write runs | Fixed: `[weak self, weak visit]` and `visit?.unsavedRasters[…] = nil`. E-T16 pins both halves without a sleep. Mutation `self?.unsavedRasters`: "58 tests … failed … with 1 issue", `EditorVisitTests.swift:468:13: Expectation failed: editor.unsavedRasters[digest] != nil`. Mutation back to a strong `visit`: "… with 1 issue", `EditorVisitTests.swift:461:13: Expectation failed: left == nil`. Both reverted. With the weak capture, A's visit is gone when its save lands, so the test shows that B's entry stays, not that A's goes; nothing is left to read A's |
+
+After the fixes: `swift build --build-tests` clean. PhotoAppTests: "58 tests in 8 suites passed", 5 runs (3.45 to 3.54 s) plus 3 runs with 28 CPU-bound processes (10.12 to 10.54 s). The Xcode 26.3 test build (`--scratch-path .build-xcode26.3`): "Build complete! (11.72s)", exit 0. `Scripts/build-app.sh`: exit 0 (release build 127 s). `Scripts/test-app.sh --bundle build/Gus.app`: "7 passed, 0 failed (33 s)". The full `swift test` was not run again: only `AdjustmentEditor.swift` (one capture) and the app tests changed since run 2 below.
 
 **Determinism.** Every wait is on a condition (`waitUntil` on observed state,
 `pollUntil` on the unobserved `frame` and `isRenderSettled`, the chain's
