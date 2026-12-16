@@ -65,4 +65,9 @@ What this proves: the fixed tests are not flaky under ordinary CPU contention, a
 - The full `swift test` was not run (it has hung on this Mac, #376); the main session runs it before the pull request.
 
 ## Follow-up
-(none yet)
+Owner signed off on 2026-12-16, on commit 12ac720 (the branch head: fix 6930eee, code review d8d698a, QA 12ac720).
+
+Before the sign-off the main session ran the full `swift test` on the branch (2155 tests plus 40 app-layer tests passed, bounded run) and `Scripts/build-app.sh all` (exit 0).
+
+Check left open at sign-off:
+- P1: watch CI's "Build and test" run on `develop` after the merge, and confirm `DebugScriptCheckTests.comesTrueLater` and `FailedVideoSaveTests.aFailedTrimShowsTheStoredTrimAgain` pass. Not yet reported done by the owner.
