@@ -324,6 +324,46 @@ suites passed"; `PhotoAppTests` 4 runs, each "69 tests in 11 suites passed"
 (3.778 to 3.847 s); Xcode 26.3 `swift build --build-tests --scratch-path
 .build-xcode26.3`: "Build complete! (12.54s)", exit 0. No new warnings.
 
+### QA, part 2 (`qa.md`, "Part 2", 2026-12-16)
+
+**Q1. The debug script's `history` print could crash the app.** Fixed in
+`DebugHistoryCommands.printState` (debug script only; same on `develop`).
+
+- Cause, confirmed: `printState` asked the table for
+  `view(atColumn: 0, row: index, makeIfNecessary: true)` for every entry
+  of the **model**. The table takes new entries on its next update, so for
+  a moment it can have fewer rows. AppKit raises for a row past
+  `numberOfRows`. A standalone AppKit program (a 1-row table asked for row 2)
+  ends with "uncaught exception 'NSTableViewException', reason: 'Row index 2
+  out of row range (numberOfRows: 1)'". The unified log of QA's runs has the
+  same exception with `-[NSTableRowData rowViewAtRow:createIfNeeded:]`, five
+  times between 14:16 and 14:17. The exception unwinds through Swift, and the
+  app dies later.
+- Fix: the view is asked for only when `index < table.numberOfRows`.
+- Output: the lines are unchanged when the table has every row. An entry
+  the table has no row for yet prints `drawn -`, the token already used when
+  there is no table or no cell. The state line's `entries N … rows M` shows
+  the mismatch. I did not add a new token, so scripts that read the lines
+  see nothing new.
+- QA's race did not happen on this machine. The unfixed bundle ran QA's
+  variant (hidden inspector, 2 edits, `history open`, a 3rd edit,
+  `history wait; history`) 21 times without a crash: 4 with the 3rd edit
+  awaited, 5 without, 6 more under load (28 CPU burners), and 6 more on a
+  library with 2 DNGs, focused on photo 0. Each time the table kept up
+  (`entries 3 … rows 3`). So the fallback branch is shown by the AppKit
+  program instead: the guarded lookup prints `row 0 drawn row 0`, `row 1
+  drawn -`, `row 2 drawn -`, exit 0.
+- Fixed bundle, a copy with the identifier `….apptest-p2`, `--library-root`
+  on a scratch library, never activated, preferences deleted before each
+  run: QA's variant 6 of 6 exit 0, and the DNG variant 3 of 3 exit 0. Run 1's
+  output is identical to the unfixed copy's, with times stripped.
+- After the fix: `Scripts/build-app.sh` "Build complete! (118.24 sec)";
+  `PhotoAppTests` 3 runs, each "69 tests in 11 suites passed" (3.881 to
+  3.966 s); Xcode 26.3 test build "Build complete! (9.92s)", exit 0;
+  `Scripts/test-app.sh --bundle build/Gus.app` "7 passed, 0 failed (33 s)".
+
+The hidden-inspector History bug itself (below) is untouched.
+
 ### Found on the way (not fixed)
 
 **The History list misses edits made while the inspector is hidden.** On a
