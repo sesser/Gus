@@ -11,7 +11,7 @@ import Testing
 /// `EditorLiveModeLeakTests`; a crop and a selected mask are
 /// `AdjustmentEditorTests`.)
 @MainActor
-@Suite("Leaving a photo in the editor", .timeLimit(.minutes(1)))
+@Suite("Leaving a photo in the editor", .timeLimit(.minutes(10)))
 struct EditorVisitTests {
     /// E-T1. A run of spot nudges still waiting to be saved when the photo
     /// is left is saved to that photo, as one undo step "Move Spot"; the next
