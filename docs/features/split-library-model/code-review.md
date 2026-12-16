@@ -525,3 +525,75 @@ No new findings. Part 2 is ready for QA.
 - **Stability.** 20 of 20 runs of the three panel suites passed (about
   0.63 s each). The added checks are synchronous after the awaited loads, so
   they add no timing.
+
+## Part 2, third pass
+
+Date: 2026-12-16. Reviewed: `b514481..a08890f` (one commit, the fix for QA's
+Q1: `DebugHistoryCommands.printState` plus `status.md`). Build and tests:
+`swift build --build-tests` "Build complete! (0.77 sec)", exit 0, no
+warnings; Xcode 26.3 `swift build --build-tests --scratch-path
+.build-xcode26.3` "Build complete! (0.12s)", exit 0, no warnings (both
+scratch folders already had `DebugHistoryCommands` compiled from this content
+at 14:41). `PhotoAppTests`: "Test run with 69 tests in 11 suites passed after
+3.874 seconds."
+
+### Verdict
+
+No new findings. The guard is right and enough to stop the crash, and
+neither compiler reports a type-check problem in the file. Ready for
+qa-tester to recheck Q1.
+
+### Checked and fine
+
+- **The guard is sufficient, from the code.** `HistoryTable.Coordinator` is
+  the table's data source. Its `update(entries:)` (`HistoryPanel.swift:236-259`)
+  sets `entries` and then, in the same call, either inserts and removes rows
+  or calls `reloadData()`. So after any update, `numberOfRows` equals
+  `coordinator.entries.count`, and that holds whenever `printState` runs,
+  because both run on the main actor.
+  - The only gap is the one QA found: the **model's** `history.list.entries`
+    is ahead of the coordinator until SwiftUI's next `updateNSView`.
+  - With `index < numberOfRows`, `view(atColumn:row:makeIfNecessary:)` is
+    never asked for a row the table lacks. That rules out the
+    `NSTableViewException`, and also keeps `entries[row]` in
+    `tableView(_:viewFor:row:)` (`:270`) in bounds.
+  - The check and the request are in one synchronous expression, so the row
+    count can't change between them.
+- **The other direction.** The model can also have *fewer* entries than the
+  table, for example after a focus change. The loop then runs over fewer
+  indices, all below `numberOfRows`, so this case was safe before the fix too.
+- **`findTable`** matches only `HistoryTable.KeyTableView`, so the sidebar's
+  outline view (an `NSTableView` subclass) can't be picked up. Column 0
+  always exists.
+- **Output format.** A row with no table row prints `drawn -`, the token that
+  was already used for no table or no cell. The state line's `entries N … rows
+  M` shows why. No script in `Scripts/` or `Tests/` reads the `history row`
+  lines.
+- **Engineer's evidence.** The race did not happen on this machine (0 of 21),
+  so the engineer showed the exception path with a standalone AppKit program
+  instead. That program, plus the code reading above, is enough evidence for
+  a guard that only prevents an out-of-range call. QA should still recheck on
+  the machine where it crashed (5 of 6 runs before the fix).
+- **The SourceKit diagnostic at 44:25.** That position is the `\(table !=
+  nil)` interpolation in the long `print` (lines 42-45). Commit `bbb3095`
+  last changed lines 42-43; `a08890f` doesn't touch the statement. I ran each
+  compiler's front end with `-typecheck -warn-long-expression-type-checking=10`
+  on all of `Sources/PhotoApp`, using the modules already built.
+  - The Xcode 26.3 toolchain and the default toolchain (Swift 6.4.4) both
+    gave exit 0 and no errors.
+  - Neither reported the print statement over 10 ms.
+  - The slowest expression in the file was the `for … where` at `:17:36` (175
+    ms on 26.3, 189 ms on 6.4.4), unchanged by this branch.
+  - The slowest in the module were other debug-command files, about 0.5 to
+    0.66 s each.
+  - So the diagnostic comes from the editor's SourceKit session, not from
+    the compilers. A likely cause is an editor that had not resolved the
+    modules yet. That is a guess I could not check without running the
+    editor.
+
+### Not filed
+
+- When the table is behind, `history row i` pairs the model's entry `i` (its
+  label) with the table's cell `i`, which may be a different entry. The
+  `rows` count on the state line shows when that happens. It is debug output
+  only, it was there before this fix, and no script reads it.
