@@ -594,8 +594,6 @@ final class AdjustmentEditor {
         endCrop(save: true)
         endVisit()
         item = newItem
-        isPreviewing = false
-        previewValues = nil
         guard let newItem, let library else {
             state = .idle
             return
@@ -613,11 +611,6 @@ final class AdjustmentEditor {
         sourceURL = url
         // The camera's mattes, on their own: the photo is ready without them (design §3).
         surveyCameraMattes(url, versionID: newItem.versionID)
-        // Known once the file's header is read, with the defaults below.
-        isRaw = false
-        usesFallbackDecoder = false
-        whiteBalanceControls = .relative
-        sourceIsMonochrome = false
         let catalog = library.catalog
         let generator = library.previews.interactiveGenerator
         let colorSpace = library.previews.displayColorSpace
@@ -728,125 +721,32 @@ final class AdjustmentEditor {
 
     /// Ends the visit to the photo open now (issue #404): the saves the visit
     /// owes that photo, what outlives it, then a new `PhotoVisit`. The crop
-    /// being edited is saved before this (`follow`).
+    /// being edited is saved before this (`follow`). Nothing of the photo is
+    /// reset by hand: replacing the visit runs none of its properties'
+    /// handlers, so none can ask for a render or a save for the photo being
+    /// left (issue #409).
     private func endVisit() {
         // 1. A run of spot nudges still waiting is saved to the photo being
         // left, as one undo step, while it is ready and `committed` still
         // holds its values (status.md R1).
         commitSpotNudge()
-        // 2. Leaving the photo stops a detection and adds nothing (AC3); a
-        // flash ends, turning the overlay (a preference) off (R2).
-        cancelDetection(announcing: false)
+        // 2. What outlives the visit: a flash ends, turning the overlay (a
+        // preference) off (R2); the map ends, and the overlay it suspended
+        // comes back below (R3). Leaving the photo stops a detection and
+        // adds nothing (AC3): its task is cancelled with the others.
         endOverlayFlash()
-        // The tools' own resets come first: with the mask overlay on, or a filled
-        // fringe slot armed, their didSets ask for a live render. Run after the
-        // render state below is reset, they left `showsLive` and a pending
-        // render for the photo being left on the next photo (issue #409).
-        // `requestRender` replaces `refinement` without cancelling it: end the
-        // render in flight for this photo first.
-        refinement?.cancel()
-        refinement = nil
-        selectedMaskID = nil
-        pickingFringeSlot = nil
-        failedUpdates = []
-        // Results no write of this photo's stack took: nothing will name them now.
-        unsavedRasters = [:]
-        cameraMatteTask?.cancel()
-        cameraMatteTask = nil
-        cameraMatteSurvey = nil
-        cameraMatteWarned = false
-        // 3. Another photo, or no loupe: the map ends, the overlay's
-        // preference it suspended comes back at the end (R3).
         let restore = sharpeningMap.end()
-        stopMapRefinement()
-        mapRefiner = nil
-        keptMapFrames.reset()
-        shownSharpeningMap = nil
-        loadTask?.cancel()
-        loadTask = nil
-        loadAwaitingFirstFrame = nil
-        renderTask?.cancel()
-        renderTask = nil
-        pendingRender = nil
-        refineTask?.cancel()
-        refineTask = nil
-        refinement?.cancel()
-        refinement = nil
-        prefillTask?.cancel()
-        prefill?.cancel()
-        session = nil
-        frame = nil
-        regionFrame = nil
-        regionRenderer = nil
-        regionPrepareTask?.cancel()
-        regionPrepareCancellation?.cancel()
-        regionPrepareTask = nil
-        sharpWaitTask?.cancel()
-        sharpWaitTask = nil
-        isAwaitingSharpFrame = false
-        loupeAwaitsFullRendition = false
-        loupeLoadsFullRendition = false
-        cropSession = nil
-        cropImage = nil
-        cropImageTask?.cancel()
-        cropImageTask = nil
-        histogram = nil
-        hdrHistogram = nil
-        hdrHistogramValues = nil
-        showsLive = false
-        showsOriginal = false
-        isChanging = false
-        rawDefaults = nil
-        isRaw = false
-        usesFallbackDecoder = false
-        whiteBalanceControls = .relative
-        sourceIsMonochrome = false
-        hasGainMap = false
-        sourceURL = nil
-        cameraRect = nil
-        lensState = nil
-        lensFrameAnswer = nil
-        commitSkipsLensQuestion = false
-        paintingStroke = nil
-        isBrushing = false
-        isSamplingColor = false
-        isEditingSpots = false
-        spotPlacementTask?.cancel()
-        spotPlacementTask = nil
-        maskFrameSize = nil
-        stopAwaitingMachineLearning()
-        fringePickTask?.cancel()
-        fringePickTask = nil
-        lastFringeSample = nil
-        lastFringePick = nil
-        fringePixelsUnreadable = false
-        shownFringeMap = nil
-        mapKind = .sharpeningMap
-        swatchTask?.cancel()
-        if !fringeSwatches.isEmpty { fringeSwatches = [:] }
-        alignmentTask?.cancel()
-        alignmentTask = nil
-        isMeasuringAlignment = false
-        autoMeasureTask?.cancel()
-        autoMeasureTask = nil
-        isMeasuring = false
-        alignmentMeasureFailed = false
-        offlineAsksMachineLearning = false
-        arrivedWithFailedFallback = false
-        previewWasCached = true
-        if machineLearning != nil { machineLearning = nil }
-        if machineLearningNotApplied != nil { machineLearningNotApplied = nil }
-        // 4. The renditions of intermediate edits go, read before the values reset (R4).
+        // Show Original turned off by leaving was input: the caption
+        // spinner's clock restarts (its handler's `noteInput`, R9).
+        if showsOriginal, state == .ready { lastInputDate = Date() }
+        // 3. The renditions of this visit's intermediate edits (R4).
         pruneRenditions()
-        adjustments = Adjustments()
-        committed = Adjustments()
-        // Two tasks of this photo the resets above leave running (issue #404,
-        // F2, F3): a hovered preset's alignment measurement and Choose Source
-        // Automatically.
-        hoverAlignmentTask?.cancel()
-        spotSourceTask?.cancel()
-        // Whatever else was held for this photo goes with its visit, the
-        // fields no reset above reached included (F4, F6).
+        // 4. Everything the visit started stops (R5), the two tasks no hand
+        // reset cancelled included (F2, F3). A map refinement's spinner
+        // checks the generation, which outlives the visit.
+        visit.cancelAll()
+        mapRefineGeneration += 1
+        // 5. The next photo starts from nothing (F4, F6).
         visit = PhotoVisit()
         if restore.overlay {
             // With no session this renders nothing; drop what it asked for.

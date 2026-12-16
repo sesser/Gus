@@ -141,4 +141,22 @@ final class PhotoVisit {
     var isAwaitingMachineLearningFrame: Bool = false
     @ObservationIgnored var awaitedMachineLearningValues: Adjustments?
     @ObservationIgnored var machineLearningSpinnerTask: Task<Void, Never>?
+
+    /// Stops everything the visit started: its tasks and render tokens. Its
+    /// state is left as it is; the editor drops the visit next. A new task
+    /// or token on the visit is added here.
+    func cancelAll() {
+        let tasks: [Task<Void, Never>?] = [
+            loadTask, renderTask, refineTask, prefillTask, regionPrepareTask, sharpWaitTask,
+            hoverAlignmentTask, cropImageTask, detectionTask, overlayFlashTask, cameraMatteTask,
+            spotPlacementTask, spotSourceTask, spotNudge?.task, mapRefineTask, fringePickTask,
+            swatchTask, alignmentTask, autoMeasureTask, machineLearningSpinnerTask,
+        ]
+        for task in tasks { task?.cancel() }
+        samplePixelsTask?.cancel()
+        let tokens: [RenderCancellation?] = [
+            pendingRender?.cancellation, refinement, prefill, regionPrepareCancellation, mapRefinement,
+        ]
+        for token in tokens { token?.cancel() }
+    }
 }

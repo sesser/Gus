@@ -329,4 +329,45 @@ struct EditorVisitTests {
             #expect(model.previews.cache.contains(unedited))
         }
     }
+
+    /// E-T13. Every stored property of the editor itself outlives a visit and
+    /// is placed there on purpose: what belongs to the photo open now goes in
+    /// `PhotoVisit`, which leaving the photo replaces whole. A property added
+    /// to the editor fails this until it is added to the list below, with the
+    /// reason it outlives the photo.
+    @Test func theEditorHoldsOnlyWhatOutlivesAVisit() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let outlives: Set<String> = [
+                // Dependencies, and the visit itself.
+                "library", "maskDetector", "samplePixelsEngine", "visit",
+                // Which photo, and how far it has loaded.
+                "state", "item", "loads",
+                // Counters a stale task or the loupe compares against: never go back.
+                "frameRevision", "mapRefineGeneration", "lensKernelsRevision",
+                // The loupe's own settings, set by the loupe.
+                "loupeViewport", "loupeIsZoomed", "allowsDrafts", "hdrDisplayHeadroom",
+                // The caption spinner's clock.
+                "lastInputDate",
+                // Preferences and the next tool's settings.
+                "showsMaskOverlay", "showsSpotOverlay", "spotTemplate", "brushTemplate", "spotNudgeStep",
+                // What this Mac can't detect, and detection results by content hash.
+                "unavailableRequests", "detectionResults", "detectionResultLoads",
+                // A crop asked for from the grid, before its photo is ready (F5).
+                "cropsWhenReady",
+                // The lens frame question, which blocks every change while it is up.
+                "isAskingLensFrame",
+                // The debug script's settings and counters.
+                "cameraMatteOverride", "debugFailsSamplePixels", "debugKeptMapFrames", "debugRenderRequests",
+                "debugRefinementStarts", "debugFullRenditionWaits", "frameTrace",
+            ]
+            let stored = Set(Mirror(reflecting: library.model.editor).children.compactMap { child -> String? in
+                guard let label = child.label, label != "_$observationRegistrar" else { return nil }
+                // Observed properties are stored as `_name`, lazy ones under a prefix.
+                if label.hasPrefix("$__lazy_storage_$_") { return String(label.dropFirst("$__lazy_storage_$_".count)) }
+                return label.hasPrefix("_") ? String(label.dropFirst()) : label
+            })
+            #expect(stored.subtracting(outlives).sorted() == [], "per-photo state belongs in PhotoVisit")
+            #expect(outlives.subtracting(stored).sorted() == [], "no longer stored on the editor: drop it from the list")
+        }
+    }
 }
