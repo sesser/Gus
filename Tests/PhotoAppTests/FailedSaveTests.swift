@@ -543,40 +543,6 @@ struct FailedSaveTests {
         }
     }
 
-    /// The video loupe (QA Q1): a trim is shown at once, before its write.
-    /// An out point whose save fails goes, and the loupe shows the stored
-    /// trim (the in point alone) again.
-    @Test func aFailedTrimShowsTheStoredTrimAgain() async throws {
-        try await ScratchLibrary.with([.jpeg("A"), .video("V")], loadsVolumes: true) { library throws in
-            let model = library.model
-            let video = model.video
-            try library.select("V.MOV")
-            let item = try library.item("V.MOV")
-            let session = video.open(item, url: model.sourceURL(for: item))
-            defer { video.close(session: session) }
-            await waitUntil { video.state == .ready && video.frames != nil }
-
-            video.playhead = { CMTime(seconds: 0.3, preferredTimescale: 600) }
-            library.inEvent { video.setInPoint() }
-            await library.settle()
-            let saved = try #require(video.trim)
-            #expect(VideoEdits.read(try await library.version(item.versionID).decodedEditStack())?.trim == saved)
-
-            library.failWrites(count: 1)
-            video.playhead = { CMTime(seconds: 0.7, preferredTimescale: 600) }
-            library.inEvent { video.setOutPoint() }
-            let unsaved = try #require(video.trim)
-            #expect(unsaved != saved)
-            await library.restored(1)
-
-            #expect(video.trim == saved)
-            let stored = try await library.version(item.versionID).decodedEditStack()
-            #expect(VideoEdits.read(stored)?.trim == saved)
-            #expect(video.storedStack?.hasSameContent(as: stored) == true)
-            #expect(!model.undoManager.canUndo)
-        }
-    }
-
     /// The Info tab, the suggestions and History are told to read the
     /// catalog again (QA Q2), whatever the failed change was: a rating here.
     /// (The Info field's own reset, `MetadataTextField.restoreRevision`,
@@ -629,6 +595,52 @@ struct FailedSaveTests {
     /// What a later build might write: a schema this build does not know.
     static let newerJSON = #"{"operations":[{"id":"7D6F0B0A-3C55-4C8E-9A64-0F1D2E3C4B5A","isEnabled":true,"#
         + #""kind":"localAdjustments","kindVersion":1,"parameters":{"masks":[{"amount":80}]}}],"schemaVersion":99}"#
+}
+
+/// The failed-save rule for the video loupe (issue #399, QA Q1), in a suite of
+/// its own: opening a video takes minutes on the CI runner (the video suites in
+/// PhotoCoreTests run 255 to 460 s there and carry 10-minute limits), and Swift
+/// Testing gives a test the shortest of its own and its suite's `.timeLimit`s, so
+/// a longer limit on the test could not lift `FailedSaveTests`' minute. A suite
+/// nested in that one would inherit it too (issue #410). `.videoWork`, the gate
+/// that runs video tests one at a time, lives in PhotoCoreTests' target: this
+/// suite does not take it.
+@MainActor
+@Suite("A failed save puts the video loupe back to the catalog", .timeLimit(.minutes(10)))
+struct FailedVideoSaveTests {
+    /// The video loupe (QA Q1): a trim is shown at once, before its write.
+    /// An out point whose save fails goes, and the loupe shows the stored
+    /// trim (the in point alone) again.
+    @Test func aFailedTrimShowsTheStoredTrimAgain() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .video("V")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let video = model.video
+            try library.select("V.MOV")
+            let item = try library.item("V.MOV")
+            let session = video.open(item, url: model.sourceURL(for: item))
+            defer { video.close(session: session) }
+            await waitUntil { video.state == .ready && video.frames != nil }
+
+            video.playhead = { CMTime(seconds: 0.3, preferredTimescale: 600) }
+            library.inEvent { video.setInPoint() }
+            await library.settle()
+            let saved = try #require(video.trim)
+            #expect(VideoEdits.read(try await library.version(item.versionID).decodedEditStack())?.trim == saved)
+
+            library.failWrites(count: 1)
+            video.playhead = { CMTime(seconds: 0.7, preferredTimescale: 600) }
+            library.inEvent { video.setOutPoint() }
+            let unsaved = try #require(video.trim)
+            #expect(unsaved != saved)
+            await library.restored(1)
+
+            #expect(video.trim == saved)
+            let stored = try await library.version(item.versionID).decodedEditStack()
+            #expect(VideoEdits.read(stored)?.trim == saved)
+            #expect(video.storedStack?.hasSameContent(as: stored) == true)
+            #expect(!model.undoManager.canUndo)
+        }
+    }
 }
 
 extension ScratchLibrary {
