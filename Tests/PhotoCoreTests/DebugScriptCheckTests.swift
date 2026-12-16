@@ -6,8 +6,15 @@ import Testing
 /// read, how values compare, how a wait ends, and what a failure prints and
 /// exits with. Deterministic: the waits below either hold at a given read
 /// (counted, not timed) or never hold, so only their duration varies.
+///
+/// A wait's time limit only decides a wait that fails, so a test that expects
+/// one to hold sets a limit no stalled run reaches (issue #410: on CI nearly
+/// every test starts at once and the first minutes pass without any finishing,
+/// so a 1 ms sleep came back after the 30 s limit). The suite's own limit, which
+/// cancels the wait (it then reads once more and returns), ends a wait that
+/// never holds.
 @MainActor
-@Suite("Debug script checks")
+@Suite("Debug script checks", .timeLimit(.minutes(10)))
 struct DebugScriptCheckTests {
     private let conditions = ["grid": 0, "file": 1]
     private let queries = ["items": 0, "rating": 1, "undo": 0]
@@ -90,7 +97,8 @@ struct DebugScriptCheckTests {
     @Test("A condition that comes true on a later read ends the wait then")
     func comesTrueLater() async {
         var reads = 0
-        let held = await DebugScriptCheck.wait(timeout: .seconds(30), pollInterval: .milliseconds(1)) {
+        // The limit is never reached when the test passes: the fourth read holds, however late it comes.
+        let held = await DebugScriptCheck.wait(timeout: .seconds(3600), pollInterval: .milliseconds(1)) {
             reads += 1
             return reads == 4
         }
