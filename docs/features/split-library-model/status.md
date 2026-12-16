@@ -2,7 +2,7 @@ Issue: #404 · Complexity: Hard
 
 # Split state out of LibraryModel and AdjustmentEditor: proposal
 
-Status: In progress: part 1 of 3, the editor (steps E0 to E3)
+Status: Done: part 1 of 3, the editor (steps E0 to E3). Parts 2 and 3 (L1 to L6) not started.
 
 ## Owner's rulings (2026-12-15, recorded on #404)
 
@@ -21,6 +21,123 @@ Status: In progress: part 1 of 3, the editor (steps E0 to E3)
 
 Part 1 started 2026-12-16, after merging `origin/develop` (which brings #409
 and #410) into this branch.
+
+## Part 1: the editor (E0 to E3)
+
+### Commits
+
+| Step | Commit | What |
+|------|--------|------|
+| Merge | `b31212b` | `origin/develop` merged (no rebase): #409, #410, #411 |
+| Status | `77d7f4f` | The owner's rulings recorded |
+| E0 | `6f4c1e9` | `Tests/PhotoAppTests/EditorVisitTests.swift`: the characterisation tests, green on the unsplit editor |
+| E1 | `749e1dc` | New `Sources/PhotoApp/Model/PhotoVisit.swift` with the 94 per-photo properties that have no didSet; forwarding properties on the editor |
+| E2 | `cd82d38` | The 10 didSet properties into the visit, with setter handlers; `finishSession()` becomes `endVisit()`; `apply` captures its visit |
+| E3 | `2781212` | The hand reset deleted; `PhotoVisit.cancelAll()`; the Mirror allowlist test (E-T13) |
+
+### What the split looks like
+
+- `PhotoVisit` (`@MainActor @Observable final class`) holds 104 properties,
+  grouped (the file, values, rendering, hover preview, crop, masks and
+  detection, camera mattes, spots, maps, fringes and alignment, auto and
+  machine learning), with the same initial values and the same
+  `@ObservationIgnored` marks they had on the editor. The editor holds
+  `private(set) var visit = PhotoVisit()`.
+- The editor keeps 32 stored properties, every one of them listed with its
+  reason in E-T13: dependencies, `state`, `item`, `loads`, the counters
+  (`frameRevision`, `mapRefineGeneration`, `lensKernelsRevision`), the
+  loupe's settings, `lastInputDate`, preferences, `unavailableRequests`, the
+  detection results cache, `cropsWhenReady`, `isAskingLensFrame`, the debug
+  settings and counters.
+- **One deviation from 1.2:** every moved property keeps a forwarding
+  property on the editor, and the editor's own files use those too (not
+  `visit.x`). Rewriting about 1,200 internal references (in the editor and its extension files) would have made the
+  diff unreviewable for no behavior; the forwarders are one indirection each.
+  The 10 with a didSet store into the visit and then run the same body as
+  before (`let oldValue = visit.x; visit.x = newValue; …`).
+- **One deviation from section 3:** E1 kept the hand reset (followed by
+  `visit = PhotoVisit()`), and E3 removed it, so that E1 and E2 were each a
+  pure move with the old reset still in force.
+- `endVisit()` now: (1) `commitSpotNudge()` (R1); (2) `endOverlayFlash()`
+  (R2), `sharpeningMap.end()` (R3), and the Show Original input note (R9,
+  below); (3) `pruneRenditions()` (R4); (4) `visit.cancelAll()` (R5) and
+  `mapRefineGeneration += 1`; (5) `visit = PhotoVisit()`, then the overlay the
+  map suspended comes back, with the render it asks for dropped as before.
+  `follow` no longer resets `isPreviewing`, `previewValues`, `isRaw`,
+  `usesFallbackDecoder`, `whiteBalanceControls` and `sourceIsMonochrome`:
+  the new visit starts with those values.
+- `PhotoVisit.cancelAll()` cancels its 21 tasks and 5 render tokens (the
+  pending render's token included).
+
+### Results (2026-12-16, after E3 at `2781212`)
+
+| What | Command | Result |
+|------|---------|--------|
+| Build with tests, selected Xcode (`/Applications/Xcode.app`) | `swift build --build-tests` | Clean after each of E0 to E3. Only the two warnings already there (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`) |
+| CI toolchain build | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | "Build complete! (86.83s)", exit 0; the same two warnings only |
+| App-layer tests | `swift test --filter PhotoAppTests` | 56 tests in 8 suites passed, 5 runs in a row (3.36 to 3.46 s), then 3 runs in a row with 28 CPU-bound processes on 14 cores (9.97 to 10.76 s). Also green after E1 and E2 (2 runs each) |
+| Full suite, run 1 | `perl -e 'alarm 1500; exec @ARGV' swift test` | **Hung in the video tests (#376).** 48 tests hit the 600 s time limit, all in `HDRVideoTests`, `VideoAudioExportTests`, `VideoFormatTests`, `VideoLookTests`, `VideoLoupeLookTests` (PhotoCoreTests); 2,098 passed, no other failure. I killed my own `swiftpm-testing-helper` (PID 99070, this worktree's `.build`) after about 16 minutes; PhotoAppTests in that run: 56 passed |
+| Full suite, run 2 | same | "Test run with 2155 tests in 272 suites passed after 125.941 seconds with 1 known issue." PhotoAppTests: "56 tests in 8 suites passed after 3.496 seconds." Exit 0 |
+| Bundle | `Scripts/build-app.sh` | Exit 0; release build 137 s; signed; `vtool`: minos 15.0, sdk 27.3 |
+| Scripted checks | `Scripts/test-app.sh --bundle build/Gus.app` | "7 passed, 0 failed (33 s)": launch, checks, culling, editor, refusal, export, failedsave |
+
+No `PreviewCacheKey` bump, no golden change, no new strings.
+
+### Side effects of the old hand reset, and where each went
+
+Checked handler by handler (1.3) for anything that reaches state outside the
+visit, since only that would be lost by replacing it:
+
+| Old reset | Reaches outside the visit | Now |
+|-----------|---------------------------|-----|
+| `isEditingSpots = false` | Saves a waiting nudge (R1) | Explicit, first. It used to run after the session was dropped; now it runs while the session is up, so a nudge whose last frame was a draft asks for a full-quality render, which `cancelAll` stops at once. Nothing reaches the screen or the cache (the save's frame hand-off runs after the write, when the visit is gone, as before) |
+| `endOverlayFlash()`, `sharpeningMap.end()` | `showsMaskOverlay` (R2, R3) | Explicit, as before |
+| `stopMapRefinement()` | `mapRefineGeneration += 1` (a cancelled refinement's spinner checks it) | Explicit |
+| `showsOriginal = false` | `noteInput()` sets `lastInputDate` when Show Original was on | Kept: `if showsOriginal, state == .ready { lastInputDate = Date() }` |
+| `selectedMaskID = nil`, `pickingFringeSlot = nil` | A render for the photo being left (F1, fixed by #409) | Gone with the handlers; `cancelAll` cancels the refinement token #409's tests check |
+| `adjustments = Adjustments()` | `loadDetectionResults`, `reportUnreadableCameraMattes`, `cancelUpdateIfCoveredChanged` on an empty stack: each returns at once | Gone (R6) |
+| `loupeAwaitsFullRendition`, `loupeLoadsFullRendition`, `isBrushing`, `isSamplingColor` | Nothing (the debug counter counts only waits that start) | Gone (R10) |
+| `cancelDetection(announcing: false)` | Nothing (no announcement) | Its task is cancelled by `cancelAll` |
+
+### The F-items
+
+| # | Disposition |
+|---|-------------|
+| F1 | Fixed by #409 before the split. Without the hand reset the cause is gone: replacing the visit runs no handler. `EditorLiveModeLeakTests` (4 tests) unchanged and green at every step |
+| F2 | `hoverAlignmentTask` is cancelled on leaving (from E1, by `cancelAll` in E3). Not covered by a test: it needs a hovered preset that measures alignment on a raw, held mid-measurement |
+| F3 | `spotSourceTask` is cancelled on leaving, as F2. Wasted work only, so no test |
+| F4 | Partly. `lastFrameWasInteractive` and `wholeFrameIsInteractive` start fresh with the new visit. `renderingInteractive` does not by construction: the cancelled render loop's `defer { renderingInteractive = false }` still runs after the visit is replaced and writes the new visit's field, as it wrote the reset field before. Unchanged behavior; see Not filed |
+| F5 | Unchanged, as ruled (`cropsWhenReady` stays on the editor) |
+| F6 | `restoreSaved`'s failure path goes through `endVisit()`, so `isPreviewing`, `previewValues` and `previewRestoresCache` go with the visit. No visible effect, as found before |
+
+### Tests
+
+`Tests/PhotoAppTests/EditorVisitTests.swift`, suite "Leaving a photo in the
+editor" (12 tests):
+
+| Test | Name | Notes |
+|------|------|-------|
+| E-T1 | `aWaitingSpotNudgeIsSavedToThePhotoLeft` | One "Move Spot" step; its undo puts the spot back |
+| E-T2 | `leavingDuringADragSavesNothing` | No write queued, no registration |
+| E-T3 | `leavingWithTheMapShownBringsTheOverlayBack` | Also no live mode, no pending render, the map's input freed |
+| E-T4 | `leavingDuringAnOverlayFlashLeavesTheOverlayOff` | Flash started with `flashOverlay(on:)` directly, not through a detection |
+| E-T5, E-T6 | `EditorLiveModeLeakTests` (#409) | Not duplicated |
+| E-T7 | `leavingWhileAutoToneMeasuresAppliesNothing` | A guard on the result, not a proof of the timing: the measurement may finish before or after leaving |
+| E-T8 | `leavingWhileADetectionRunsAddsNothing` | `DebugMaskDetector(mode: .hang)` instead of a `Gate` |
+| E-T9 | `preferencesAndCountersOutliveThePhoto` | Also the loupe's settings, the detector, `debugFailsSamplePixels`; `spotTemplate` compared, not changed (it writes the defaults) |
+| E-T10 | `followingTheSamePhotoKeepsTheVisit` | |
+| E-T11 | `aPhotoOpenedAgainBeforeItsSaveLandsShowsTheSave` | The chain held by a `Gate` through `persist` |
+| E-T12 | `afterAnUnreadableStackTheNextPhotoEditsNormally` | |
+| E-T13 | `theEditorHoldsOnlyWhatOutlivesAVisit` | Mirror over the editor: its stored properties must equal the list, both ways |
+| E-T14 (new) | `leavingDeletesTheRenditionsOfIntermediateEdits` | R4: the intermediate edit's disk rendition goes, the unedited and the last stay |
+
+**Determinism.** Every wait is on a condition (`waitUntil` on observed state,
+`pollUntil` on the unobserved `frame` and `isRenderSettled`, the chain's
+`settle`), never a sleep. E-T10 first used `waitUntil` on `frame` (unobserved)
+and hit the 60 s limit; it polls now. Evidence: PhotoAppTests passed 5 runs in
+a row unloaded and 3 in a row with 28 CPU-bound processes on 14 cores (results
+below). E-T7 is timing-dependent in what it exercises (see above), not in
+whether it passes.
 
 The proposal below was written against `origin/develop` at `e68d1b0` (which
 includes #399's failed-save restore in `LibraryModel`, `AdjustmentEditor` and
@@ -409,6 +526,8 @@ change to the debug script's commands, and no change to `VideoEditor` or
 
 ## Proposed issue (for the owner to pick at sign-off)
 
+Filed and fixed as #409 (merged as `2c25e92`); kept here as written.
+
 - **Title:** Leaving a photo with the mask overlay on keeps the editor in live
   mode on the next photo
 - **Type:** Bug · Complexity proposal: Routine
@@ -427,7 +546,15 @@ change to the debug script's commands, and no change to `VideoEditor` or
 
 ## Not filed
 
-- F2 to F4 and F6: fixed by construction in the split; no separate issue.
+- F2, F3, F6 and most of F4: fixed by construction in the split; no
+  separate issue.
+- The rest of F4, and the same pattern elsewhere: a cancelled task that
+  writes the editor after an `await` without checking it is still on the same
+  photo (the render loop's `defer { renderingInteractive = false }` is the one
+  found) now writes the new visit, as it wrote the reset field before. Its
+  effect is at most one extra full-quality render. Capturing the visit in
+  such tasks (`[visit]`, as `apply` now does) would close it; not done here,
+  because it changes behavior and touches the render loop.
 - F5, `cropsWhenReady` never expires: narrow; changing it is a behavior change.
 - `VideoEditor` holds visit state of its own and the same `restoreSaved`
   pattern; it could take the same visit object later.
@@ -438,5 +565,5 @@ change to the debug script's commands, and no change to `VideoEditor` or
 
 ## README
 
-No change: no requirement, build command or repository layout changes in this
-round.
+No change: part 1 adds `Sources/PhotoApp/Model/PhotoVisit.swift` and a test
+file, and changes no requirement, build command or repository layout.
