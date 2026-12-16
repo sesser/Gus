@@ -308,3 +308,292 @@ what P1 to P3 showed, so P1, P2 and P3 stay open (not recorded as observed or
 passed). Nothing else was run at sign-off.
 
 Checks left open: P1, P2, P3.
+
+# Part 2: History, presets and the loupe's display state
+
+Owner: qa-tester. Date: 2026-12-16. Step 4 of `docs/WORKFLOW.md`.
+Tested: `feature/split-library-model-part2` at `8581076` (8 commits on
+`develop` at `7d4f224`), against a bundle built from `7d4f224` in a scratch
+tree. Mac16,8, macOS 27.3 (26C62), SDK 27.3, Swift 6.4.4. Both bundles record
+minos 15.0, sdk 27.3. The screen here has no extended range (potential 1.0).
+
+## Verdict (part 2)
+
+Passes. Every scripted scenario printed the same lines on the branch as on
+`develop`, run twice on each, and all the tests pass. There is one small
+finding, Q1, in the debug script's `history` print. It is on `develop` too and
+nobody using the app sees it. The History bug the engineer reported is
+reproduced: it happens on both builds and is not this branch's to fix (see
+**History list after edits with the inspector hidden**).
+
+## Acceptance criterion: nothing the person can see or do changed
+
+| # | Area | How | Evidence | Result |
+|---|------|-----|----------|--------|
+| 21 | App models, all of them | Test | `swift test --filter PhotoAppTests`: 10 of 10 idle runs, "69 tests in 11 suites passed" (3.8 to 4.0 s). 10 of 10 runs under 28 `yes` processes, passed (11.0 to 11.5 s) | Pass |
+| 22 | Whole suite | Test | `perl -e 'alarm 1500; exec @ARGV' swift test`, exit 0: "2155 tests in 272 suites passed after 130.831 seconds with 1 known issue", app tests "69 tests in 11 suites passed". The #376 hang did not happen | Pass |
+| 23 | Scripted app suite | Script | `Scripts/test-app.sh --bundle build/Gus.app`: "7 passed, 0 failed (33 s)" | Pass |
+| 24 | History: open and close, the list after edits, revert, undo and redo, another photo, the grid | Script | `h_flow`: same as develop | Pass |
+| 25 | Presets: save, replace by the same name, a trimmed name, export one and all, delete, import, apply as one undo step, preview, the manager's list and thumbnail views | Script | `p_flow`: same as develop. The exported `.guspreset` files decompress (xz) to the same JSON on both builds once ids are masked (601 and 338 characters) | Pass |
+| 26 | Presets: update, rename a collection, delete a collection | Test | `The preset library/savingAndManagingPresets` (these exist only as buttons in the manager sheet, and the debug script has no command for them) | Pass |
+| 27 | The manager sheet, the Report page, and the one-sheet rule with Export | Script | `p_sheets` and `p_wait`: same as develop. A pack imported while Export is up waits (`waits true`), and after `export close` the manager opens on the Report page. The unit tests can't reach that last step (`modalDidClose`) | Pass |
+| 28 | Loupe zoom: Fit, Actual Size, steps in and out, the zoom on another photo | Script | `l_flow`: same as develop | Pass |
+| 29 | Comparison: enter, History hidden while comparing, walk with →, linked zoom, switch the active pane, unlink, stop | Script | `l_flow`: same as develop | Pass |
+| 30 | HDR status and the gain-map report's printed state: the HDR setting on and off, the display overrides (4, sdr, flat, 2.5), `hdr fail`, a comparison including the float DNG | Script | `l_hdr`: same as develop | Pass, limited: this screen has no extended range and there is no gain-map photo (photobench can't write one), so only the printed state is compared. The rendering paths are covered only by `The loupe's display state` and the HDR suites |
+
+I did not mutate the eleven part 2 tests (`Tests/PhotoAppTests/LibraryPanelTests.swift`)
+myself. The engineer and the code review checked them by mutation (code review
+C4 and C5, fixed in `e74919a`).
+
+## History list after edits with the inspector hidden
+
+**Reproduced, on both builds, with the same output each time.** It happens
+when the edits are made **while the inspector is hidden**. The engineer's
+script (fresh preferences, which leave the inspector hidden, then exposure and
+contrast each awaited to `writes`, then `history open`) listed 1 entry instead
+of 2 in 3 of 3 runs on each build, and still 1 two seconds later.
+
+**The model's count and the table's count agree** (the reviewer's question):
+`entries 1 … rows 1`, and the row drawn is "Debug exposure". The second
+entry is missing from the model's list (`history.list`), so
+`HistoryTable.updateNSView` is not where it goes wrong. While the inspector is
+hidden the list loads once, after the first edit, and later edits don't reload
+it.
+
+Variants, two runs on each build (entries/rows at each `history` print):
+
+| Variant | develop | branch |
+|---|---|---|
+| Inspector shown and History open first, then 2 edits | 2/2 | 2/2 |
+| Inspector shown, History collapsed, 2 edits, then open | 2/2 | 2/2 |
+| Inspector hidden, 1 edit, then open | 1/1 | 1/1 |
+| Inspector hidden, 2 edits, then open | 1/1 | 1/1 |
+| Inspector hidden, 3 edits, then open | 1/1 | 1/1 |
+| Hidden, 2 edits, then `inspector on`, then open | 1/1 | 1/1 |
+| Hidden, 2 edits, to another photo and back, then open | 1/1 | 1/1 |
+| Hidden, 2 edits with 1.5 s between, then open | 1/1 | 1/1 |
+| Hidden, 2 edits, open, then a 3rd edit | 3 entries | 3 entries |
+
+Applying two presets with the inspector hidden (`preset apply A`, then `B`, on
+a second photo, after editing the first) goes further wrong, 3 of 3 runs on
+each build. The panel stays `loading` and still holds the **first photo's**
+entry, before and after `history open` and 5 s later. Moving to another photo
+and back with the panel open loads it correctly: "Apply Preset B", "Apply
+Preset A". In short, only an edit or a move to another photo made while the
+panel is open brings the list up to date. Showing the panel does not.
+
+Not checked: whether the same thing happens with the app active and someone
+using the menus (scripted launches are never the active app). That is P4.
+
+## Findings (part 2)
+
+- **Q1. The debug script's `history` print can crash the app.**
+  `DebugHistoryCommands.printState` (line 46) asks the table for
+  `view(atColumn: 0, row: index, makeIfNecessary: true)` for every **model**
+  entry. When the model holds more entries than the table has rows yet, AppKit
+  raises an `NSTableViewException` (`-[NSTableRowData rowViewAtRow:createIfNeeded:]`,
+  in the unified log). The exception unwinds through Swift, and the app dies
+  later with SIGSEGV (crash reports show it in `LoupeController.headroomReading`,
+  which only happens to be on the stack) or SIGTRAP.
+  - Steps: the "hidden, 2 edits, open, 3rd edit" variant above, ending in
+    `history wait; history`.
+  - Expected: the print shows `rows 1` and only the rows the table has.
+  - Actual: exit 139 in 5 of 6 runs on each build. "Inspector shown, History
+    open first, 2 edits, `history wait; history`" crashed 2 of 6 times on
+    develop and 4 of 6 on the branch. All three crash reports from the first
+    runs are from the branch, so I reran both builds six times each.
+  - Ruling: the same on develop, and the table does catch up (a later print
+    showed 3/3). The fix is to print `drawn` only for `index <
+    table.numberOfRows`. It is about one line in a file this branch touches, and
+    it makes a History check that prints right after an edit fail one run in
+    three or more. Under **Follow-ups**, rule 1, that makes it a finding for
+    the engineer. Nobody using the app can see it, so it does not block the
+    acceptance criterion.
+
+No Design questions or Requirements issues.
+
+## Scripts (part 2)
+
+Every launch ran the copy's executable directly (never activated):
+`<copy>/Gus.app/Contents/MacOS/Gus --library-root <scratch library>
+--debug-script "<script>"`. The copy had the bundle id
+`me.sesser.gus.debugtest` and an ad hoc signature, and the launch was killed
+after 180 s if it was still running. Each launch got a fresh library imported
+by `photobench import --imageio` from a fresh copy of the masters: IMG_00001
+to 4 (JPEG), RAW_00005 and 6 (DNG, 1600x1067), and HDR_00007 (a float DNG,
+`photobench merge --format dng` from a raw bracket). Preferences were deleted
+before and after each launch. The scenarios ran twice on each build,
+alternating. A diff masked timings, histogram hashes, UUIDs, dates and times,
+build names in paths, and 12-digit render hashes. Every scenario diffed to 0
+lines between builds and between runs. `OUT/` is a fresh folder per run.
+`PF/Broken.lnpc` is a file containing "just text".
+
+`h_flow`:
+
+```
+await grid; focus 0; loupe; await loupe; await render; await keyboard; inspector on;
+tab adjust; history open; history wait; history; adjust exposure 0.5; await render;
+await writes; adjust contrast 20; await render; await writes; history wait; history;
+print menustate; history revert 1; await writes; await render; history wait; history;
+print adjustments; print undo; undo; await writes; await render; history wait; history;
+print adjustments; print undo; redo; await writes; await render; history wait; history;
+print adjustments; print undo; history close; history; print menustate; history open;
+history wait; history; focus 1; await loupe; await render; history wait; history; focus 0;
+await loupe; await render; history wait; history; grid; await grid; history; print menustate;
+quit
+```
+
+Shown on both: 2 entries after the edits, then "Revert to “Debug exposure”",
+"Undo Revert …" and "Redo Revert …" each listed, with Undo and Redo named to
+match. Closing keeps the list. Reopening takes the keyboard. Another photo
+lists empty, and coming back lists 5.
+
+`p_flow`:
+
+```
+await grid; focus 0; loupe; await loupe; await render; await keyboard; inspector on;
+tab adjust; adjust exposure 0.5; await render; await writes; preset save Bright; preset;
+adjust contrast 20; await render; await writes; preset save Bright; preset;
+preset save Trim Me ; preset; preset export OUT/all.guspreset;
+preset export OUT/bright.guspreset Bright; preset delete Bright; preset;
+preset import OUT/bright.guspreset; preset; preset import OUT/all.guspreset; preset; focus 1;
+await loupe; await render; preset apply Bright; await writes; await render; print adjustments;
+print undo; undo; await writes; await render; print adjustments; preset preview Bright;
+print adjustments; preset previewend; print adjustments; preset view list;
+preset view thumbnails; preset view list; preset sheets; quit
+```
+
+Shown on both: "Bright [Tone]" kept as one preset when saved again, and
+"Trim Me [Tone]" saved without the trailing space. Imports gave
+"Presets imported: 1", then 2. Undo was named "Apply Preset Bright", and
+preview went live and back.
+
+`p_sheets`:
+
+```
+await grid; focus 0; loupe; await loupe; await render; await keyboard; preset window;
+preset sheets; preset close manager; preset sheets; preset reportpage; preset sheets;
+preset report; preset close manager; preset sheets; export window; preset sheets;
+preset import PF/Broken.lnpc; preset sheets; preset report; export close; wait 1.5;
+preset sheets; preset report; preset close manager; preset sheets; adjust exposure 0.5;
+await render; await writes; preset save Bright; preset export OUT/b.guspreset Bright;
+preset delete Bright; preset summary OUT/b.guspreset; preset sheets; print messages;
+preset close summary; preset sheets; preset; preset delete Bright; export window;
+preset summary OUT/b.guspreset; preset sheets; export close; wait 1.5; preset sheets;
+preset close summary; preset sheets; quit
+```
+
+`p_wait`:
+
+```
+await grid; focus 0; loupe; await loupe; await render; await keyboard; export window;
+preset sheets; preset summary PF/Broken.lnpc; preset sheets; preset report; export close;
+wait 1.5; preset sheets; preset report; preset close manager; preset sheets;
+preset summary PF/Broken.lnpc; preset sheets; preset report; preset close manager;
+preset sheets; quit
+```
+
+Shown on both:
+- Over Export, the pack's report waits (`page report waits true attached 1`).
+  After `export close` the manager is up on the Report page ("Nothing was
+  imported. … Broken.lnpc: Not a preset pack.").
+- Without Export it opens at once.
+- A plain import (`preset import`) of the same file while Export is up has no
+  summary path, so the report is kept (`preset report` prints it) and no sheet
+  opens.
+- A preset summary shown over Export stays attached after Export closes.
+
+`l_flow`:
+
+```
+await grid; focus 0; loupe; await loupe; await render; await keyboard; inspector on;
+print viewport; zoom; await render; print viewport; print menustate; zoom; await render;
+print viewport; zoomstep in; wait 0.6; print viewport; zoomstep in; wait 0.6; print viewport;
+zoomstep out; wait 0.6; print viewport; zoom; wait 0.6; print viewport; focus 1; await loupe;
+await render; print viewport; grid; await grid; focus 0; key shift+right; compare animate off;
+compare on; wait 1; print compare; history; print menustate; key right; wait 1; print compare;
+compare link on; zoom; wait 0.8; print compare; compare active switch; wait 0.5; print compare;
+compare link off; zoom; wait 0.8; print compare; compare off; wait 1; print compare;
+print viewport; print menustate; quit
+```
+
+Shown on both:
+- Magnification 0.745 at Fit, 1.000 at Actual Size.
+- The comparison opened on IMG_00002 and IMG_00003, and → walked the right
+  pane to IMG_00004.
+- Linked zoom took both panes to 1.000. Switching made the left pane active.
+- Unlinked zoom changed only the active pane.
+- History was `absent` while comparing.
+- `compare off` returned to the loupe with the selection kept.
+
+`l_hdr`:
+
+```
+await grid; hdr display 4; focus 6; loupe; await loupe; await render; print hdr; hdr off;
+wait 0.5; print hdr; hdr on; wait 0.5; print hdr; hdr display sdr; wait 0.5; print hdr;
+hdr display flat; wait 0.5; print hdr; hdr display 2.5; hdr fail on; focus 5; await loupe;
+await render; print hdr; focus 6; await loupe; await render; print hdr; grid; await grid;
+focus 5; key shift+right; compare animate off; compare on; wait 1.5; print compare; key right;
+wait 1; print compare; compare off; wait 1; print compare; focus 6; loupe; await loupe;
+await render; print hdr; quit
+```
+
+Shown on both:
+- The setting went on and off.
+- "allowed now" read 4.00, then none (sdr and flat), then 2.50.
+- "loupe headroom none" throughout, because the screen has no extended range.
+- The comparison showed HDR_00007 and RAW_00006. → at the last photo stayed
+  put.
+
+The History variants used the prefix `await grid; focus 0; loupe; await loupe;
+await render; await keyboard;`. An edit was `adjust exposure 0.5` (then
+`adjust contrast 20`, then `adjust saturation 10`), each followed by `await
+render; await writes; history;`. Opening was `history open; history wait;
+history;`. The preset variant:
+
+```
+await grid; focus 0; loupe; await loupe; await render; await keyboard; adjust exposure 0.5;
+await render; await writes; preset save A; adjust exposure 0; adjust contrast 20;
+await render; await writes; preset save B; history; focus 1; await loupe; await render;
+history; preset apply A; await writes; await render; history; preset apply B; await writes;
+await render; history open; wait 5; history; focus 2; await loupe; await render; wait 2;
+history; focus 1; await loupe; await render; wait 2; history; quit
+```
+
+## For a person (part 2)
+
+One check. There is nothing on HDR displays, VoiceOver or older macOS.
+
+Build a scratch copy and launch it on a scratch library (run in zsh from the
+worktree; the copy's own preferences start with the inspector hidden):
+
+```zsh
+cd /Users/randy/Projects/Gus/.claude/worktrees/agent-a1ece0c661183030f && Scripts/build-app.sh && rm -rf ~/gus-404p2-qa && mkdir -p ~/gus-404p2-qa && cp -R build/Gus.app ~/gus-404p2-qa/Gus.app && plutil -replace CFBundleIdentifier -string me.sesser.gus.qa404p2 ~/gus-404p2-qa/Gus.app/Contents/Info.plist && codesign --force --deep --sign - ~/gus-404p2-qa/Gus.app && swift run -c release photobench generate --output ~/gus-404p2-qa/photos --jpeg 6 --dng 4 --heic 0 && swift run -c release photobench import --library-root ~/gus-404p2-qa/library --source ~/gus-404p2-qa/photos && open -n ~/gus-404p2-qa/Gus.app --args --library-root ~/gus-404p2-qa/library
+```
+
+Again later: `open -n ~/gus-404p2-qa/Gus.app --args --library-root ~/gus-404p2-qa/library`.
+Remove it afterwards with `rm -rf ~/gus-404p2-qa` and `defaults delete me.sesser.gus.qa404p2`.
+
+- **P4. History after edits made with the inspector hidden.** This is the bug
+  above, on screen. It is not a check of this branch: the scripts show the
+  branch behaves the same as develop.
+  1. Open a photo in the loupe.
+  2. If the inspector shows, choose View ▸ Hide Inspector.
+  3. Choose Adjust ▸ Auto Tone, then Adjust ▸ Reset All Adjustments.
+  4. Choose View ▸ Show History.
+
+  Look for: does the list show both steps (Reset All Adjustments, Auto Tone),
+  or only Auto Tone, or a list that never finishes loading? Then press → and
+  ← and see whether it shows both. This tells whether the proposed issue
+  happens in normal use or only in scripted launches.
+
+## Not filed (part 2)
+
+- Right after `history wait`, the History table can show fewer rows than the
+  model has entries, for a moment. The table takes the entries on its next
+  update, and it caught up at the next print. That is timing in scripted
+  checks and is the cause of Q1's crash, not something a person sees.
+- The crash reports from Q1 name `LoupeController.headroomReading`. That is
+  where the unwound exception surfaced, not a fault in the loupe.
+- `print undo` and the empty undo step after `key`, noted in part 1, are
+  unchanged.
