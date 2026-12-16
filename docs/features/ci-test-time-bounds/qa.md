@@ -145,4 +145,9 @@ Safety checks: the app was never launched; `pgrep -x Gus` finds none; no file in
 - `FailedVideoSaveTests` stays a separate suite although the reason for the split is gone; harmless, the engineer chose not to churn it.
 
 ## Follow-up (part 2)
-Not yet signed off. P2 is open.
+Owner signed off on 2026-12-16, on commit c255bfa (the branch head: fix eb9f334, code review 93a388d, status wording 5b45fc3, QA c255bfa).
+
+Before the sign-off the main session ran the full `swift test` on the branch (2155 tests plus 44 app-layer tests passed, bounded run) and `Scripts/build-app.sh all` (exit 0).
+
+Check left open at sign-off:
+- P2: watch CI's "Build and test" on `develop` after the merge and over the next few merges for any "Time limit was exceeded". Not yet reported done by the owner.
