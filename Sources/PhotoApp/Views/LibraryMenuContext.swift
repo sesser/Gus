@@ -323,8 +323,8 @@ struct LibraryMenuState: Equatable {
         canCompare = model.canToggleComparison
         showsFilmStrip = model.showsFilmStrip
         inspectorTab = model.inspectorTab
-        historyIsOpen = model.historyIsOpen
-        canShowHistory = model.canShowHistory
+        historyIsOpen = model.history.isOpen
+        canShowHistory = model.history.canShow
         showFileInfo = model.showFileInfo
         groupPairs = model.groupPairs
         showsHDR = model.showsHDR

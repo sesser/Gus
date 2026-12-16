@@ -371,7 +371,7 @@ struct LibraryCommands: Commands {
             // The loupe's History panel (edit-history design §8): the title follows its state.
             Button(menu?.state.historyIsOpen == true ? String(localized: "Hide History")
                                                      : String(localized: "Show History")) {
-                model?.toggleHistory()
+                model?.history.toggle()
             }
             .keyboardShortcut("3", modifiers: [.command, .option])
             .disabled(!can { $0.canShowHistory })

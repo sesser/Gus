@@ -20,32 +20,32 @@ struct HistoryPanelTests {
             let a = try await library.open("A.JPG")
             model.mode = .loupe
 
-            let first = model.historyRevision
+            let first = model.history.revision
             library.inEvent { editor.change("Exposure", phase: .committed) { $0.exposure.ev = 0.3 } }
             await library.settle()
-            #expect(model.historyRevision > first)
+            #expect(model.history.revision > first)
             library.inEvent { editor.change("Contrast", phase: .committed) { $0.tone.contrast = 20 } }
             await library.settle()
-            await model.loadHistory(forVersion: a)
-            #expect(model.history.versionID == a)
-            #expect(!model.history.failed)
-            #expect(model.history.entries.prefix(2).map(\.label) == ["Contrast", "Exposure"])
-            #expect(model.historyPanelState == .entries(model.history.entries.count))
+            await model.history.load(forVersion: a)
+            #expect(model.history.list.versionID == a)
+            #expect(!model.history.list.failed)
+            #expect(model.history.list.entries.prefix(2).map(\.label) == ["Contrast", "Exposure"])
+            #expect(model.history.state == .entries(model.history.list.entries.count))
 
             // Back to the state the Exposure entry recorded: one step, one new entry.
-            let entry = model.history.entries[1]
+            let entry = try #require(model.history.list.entries.dropFirst().first)
             let registered = library.undoManager.registrations
-            let second = model.historyRevision
+            let second = model.history.revision
             model.revertHistory(to: entry)
             await pollUntil { library.undoManager.registrations > registered }
             await library.settle()
             #expect(library.undoManager.registrations == registered + 1)
             #expect(model.undoManager.undoActionName == HistoryText.revert(toLabel: "Exposure"))
-            #expect(model.historyRevision > second)
+            #expect(model.history.revision > second)
             let reverted = try await library.savedAdjustments(a)
             #expect(reverted.exposure.ev == 0.3 && reverted.tone.contrast == 0)
-            await model.loadHistory(forVersion: a)
-            #expect(model.history.entries.first?.label == HistoryText.revert(toLabel: "Exposure"))
+            await model.history.load(forVersion: a)
+            #expect(model.history.list.entries.first?.label == HistoryText.revert(toLabel: "Exposure"))
 
             library.undo()
             await library.settle()
@@ -62,25 +62,25 @@ struct HistoryPanelTests {
             let a = try await library.open("A.JPG")
             library.inEvent { model.editor.change("Exposure", phase: .committed) { $0.exposure.ev = 0.3 } }
             await library.settle()
-            await model.loadHistory(forVersion: a)
+            await model.history.load(forVersion: a)
             model.showsInspector = false
-            model.showsHistory = false
+            model.history.isExpanded = false
 
-            #expect(!model.canShowHistory)
-            model.toggleHistory()
-            #expect(!model.showsHistory && !model.showsInspector)
+            #expect(!model.history.canShow)
+            model.history.toggle()
+            #expect(!model.history.isExpanded && !model.showsInspector)
 
             model.mode = .loupe
-            #expect(model.canShowHistory)
-            model.toggleHistory()
-            #expect(model.showsHistory && model.showsInspector && model.historyIsOpen)
-            #expect(model.historyWantsKeyboard == model.historyPanelState.canTakeKeyboard)
-            #expect(model.historyWantsKeyboard)
+            #expect(model.history.canShow)
+            model.history.toggle()
+            #expect(model.history.isExpanded && model.showsInspector && model.history.isOpen)
+            #expect(model.history.wantsKeyboard == model.history.state.canTakeKeyboard)
+            #expect(model.history.wantsKeyboard)
 
-            model.toggleHistory()
-            #expect(!model.showsHistory && !model.historyIsOpen)
+            model.history.toggle()
+            #expect(!model.history.isExpanded && !model.history.isOpen)
             #expect(model.showsInspector)
-            #expect(!model.historyWantsKeyboard)
+            #expect(!model.history.wantsKeyboard)
         }
     }
 
@@ -93,10 +93,10 @@ struct HistoryPanelTests {
             library.inEvent { model.editor.change("Exposure", phase: .committed) { $0.exposure.ev = 0.3 } }
             await library.settle()
             let b = try library.item("B.JPG").versionID
-            await model.loadHistory(forVersion: a)
-            #expect(model.history.versionID == a && model.history.entries.count == 1)
-            await model.loadHistory(forVersion: b)
-            #expect(model.history.versionID == b && model.history.entries.isEmpty)
+            await model.history.load(forVersion: a)
+            #expect(model.history.list.versionID == a && model.history.list.entries.count == 1)
+            await model.history.load(forVersion: b)
+            #expect(model.history.list.versionID == b && model.history.list.entries.isEmpty)
         }
     }
 }
