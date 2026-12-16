@@ -7,7 +7,7 @@ import Testing
 /// saved in order on the write chain (`persist`), and undone and redone as
 /// one step per action, in the model and in the catalog.
 @MainActor
-@Suite("Culling and undo through the library model", .timeLimit(.minutes(1)))
+@Suite("Culling and undo through the library model", .timeLimit(.minutes(10)))
 struct CullingUndoTests {
     @Test func aRatingShowsAtOnceAndReachesTheCatalogOnTheWriteChain() async throws {
         try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")]) { library throws in

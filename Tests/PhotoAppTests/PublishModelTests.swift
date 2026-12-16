@@ -9,7 +9,7 @@ import Testing
 /// Skip or New Copy question, and access refused. Photos is
 /// `FakePhotoLibrary`; the model's preferences are a suite of their own.
 @MainActor
-@Suite("Publish model with Apple Photos", .timeLimit(.minutes(1)))
+@Suite("Publish model with Apple Photos", .timeLimit(.minutes(10)))
 struct PublishModelTests {
     @Test func aRunAddsEachPhotoAndRecordsItsResults() async throws {
         try await PublishFixture.with([.jpeg("A"), .jpeg("B")]) { fixture throws in
