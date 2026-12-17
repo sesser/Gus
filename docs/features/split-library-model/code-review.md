@@ -769,3 +769,92 @@ None for the designer or product manager.
   life. A batch holds the library strongly while it runs.
 - The `README.md`, `docs/SCOPE.md` and `CLAUDE.md` scenario counts are noted
   under **README** in `status.md`. They are the product manager's at Ship.
+
+## Part 3, second pass
+
+Date: 2026-12-16. Reviewed: `c579758..4734cb3`, one commit, which touches
+only `Tests/PhotoAppTests/LibraryBackgroundWorkTests.swift` and `status.md`.
+No source changed.
+
+Builds and tests:
+
+- `swift build --build-tests`: "Build complete!", no warnings.
+- Xcode 26.3 test build: "Build complete! (4.20s)", no warnings.
+- `PhotoAppTests`: "Test run with 84 tests in 14 suites passed after 8.953
+  seconds."
+
+### Verdict
+
+C6 and C7 are fixed and there are no new findings. The removal test's hold
+is honest: it holds the removal's real catalog write and nothing else. It
+does not depend on timing, it can't deadlock, and it fails under R1, S2 and
+R2. Part 3 is ready for QA.
+
+### Follow-up
+
+| # | Status | Commit | Note |
+|---|--------|--------|------|
+| C6 | Fixed | `4734cb3` | Two tests: `pausedItWritesNothingUntilResumed` (the model's `pause()`/`resume()`) and `aRemovalPausesSidecarWritingWhileItRuns` (the removal's own pause). The suite comment and `status.md` no longer say the pause can't be seen |
+| C7 | Fixed | `4734cb3` | The vacuous line and its comment clause are gone from `aRemovalResumesSidecarWritingWhenItEnds`. The new removal test rates B before the removal, and its `!fileExists(B.xmp)` (`:516`) fails under R1 and S2 (below) |
+
+Mutations (each reverted, tree clean after; filter `SidecarSyncModelTests`):
+
+| Mutation | Result |
+|----------|--------|
+| R1: `await sidecarSync.pause()` deleted (`LibraryOpsActions.swift:256`) | "failed after 5.070 seconds with 4 issues": `:503` `!written()`, `:505` `run.value == Report()`, `:514` `after.written == 1`, `:516` `!fileExists(b)`. The removal test failed in 0.308 s, with no wait on the hold's bound |
+| S2: `library?.sidecars.pauseQueue()` deleted (`SidecarSyncModel.swift:91`) | "failed after 5.109 seconds with 5 issues": the same four, and `:447` in `pausedItWritesNothingUntilResumed` |
+| R2: `sidecarSync.resume()` deleted (`LibraryOpsActions.swift:262`) | "failed after 5.088 seconds with 3 issues": `:514`, and "no such file" A.xmp in both removal tests |
+
+### Checked and fine
+
+- **The hold tests the removal's real path.**
+  - The scratch catalog is a `DatabasePool` (`Catalog.open`, through
+    `LibraryOpening`), which has a single writer connection. The function and
+    the temporary trigger are added on that connection, so they fire inside
+    the removal's own delete from `image`, in its own write.
+  - The trigger only runs a `SELECT` of a function that returns NULL, so the
+    removal changes nothing it would not have changed anyway.
+  - `removeInOrder` calls `pause()` before `remove()`, in the same queued
+    closure, so the hold is reached only after the pause. That ordering is
+    exactly what the test asserts.
+  - In WAL mode readers see the committed state. Unpaused, the test's run
+    reads A and B as queued and writes a sidecar file before its first
+    catalog write, which then waits on the held writer. So `written()`
+    becomes true and the poll ends. R1 shows this: 0.308 s.
+  - What the test doesn't cover: its run is started on `SidecarSync`
+    directly, not by the model's task, so `pause()`'s cancel-and-wait branch
+    is not exercised here. `status.md` says so.
+- **No timing dependence.** Every wait ends on an event: `hold.entered`,
+  then `ran || written()`, then `!isRemoving` (observed), then `settle`. A
+  paused `processQueue` returns before touching the catalog
+  (`SidecarSync.swift:95`).
+- **No deadlock.**
+  - The hold blocks GRDB's writer dispatch thread, not a Swift concurrency
+    thread or the main actor.
+  - Between the hold and its release, the main actor does no synchronous
+    catalog write. It reads `onlineVolumeIDs` and `sidecars` from memory,
+    creates the task and polls.
+  - Scratch libraries never call `start()`, so no volume observer or disk
+    check runs.
+  - If something went wrong, the 60 s bound releases the writer and the test
+    fails rather than hangs. If the removal ever stopped deleting from
+    `image`, `pollUntil { hold.entered }` would run to the suite's 10-minute
+    limit and fail; it could not pass by mistake.
+- **Cleanup.**
+  - `defer { hold.release() }` covers a throw after the hold. A second
+    `signal()` is harmless, since there is only one wait.
+  - `DROP TRIGGER` runs once the removal has ended. The function stays
+    registered on that connection but is called only by the dropped trigger.
+  - The catalog is the test's own and is removed with its folder, so nothing
+    reaches another test.
+- **C7's check can fail.** It failed under R1 and S2 (`:516`): B's sidecar
+  was written for a photo being removed. That is the failure the pause
+  exists to prevent.
+- **Determinism (run count).**
+  - The sidecar suite passed 15 of 15 runs idle, each "5 tests in 1 suite
+    passed" (4.99 to 5.10 s).
+  - Under load (28 CPU-bound `perl` loops, two per core, PIDs 72956-72983,
+    stopped by PID, none left) it passed 10 of 10 (5.49 to 5.69 s), and
+    `PhotoAppTests` passed once ("84 tests in 14 suites passed after 18.226
+    seconds").
+  - The removal test itself takes about 0.3 s.
