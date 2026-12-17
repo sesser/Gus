@@ -858,3 +858,85 @@ Mutations (each reverted, tree clean after; filter `SidecarSyncModelTests`):
     `PhotoAppTests` passed once ("84 tests in 14 suites passed after 18.226
     seconds").
   - The removal test itself takes about 0.3 s.
+
+## Part 3, third pass
+
+Date: 2026-12-16. Reviewed: `54c4e7b..e2cbd36`, one commit: the
+engineer's fix for QA's Q2. It changes only `Scripts/test-app.sh` and
+`status.md`.
+
+The engineer could not reproduce the window-less hang, so I judged the fix by
+reading it. Runs:
+
+- `zsh -n Scripts/test-app.sh`: exit 0.
+- `Scripts/test-app.sh --bundle build/Gus.app`, bounded at 1200 s, with
+  nothing else running: "test-app: 8 passed, 0 failed (37 s)", exit 0. The
+  bundle dates from 20:12, after the last source change on the branch.
+- After the run, neither `$TMPDIR/me.sesser.gus.apptest.savedState` nor
+  `~/Library/Saved Application State/me.sesser.gus.apptest.savedState`
+  existed, and no copy of the app was left running.
+
+### Verdict
+
+The fix is safe and right for what is known. One Nit: the script comment
+states as fact a cause the evidence doesn't show. Ready for QA's recheck.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|----------|-------|---------|---------|------|
+| C8 | Nit | `Scripts/test-app.sh:19-22` | The comment says "a launch that ends with exit 1, 2 or 64, or is killed, leaves that state behind". The engineer showed that existing state survives launches that exit 1 (made with `-NSQuitAlwaysKeepsWindows YES`), and also that "in my runs, launches never left state behind on their own", killed ones included. QA saw restoring launches after `checks`, but not what made the state. So the comment presents a cause as fact. The rest of the comment ("once a launch restored from it and opened no window, so every later launch … hung") matches QA's log | A later reader takes the cause as known. Suggested wording: "state can be left behind (QA saw launches restore it after the `checks` scenario; what leaves it is not known)" | Comments match the evidence |
+
+### Checked and fine
+
+- **The two `rm -rf` paths.**
+  - `test_id` is set unconditionally at `:71` as
+    `"$release_id.apptest"`. It can't be empty: at worst it is `.apptest`.
+    It always ends in `.apptest`, so it can never be the release
+    identifier (`me.sesser.gus`).
+  - `--bundle` and `--keep` don't touch it.
+  - Every exit before `:114` (option errors, the session skip, a failed
+    build or photobench) happens before `trap cleanup EXIT` is set, so
+    `cleanup` can't run before `test_id` exists. `INT` and `TERM` only get
+    `exit 130` from `:115` on, too.
+  - `forget_window_state` is called at `:111` (in the trap) and at `:123`,
+    both after `:71`.
+  - Both paths are quoted and end in `/$test_id.savedState`, a single named
+    folder.
+  - `${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}` is safe under `set -u`.
+    If both are empty, the path is `/<id>.apptest.savedState` at the root:
+    one named entry that doesn't exist and that the user can't write, never
+    a parent folder.
+  - The old `~/Library/Saved Application State` removal was already in
+    `cleanup`; it has only moved into the function.
+- **The app ignores the extra pair.**
+  - `LaunchOptions.init(arguments:)` (`Sources/PhotoCore/Launch/LaunchOptions.swift`)
+    walks every argument. `-ApplePersistenceIgnoreState` and `YES` each fall
+    to `default: break`. Neither is one of the four keys, so neither can be
+    taken as a key's value, and `--library-root <folder>` and
+    `--debug-script <script>` are read as before.
+  - That is the only argv reader in the app (`LaunchOptions.current`).
+    `DebugScript` and `LibraryLaunchGuard` both take `LaunchOptions`.
+  - Even if `libraryRoot` were lost, `LibraryLaunchGuard.decide` refuses a
+    launch whose bundle identifier isn't the release one (the copy's is
+    `….apptest`). So the new arguments can't make a launch open the real
+    library.
+  - The pair is a value-taking `-key value` option, as
+    `.claude/rules/ui-checks.md` requires, so AppKit sees no stray document
+    argument. The suite run above shows every scenario's window opened,
+    `refusal`'s exits 75 and 65 included.
+  - `start` (`:146`) is the only place the script runs `"$exe"`, so every
+    launch gets the flag.
+- **zsh and the hook.** `zsh -n` passes. The function uses only quoted
+  expansions. `Scripts/hooks/pre-push:135` calls `Scripts/test-app.sh` with
+  no arguments, and the script's options and exit statuses are unchanged.
+- **What the fix rests on.**
+  - QA's log of the hung launch, which restored and then opened no window.
+  - The engineer's checks: with the flag, all 210 launches in 15 runs
+    logged `hasPersistentStateToRestore=0`, and AppKit's own message says
+    existing state is not touched and new state goes to `$TMPDIR`.
+  - So a flagged launch never takes the restoring path that hung, whatever
+    state is stored. Removing `$TMPDIR/<id>.savedState` is tidying: flagged
+    launches don't read it.
+  - Whether this ends the hang can only be shown if the stuck state comes
+    back. `status.md` says as much.
