@@ -414,10 +414,10 @@ enum DebugScript {
                 model.sidebarSelection = .keyword(model.keywords[index].id)
             }
         case "suggest":
-            model.suggestKeywords(for: model.actionTargetVersionIDs)
-            while model.analysisTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            model.keywordSuggestions.suggest(for: model.actionTargetVersionIDs)
+            while model.keywordSuggestions.analysisTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
         case "accept":
-            model.acceptSuggestion(rest.joined(separator: " "))
+            model.keywordSuggestions.accept(rest.joined(separator: " "))
         case "album":
             model.createAlbum(named: rest.joined(separator: " "), projectID: nil, adding: model.actionTargetVersionIDs)
         case "projectalbum":
@@ -445,12 +445,12 @@ enum DebugScript {
             default: model.sidebarSheet = nil
             }
         case "checkdisk":
-            model.checkForDiskChanges()
+            model.sidecarSync.checkForDiskChanges()
             try? await Task.sleep(for: .milliseconds(200))
-            while model.diskCheckTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            while model.sidecarSync.diskCheckTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
         case "resolvedisk":
             let changes = (try? await model.catalog.diskChanges(forVersions: model.actionTargetVersionIDs)) ?? []
-            model.resolveDiskChanges(changes, with: rest.first == "file" ? .useFile : .keepLibrary)
+            model.sidecarSync.resolveDiskChanges(changes, with: rest.first == "file" ? .useFile : .keepLibrary)
         case "import":
             await runImportCommand(rest, model: model.cardImport, library: model)
         case "dropfolders":
@@ -458,16 +458,16 @@ enum DebugScript {
                 .map { ($0.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath }
             // Item providers like Finder's, read by the drop's own code.
             let providers = paths.map { NSItemProvider(object: URL(fileURLWithPath: $0) as NSURL) }
-            model.importFolders(await FolderDrop.urls(from: providers))
+            model.folderImport.importFolders(await FolderDrop.urls(from: providers))
         case "addfolder":
             // What Add Folder Without Copying… does with the folder its panel returns.
-            model.importFolder(URL(fileURLWithPath: (rest.joined(separator: " ") as NSString).expandingTildeInPath))
+            model.folderImport.importFolder(URL(fileURLWithPath: (rest.joined(separator: " ") as NSString).expandingTildeInPath))
         case "waitimport":
-            while model.isImportRunning { try? await Task.sleep(for: .milliseconds(100)) }
+            while model.folderImport.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
             print("debug-script: projects " + model.projects.map { "\($0.project.name)=\($0.versionCount)" }
                 .joined(separator: " ") + " | \(model.statusMessage ?? "")")
         case "drophighlight":
-            model.isFolderDropTargeted = rest.first == "on"
+            model.folderImport.isDropTargeted = rest.first == "on"
         case "click":
             if let window, let point = windowPoint(rest, in: window) {
                 printHit(window, at: point)
@@ -1747,7 +1747,7 @@ enum DebugScript {
             let months: String = model.captureMonths.map { "\($0.id)=\($0.count)" }.joined(separator: " ")
             print("debug-script: albums \(albums) | months \(months) | \(counts.joined(separator: " ")) | showing \(model.items.count)")
         case "disk":
-            print("debug-script: changed on disk \(model.diskChangeCount), writes \(model.writesSidecars)")
+            print("debug-script: changed on disk \(model.sidecarSync.diskChangeCount), writes \(model.sidecarSync.writesSidecars)")
         case "import":
             ImportDebugCommands.printState(model.cardImport)
         case "adjustments":

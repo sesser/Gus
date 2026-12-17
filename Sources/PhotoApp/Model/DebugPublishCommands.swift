@@ -322,7 +322,7 @@ enum DebugPublishCommands {
         case "quit":
             let confirmation = QuitConfirmation.needed(app: .library, trigger: .quit,
                                                        isCopying: model.cardImport.isImporting,
-                                                       isAddingFolders: model.isImporting,
+                                                       isAddingFolders: model.folderImport.isImporting,
                                                        isExporting: model.export.isExporting,
                                                        isMerging: model.merge.isMerging,
                                                        isPublishing: publish.isPublishing && !publish.isEnding)

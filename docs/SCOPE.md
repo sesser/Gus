@@ -1921,7 +1921,9 @@ that window. The Activity area shows one "Save Changes" warning per burst of
 failures: "The change couldn't be saved. Photos are back to their saved values,
 and Undo and Redo were cleared.", with the system's reason. Writes queued behind
 the failed one still run. `Scripts/test-app.sh` has a seventh scenario,
-`failedsave`. Known limits: if the catalog can't be read either, the window
+`failedsave`; an eighth, `addfolder` (#404, the split of `LibraryModel`), adds a
+folder without copying: it becomes a project, its files untouched, and is kept
+after a relaunch. Known limits: if the catalog can't be read either, the window
 can't be restored; during a long import the warning can arrive late; a later
 successful write can save a value the warning said wasn't saved. Shipped; the
 owner signed off 2026-12-15. The Info tab's Metadata field (a failed title edit

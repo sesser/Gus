@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let library = Self.library, !QuitGuard.allowsQuit else { return .terminateNow }
         guard let confirmation = QuitConfirmation.needed(app: .library, trigger: .quit,
                                                          isCopying: library.cardImport.isImporting,
-                                                         isAddingFolders: library.isImporting,
+                                                         isAddingFolders: library.folderImport.isImporting,
                                                          isExporting: library.export.isExporting,
                                                          isMerging: library.merge.isMerging,
                                                          isPublishing: library.publish.isPublishing
@@ -155,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard stop else { return }
             // Nothing more is said: the app quits before the jobs report.
             library.cardImport.cancelImport()
-            library.cancelImport()
+            library.folderImport.cancel()
             library.export.cancel()
             library.merge.cancel()
             library.publish.cancel()

@@ -89,7 +89,7 @@ private struct InfoInspector: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .task(id: Reload(selection: model.selectionRevision, keywords: model.keywordRevision,
-                         suggestions: model.suggestionRevision, disk: model.diskChangeRevision,
+                         suggestions: model.keywordSuggestions.revision, disk: model.sidecarSync.diskChangeRevision,
                          descriptions: model.descriptionRevision, focus: model.focusedItem?.versionID)) {
             // Coalesces bursts of selection changes (shift-arrowing through a shoot).
             try? await Task.sleep(for: .milliseconds(60))
@@ -98,7 +98,7 @@ private struct InfoInspector: View {
             let loaded = (try? await model.catalog.keywordUsage(forVersions: ids)) ?? []
             let loadedDetails = try? await model.catalog.details(forVersion: model.focusedItem?.versionID ?? -1)
             let loadedSuggestions = (try? await model.catalog.suggestionSummary(forVersions: ids)) ?? SuggestionSummary()
-            let loadedChanges = model.diskChangeCount > 0 ? ((try? await model.catalog.diskChanges(forVersions: ids)) ?? []) : []
+            let loadedChanges = model.sidecarSync.diskChangeCount > 0 ? ((try? await model.catalog.diskChanges(forVersions: ids)) ?? []) : []
             let loadedDescriptive = (try? await model.catalog.descriptiveSummary(forVersions: ids)) ?? DescriptiveSummary()
             guard !Task.isCancelled else { return }
             descriptive = loadedDescriptive
@@ -161,7 +161,7 @@ private struct InfoInspector: View {
             HStack(alignment: .center) {
                 ControlGroupLabel(text: String(localized: "Suggested"))
                 Spacer()
-                if let progress = model.suggestionProgress {
+                if let progress = model.keywordSuggestions.progress {
                     ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
                         .frame(width: 60)
                         .help("Looking at photos for keyword suggestions")
@@ -177,9 +177,9 @@ private struct InfoInspector: View {
                     SuggestionChip(suggestion: suggestion, total: targetCount, model: model)
                 }
             }
-            if suggestions.unanalyzedCount > 0, model.suggestionProgress == nil {
+            if suggestions.unanalyzedCount > 0, model.keywordSuggestions.progress == nil {
                 AppKitButton(title: String(localized: "Suggest Keywords for \(suggestions.unanalyzedCount) Photos")) {
-                    model.suggestKeywords(for: model.actionTargetVersionIDs)
+                    model.keywordSuggestions.suggest(for: model.actionTargetVersionIDs)
                 }
             }
         }
@@ -229,12 +229,12 @@ private struct SuggestionChip: View {
             AppKitButton(title: suggestion.name, detail: total > 1 ? suggestion.count.formatted() : nil,
                          symbol: "plus", symbolWeight: .bold, style: .borderless,
                          help: String(localized: "Add this keyword to the selected photos it was suggested for")) {
-                model.acceptSuggestion(suggestion.name)
+                model.keywordSuggestions.accept(suggestion.name)
             }
             AppKitButton(symbol: "xmark", symbolWeight: .bold, style: .borderless,
                          font: .preferredFont(forTextStyle: .caption2), tint: .secondaryLabelColor,
                          help: String(localized: "Don't suggest this keyword for these photos again")) {
-                model.dismissSuggestion(suggestion.name)
+                model.keywordSuggestions.dismiss(suggestion.name)
             }
         }
         .padding(.horizontal, 8)

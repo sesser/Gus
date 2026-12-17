@@ -404,8 +404,8 @@ release build. CI builds and tests every push to `develop` and `master` and pull
 requests from other people. It skips my own pull requests, which the hook has
 already tested.
 
-`Scripts/test-app.sh` runs the app checks on their own: seven scripted scenarios
-(launch, checks, culling, editor, refusal, export, failedsave) against a scratch
+`Scripts/test-app.sh` runs the app checks on their own: eight scripted scenarios
+(launch, checks, culling, editor, refusal, export, failedsave, addfolder) against a scratch
 copy of the bundle and scratch libraries, in about half a minute. It never opens your
 library. `--bundle PATH` checks a bundle you already built, `--keep` keeps the
 scratch files, and scenario names run just those, in the order given.

@@ -62,17 +62,17 @@ struct DiskChangeSection: View {
             HStack {
                 AppKitButton(title: String(localized: "Keep Library Values"),
                              help: String(localized: "Write the library's values to the file")) {
-                    model.resolveDiskChanges(changes, with: .keepLibrary)
+                    model.sidecarSync.resolveDiskChanges(changes, with: .keepLibrary)
                 }
                 AppKitButton(title: String(localized: "Use File Values"),
                              help: String(localized: "Take every value from the file")) {
-                    model.resolveDiskChanges(changes, with: .useFile)
+                    model.sidecarSync.resolveDiskChanges(changes, with: .useFile)
                 }
             }
             AppKitButton(title: String(localized: "Apply Choices"),
                          help: String(localized: "Take the checked values from the file and keep the others"),
                          isEnabled: !useFile.isEmpty || (mergeKeywords && fields.contains(.keywords))) {
-                model.resolveDiskChanges(changes, with: .fields(useFile, mergeKeywords: mergeKeywords && !useFile.contains(.keywords)))
+                model.sidecarSync.resolveDiskChanges(changes, with: .fields(useFile, mergeKeywords: mergeKeywords && !useFile.contains(.keywords)))
             }
         }
         .onChange(of: changes.map(\.imageID)) {

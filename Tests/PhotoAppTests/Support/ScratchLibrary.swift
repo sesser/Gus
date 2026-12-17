@@ -45,26 +45,29 @@ final class ScratchLibrary {
 
     /// Runs `body` with a new library holding `masters`, listed and focused
     /// on the first photo, then releases its lock and removes its folder.
-    static func with(_ masters: [Master], loadsVolumes: Bool = false,
+    /// `suggester` replaces the app's keyword suggester (Vision's).
+    static func with(_ masters: [Master], loadsVolumes: Bool = false, suggester: (any KeywordSuggester)? = nil,
                      _ body: (ScratchLibrary) async throws -> Void) async throws {
-        let library = try await make(masters, loadsVolumes: loadsVolumes)
+        let library = try await make(masters, loadsVolumes: loadsVolumes, suggester: suggester)
         defer { library.close() }
         try await body(library)
     }
 
-    static func make(_ masters: [Master], loadsVolumes: Bool) async throws -> ScratchLibrary {
+    static func make(_ masters: [Master], loadsVolumes: Bool,
+                     suggester: (any KeywordSuggester)? = nil) async throws -> ScratchLibrary {
         TestDefaults.pin()
         let root = FileManager.default.temporaryDirectory
             .appending(path: "PhotoAppTests-\(UUID().uuidString)", directoryHint: .isDirectory)
         do {
-            return try await make(masters, in: root, loadsVolumes: loadsVolumes)
+            return try await make(masters, in: root, loadsVolumes: loadsVolumes, suggester: suggester)
         } catch {
             try? FileManager.default.removeItem(at: root)
             throw error
         }
     }
 
-    private static func make(_ masters: [Master], in root: URL, loadsVolumes: Bool) async throws -> ScratchLibrary {
+    private static func make(_ masters: [Master], in root: URL, loadsVolumes: Bool,
+                             suggester: (any KeywordSuggester)?) async throws -> ScratchLibrary {
         let photos = root.appending(path: "Photos", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
         for (index, master) in masters.enumerated() {
@@ -83,7 +86,8 @@ final class ScratchLibrary {
         let previews = PreviewService(cacheDirectory: locations.previewCacheDirectory, catalog: catalog,
                                       generator: generator)
         let model = LibraryModel(locations: locations, catalog: catalog, importer: importer, previews: previews,
-                                 lookTables: lookTables, maskRasters: maskRasters)
+                                 lookTables: lookTables, maskRasters: maskRasters,
+                                 suggester: suggester ?? VisionKeywordSuggester())
         let library = ScratchLibrary(root: root, photos: photos, locations: locations, lock: lock, model: model)
 
         // The process's own rules kept everything else off: if a test runner

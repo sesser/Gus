@@ -8,18 +8,22 @@
 #   Scripts/test-app.sh --bundle PATH   runs against that bundle, builds nothing
 #   Scripts/test-app.sh --keep          keeps the temporary folder (logs, libraries) and says where
 #   Scripts/test-app.sh NAME …          runs only those scenarios, in that order
-#                                       (launch checks culling editor refusal export failedsave)
+#                                       (launch checks culling editor refusal export failedsave addfolder)
 #
 # Every launch runs a copy of the bundle with its own bundle identifier (its
 # preferences are deleted before and after) on a library made by photobench in
 # a temporary folder, always with --library-root. Each scenario has a library
 # and master files of its own, so none sees another's sidecars or edits and
 # the order doesn't matter. Nothing is opened with `open`, so the app is never
-# activated (its windows show, but don't take the keyboard). A launch still
-# running after TEST_APP_LAUNCH_LIMIT seconds (default 120) is killed and
-# fails. TEST_APP_PHOTOBENCH names a photobench to use instead of building
-# one. Without a window server session (an SSH login), the app can't open its
-# window: the run is skipped, with status 0.
+# activated (its windows show, but don't take the keyboard). Every launch
+# ignores the copy's saved window state (-ApplePersistenceIgnoreState YES):
+# state can be left behind (QA saw launches restore it after the `checks`
+# scenario; what leaves it is not known), and once a launch restored from it
+# and opened no window, so every later launch of the copy hung the same way
+# (#404, QA Q2). A launch still running after TEST_APP_LAUNCH_LIMIT seconds
+# (default 120) is killed and fails. TEST_APP_PHOTOBENCH names a photobench to
+# use instead of building one. Without a window server session (an SSH login),
+# the app can't open its window: the run is skipped, with status 0.
 
 set -u
 zmodload zsh/datetime zsh/zselect
@@ -33,7 +37,7 @@ while (( $# )); do
     --bundle) [[ -n "${2:-}" ]] || { echo "test-app: --bundle needs a path" >&2; exit 64 }
               bundle=${2:A}; shift 2 ;;
     --keep) keep=1; shift ;;
-    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     -*) echo "test-app: unknown option $1" >&2; exit 64 ;;
     *) only+=("$1"); shift ;;
   esac
@@ -47,8 +51,9 @@ described=(
   refusal "a library in use exits 75, a newer catalog 65"
   export "one photo exported to a folder"
   failedsave "a rating whose save fails goes back to the saved one, undo emptied, one warning"
+  addfolder "a folder added without copying becomes a project, its files untouched, kept after a relaunch"
 )
-scenarios=(launch checks culling editor refusal export failedsave)
+scenarios=(launch checks culling editor refusal export failedsave addfolder)
 for name in $only; do
   (( ${scenarios[(Ie)$name]} )) || { echo "test-app: no scenario $name (there are: $scenarios)" >&2; exit 64 }
 done
@@ -86,6 +91,15 @@ if [[ -z "$photobench" ]]; then
   photobench="$(swift build --show-bin-path)/photobench"
 fi
 
+# forget_window_state: removes the copy's saved window state where it can be
+# found: where older systems keep it, and where AppKit writes it under
+# -ApplePersistenceIgnoreState (the temporary folder). On macOS 27 the first
+# is not in the home folder, which is why the launches ignore it instead.
+forget_window_state() {
+  rm -rf "$HOME/Library/Saved Application State/$test_id.savedState"
+  rm -rf "${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}/$test_id.savedState"
+}
+
 work=$(mktemp -d -t test-app) || exit 1
 launched=()
 cleanup() {
@@ -94,7 +108,7 @@ cleanup() {
   # `defaults delete` leaves an empty file behind.
   defaults delete "$test_id" > /dev/null 2>&1
   rm -f "$HOME/Library/Preferences/$test_id.plist"
-  rm -rf "$HOME/Library/Saved Application State/$test_id.savedState"
+  forget_window_state
   if (( keep )); then echo "test-app: kept $work"; else rm -rf "$work"; fi
 }
 trap cleanup EXIT
@@ -106,6 +120,7 @@ cp -R "$bundle" "$app" || exit 1
 codesign --force --sign - "$app" > /dev/null 2>&1 || { echo "test-app: couldn't sign the copy." >&2; exit 1 }
 exe="$app/Contents/MacOS/$product"
 defaults delete "$test_id" > /dev/null 2>&1
+forget_window_state
 
 # The photos every scenario starts from: six JPEGs, never cataloged themselves.
 "$photobench" generate --output "$work/photos" --jpeg 6 --dng 0 --heic 0 --jpeg-size 1200x800 > /dev/null ||
@@ -126,8 +141,9 @@ passed=0
 pid=""
 
 # start <log> <library> <script>: starts the app in the background; its id is in $pid.
+# AppKit's option takes its value as the next argument; the app skips both.
 start() {
-  "$exe" --library-root "$2" --debug-script "$3" > "$work/$1.out" 2> "$work/$1.err" &
+  "$exe" -ApplePersistenceIgnoreState YES --library-root "$2" --debug-script "$3" > "$work/$1.out" 2> "$work/$1.err" &
   pid=$!
   launched+=($pid)
 }
@@ -281,6 +297,29 @@ scenario_failedsave() {
   local warnings=$(grep -cF "debug-script: message [Save Changes] warning The change couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared." "$work/failedsave.out")
   [[ "$warnings" == 1 ]] || note "Activity has $warnings warnings that the rating wasn't saved (want 1)"
   launch failedsave-relaunch "$work/failedsave" 0 "await grid; expect rating IMG_00002 4; expect undo -; quit"
+}
+
+# (g) Add Folder Without Copying (issue #404, L5): a folder of three new
+# photos becomes a project of its own, selected, with one Activity message;
+# its files are neither moved nor changed (referenced masters); a relaunch
+# still lists it. Sidecar files the app may write beside them are left out
+# of the comparison.
+scenario_addfolder() {
+  fresh addfolder || return
+  "$photobench" generate --output "$work/more" --jpeg 3 --dng 0 --heic 0 --jpeg-size 640x480 > /dev/null ||
+    { note "photobench couldn't make the folder to add"; return }
+  local folder=(${(f)"$(print -l "$work"/more/*(/N))"})
+  [[ ${#folder} == 1 ]] || { note "photobench made ${#folder} folders to add (want 1)"; return }
+  local name=${folder[1]:t}
+  folder_files() { (cd "$1" && find . -type f ! -name '*.xmp' | sort | xargs shasum) }
+  local before=$(folder_files "$folder[1]")
+  [[ $(print -r -- "$before" | wc -l) -eq 3 ]] || { note "the folder to add doesn't hold 3 files"; return }
+  launch addfolder "$work/addfolder" 0 "await grid; expect projects 1; expect library 6;
+    addfolder $folder[1]; await import; await grid; expect projects 2; expect library 9; expect items 3; print messages; quit" || return
+  grep -qF "debug-script: message [Add Folder “$name”] Imported: 3. Already in the library: 0." "$work/addfolder.out" ||
+    note "Activity doesn't say the folder's 3 photos were imported"
+  [[ "$(folder_files "$folder[1]")" == "$before" ]] || note "the added folder's files changed"
+  launch addfolder-relaunch "$work/addfolder" 0 "await grid; expect projects 2; expect library 9; quit"
 }
 
 began=$EPOCHREALTIME
