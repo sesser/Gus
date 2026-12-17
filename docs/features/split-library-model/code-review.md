@@ -597,3 +597,175 @@ qa-tester to recheck Q1.
   label) with the table's cell `i`, which may be a different entry. The
   `rows` count on the state line shows when that happens. It is debug output
   only, it was there before this fix, and no script reads it.
+
+## Part 3: background work (L0, L4 to L6)
+
+Owner: code-reviewer. Date: 2026-12-16. Step 4 of `docs/WORKFLOW.md`.
+Reviewed: `feature/split-library-model-part3`, `a5b567e..94dee75` (5 commits).
+I read the diff against the code it replaced on `origin/develop`, not
+against `status.md`.
+
+Builds and tests:
+
+- `swift build --build-tests`: "Build complete! (0.51 sec)", exit 0, no
+  warnings.
+- Xcode 26.3 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+  swift build --build-tests --scratch-path .build-xcode26.3`): "Build
+  complete! (0.12s)", exit 0, no warnings.
+- Both scratch folders' `FailedSaveTests` objects were newer than the file
+  (19:02:36 and 19:40:46, against the file's 19:02:12), so both builds
+  compiled its current content.
+- `PhotoAppTests`: "Test run with 82 tests in 14 suites passed after 8.371
+  seconds."
+
+### Verdict
+
+The move preserves behavior. Every moved function matches the one it
+replaced, line for line, apart from the receiver. That covers the sidecar
+schedule, pause and resume, the disk check and settling, the folder batch,
+its progress and cancel, warming, the analysis, and accept and dismiss with
+their undo steps. The call order in `persist`, `finishRestore`,
+`didFinishCopyImport` and the folder batch is unchanged.
+
+Two findings, both about tests:
+
+- **C6.** S2, the stated gap, can be closed with a short, deterministic
+  test. The reason given for leaving it open does not hold.
+- **C7.** One assertion is vacuous.
+
+Ready for QA once C6 is fixed or ruled on.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|----------|-------|---------|---------|------|
+| C6 | Should fix | `Tests/PhotoAppTests/LibraryBackgroundWorkTests.swift:356-359` (suite comment); `status.md`, Part 3, Tests, "Not covered" | The pause is left untested. The reason given is "the pause is `SidecarSync`'s own state, which nothing outside it can see". It can be seen: a run started while the queue is paused writes nothing (`SidecarSync.swift:60-67`). So `pause()` and `resume()` can be tested on the model directly, without going through a removal | Today nothing in the app's tests fails when sidecar writing is not paused around a removal. Two mutations show it: deleting `library?.sidecars.pauseQueue()` (`SidecarSyncModel.swift:91`) is S2 and passes; deleting `await sidecarSync.pause()` from the removal (`LibraryOpsActions.swift:256`) passes all 82 `PhotoAppTests` ("82 tests in 14 suites passed after 8.411 seconds"). If the pause stops working, a sidecar can be written for a photo while it is being removed, which `SidecarSync.pauseQueue`'s doc says must not happen. I ran a scratch test, deleted afterwards (steps below): passed 5 of 5 (4.82 to 4.92 s); under S2 it failed with "Expectation failed: !FileManager.default.fileExists(atPath: sidecar.path)", 1 issue. It does not cover the removal's call to `pause()`, which only reading the code checks, as before the split. Also fix the suite comment and the status line | Tests: L-T6; risk area (sidecar writing) |
+| C7 | Nit | `LibraryBackgroundWorkTests.swift:420`, and the comment at `:390-391` | `#expect(!FileManager.default.fileExists(atPath: b.path))` can't fail, so "the removed photo has no sidecar" checks nothing about the removal. B is never changed. Adding a photo fires no `sidecarQueue` trigger (`CatalogSchema.swift:328-357`: only rating, flag and label updates, keyword changes and descriptive fields do), and a run writes only queued images (`SidecarState.swift:81`). So B never gets a sidecar, with or without the removal | Rate B, behind the gate and before `confirmRemoval`, so that B has a queued change when the removal starts. The check then shows that the removal took B off the queue. Otherwise drop the line and the clause in the comment | Tests: no vacuous assertions |
+
+The scratch test for C6 was in an untracked file, built, run, mutated and
+then deleted; the tree is clean. In outline:
+
+1. Turn writing on; `syncRuns`.
+2. `await model.sidecarSync.pause()`.
+3. Set A's rating to 3; `settle`; `#expect(task != nil)`; `syncRuns`.
+4. `#expect(!fileExists(A.xmp))`.
+5. `model.sidecarSync.resume()`; `syncRuns`.
+6. `#expect(rating == 3)`.
+
+A check that a run still waiting out its delay is cancelled (`if !isInRun {
+task?.cancel() }`) would need a timing bound, such as `pause()` returning in
+well under 1.5 s. That is optional; I am not asking for it.
+
+### Questions
+
+None for the designer or product manager.
+
+### Checked and fine
+
+- **Sidecar sync, against `SidecarActions.swift` and `LibraryOpsActions`
+  on develop.**
+  - `schedule()`, `checkForDiskChanges`, `refreshDiskChanges` and
+    `resolveDiskChanges` are the same code.
+  - `pause()` and `resume()` are the old private `pauseSidecarSync` and
+    `resumeSidecarSync`, called at the same two points in `removeInOrder`.
+  - `persist` still calls `schedule()` as the last statement of each queued
+    write (`LibraryModel.swift:1590`). I checked this by mutation: removing
+    the call gave 2 issues, `:385` and `:426`.
+  - `writesSidecars` keeps the key `sidecars.write` and its default of
+    `true`, read from `UserDefaults.standard` in the initializer, so no
+    `didSet` runs at launch. Off still means `schedule()` returns at its
+    first guard; S3 is the test for that. `resume()` and
+    `didFinishCopyImport` go through the same guard. `MergeModel` checks the
+    setting as before.
+  - Nothing new can write a sidecar: no writer in `SidecarSync` changed, and
+    no new caller of `schedule` or `processQueue` was added.
+  - `anOutsideEditIsCountedLeftAloneAndSettled` checks, through the model,
+    that a sidecar another app changed is left alone (`:467`).
+  - On develop, nothing outside the model wrote `diskChangeCount`,
+    `diskChangeRevision` or `isCheckingDisk`. `LibraryMenuState.isCheckingDisk`
+    is that struct's own property. So `private(set)` is safe.
+- **`syncRuns`.** A run's `Task` is a new value each time, so the same task
+  coming back means a run kept its task. I checked this by mutation: deleting
+  `task = nil` gave "failed after 1.827 seconds with 9 issues" and no hang.
+- **Folder import, against develop's `importFolders` and the code it
+  called.**
+  - Queueing, the batch position, `didProgress`'s generation and
+    `filesProcessed` guard, the cancel path, the message rules and the first
+    project's selection are the same code.
+  - Masters are referenced only: `Importer.importFolder` is the only call,
+    and `aFolderBecomesAProjectInPlace` compares the folder's bytes before
+    and after.
+  - `finishFolder` keeps its order: volumes, projects, then
+    `folderImported`. That runs `sidecarSync.schedule()` and then
+    `keywordSuggestions.suggest`, the old order.
+  - `didFinishCopyImport` keeps its order too, with `warmPreviews` and
+    `suggest` reached through the models.
+- **`FolderImportLibrary`.** Its members are the library members the old
+  code used, and no more. `sidebarSelection { get set }` keeps its `didSet`
+  through the class-bound existential. `report` and `reloadItems` match the
+  library's signatures without their default arguments, so the call sites
+  now pass `warning: false` and `focusVersionID: nil`, which were the
+  defaults. It is a real seam, but nothing tests through it with a fake yet.
+- **Keyword suggestions.**
+  - The suggester defaults to `VisionKeywordSuggester()` in
+    `LibraryModel.init`, and `LibraryModel.open` passes none, so the app
+    keeps Vision's suggester.
+  - Accept and dismiss keep their order: `persist`, then
+    `afterPendingWrites`, then the undo registration. The undo handlers run
+    their writes on `library.persist` as before.
+  - The undo target claim holds. Nothing in `Sources` or `Tests` calls
+    `removeAllActions(withTarget:)`. There are three plain
+    `removeAllActions()` calls (`LibraryModel.swift:1754` and `:1763`,
+    `LibraryOpsActions.swift:279`), and they clear every target. The new
+    target is owned by the library and lives as long as it does.
+  - Pairs: the catalog calls are unchanged, and `aPairSharesAnAcceptedSuggestion`
+    covers them.
+- **`finishRestore`.** It is still the one place that puts the window back.
+  The only change is two calls swapped in place:
+  `sidecarSync.refreshDiskChanges()` and `keywordSuggestions.readAgain()`.
+- **Observation, lifetimes and tasks.**
+  - Each moved property keeps its observed or `@ObservationIgnored` status.
+  - The three models hold `library` weakly, and the library holds them as
+    `let`s, so there is no cycle.
+  - The tasks capture the model and a strong local `library`, as the old
+    ones captured `LibraryModel`.
+  - `@Bindable` locals in `BrowserView` and `SettingsView` bind the drop
+    target and the setting.
+- **The L-T7 addition.** It is not vacuous. Scratch libraries never call
+  `start()`, so the 5-second disk check that would also bump
+  `diskChangeRevision` never runs in the test.
+- **Determinism.** The new suites and `FailedSaveTests` passed 10 of 10
+  runs idle, each "32 tests in 5 suites passed" (6.08 to 6.18 s). Under load
+  (14 CPU-bound `perl` loops, one per core, stopped by PID afterwards, none
+  left) they passed 5 of 5 (7.02 to 7.26 s).
+  - Structurally: every wait is on an observed property (`waitUntil`), a
+    polled one (`pollUntil`) or an awaited task. The `revision` waits can't
+    pass early, because `progress` is set in the same synchronous step as
+    each intermediate bump and is cleared only at the end.
+- **`test-app.sh addfolder`.**
+  - Scratch only: `$work/more` and the scenario's own library.
+  - Ordering: `addfolder` sets the task before the command returns, so
+    `await import` can't pass early. The batch selects the project before
+    `isRunning` clears, and `await grid` then waits for that reload.
+  - A late live refresh can't put All Photos back: `reloadItems` cancels the
+    reload before it, and the live refresh reloads only while All Photos is
+    selected.
+  - Sidecars are left out of the before-and-after comparison. The scenario
+    adds about 5 s to the pre-push hook. I see no flake path.
+- **SourceKit's `FailedSaveTests.swift:555:94` diagnostic.** Neither compiler
+  reports it (the builds above). `model.history` is `HistoryPanelModel`,
+  which has `revision` (`HistoryPanelModel.swift:25`). Before part 2,
+  `LibraryModel.history` was an `EditHistoryList` (`2c25e92`,
+  `LibraryModel.swift:519`), so the editor's index is stale.
+- **Spot checks of the engineer's mutations.** S9 and S11 reproduced as
+  reported (above).
+
+### Not filed
+
+- `FolderImportModel.runBatch`'s `guard let library else { return }`
+  (`:111`) would leave the queue running, and the `repeat` loop at `:99-101`
+  would then spin on the main actor. It can't be reached: the library
+  creates the model, sets `library` in its `init`, and lives for the app's
+  life. A batch holds the library strongly while it runs.
+- The `README.md`, `docs/SCOPE.md` and `CLAUDE.md` scenario counts are noted
+  under **README** in `status.md`. They are the product manager's at Ship.
