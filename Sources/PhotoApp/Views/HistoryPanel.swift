@@ -39,11 +39,6 @@ struct HistoryPanel: View {
         }
         .animation(reduceMotion ? nil : model.history.isExpanded ? .easeOut(duration: 0.25) : .easeIn(duration: 0.2),
                    value: model.history.isExpanded)
-        .task(id: Reload(version: model.mode == .loupe && !model.isReviewing ? model.focusedItem?.versionID : nil,
-                         revision: model.history.revision)) {
-            guard let version = model.mode == .loupe && !model.isReviewing ? model.focusedItem?.versionID : nil else { return }
-            await model.history.load(forVersion: version)
-        }
         .onChange(of: model.focusedItem?.versionID) { model.history.wantsKeyboard = false }
         .onChange(of: state) {
             // A keyboard request only makes sense for a list that is, or is about to be, there.
@@ -52,11 +47,6 @@ struct HistoryPanel: View {
             default: model.history.wantsKeyboard = false
             }
         }
-    }
-
-    private struct Reload: Equatable {
-        var version: Int64?
-        var revision: Int
     }
 
     // MARK: Header

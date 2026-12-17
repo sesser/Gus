@@ -85,6 +85,52 @@ struct HistoryPanelTests {
         }
     }
 
+    /// Issue #415: the list follows edits, undo and a move to another photo
+    /// on its own, with no panel on screen. Nothing here shows a window or
+    /// asks for a read, so only the model reloading by itself passes: before
+    /// the fix, the panel's view did, and in a hidden inspector it missed
+    /// edits. One minute, so the unfixed model fails in one, not ten.
+    @Test(.timeLimit(.minutes(1))) func theListFollowsEditsWithNoPanelOnScreen() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let editor = model.editor
+            model.showsInspector = false
+            let a = try await library.open("A.JPG")
+            model.mode = .loupe
+            @MainActor func labels(_ version: Int64) -> [String]? {
+                model.history.list.versionID == version ? model.history.list.entries.map(\.label) : nil
+            }
+
+            library.inEvent { editor.change("Exposure", phase: .committed) { $0.exposure.ev = 0.3 } }
+            await library.settle()
+            library.inEvent { editor.change("Contrast", phase: .committed) { $0.tone.contrast = 20 } }
+            await library.settle()
+            await waitUntil { labels(a)?.prefix(2) == ["Contrast", "Exposure"] }
+            #expect(model.history.state == .entries(model.history.list.entries.count))
+
+            library.undo()
+            await library.settle()
+            await waitUntil { labels(a)?.first == HistoryText.undone("Contrast") }
+
+            // Another photo: its own list, then its edits.
+            let b = try await library.open("B.JPG")
+            await waitUntil { labels(b) != nil }
+            #expect(labels(b)?.contains("Exposure") == false)
+            library.inEvent { editor.change("Exposure", phase: .committed) { $0.exposure.ev = -0.5 } }
+            await library.settle()
+            library.inEvent { editor.change("Saturation", phase: .committed) { $0.presence.saturation = 10 } }
+            await library.settle()
+            await waitUntil { labels(b)?.prefix(2) == ["Saturation", "Exposure"] }
+
+            // Out of the loupe the panel is gone and the list kept; back in, it shows again.
+            model.mode = .grid
+            #expect(model.history.state == .absent)
+            model.mode = .loupe
+            await waitUntil { labels(b)?.prefix(2) == ["Saturation", "Exposure"] }
+            #expect(model.history.state == .entries(model.history.list.entries.count))
+        }
+    }
+
     /// A list belongs to the photo it was read for. A failed read leaves the
     /// list empty and marked failed, and the panel says so; a later read
     /// replaces it. The read fails for real: the scratch catalog's history

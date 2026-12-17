@@ -9,10 +9,17 @@ import PhotoCore
 /// photo, the loupe, the editors), which it reads through `library`.
 /// Reverting to an entry stays on `LibraryModel`: it is an edit, through
 /// the editor or the video editor.
+///
+/// The model keeps the list current itself (`followTarget`), whether the
+/// panel is on screen or not (issue #415): the panel's view used to, with
+/// `.task(id:)`, and inside a hidden inspector SwiftUI dropped some of those
+/// restarts, so edits made meanwhile never reached the list.
 @MainActor
 @Observable
 final class HistoryPanelModel {
-    @ObservationIgnored weak var library: LibraryModel?
+    @ObservationIgnored weak var library: LibraryModel? {
+        didSet { followTarget() }
+    }
 
     /// Expanded at the bottom of the inspector (collapsed by default,
     /// remembered; never part of the review layout).
@@ -26,6 +33,10 @@ final class HistoryPanelModel {
     /// View ▸ Show History asked for the keyboard; the list takes it once it
     /// is on screen and clears this.
     var wantsKeyboard = false
+
+    /// What the list was last asked to hold, and the read under way for it.
+    @ObservationIgnored private var requested: Target?
+    @ObservationIgnored private var reading: Task<Void, Never>?
 
     private static let isExpandedKey = "inspector.showsHistory"
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "history")
@@ -103,9 +114,53 @@ final class HistoryPanelModel {
         revision += 1
     }
 
+    /// The photo the list is for and the revision it is read at: a change of
+    /// either reads it again.
+    struct Target: Equatable {
+        var version: Int64?
+        var revision: Int
+    }
+
+    /// The photo whose entries the list should hold: the focused one in the
+    /// loupe, outside review. Nil elsewhere, where the list is kept, not read.
+    private var targetVersion: Int64? {
+        guard let library, library.mode == .loupe, !library.isReviewing else { return nil }
+        return library.focusedItem?.versionID
+    }
+
+    /// Reads the list again whenever its target changes (the focus, the
+    /// loupe, review, a write's `revision`), and keeps watching.
+    private func followTarget() {
+        withObservationTracking {
+            readIfTargetChanged()
+        } onChange: { [weak self] in
+            // Called as a value is about to change: look again once it has.
+            Task { @MainActor in self?.followTarget() }
+        }
+    }
+
+    /// Starts a read when the target differs from the last one asked for, and
+    /// cancels the read for that one. A target with no photo reads nothing.
+    private func readIfTargetChanged() {
+        let target = Target(version: targetVersion, revision: revision)
+        guard target != requested else { return }
+        requested = target
+        reading?.cancel()
+        reading = target.version.map { version in
+            Task { [weak self] in await self?.read(forVersion: version) }
+        }
+    }
+
+    /// Reads `versionID`'s entries now, in place of a read the model started
+    /// (the tests read a photo's list this way).
+    func load(forVersion versionID: Int64) async {
+        reading?.cancel()
+        await read(forVersion: versionID)
+    }
+
     /// Reads the focused photo's entries off the main thread and keeps them if
     /// the focus has not moved on. A failed read leaves the list not loaded.
-    func load(forVersion versionID: Int64) async {
+    private func read(forVersion versionID: Int64) async {
         guard let catalog = library?.catalog else { return }
         let entries: [EditHistoryEntry]
         do {
