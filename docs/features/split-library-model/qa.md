@@ -724,3 +724,258 @@ observed or passed). The History bug is filed as #415 (Bug). Nothing else was
 run at sign-off.
 
 Checks left open: P4 (now part of #415).
+
+# Part 3: keyword suggestions, folder import and sidecar sync
+
+Owner: qa-tester. Date: 2026-12-16, 20:10 to 21:15. Step 4 of `docs/WORKFLOW.md`.
+Tested: `feature/split-library-model-part3` at `05345552` (8 commits on
+`develop` at `a5b567ef`), against a bundle built from `a5b567ef` in a scratch
+tree. Mac16,8, macOS 27.3 (26C62), SDK 27.3, Swift 6.4.4. Both bundles built
+with exit 0 and record minos 15.0, sdk 27.3. Only the branch binary has
+`FolderImportModel` symbols (153 against 0), so the two are built from
+different sources.
+
+## Verdict (part 3)
+
+Passes. Every scripted scenario (104 counted launches, all exit 0) printed the
+same lines and wrote byte-identical sidecars on the branch as on develop. The
+only differences were progress counts and timing, which also vary between two
+runs of the same build. No master file changed in any launch. All the tests
+pass.
+
+There is one finding, Q2, in `Scripts/test-app.sh`, which this branch
+touches:
+- One `culling` launch out of 15 suite runs opened no window.
+- The suite killed it, and after that **every** launch of the suite's
+  identifier opened no window, on either bundle, until one launch quit
+  cleanly.
+- That would fail the pre-push hook on every push.
+- I repaired the identifier, and 10 later suite runs passed.
+- It is not caused by this branch's code as far as I can tell (see Q2).
+
+## How it was run
+
+- Every launch ran a scratch copy (`me.sesser.gus.debugtest`, ad hoc signed)
+  by its executable, with `--library-root` on a fresh library from
+  `photobench import --imageio`, and was never activated.
+- Preferences were deleted before and after each launch.
+- No builds or tests ran during the counted launches.
+- Each scenario ran twice per build, alternating dev and branch.
+- **Masters:** each launch got its own copy of the same generated files:
+  - `Shoot-001` (in the library): IMG_00001 to 4 (JPEG), RAW_00005 and 6
+    (DNG, 1600x1067), and two RAW+JPEG pairs, PAIR_00007 and 8.
+  - Folders to add: `add/Alpha`, `Beta` and `Gamma` (3 JPEGs each, 640x480),
+    `add/Big` (160), and `add/note.txt` (not a folder).
+  - `Huge` (3000 JPEGs, 320x240) is one shared folder, imported in place by
+    the long-import scenarios. Its 3000 files hashed the same before and
+    after the session, with no sidecars written into it.
+- **Masters untouched:** before and after every launch, every file under that
+  launch's masters except `.xmp` sidecars was hashed (SHA-256). Every launch
+  printed "masters unchanged (180 files)" (182 for `k_pair2`). The mount
+  scenario compared the disk image's photos with their sources byte for byte:
+  the same.
+- **Comparison:** the diff masked times, UUIDs, PIDs and build names in
+  paths. Sidecars were compared whole.
+
+## Results
+
+| # | Area | How | Scenario (runs × builds) | Result |
+|---|------|-----|--------------------------|--------|
+| 31 | Add a folder: one message, the new project selected and listed, the photos analyzed afterwards | Script | `f_one` (2×2) | Same as develop: "[Add Folder “Alpha”] Imported: 3. Already in the library: 0.", title "Alpha \| 3 photos", `unanalyzed 0` afterwards |
+| 32 | Several folders as one batch, a non-folder ignored, a folder added while it runs joins it, the first new project selected | Script | `f_batch` (2×2) | Same: "[Add 3 Folders] 3 folders. Imported: 3,006. Already in the library: 0. Ignored 1 item that is not a folder.", Huge selected, Activity "Folder 1 of 2" then "Folder 1 of 3". Only the progress counts and a mid-import sidebar count differ, and they vary within a build too |
+| 33 | Cancel mid-way (File ▸ Stop) | Script | `f_cancel` (2×2) | Same: "Import cancelled.", the partial import kept, the window stays on All Photos. The count at the stop varies by run (1,280 or 1,344 of 3,000), identically for the two builds in each run |
+| 34 | Drop target highlight and a drop of a non-folder | Script | `f_drop` (2×2) | Snapshots byte-identical between builds. I looked at one: the blue border and "Drop folders to import each one as a project" are drawn. The drop gives the warning "Only folders can be imported. Drag in a folder of photos." |
+| 35 | A folder with an unreadable file; a folder deleted while queued | Script | `f_fail` (2×2) | Same: "warning Imported: 2. Already in the library: 0. Could not import: 1." The deleted folder counts as a folder that imported nothing ("2 folders. Imported: 3,000.") with no error |
+| 36 | Live refresh during a long import; Activity progress afterwards | Script | `f_live` (2×2) | Same: after 1.2 s the sidebar showed "Huge=64" and the grid 136 photos; at the end "Imported: 3,000". Activity then showed "Suggesting keywords N of 3,000" |
+| 37 | Folder import with sidecars on | Script | `f_sidecars` (2×2) | Same: rating and keyword on an added photo wrote `add/Alpha/IMG_00001.xmp`, identical on both builds; the added folder's photos unchanged |
+| 38 | Sidecars written for a rating, keywords and a pair | Script | `s_write` (2×2) | Three sidecars (IMG_00001, IMG_00002, PAIR_00007, the pair's shared one), byte-identical between builds |
+| 39 | Writing off, then on | Script | `s_off`, `s_off2` (2×2 each) | Same on both; see **Not filed** for a change made within 1.5 s of turning writing off |
+| 40 | A sidecar changed outside: counted, not overwritten, then settled each way | Script | `s_keep`, `s_file` (3 launches, 2×2 each) | Same: "changed on disk 1". A later rating did not overwrite the outside edit. Keeping the library's values wrote rating 5. Using the file's took rating 2 into the library. Count 0 and All Photos afterwards. Sidecars identical |
+| 41 | A removal while changes are queued | Script | `s_removal` (2×2) | Same: the remaining photo's sidecar is written, and the removed photo's sidecar (rating 3) is left on disk, as the alert says |
+| 42 | A sidecar that can't be written | Script | `s_fail` (2×2) | Same: "[Save Changes] warning Could not write 1 sidecar file." |
+| 43 | A volume mounted while the app runs | Script | `mount.zsh` (2×2) | Same: a rating made while the FAT32 image was detached was written to it within 10 s of attaching. Disk check count 0. The photos on the image are byte-identical to their sources |
+| 44 | Suggest, accept, undo, redo | Script | `k_flow` (2×2) | Same: "art", "decoration", "polka dots" @0.33 on IMG_00003. Accept gave "art=1" and Undo "Add Suggested Keyword"; undo and redo each put it back |
+| 45 | Dismiss | Script, Test | `k_dismiss` (2×2), `dismissingIsOneUndoStep` | Same: clicking the chip's ✕ removes "art". Its undo step can't be seen by script: the click has no undo group in a scripted launch, and Undo stays "-" on both builds. The undo step is covered by the test |
+| 46 | A RAW+JPEG pair shares an accepted keyword | Script | `k_pair2` (2×2) | Same: with pairs shown separately, the "art" keyword lists both files of PAIR_00009, and the pair's one sidecar holds it; undo removes it |
+| 47 | Suggestions after a folder import | Script | `k_import` (2×2) | Same: the added photos analyzed (`unanalyzed 0`, nothing suggested for them) |
+| 48 | The failed-save restore (`finishRestore`) | Script | `r_restore` (2 launches, 2×2) | Same: after a failed save, the outside-change count (1), the suggestions, the keywords and the sidebar print as before it; one warning; the rating goes back; Undo and Redo empty |
+| 49 | App models | Test | `swift test --filter PhotoAppTests`, 5 runs | Each "84 tests in 14 suites passed" (8.464 to 8.521 s) |
+| 50 | Whole suite | Test | `perl -e 'alarm 1500; exec @ARGV' swift test --skip-build` | Exit 0: "2155 tests in 272 suites passed after 128.610 seconds with 1 known issue", app tests "84 tests in 14 suites passed". No #376 hang |
+| 51 | `Scripts/test-app.sh` | Script | 15 runs on the branch bundle, 5 on develop's | 14 of 15 branch runs passed ("8 passed, 0 failed", 37 to 38 s), develop's 5 of 5 ("7 passed", 32 to 33 s). `addfolder` took 4.7 to 5.1 s in each passing run, and is neither slow nor flaky. The failure was run 5's `culling`: Q2 |
+
+`k_pair` (2×2), the first pair attempt, is also identical between builds. The
+synthetic pairs get no suggestions, so `k_pair2` uses PAIR_00009: IMG_00003's
+JPEG and RAW_00006's DNG, each with one byte appended, which gives new content
+hashes and the same pixels.
+
+**Vision.** Scripted launches have no stub suggester, so the real one ran.
+I controlled for its variation this way:
+- Both builds read byte-identical masters, copied from one generated set.
+- They ran on the same Mac in the same sitting, alternating, twice each.
+- Every suggestion print matched across builds and across runs. The
+  confidences print to two decimals.
+
+The unit tests use a stub suggester for the parts that need set answers.
+
+## The engineer's "Not covered" list
+
+| Item | Reached by script? |
+|---|---|
+| Folder import with sidecars on | Yes (#37) |
+| Live refresh during a long import | Yes (#36) |
+| Late progress from an earlier folder | No. Nothing prints a dropped report. The batch's progress prints only ever went up |
+| Failure messages | Partly. "Could not import: 1" (#35) is reached. The per-folder failure ("Import failed: …", "Could not import “X”: …") is not: an unreadable folder and one deleted while queued both count as importing nothing, with no error |
+| Warming progress | No. Activity listed only the keyword analysis after the 3,000-photo import |
+| Sidecar failure message | Yes (#42) |
+| The run and check a mounted volume starts | Yes (#43): the run. The check ran (count 0), but no outside change was staged on the image |
+| `pause()` cancelling a run still in its delay | No (code review C6 calls it optional) |
+
+## Findings (part 3)
+
+- **Q2. `Scripts/test-app.sh`: a hung launch the suite kills leaves window
+  state that makes later launches of its copy open no window.**
+  - Steps: `Scripts/test-app.sh --bundle build/Gus.app` repeatedly. The
+    `checks` scenario's launches end with exit 1, 2 and 64, so later launches
+    restore windows (`hasPersistentStateToRestore=1` in the unified log for
+    `checks-await`, `checks-unknown` and `culling` in every run).
+  - What happened:
+    - In 1 of 15 runs (branch run 5, 20:48), the `culling` launch logged
+      "Restoring windows" and then opened no window. The script never
+      started, and the process sat idle.
+    - The suite killed it at 120 s.
+    - From then on every launch with the identifier `me.sesser.gus.apptest`
+      did the same, on the branch bundle and on develop's: `launch`,
+      `editor`, `refusal`, `export`, `failedsave`, and two later suite runs.
+  - It cleared only when one such launch was asked to quit by its process ID
+    (`NSRunningApplication(processIdentifier:).terminate()`, which launches
+    nothing) and quit cleanly. A launch with `-ApplePersistenceIgnoreState
+    YES` (plus `-NSQuitAlwaysKeepsWindows NO`) that quit cleanly did not clear
+    it.
+  - After that repair, 10 alternating runs (5 develop, 5 branch) all passed.
+  - Expected: a failed or killed launch does not decide whether the next one
+    opens its window.
+  - Why it matters: the pre-push hook runs the suite with this same
+    identifier. Once stuck, every push would fail with 120-s time-outs until
+    someone found this.
+  - Ruling: as far as I can tell it is not caused by this branch's code. The
+    hang came before any script ran, in a scenario the branch does not
+    change, and develop's bundle hung the same way while the identifier was
+    stuck. One first hang in 15 runs is not enough to say whether develop
+    hits it too.
+  - The likely fix is small and in a file this diff touches: give every
+    launch in `test-app.sh` the value-taking option
+    `-ApplePersistenceIgnoreState YES`, so no launch restores or depends on
+    window state. The engineer should confirm it on the stuck state.
+  - Under **Follow-ups**, rule 1, that makes it a finding. If the main session
+    rules it outside this branch, it clears rule 2's bar ("blocks
+    development").
+
+No Design questions or Requirements issues.
+
+## Scripts (part 3)
+
+The launcher, per launch:
+1. Copy the masters.
+2. `photobench import --library-root <lib> --source <masters>/Shoot-001 --imageio`.
+3. Hash the masters.
+4. `<copy>/Gus.app/Contents/MacOS/Gus --library-root <lib> --debug-script "<script>"`,
+   killed after 240 s if still running.
+5. Hash the masters again, and copy any sidecars out.
+
+`M/` is that launch's masters, `H/` the shared `Huge` parent, and `S/` its
+output folder. `G` is `await grid;` and `K` is `await keyboard;`.
+
+```
+f_one:      G print projects; addfolder M/add/Alpha; await import; await grid; print projects; print items;
+            print title; print messages; print sidebar; print keywords; wait 6; selectall; print suggestions;
+            wait 1; print activity; quit
+f_batch:    G dropfolders H/Huge, M/add/Alpha, M/add/note.txt; wait 0.5; print activity; addfolder M/add/Gamma;
+            wait 0.2; print activity; await import; await grid; waitimport; print projects; print title;
+            print items; print messages; print sidebar; quit
+f_cancel:   G addfolder H/Huge; wait 1; print activity; stop; await import; await grid; print title;
+            print messages; print activity; quit
+f_drop:     G drophighlight on; wait 0.5; snapshot S/drop-on.png; drophighlight off; wait 0.5;
+            snapshot S/drop-off.png; dropfolders M/add/note.txt; wait 0.5; print messages; quit
+f_fail:     (Gamma/IMG_00008.JPG made unreadable before, readable after; a copy of Beta as Doomed,
+            deleted 2.5 s into the run)
+            G addfolder M/add/Gamma; await import; await grid; print projects; print messages;
+            dropfolders H/Huge, <doomed>/Doomed; await import; await grid; print projects; print messages; quit
+f_live:     G addfolder H/Huge; wait 1.2; print projects; print sidebar; wait 1.5; print projects; print sidebar;
+            await import; await grid; print projects; print messages; wait 0.3; print activity; wait 8;
+            print activity; quit
+f_sidecars: G sidecars on; addfolder M/add/Alpha; await import; await grid; K focus 0; key 5;
+            addkeywords added; await writes; wait 4; print items; print keywords; quit
+s_write:    G sidecars on; K focus 0; key 4; addkeywords beach, sunset; await writes; focus 6; key 3;
+            addkeywords pairkw; await writes; focus 1; key 1; key 2; await writes; wait 4; print disk;
+            print keywords; quit
+s_off:      G sidecars off; K focus 0; key 4; addkeywords beach; await writes; wait 4;
+            print file M/Shoot-001/IMG_00001.xmp; print disk; sidecars on; wait 4;
+            print file M/Shoot-001/IMG_00001.xmp; focus 1; key 2; await writes; wait 4; quit
+s_off2:     G sidecars off; wait 3; K focus 0; key 4; await writes; wait 4;
+            print file M/Shoot-001/IMG_00001.xmp; print disk; quit
+s_keep / s_file:
+  1:        G sidecars on; K focus 0; key 4; addkeywords beach; await writes; wait 4; quit
+  (between: IMG_00001.xmp's xmp:Rating and gus:Rating changed from 4 to 2)
+  2:        G checkdisk; print disk; print sidebar; K focus 0; key 5; await writes; wait 4; checkdisk;
+            print disk; quit
+  3:        G sidebar changed; await grid; print items; selectall; resolvedisk keep (s_file: resolvedisk file);
+            await writes; wait 4; print disk; print sidebar; print items; quit
+s_removal:  G sidecars on; K focus 0; key 4; focus 1; key 3; removephotos; alert press Remove; await writes;
+            wait 4; print items; print disk; quit
+s_fail:     (Shoot-001 made read-only before, writable after)
+            G sidecars on; K focus 0; key 4; await writes; wait 4; print messages; print disk; quit
+k_flow:     G selectall; suggest; print suggestions; wait 1; focus 2; print suggestions; wait 1; accept art;
+            await writes; print keywords; print undo; print suggestions; wait 1; undo; await writes;
+            print keywords; print undo; print suggestions; wait 1; redo; await writes; print keywords;
+            print undo; print suggestions; wait 1; inspector on; tab info; wait 1; click 1084 456;
+            await writes; wait 0.5; print suggestions; wait 1; print undo; quit
+k_dismiss:  G focus 2; suggest; inspector on; tab info; wait 1; click 1084 456; await writes; wait 0.5;
+            print suggestions; wait 0.5; print undo; focus 3; wait 0.3; focus 2; wait 0.5; print suggestions;
+            wait 0.5; quit
+k_pair:     G focus 6; K addkeywords pairtag; await writes; print keywords; pairs separate; await grid;
+            print items; focus 7; print suggestions; wait 1; selectall; suggest; print suggestions; wait 1; quit
+k_pair2:    (masters with PAIR_00009) G focus 5; K suggest; print suggestions; wait 1; accept art; await writes;
+            wait 1; print keywords; print undo; wait 2; pairs separate; await grid; print items; keyword 0;
+            await grid; print items; sidebar builtin; await grid; undo; await writes; wait 1; print keywords;
+            keyword 0; await grid; print items; wait 2; quit
+k_import:   G addfolder M/add/Alpha; await import; await grid; wait 8; selectall; print suggestions; wait 1;
+            print keywords; quit
+r_restore:
+  1:        G sidecars on; K focus 0; key 4; addkeywords beach; await writes; wait 4; quit
+  (between: the same outside edit)
+  2:        G checkdisk; selectall; suggest; print disk; print suggestions; wait 1; print keywords; print sidebar;
+            failwrites 1; K focus 1; key 2; await writes; wait 1; print disk; selectall; print suggestions;
+            wait 1; print keywords; print sidebar; print messages; print items; print undo; quit
+mount:      (IMG_00001 to 3 on a 40 MB FAT32 image, imported, image detached; attached 6 s into the run)
+            await grid; print items; sidecars on; await keyboard; focus 0; key 4; await writes; wait 3;
+            print disk; print file <image>/Shoot/IMG_00001.xmp; wait 10; print file <image>/Shoot/IMG_00001.xmp;
+            print items; print disk; print messages; quit
+```
+
+In `k_flow`, the ✕ click at 1084,456 hit a chip only in develop's run 1:
+after the accept, the chips sit elsewhere. `k_dismiss` checks dismissal on
+the photo's first chip instead.
+
+## For a person (part 3)
+
+Nothing new. Everything in the acceptance criterion could be reached by
+script or test, except what is listed under **The engineer's "Not covered"
+list**, and none of those is a visual check. P4 (part 2, the History bug on
+screen) is unchanged.
+
+## Not filed (part 3)
+
+- With writing turned off, a change made within about 1.5 s after a run was
+  scheduled is still written. A run that is already waiting is not cancelled
+  by the switch, and it writes the whole queue when it fires.
+  - `s_off` (writing turned off just after launch) wrote IMG_00001.xmp on
+    both builds.
+  - `s_off2` (the same with 3 s between) wrote nothing, on both builds.
+  - It is the same on develop, the window is narrow, and the file holds the
+    library's own values.
+- After a folder import, the window stays on All Photos when the import is
+  cancelled, while a finished one selects its project. That is the same on
+  develop and follows the code (a cancelled batch selects nothing).
+- `print keywords` right after `accept … ; await writes` can still show the
+  old list (`await writes` doesn't cover the keyword list's refresh). That is
+  a scripting detail, and both builds behave the same.
