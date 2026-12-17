@@ -16,10 +16,11 @@
 # and master files of its own, so none sees another's sidecars or edits and
 # the order doesn't matter. Nothing is opened with `open`, so the app is never
 # activated (its windows show, but don't take the keyboard). Every launch
-# ignores the copy's saved window state (-ApplePersistenceIgnoreState YES): a
-# launch that ends with exit 1, 2 or 64, or is killed, leaves that state
-# behind, and once a launch restored from it and opened no window, so every
-# later launch of the copy hung the same way (#404, QA Q2). A launch still
+# ignores the copy's saved window state (-ApplePersistenceIgnoreState YES):
+# state can be left behind (QA saw launches restore it after the `checks`
+# scenario; what leaves it is not known), and once a launch restored from it
+# and opened no window, so every later launch of the copy hung the same way
+# (#404, QA Q2). A launch still
 # running after TEST_APP_LAUNCH_LIMIT seconds (default 120) is killed and
 # fails. TEST_APP_PHOTOBENCH names a photobench to use instead of building
 # one. Without a window server session (an SSH login), the app can't open its
