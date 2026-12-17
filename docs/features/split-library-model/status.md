@@ -472,7 +472,9 @@ task (`sidecarSync.task`, `diskCheckTask`).
 | | `cancellingSaysSo` | L-T5: "Import cancelled.", no project |
 | | `importedPhotosAreAnalyzed` | (added with L6's tests) the new photos are analyzed, with a stub suggester |
 | Sidecar sync | `turnedOnItWritesTheCatalogsValues` | L-T6: off, no run; on, a run writes the change made while off; a later change is written |
-| | `aRemovalResumesSidecarWritingWhenItEnds` | L-T6: after a removal queued behind a change, the change is written, the removed photo has none, a later change is written |
+| | `aRemovalResumesSidecarWritingWhenItEnds` | L-T6: after a removal queued behind a change, the change is written, and a later change is written |
+| | `pausedItWritesNothingUntilResumed` | (C6) paused, a run started by a change writes nothing; resumed, the next run writes it |
+| | `aRemovalPausesSidecarWritingWhileItRuns` | (C6, C7) while the removal's catalog write is held from inside (a temporary trigger on its delete), a run writes nothing, for the photo being removed or the other; after it, a run writes A and B has no sidecar |
 | | `anOutsideEditIsCountedLeftAloneAndSettled` | L-T6: the check counts it; the next run leaves that file alone (the rule "never overwrite a sidecar another app changed", through the model); keeping the library's values settles it and writes them; Changed on Disk hands back to All Photos |
 | A failed save … (`FailedSaveTests`) | `theRestoreAsksInfoSuggestionsAndHistoryToReadAgain` | L-T7: the outside-change count is read again too |
 | `test-app.sh addfolder` | | A folder of 3 new photos added with the debug script's `addfolder`: a second project, 9 photos, 3 listed, the Activity message, the folder's files unchanged; a relaunch still lists 2 projects and 9 photos |
@@ -497,7 +499,9 @@ clean after each):
 | F6 | Progress left set after the batch | 2 issues |
 | F7 | A folder import asks for no analysis | 1 issue (the `#require` before the wait) |
 | S1 | `resume()` leaves the queue paused | 1 issue (A's sidecar not there) |
-| S2 | `pause()` does not pause the queue | **Passes**: not covered (see below) |
+| S2 | `pause()` does not pause the queue | First run: passed (not covered). After C6: "5 tests in 1 suite failed after 5.019 seconds with 5 issues" (both new tests) |
+| R1 | The removal does not call `pause()` (`LibraryOpsActions.swift:256`) | After C6: "failed after 4.987 seconds with 4 issues", among them `!written()` and B's sidecar existing |
+| R2 | The removal does not call `resume()` | After C6: "failed after 5.061 seconds with 3 issues" (both removal tests) |
 | S3 | `schedule()` ignores the setting | 1 issue (`task == nil` while off) |
 | S4 | No hand-back to All Photos | 1 issue |
 | S5 | The check does not read the count | 2 issues |
@@ -514,12 +518,12 @@ nothing else marks the end of those jobs.
 
 Not covered by a test:
 
-- That a removal pauses sidecar writing while it runs (S2 passes), and that
-  a run waiting for its delay is cancelled rather than waited out. The pause
-  is `SidecarSync`'s own state, which the app's tests cannot see, and the
-  removal is one write on the chain with no hook inside it. It had no test
-  before the split either. PhotoCore's `LibraryRemovalTests` cover the
-  queue's pause and resume themselves.
+- That `pause()` cancels a run still waiting out its delay rather than
+  waiting for it: only a time bound could show it (code review C6 calls it
+  optional). Also that `pause()` waits for a run in flight: the removal test
+  keeps writing off so that the only runs are its own; PhotoCore's
+  `pausedQueueRunStopsAfterItsFile` covers a run in flight ending after its
+  file.
 - A folder import with sidecars on (the scratch libraries pin sidecar
   writing off), the live refresh during a long import, late progress from
   an earlier folder, the failure messages, and the warming progress.
@@ -561,6 +565,46 @@ with this section, on macOS 27.3 (Darwin 27.3.0).
 - `Scripts/test-app.sh --bundle build/Gus.app`: "8 passed, 0 failed (39 s)".
   `addfolder` alone 5 more runs, each ok (5.4 to 5.5 s); under the same load,
   2 runs ok (6.3, 6.4 s).
+
+### Code review, part 3 (`code-review.md`, "Part 3", 2026-12-16)
+
+Tests and this file only; no source change.
+
+- **C6 (Should fix): fixed.** The pause can be seen: a run started while the
+  queue is paused writes nothing. My reason for leaving it open was wrong.
+  - `pausedItWritesNothingUntilResumed` is the reviewer's outline. It fails
+    under S2.
+  - The removal's own call to `pause()` can be tested honestly too.
+    `aRemovalPausesSidecarWritingWhileItRuns` holds the removal's catalog
+    write from inside: a temporary SQL function, called by a temporary
+    trigger on the removal's delete from `image`, waits for the test (the
+    technique PhotoCore's `pausedQueueRunStopsAfterItsFile` uses). With the
+    write held, the test starts a run on `SidecarSync` and polls until the
+    run has ended or a sidecar appears. Paused, the run returns an empty
+    report. Unpaused, it reads the queue as committed before the removal
+    (A and B), writes their sidecars, then waits for the held write. Either
+    way the poll ends, with no timing; the hold's 60 s bound only keeps a
+    broken test from holding the writer for good.
+  - It fails under R1 (the removal's `pause()` deleted), S2 and R2.
+  - The suite comment now says what is checked.
+- **C7 (Nit): fixed by moving the check.** In
+  `aRemovalResumesSidecarWritingWhenItEnds`, B's sidecar can't appear, since
+  B is never queued. Rating B behind the gate would not make the check able
+  to fail either: the run that rating schedules waits 1.5 s, by which time
+  the removal has ended and B's queue entry has gone with it. So the line
+  and its comment clause are gone from that test. The new removal test rates
+  B before the removal, and its `!fileExists(B.xmp)` fails under R1
+  (line 516 in that run).
+- After the fixes:
+  - `swift build --build-tests`: "Build complete! (5.54 sec)", no warnings.
+  - The sidecar suite: 5 runs, each "5 tests in 1 suite passed" (4.948 to
+    5.011 s).
+  - `PhotoAppTests` idle: 5 runs, each "84 tests in 14 suites passed" (8.486
+    to 8.562 s). Under 28 CPU-bound loops (stopped by PID, none left): 4
+    runs, each passed (16.999 to 17.672 s).
+  - Xcode 26.3 test build: "Build complete! (9.35s)", exit 0. Its
+    `LibraryBackgroundWorkTests.swift.o` (20:02:14) is newer than the file
+    (19:58:30), so it compiled the current content.
 
 ## Baseline
 

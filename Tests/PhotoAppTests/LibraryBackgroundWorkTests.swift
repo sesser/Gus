@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import GRDB
 @testable import PhotoApp
 import PhotoCore
 import PhotoFixtures
@@ -352,11 +353,12 @@ struct FolderImportTests {
 }
 
 /// L-T6. Sidecar writing: turned on, it writes the catalog's values after
-/// each change; it goes on after a removal; another app's edit is counted,
-/// not overwritten, and settled. That a removal pauses the writing while it
-/// runs is not checked here: the pause is `SidecarSync`'s own state, which
-/// nothing outside it can see. The harness pins sidecar writing
-/// off (`TestDefaults`), so each test turns it on in the model and off again.
+/// each change; paused, a run writes nothing until it is resumed; a removal
+/// pauses it while the removal's catalog write runs and resumes it after;
+/// another app's edit is counted, not overwritten, and settled. A paused
+/// queue shows as a run that writes nothing (`SidecarSync.processQueue`).
+/// The harness pins sidecar writing off (`TestDefaults`), so each test that
+/// needs the model's runs turns it on and off again.
 @MainActor
 @Suite("Sidecar sync", .timeLimit(.minutes(10)))
 struct SidecarSyncModelTests {
@@ -387,8 +389,9 @@ struct SidecarSyncModelTests {
     }
 
     /// A removal waits behind a change queued before it: afterwards the
-    /// change is written, the removed photo has no sidecar, and a later
-    /// change is written too (the queue was resumed after the removal).
+    /// change is written, and a later change is written too (the queue was
+    /// resumed after the removal). That the removed photo gets no sidecar is
+    /// `aRemovalPausesSidecarWritingWhileItRuns`.
     @Test func aRemovalResumesSidecarWritingWhenItEnds() async throws {
         try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
             let model = library.model
@@ -396,7 +399,6 @@ struct SidecarSyncModelTests {
             model.sidecarSync.writesSidecars = true
             await syncRuns(model)
             let a = library.photos.appending(path: "A.xmp")
-            let b = library.photos.appending(path: "B.xmp")
 
             try library.select("B.JPG")
             model.removeTargetsFromLibrary()
@@ -417,13 +419,101 @@ struct SidecarSyncModelTests {
 
             #expect(!model.items.contains { $0.fileName == "B.JPG" })
             #expect(try SidecarFiles.read(a).values.rating == Rating(clamping: 2))
-            #expect(!FileManager.default.fileExists(atPath: b.path))
 
             try library.select("A.JPG")
             library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
             await library.settle()
             await syncRuns(model)
             #expect(try SidecarFiles.read(a).values.rating == Rating(clamping: 5))
+        }
+    }
+
+    /// Paused, a run started by a change writes nothing and the change stays
+    /// queued; resumed, the next run writes it.
+    @Test func pausedItWritesNothingUntilResumed() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let model = library.model
+            defer { model.sidecarSync.writesSidecars = false }
+            let sidecar = library.photos.appending(path: "A.xmp")
+            model.sidecarSync.writesSidecars = true
+            await syncRuns(model)
+
+            await model.sidecarSync.pause()
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 3))) }
+            await library.settle()
+            #expect(model.sidecarSync.task != nil)
+            await syncRuns(model)
+            #expect(!FileManager.default.fileExists(atPath: sidecar.path))
+
+            model.sidecarSync.resume()
+            await syncRuns(model)
+            #expect(try SidecarFiles.read(sidecar).values.rating == Rating(clamping: 3))
+        }
+    }
+
+    /// While the removal's catalog write runs, the queue is paused: a run
+    /// started then writes nothing, neither for the photo being removed nor
+    /// for the other. The write is held from inside, by a trigger on the
+    /// removal's own delete, so nothing depends on timing: unpaused, the run
+    /// reads the queue as committed before the removal (both photos) and
+    /// writes their sidecars before it waits for the held write. Once the
+    /// removal ends, the queue is resumed and a run writes A only.
+    @Test func aRemovalPausesSidecarWritingWhileItRuns() async throws {
+        // Writing stays off, so the only runs are the test's own.
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let a = library.photos.appending(path: "A.xmp")
+            let b = library.photos.appending(path: "B.xmp")
+            func written() -> Bool {
+                FileManager.default.fileExists(atPath: a.path) || FileManager.default.fileExists(atPath: b.path)
+            }
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 2))) }
+            try library.select("B.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 1))) }
+            await library.settle()
+
+            let hold = HeldWrite()
+            defer { hold.release() }
+            try library.catalog.database.write { db in
+                db.add(function: DatabaseFunction("hold_removal", argumentCount: 0) { _ in
+                    hold.enterAndWait()
+                    return nil
+                })
+                try db.execute(sql: """
+                    CREATE TEMP TRIGGER hold_removal AFTER DELETE ON main.image
+                    BEGIN SELECT hold_removal(); END
+                    """)
+            }
+
+            model.removeTargetsFromLibrary()
+            await waitUntil { model.pendingRemoval != nil }
+            model.confirmRemoval(try #require(model.pendingRemoval))
+            await pollUntil { hold.entered }
+
+            let mounted = model.onlineVolumeIDs
+            let sidecars = model.sidecars
+            let ran = Mutex(false)
+            let run = Task { () -> SidecarSync.Report in
+                defer { ran.withLock { $0 = true } }
+                return try await sidecars.processQueue(mountedVolumes: mounted)
+            }
+            await pollUntil { ran.withLock { $0 } || written() }
+            #expect(!written())
+            hold.release()
+            #expect(try await run.value == SidecarSync.Report())
+
+            await waitUntil { !model.isRemoving }
+            await library.settle()
+            try library.catalog.database.write { db in
+                try db.execute(sql: "DROP TRIGGER hold_removal")
+            }
+            #expect(!model.items.contains { $0.fileName == "B.JPG" })
+            let after = try await sidecars.processQueue(mountedVolumes: mounted)
+            #expect(after.written == 1)
+            #expect(try SidecarFiles.read(a).values.rating == Rating(clamping: 2))
+            #expect(!FileManager.default.fileExists(atPath: b.path))
         }
     }
 
@@ -484,6 +574,27 @@ struct SidecarSyncModelTests {
             await syncRuns(model)
             #expect(try SidecarFiles.read(sidecar).values.rating == Rating(clamping: 4))
         }
+    }
+
+    /// Holds the catalog's writer inside a write, from a SQL function the
+    /// write calls, until the test releases it. The wait is bounded only so
+    /// that a failing test cannot hold the writer for good.
+    private final class HeldWrite: Sendable {
+        private let state = Mutex(false)
+        private let gate = DispatchSemaphore(value: 0)
+
+        var entered: Bool { state.withLock { $0 } }
+
+        /// Called on the writer's thread; holds it once.
+        func enterAndWait() {
+            let first = state.withLock { entered in
+                defer { entered = true }
+                return !entered
+            }
+            if first { _ = gate.wait(timeout: .now() + .seconds(60)) }
+        }
+
+        func release() { gate.signal() }
     }
 
     /// Waits for sidecar runs until none is running or queued. Each run is a
