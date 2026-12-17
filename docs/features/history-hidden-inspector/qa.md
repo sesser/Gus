@@ -298,3 +298,16 @@ command gives it.
   in the bundle: the list stays unchanged in the grid after a write there, for 1 s.
 
 ## Follow-up
+
+## Follow-up
+
+**Sign-off, 2026-12-17 (relayed by the main session).** The main session
+prepared a scratch copy at `~/gus-qa415` (the bundle built from source head
+`8cde46b0`, a scratch library of 6 JPEGs and 4 DNGs) and gave the launch
+command and P1's steps. The owner launched the copy themself, removed it and
+its preferences, and answered "Sign off". Asked twice what Show History
+showed, they did not say, so P1 is recorded as run by the owner with no
+observation reported: it is not marked observed-pass. Nothing else was run at
+sign-off.
+
+Checks left open: P1 (no observation reported).
