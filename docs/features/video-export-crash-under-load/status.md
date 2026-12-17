@@ -249,8 +249,8 @@ runs is the count, not the argument.
   `photobench` library (one JPEG, three 30 s 1280×720 videos, no sound),
   preferences deleted after; never activated. Nine times `export run
   nowait; stop; await export 60; expect files <out> 0`, then one export run
-  to the end (`expect files <out> 1`): exit 0, every check ok. This shows
-  Stop still works and leaves nothing in the app; at a few percent per Stop
+  to the end (`expect files <out> 1`): exit 0, every check ok. In these nine
+  runs Stop worked and left nothing in the app; at a few percent per Stop
   it would rarely have hung before either, so it is not a check that tells
   fixed from unfixed.
 
@@ -333,8 +333,8 @@ all fixed without a `Sources/` change.
   - the reviewer, 28 busy processes: 4 of 5 stopped before the decode
     started, 1 at its start.
 
-  So on a busy machine (CI's 3-core runner running other suites) the
-  decode loop's check seldom runs. A mutation that makes the loop ignore
+  So on a busy machine the decode loop's check seldom runs (measured only
+  with 28 busy processes on this 14-core Mac; CI was not measured). A mutation that makes the loop ignore
   the flag passes (the reviewer's M2: 2.05 s against 1.0 s), so the test
   does not pin that the loop stops promptly. I did not add a time bound:
   a correct stop ends within milliseconds here, but a bound tight enough

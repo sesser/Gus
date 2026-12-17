@@ -304,3 +304,93 @@ hang.
   only. It is not related to the diff.
 - **Old leftovers in `$TMPDIR`.** There are 13 small (4.2 MB) `photocore-tests-*` folders from
   Dec 15-17 runs that were killed. None is from this test.
+
+### Fourth pass
+
+Fourth pass, 2026-12-17, by a new reviewer, on `f33a122b` (`git diff e8279e6f..f33a122b`). That
+commit changes `Tests/PhotoCoreTests/VideoAudioExportTests.swift` (+31 −17) and `status.md` only.
+`git diff --stat e8279e6f..f33a122b -- Sources Package.swift Scripts` is empty.
+
+Build and tests (worktree, each run under `perl -e 'alarm …'`):
+- `swift build --build-tests`, with the test file recompiled: "Build complete!", no warnings.
+- `anAddStoppedDuringItsCheckKeepsNothing` alone, idle: 15 of 15 passed (0.962 to 1.004 s).
+- `--filter "Video|AudioFile"`: "141 tests in 19 suites passed after 15.550 seconds".
+- Full `swift test` (`alarm 1500`): exit 0, "2157 tests in 272 suites passed after 130.363 seconds
+  with 1 known issue" and "85 tests in 14 suites passed after 9.186 seconds".
+
+**Verdict.** C5 to C8 are fixed. The test change is sound, and nothing in `Sources/` changed.
+Two new Nits (C9, C10) in `status.md`, both sentences that state more than was measured. Ready
+for QA's second pass.
+
+- **C5: Fixed** (`f33a122b`, `VideoAudioExportTests.swift:637-654`, `status.md:303-310`,
+  `:323-343`). The record is fixed. The coverage gap is accepted and written down, not closed.
+  - The comment and `status.md` now say what the test pins: a stop during the check ends
+    `.cancelled` and keeps nothing.
+  - They also say what it does not pin. A loop that ignores the flag passes, only slower (M2).
+  - Where the stop lands is now tied to load, and the numbers agree with the third pass. Idle:
+    every measured run inside the loop (the engineer's 20 of 20, the reviewer's 5 of 5). All
+    cores busy: 6 of 6, as the decode began. 28 busy processes: 4 of 5 before the decode.
+  - The 15-against-20 mismatch is resolved. The 15 are a separate probe at 300 ms, and the 20
+    are runs of the test.
+  - "Ends at once" is gone, and the new name no longer says "while it decodes".
+  - "the chunk walk or `ReaderBox`'s first check stops it" is right. A stop during
+    `asset.load` (which ignores cancellation) reaches `keepsItsSamples`, whose
+    `withTaskCancellationHandler` cancels the walk before it runs (`AudioFileStore.swift:318-325`,
+    `:402`). Otherwise it reaches `ReaderBox.decode`'s check before `startReading` (`:442`).
+  - Not adding a time bound is argued in `status.md:339-343`, and the argument is reasonable.
+- **C6: Fixed** (`f33a122b`, `VideoAudioExportTests.swift:662-684`).
+  - **No data race.** `ended` is an `OSAllocatedUnfairLock<Bool>`, which is `Sendable`, so the
+    add's `Task` can capture it under Swift 6. The local `copied()` captures only `folder` (`URL`)
+    and `size` (`Int`). It compiles with no warning.
+  - **No missed wake-up.** The wait polls, so there is no signal to lose. If the add ends between
+    a `copied()` that returned false and the flag check, the next pass (2 ms later) sees the flag.
+    The `defer` sets the flag after the result is computed, and `await add.value` waits for the
+    task to complete, so the value returned is the add's own.
+  - **No spin.** The 2 ms `Task.sleep` is kept on every pass. Once `copied()` is true, the flag is
+    not needed: the 500 ms sleep, then `cancel`, then `add.value` return as soon as the add does.
+  - **Checked by mutation**, test only, in a scratch copy (now deleted):
+    - **A**: add a missing file, which throws `.notAFile` before copying. 3 of 3 failed in about
+      0.41 s on "Expectation failed: result == .cancelled", plus "The folder “Store” doesn't
+      exist" from the empty-folder check (the store never created it).
+    - **B**: add a 4 kB non-audio `.wav`. It is copied, fails the check, and its incoming file is
+      removed, which is the "ended after the copy left" path. 3 of 3 failed in about 0.42 s on
+      "Expectation failed: result == .cancelled".
+    - Neither waited out the 240 s `Deadline`.
+- **C7: Fixed** (`f33a122b`, `status.md:155-163`). The counts match `qa.md` S2's table:
+  - 1 of 140 Stops on the branch on `CLIP_0001` (stop 134);
+  - 1 of 36 on `develop`, where the loop ended at that hang;
+  - none of the 150 Stops on the branch's no-B-frame clip.
+
+  The 200 ms premise is gone. "Sound pump had finished" is now under **Inferred, not shown**,
+  with the right reason. "The app can't tell them apart" matches `qa.md:70-71`.
+- **C8: Fixed** (`f33a122b`, `status.md:60-66`, `:115-117`, `:257-264`).
+  - "UI and wording" no longer says Stop behaves as specified. It names QA's hung Stop and its
+    leftovers.
+  - The issue's `export.audio` sample is marked inferred.
+  - QA's Stop hang now stands beside "none in 1,950 Stops", and that count is now limited to the
+    engineer's stress runs and the new test (600 + 150 + 1,200 = 1,950).
+  - No sentence says the branch closes #376. The summary (`:8-13`) still says it does not until
+    the owner decides.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C9 | Nit | `docs/features/video-export-crash-under-load/status.md:252-253` | "This shows Stop still works and leaves nothing in the app" is still unqualified. It rests on nine scripted Stops on three soundless 1280×720 clips. C8 removed the same claim from "UI and wording". | A reader takes it as Stop leaving nothing in the app in general. `qa.md` S2 has a Stop on the branch that hung and left `.CLIP_0001.mov.<uuid>.partial` and a `….sb-…` file. "In these nine runs Stop ended and left nothing" says what was shown. | Accuracy of `status.md`; shown / inferred kept apart (as C8) |
+| C10 | Nit | `docs/features/video-export-crash-under-load/status.md:336-337` | "So on a busy machine (CI's 3-core runner running other suites) the decode loop's check seldom runs" is stated as fact. CI was not measured: the evidence is 4 of 5 runs with 28 busy processes on a 14-core Mac. The third pass said "probably". | The record presents an inference about CI as observed. | Shown / inferred kept apart |
+
+**Checked and fine** (fourth pass):
+- **Scope.** Only the test and `status.md` changed. The worktree was clean before this pass, and
+  after it apart from this section.
+- **The test's other expectations are unchanged.** It still checks `.cancelled`, an empty store
+  folder and the 240 s `Deadline`, and the 115 MB are still removed by
+  `RepositoryFiles.withTemporaryDirectory`.
+- **`import os`** is needed for `OSAllocatedUnfairLock` in the test target. It is the same type
+  `AudioFileStore` uses.
+- **The other numbers in `status.md` agree with `qa.md` and with each other:**
+  - 3.3 % = 5 of 150;
+  - 8 of 182 = 3 of 32 + 5 of 150;
+  - 2 of 77, 1 of 219, 0.6 % and 13 %;
+  - the C6 mutation's 0.42 s, reproduced here as 0.41 s.
+
+**Not filed** (fourth pass):
+- **Scratch copy deleted.** It was under
+  `/private/tmp/claude-501/s/284674967493/scratchpad/cr376-p4`. The worktree is unchanged.
