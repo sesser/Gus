@@ -632,6 +632,50 @@ struct VideoAudioExportTests {
             #expect(abs(length - 1) < 0.05, "the cut WAV lasts what it holds: \(length)")
         }
     }
+
+    /// Issue #376 (QA Q2): an add stopped while its check decodes the sound
+    /// ends at once with `.cancelled` and keeps nothing. The check's reader
+    /// is stopped by its own reading thread (`ReaderBox`), never by the
+    /// cancelling one, which AVFoundation forbids while a read runs.
+    ///
+    /// Nothing outside the store says when the check starts decoding, so the
+    /// stop is timed: half a second after the copy is complete, inside the
+    /// decode of two hours of 8 kHz sound (about 1.4 s here; what comes
+    /// before it, about 0.25 s). That is where it landed in 15 of 15 probe
+    /// runs. A stop that lands earlier, in the chunk walk, also ends
+    /// `.cancelled` with nothing kept, so the expectations hold either way;
+    /// only which lines run depends on the timing.
+    @Test func anAddStoppedWhileItDecodesKeepsNothing() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let url = root.appending(path: "long.wav")
+            try SyntheticAudio.write(to: url, options: .init(seconds: 7_200, frequency: 440, sampleRate: 8_000))
+            let size = try #require(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+            let store = AudioFileStore(directory: root.appending(path: "Store", directoryHint: .isDirectory))
+            let folder = store.directory
+            let result = try await Deadline.run("stopping the add of long.wav") { () -> AudioFileStore.AddFailure? in
+                let add = Task { () -> AudioFileStore.AddFailure? in
+                    do throws(AudioFileStore.AddFailure) {
+                        _ = try await store.add(url)
+                        return nil
+                    } catch {
+                        return error
+                    }
+                }
+                // The copy is complete once the incoming file has the source's size.
+                while !((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).contains(where: {
+                    $0.hasPrefix(AudioFileStore.incomingPrefix)
+                        && (try? folder.appending(path: $0).resourceValues(forKeys: [.fileSizeKey]).fileSize) == size
+                }) {
+                    try await Task.sleep(for: .milliseconds(2))
+                }
+                try await Task.sleep(for: .milliseconds(500))
+                add.cancel()
+                return await add.value
+            }
+            #expect(result == .cancelled)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+        }
+    }
 }
 
 /// An `AVAssetReader` and its audio output, read on one Dispatch thread.

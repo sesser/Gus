@@ -2,10 +2,19 @@ Issue: #376 · Complexity: Hard
 
 # Video export can crash or hang while the Mac is busy: status
 
-Status: Done (2026-12-17), on `bug/video-export-crash-under-load`, cut
-from `develop` at `d6be53c2`.
+Status: Done (2026-12-17) for the Stop race, on
+`bug/video-export-crash-under-load`, cut from `develop` at `d6be53c2`.
+
+**#376 has two causes, and this branch fixes one.** (1) Stop cancelled the
+readers while a read ran: shown, fixed here. (2) Exports that were never
+stopped also hang, with the same frames, on `develop` and on this branch
+(QA Q1, `qa.md`): shown by QA in the app, cause not known, not fixed. The
+owner is deciding whether (2) is fixed on this branch or separately; until
+then this branch does not close #376.
 
 ## Bug
+
+### Cause 1: Stop (fixed on this branch)
 
 **Steps** (from #376 and `docs/features/hdr-video-first-frame/status.md`,
 "Pre-existing"):
@@ -22,14 +31,14 @@ for good inside `-[AVAssetReaderOutput copyNextSampleBuffer]`
 the process crashes there instead (SIGSEGV at address 0 in
 `FigSemaphoreWaitRelative`, or in `FigVisualContextGetEarliestSequentialImageTime`,
 SIGTRAP in `CFDictionaryGetValue` under
-`CMVideoFormatDescriptionMatchesImageBuffer`). In the test runs this was
-`VideoExportTests/stoppingLeavesNothing`, the one export test that stops an
-export: it had no deadline, so its hang held the `.videoWork` gate (one video
-test at a time, `Tests/PhotoCoreTests/Support/VideoWork.swift`) for the rest
-of the run, and every later video test waited at the gate. That is the
-issue's 2026-12-15 report exactly ("2088 tests passed, then 42 video tests
-sat until their 600 s limit": the suites with a ten-minute limit failed at
-it, the ones without waited forever).
+`CMVideoFormatDescriptionMatchesImageBuffer`). In the test runs the one
+export test that stops an export is `VideoExportTests/stoppingLeavesNothing`:
+it had no deadline, so a hang of it would hold the `.videoWork` gate (one
+video test at a time, `Tests/PhotoCoreTests/Support/VideoWork.swift`) for
+the rest of the run, and every later video test would wait at the gate. That
+would match the issue's 2026-12-15 report ("2088 tests passed, then 42 video
+tests sat until their 600 s limit"), but it is inferred, not observed (see
+below), and cause 2 could produce the same picture.
 
 **Root cause.** `Transcode.cancel()` (`Sources/PhotoCore/Export/VideoExporter.swift`)
 called `reader.cancelReading()` and `soundReader?.cancelReading()` from the
@@ -66,7 +75,8 @@ What is shown and what is inferred:
   from `VideoExportJobTests`' job runs, which never stop, fail by name after
   240 s, and the reported hangs were silent), and a hang of it explains the
   gated tests timing out together. I had no hang in 4 full runs of unfixed
-  `develop` (each 140 s), so I did not catch one in a full run.
+  `develop` (each 140 s), so I did not catch one in a full run. Cause 2
+  (below) may account for some of them instead: it is not shown which.
 - **Not explained:** the issue's 2026-12-17 sample with `copyNextSampleBuffer`
   under the main queue (`com.apple.main-thread`). No code in `Sources/` or
   `Tests/` reads samples on the main actor (every `copyNextSampleBuffer`
@@ -79,11 +89,11 @@ What is shown and what is inferred:
   hung with the video pump in `copyNextSampleBuffer` on an export that was
   never stopped (`aTrimIsExactToTheFrame`'s `out.mp4`). There was no
   `.videoWork` gate then, so `stoppingLeavesNothing` may have been running
-  beside it, but nothing here shows that one export's Stop can stall
-  another export's read: the stress runs above had many exports at once
-  and only the stopped ones hung. So this fix may not cover that hang. If
-  it recurs, the test that hit it now fails by name at its 240 s
-  `Deadline` with every thread's stack on stderr.
+  beside it, but nothing shows that one export's Stop can stall another
+  export's read. QA has since shown that exports that are never stopped
+  hang on their own (cause 2 below), which fits this record better. If it
+  recurs, the test that hit it now fails by name at its 240 s `Deadline`
+  with every thread's stack on stderr.
 
 **Hang stack, reproduced** (cancelled export, unfixed; Deadline's `sample`):
 
@@ -127,6 +137,40 @@ timing differs.
 `stoppingLeavesNothing` now waits for its Stop under a `Deadline`, so any
 future hang there fails by name instead of holding the video gate.
 
+### Cause 2: exports that were never stopped (open, QA Q1)
+
+**Shown (QA, `qa.md` Q1, in the bundled app).** A 20 s 1280×720 30 fps
+H.264 High clip with B-frames and AAC stereo sound, exported again and
+again and never stopped, hung on this branch 2 of 77 times and on `develop`
+(`d6be53c2`) 1 of 219 times. Each hang: the `export.video` thread inside
+`-[AVAssetReaderOutput copyNextSampleBuffer]` from `Transcode.pump`
+(`VideoExporter.swift:339` on the branch, `:330` on `develop`), waiting in
+`FigSemaphoreWaitRelative` → `__psynch_cvwait`; no `export.audio` thread
+(the sound pump had finished); CoreMedia's own threads waiting; 0% CPU,
+about 150 MB. The `.partial` and `….partial.sb-…` files stay. One Stop of
+290 on that clip also hung on the branch (and one on `develop`); QA's app
+runs cannot stop as early as the Stop race needs (200 ms in), so those two
+may be either cause. Samples:
+`/private/tmp/claude-501/s/284674967493/scratchpad/qa376/logs/full-b-loop.sample.txt`,
+`full-b-loop2.sample.txt` (branch, never stopped), `full-d-loop2.sample.txt`
+(`develop`, never stopped), `stop-b-mov.sample.txt`, `stop-d-mov.sample.txt`
+(scratch: may be cleared).
+
+**Suggestive, not proven.** The same clip without B-frames (with sound)
+and with B-frames but no sound were each 200 of 200 clean, so it seems to
+need both. At the B-frame-with-sound rate (about 1 in 40), 200 clean runs
+happen by chance 0.6% of the time; at the pooled rate of both builds (about
+1 in 100), 13%.
+
+**Not known.** The cause: this branch's change does not touch the path of
+an export that is never stopped, which is the same on both builds. B-frames
+and sound are not enough on their own either: `SyntheticVideo` writes H.264
+High with B-frames by default (`ffprobe` of a clip from it:
+`profile=High`, `has_b_frames=2`), so my 4,800 unstopped stress exports
+(320×240, 10 fps, 10 s, a 440 Hz tone) were B-frame clips with sound, and
+none hung. QA's clip is larger (1280×720, 30 fps, 20 s, stereo AAC). Not
+worked on, by instruction, until the owner decides.
+
 ## Runs
 
 ### Reproduction (unfixed, scratch stress test, not committed)
@@ -144,7 +188,9 @@ buffered output.
 | Stop: 4 at once × 8 rounds (20 s 640×360 + sound, Stop at 0.1% to 30%) | **3 of 32 hung** (60 s deadline), stopped there |
 | Stop: 1 at a time × 150 | **5 of 150 hung** (10 s deadline) |
 
-So concurrent exports alone, plain or trimmed, never failed; Stop did.
+So in my stress runs (synthetic 10 s 320×240 clips) concurrent exports,
+plain or trimmed, never hung, and Stop did. That does not mean unstopped
+exports cannot hang: QA's larger clip did (cause 2).
 Full `swift test` on unfixed `develop`, 4 runs: 4 of 4 passed (140 to 142 s).
 
 ### With the fix
@@ -160,8 +206,11 @@ Full `swift test` on unfixed `develop`, 4 runs: 4 of 4 passed (140 to 142 s).
 
 The full runs show no regression; they do not by themselves show the fix,
 since unfixed `develop` also passed 4 of 4 here. The Stop stress and the new
-test are the evidence: 8 of 182 Stops hung before, 0 of 1,950 after (plus
-the new test's 6 of 6 failing runs before, 30 of 30 passing after).
+test are the evidence for cause 1: 8 of 182 Stops hung before, 0 of 1,950
+after (plus the new test's 6 of 6 failing runs before, 30 of 30 passing
+after). They say little about cause 2: their clips have B-frames and sound
+but are small, and at QA's rate (about 1 in 40 to 1 in 100) on QA's clip
+they would not be expected to show it.
 
 Determinism of the new test: with the fix there is no path left on which a
 Stop races a read (structural: `cancel` touches no AVFoundation object), so
@@ -229,11 +278,35 @@ file (no `Sources/` change).
   suites passed after … with 1 known issue" and "85 tests in 14 suites
   passed".
 
-## Not covered by a test
+## QA findings (first pass, `qa.md`)
 
-- `AudioFileStore`'s check of an added audio file gets the same change, but
-  no test stops that check mid-read (it reads at most the file's length
-  plus 0.5 s). The video audio suites pass unchanged.
+- **Q1 (High): recorded, not fixed.** This file no longer says or implies
+  that only stopped exports hang or that this branch fixes all of #376:
+  see the summary at the top, "Cause 2", and the corrected passages under
+  Cause 1 (the C1 bullet, the stress-run reading and the evidence line).
+  The second cause is not worked on until the owner decides where.
+- **Q2 (Low): fixed.** New test
+  `VideoAudioExportTests/anAddStoppedWhileItDecodesKeepsNothing`: adds a
+  two-hour 8 kHz WAV (115 MB in the test's temporary folder), waits until
+  the store's incoming copy has the source's size, stops the add half a
+  second later, and expects `.cancelled`, an empty store folder and an end
+  within a `Deadline`. Nothing outside the store says when the check starts
+  decoding, so the stop is timed; a stop that lands earlier (in the chunk
+  walk) also ends `.cancelled` with nothing kept, so the expectations hold
+  either way and only which lines run depends on timing. Where it lands
+  was measured with a temporary `stderr` line in `ReaderBox` (scratch,
+  removed; `Sources/` is as committed): 20 of 20 runs cancelled inside the
+  decode loop, about a sixth of the way through, and a timed cancel ended
+  within 3 ms in 15 of 15 probe runs. Then 10 of 10 runs passed without the
+  print (about 1 s each). It is not shown to fail without the fix: the
+  old code's race is rare, and this test was asked for coverage of the
+  changed lines, not as a failing test.
+- Runs after these changes (bounded with `perl -e 'alarm …'`):
+  `swift build --build-tests` "Build complete!", no new warnings; the new
+  test 10 of 10; `swift test --skip-build --filter "Video|AudioFile"` 3 of 3
+  ("141 tests in 19 suites passed", 15.7 to 16.0 s); one full `swift test`
+  (stall watch 400 s): exit 0 in 140 s, "2157 tests in 272 suites passed …
+  with 1 known issue" and "85 tests in 14 suites passed".
 
 ## Not filed
 
