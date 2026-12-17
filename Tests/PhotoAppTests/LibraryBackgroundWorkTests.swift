@@ -487,10 +487,18 @@ struct SidecarSyncModelTests {
     }
 
     /// Waits for sidecar runs until none is running or queued. Each run is a
-    /// task the model holds; one asked for while another runs goes after it.
+    /// task the model holds, and clears it as it ends; one asked for while
+    /// another runs goes after it. The same task twice is a finished run
+    /// that kept its task: an issue at once, not a loop that never yields.
     private func syncRuns(_ model: LibraryModel) async {
+        var last: Task<Void, Never>?
         while let task = model.sidecarSync.task {
+            if task == last {
+                Issue.record("A finished sidecar run left its task set")
+                return
+            }
             await task.value
+            last = task
         }
     }
 }

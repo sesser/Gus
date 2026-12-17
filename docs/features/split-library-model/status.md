@@ -2,9 +2,9 @@ Issue: #404 · Complexity: Hard
 
 # Split state out of LibraryModel and AdjustmentEditor: proposal
 
-Status: Done: part 2 of 3, the library panels (steps L0 to L3), on
-`feature/split-library-model-part2`. Part 1 (the editor, E0 to E3) merged as
-#414. Part 3 (L4 to L6) not started.
+Status: Done: part 3 of 3, the background work (steps L0 and L4 to L6), on
+`feature/split-library-model-part3`. Part 1 (the editor, E0 to E3) merged as
+#414, part 2 (the library panels, L0 to L3) as #416.
 
 ## Owner's rulings (2026-12-15, recorded on #404)
 
@@ -377,6 +377,190 @@ Not looked at on screen (the scripted app is never active, and SwiftUI
 updates a hidden inspector differently in that state, possibly); the root
 cause is not found. The panel's `.task(id:)` on the focused version and
 `history.revision` is where it reloads. Proposed as an issue below.
+
+## Part 3: background work (L0 to L6)
+
+Started 2026-12-16 on `feature/split-library-model-part3`, cut from
+`origin/develop` at `a5b567ef` (#416 merged). Scope as ruled: L4, L5 and
+L6, each a `let` on `LibraryModel`, plus the `test-app.sh` folder scenario.
+The sidebar lists and preferences stay; so do the browser core, the write
+chain and undo, comparison, batch edits, modals, remove and duplicate, and
+Activity. `finishRestore` stays the one place that puts the window back.
+The History bug from part 2 is #415 and is left alone.
+
+### Commits
+
+| Step | Commit | What |
+|------|--------|------|
+| L0 | `b7da621c` | `Tests/PhotoAppTests/LibraryBackgroundWorkTests.swift` (12 tests in 3 suites), L-T7 in `FailedSaveTests`, and `test-app.sh`'s `addfolder` scenario, all passing on the unsplit model |
+| L4 | `5db6a350` | New `KeywordSuggestionModel.swift`; `SuggestionActions.swift` keeps only Suggest Keywords' menu action; the suggester is injected |
+| L5 | `4ab666dd` | New `FolderImportModel.swift` with the `FolderImportLibrary` protocol |
+| L6 | `2368abae` | New `SidecarSyncModel.swift`; `SidecarActions.swift` deleted; the pause and resume leave `LibraryOpsActions` |
+
+`LibraryModel.swift` goes from 2071 to 1842 lines (2154 before part 2).
+
+### What each model owns
+
+- **`keywordSuggestions` (`KeywordSuggestionModel`)**: `suggester` (was
+  `LibraryModel.suggester`, now passed to `LibraryModel.init`, Vision's by
+  default), `revision` (was `suggestionRevision`), `progress` (was
+  `suggestionProgress`), `started` (was `suggestionStarted`), the pending
+  versions and the analysis task; `suggest(for:)` (was `suggestKeywords`),
+  `accept(_:)`, `dismiss(_:)` (were `acceptSuggestion`, `dismissSuggestion`),
+  their undo steps, `readAgain()` (what `finishRestore` calls). Undo steps are
+  registered with the model as their target; it lives as long as the
+  library, and nothing calls `removeAllActions(withTarget:)`. Stays on
+  `LibraryModel`: `suggestKeywordsForTargets()` (Photo ▸ Suggest Keywords: it
+  also shows the inspector's Keywords) and `scheduleActivityTick()` (now
+  internal, which the moved jobs call).
+- **`folderImport` (`FolderImportModel`)**: `progress`, `started`, `batch`,
+  `isDropTargeted`, `warming`, `warmingStarted` (were `importProgress`,
+  `importStarted`, `importBatch`, `isFolderDropTargeted`, `warming`,
+  `warmingStarted`), the queue, task, generation, batch name, ignored-drop
+  count, live-refresh time and warm task; `isImporting`, `isRunning` (was
+  `isImportRunning`), `importFolder(_:)`, `importFolders(_:)`, `cancel()`
+  (was `cancelImport`), `warmPreviews(projectIDs:)` (which copying imports
+  use too). It reaches the window through `FolderImportLibrary`, the
+  protocol the proposal named: `importer`, `catalog`, `previews`,
+  `sidebarSelection`, `refreshVolumes`, `refreshProjects`, `refreshKeywords`,
+  `reloadItems`, `report`, `previewRequest`, `scheduleActivityTick` and
+  `folderImported(insertedVersionIDs:)`, which schedules the sidecar run and
+  the keyword analysis in that order, as before. `ImportBatchPosition` moves
+  with it. Stays: `newestStoppableJob` and `stop` read it.
+- **`sidecarSync` (`SidecarSyncModel`)**: `writesSidecars` (same defaults key
+  `sidecars.write`), `diskChangeCount`, `diskChangeRevision`,
+  `isCheckingDisk` (now `private(set)`: nothing outside set them), the run
+  task (was `sidecarSyncTask`), its pending flag, the in-run flag (was
+  `sidecarSyncIsWriting`) and the check task; `schedule()` (was
+  `scheduleSidecarSync`), `pause()` and `resume()` (were private in
+  `LibraryOpsActions`), `checkForDiskChanges(delay:)`,
+  `refreshDiskChanges()`, `resolveDiskChanges(_:with:)`. `persist` calls
+  `sidecarSync.schedule()` after every write, as the proposal says. Stays:
+  `sidecars` (the PhotoCore `SidecarSync` service), which `CardImportLibrary`
+  requires of the library.
+
+Callers (views, menus, debug commands, `MergeModel`) read the models
+directly, as in part 2; Settings and the folder drop bind through a local
+`@Bindable`. No defaults key, debug-script command, string, catalog call,
+migration or golden changed.
+
+### Behavior
+
+The same, as far as the tests and the scripted checks show. New paths are
+only unreachable `library == nil` guards in the three models (the library
+makes them and sets `library` in its `init`). The undo target of suggestion
+steps changed from the library to its suggestion model, with no effect: the
+removal clears the whole undo stack, and nothing removes actions by target.
+
+### Tests
+
+Each new suite has `.timeLimit(.minutes(10))` and waits with `waitUntil` on
+observed properties, `pollUntil` on unobserved ones (`isRunning`,
+`itemsAreLoaded`, the stub's call count), or by awaiting the model's own
+task (`sidecarSync.task`, `diskCheckTask`).
+
+| Suite | Test | Pins |
+|-------|------|------|
+| Keyword suggestions | `analysisRunsForThePhotosAskedFor` | L-T4: Vision's analysis, as in the app: when it ends, progress is cleared and the photo asked for is analyzed, the other is not |
+| | `analysisStoresWhatTheSuggesterSaysAndTakesLaterRequests` | (added with L4, which made the suggester injectable) what a held stub suggests is stored; a photo asked for during a run is analyzed as well |
+| | `acceptingIsOneUndoStep` | L-T4: one step "Add Suggested Keyword"; the keyword on the selected photo only; the sidebar's keywords; undo and redo |
+| | `dismissingIsOneUndoStep` | L-T4: one step "Hide Suggestion"; undo offers it again; redo hides it |
+| | `aPairSharesAnAcceptedSuggestion` | Both files of a RAW+JPEG pair get the keyword |
+| Folder import | `aFolderBecomesAProjectInPlace` | L-T5: one message, the project selected, progress cleared, the folder's files unchanged and nothing added beside them, the catalog's paths in the folder |
+| | `twoFoldersAreOneBatch` | One message "2 folders. …", the first new project selected |
+| | `whatIsNotAFolderIsIgnored` | L-T5: a file alone warns at once; with a folder, "Ignored 1 items that are not folders." |
+| | `cancellingSaysSo` | L-T5: "Import cancelled.", no project |
+| | `importedPhotosAreAnalyzed` | (added with L6's tests) the new photos are analyzed, with a stub suggester |
+| Sidecar sync | `turnedOnItWritesTheCatalogsValues` | L-T6: off, no run; on, a run writes the change made while off; a later change is written |
+| | `aRemovalResumesSidecarWritingWhenItEnds` | L-T6: after a removal queued behind a change, the change is written, the removed photo has none, a later change is written |
+| | `anOutsideEditIsCountedLeftAloneAndSettled` | L-T6: the check counts it; the next run leaves that file alone (the rule "never overwrite a sidecar another app changed", through the model); keeping the library's values settles it and writes them; Changed on Disk hands back to All Photos |
+| A failed save … (`FailedSaveTests`) | `theRestoreAsksInfoSuggestionsAndHistoryToReadAgain` | L-T7: the outside-change count is read again too |
+| `test-app.sh addfolder` | | A folder of 3 new photos added with the debug script's `addfolder`: a second project, 9 photos, 3 listed, the Activity message, the folder's files unchanged; a relaunch still lists 2 projects and 9 photos |
+
+Mutations (applied to the moved code, run, then restored; `git status`
+clean after each):
+
+| # | Mutation | Result |
+|---|----------|--------|
+| K1 | `accept` registers no undo step | First run: failed only at the time limit ("81 tests in 14 suites failed after 601.575 seconds with 4 issues"): the test went on to `undo()` and waited for a change that never came. The registration checks before each undo became `#require`; rerun: "failed after 8.545 seconds with 1 issue" (`registrations == registrations + 1`) |
+| K2 | `changed()` does not refresh the sidebar's keywords | 1 issue (`model.keywords … contains("beach")`) |
+| K3 | Undoing a dismissal does not reopen it | 1 issue (`suggested == ["beach"]`) |
+| K4 | A request made during a run is dropped | 2 issues (`calls == 2`, B's suggestion) |
+| K5 | `readAgain()` does nothing | 1 issue (L-T7's `keywordSuggestions.revision > before`) |
+| K6 | The analysis stores nothing | 2 issues (A's and B's suggestions) |
+| K7 | `dismiss` registers no undo step | 1 issue, 8.566 s |
+| F1 | The first new project is not selected | 2 issues; also `test-app.sh addfolder` on a bundle built with it: "FAILED expect items: expected '3', actual '9'" |
+| F2 | Ignored items are not counted | 1 issue |
+| F3 | No warning for a drop of non-folders | 2 issues |
+| F4 | Stop does nothing | 2 issues ("Import cancelled.", no project) |
+| F5 | The last new project is selected | 1 issue |
+| F6 | Progress left set after the batch | 2 issues |
+| F7 | A folder import asks for no analysis | 1 issue (the `#require` before the wait) |
+| S1 | `resume()` leaves the queue paused | 1 issue (A's sidecar not there) |
+| S2 | `pause()` does not pause the queue | **Passes**: not covered (see below) |
+| S3 | `schedule()` ignores the setting | 1 issue (`task == nil` while off) |
+| S4 | No hand-back to All Photos | 1 issue |
+| S5 | The check does not read the count | 2 issues |
+| S6 | Settling does not read the count after | First run: failed only at the time limit ("3 tests in 1 suite failed after 601.569 seconds with 4 issues"): the test waited for the count to drop. It now waits for the reload that follows the count, after checking no other reload is under way; rerun: "failed after 4.922 seconds with 2 issues" |
+| S9 | `persist` schedules no run | 2 issues (ratings 4 and 5 not written) |
+| S10 | The restore does not read the outside-change count | 1 issue (L-T7) |
+| S11 | A finished run keeps its task | 9 issues in 1.775 s. Without the guard added to the test helper `syncRuns`, this would loop on the main actor for good, past the time limit too |
+
+Where a test can still only fail at the 10-minute limit: a change that stops
+`KeywordSuggestionModel.changed()` from bumping `revision` (the suggestion
+tests wait on it), and one that stops the folder batch posting its Activity
+message (the folder tests wait for it). Both are what the tests wait on, and
+nothing else marks the end of those jobs.
+
+Not covered by a test:
+
+- That a removal pauses sidecar writing while it runs (S2 passes), and that
+  a run waiting for its delay is cancelled rather than waited out. The pause
+  is `SidecarSync`'s own state, which the app's tests cannot see, and the
+  removal is one write on the chain with no hook inside it. It had no test
+  before the split either. PhotoCore's `LibraryRemovalTests` cover the
+  queue's pause and resume themselves.
+- A folder import with sidecars on (the scratch libraries pin sidecar
+  writing off), the live refresh during a long import, late progress from
+  an earlier folder, the failure messages, and the warming progress.
+- A sidecar run's failure message, and the run and check a newly mounted
+  volume starts.
+
+### Results
+
+All on this branch at `2368abae` plus the test and status changes committed
+with this section, on macOS 27.3 (Darwin 27.3.0).
+
+- Unchanged code (L0): the 12 new tests passed; `PhotoAppTests` "80 tests in
+  14 suites passed" twice (8.559 s, 8.375 s); `test-app.sh addfolder` 5 of 5
+  ok on the unsplit bundle (5.1 to 5.4 s).
+- After each step: L4 "81 tests in 14 suites passed after 8.551 seconds"; L5
+  "81 … after 8.879 seconds"; L6 "81 … after 8.527 seconds" (82 with
+  `importedPhotosAreAnalyzed`).
+- A test of my own hung while I reworked the settle wait: it waited for
+  `items` to equal A alone, but `items` is not observed, so `waitUntil` never
+  woke. I stopped my own helpers (PIDs 66195 and, left over, 66530); the test
+  now polls `itemsAreLoaded` and then checks `items`.
+- `swift build --build-tests`: "Build complete! (1.04 sec)", no warnings.
+- Xcode 26.3 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+  swift build --build-tests --scratch-path .build-xcode26.3`): "Build
+  complete! (22.79s)", exit 0.
+- Full `swift test` (bounded to 1500 s), first run: **hung** in
+  `PhotoCoreTests` after "RAW decode settings" (the last suite to report);
+  the video export tests (`aLookReachesTheFramesOfAnEmptyEdit(hdr:)`,
+  `theExportMatchesTheLoupe()` and the others of #376) were among the 974
+  started and never ended, and the helper used no CPU for over a minute. I
+  stopped my own helper (PID 67268); `PhotoAppTests` then ran: "82 tests in
+  14 suites passed after 8.313 seconds"; exit 1. Rerun: "Test run with 2155
+  tests in 272 suites passed after 126.850 seconds with 1 known issue" and
+  "82 tests in 14 suites passed after 8.703 seconds", exit 0.
+- `PhotoAppTests` idle, 5 runs: each "82 tests in 14 suites passed"
+  (8.375 to 8.445 s). Under load (28 CPU-bound `perl` loops, stopped by PID
+  after, none left): 3 runs, each passed (16.444, 17.324, 17.110 s).
+- `Scripts/build-app.sh`: "Build complete! (124.13 sec)", exit 0.
+- `Scripts/test-app.sh --bundle build/Gus.app`: "8 passed, 0 failed (39 s)".
+  `addfolder` alone 5 more runs, each ok (5.4 to 5.5 s); under the same load,
+  2 runs ok (6.3, 6.4 s).
 
 ## Baseline
 
@@ -826,10 +1010,30 @@ change to the debug script's commands, and no change to `VideoEditor` or
   a harness change, not part of this issue.
 - (Part 2) The debug script's `history wait` and `preset save` sleep a fixed
   time instead of awaiting a condition; they predate this issue.
+- (Part 3) `print messages` in a debug script is answered by the Copy
+  Adjustments commands' handler (`DebugScript.swift`, the `case "print"
+  where rest.first == "messages"` branch), which prints `[title] text`; the
+  later `case "messages"` handler, which prints `information:` or
+  `warning:` and the sheet that is up, is never reached for it. The new
+  scenario matches what is printed. Harmless, and outside this issue.
+- (Part 3) `debug-script`'s `checkdisk`, `suggest` and `waitimport` still
+  wait by sleeping in a loop on the moved tasks; they predate this issue.
 
 ## README
 
-No change: part 1 adds `Sources/PhotoApp/Model/PhotoVisit.swift`, part 2
-adds `HistoryPanelModel.swift`, `PresetLibraryModel.swift` and
+Parts 1 and 2: no change. Part 1 adds `Sources/PhotoApp/Model/PhotoVisit.swift`,
+part 2 adds `HistoryPanelModel.swift`, `PresetLibraryModel.swift` and
 `LoupeDisplayModel.swift` beside it, and each adds a test file. Neither
 changes a requirement, build command or the repository layout.
+
+Part 3 adds `KeywordSuggestionModel.swift`, `FolderImportModel.swift` and
+`SidecarSyncModel.swift` (and removes `SidecarActions.swift`), and adds an
+eighth `Scripts/test-app.sh` scenario, `addfolder`. The count is stated in:
+
+- `README.md` line 407: "seven scripted scenarios (launch, checks, culling,
+  editor, refusal, export, failedsave)": now eight, adding `addfolder`.
+- `docs/SCOPE.md` line 1923: "`Scripts/test-app.sh` has a seventh
+  scenario": an eighth now, `addfolder`.
+- `CLAUDE.md` says "six scenarios" (already stale); not edited here. The
+  sentence proposed in the report.
+- `Scripts/test-app.sh`'s own help lists the names; updated in L0.
