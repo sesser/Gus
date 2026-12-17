@@ -989,3 +989,30 @@ the pull request; neither touches code.
 - `CLAUDE.md:67` still says "six scenarios" (now eight). It was already
   stale, and `CLAUDE.md` is the owner's file. `status.md` proposes the
   sentence under **README**.
+
+## Part 3, fifth pass
+
+Date: 2026-12-17. Reviewed: `ff921f2..96d54fb`, one commit that changes
+`Scripts/test-app.sh` and `docs/SCOPE.md`. I only read; no build or test was
+run, because a full test run was in progress.
+
+Both are fixed, and there are no new findings.
+
+### Follow-up
+
+| # | Status | Commit | Note |
+|---|--------|--------|------|
+| C9 | Fixed | `96d54fb` | `--help` now runs `awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }'`. It prints from line 2 up to the first line that isn't a comment, so it can't drift as the header grows (details below) |
+| C10 | Fixed | `96d54fb` | `docs/SCOPE.md:1924-1926` now says `addfolder` "adds a folder without copying: it becomes a project, its files untouched, and is kept after a relaunch". That is what `scenario_addfolder` checks: the new project, the folder's files unchanged, and the counts after a relaunch. It no longer claims sidecars or suggestions |
+
+How I checked C9:
+
+- `zsh -n` exits 0.
+- `Scripts/test-app.sh --help` exits 0 and prints 25 lines. Its output is
+  identical (`diff`) to the header at `:2-26` with `# ` removed, and it ends
+  with "the app can't open its window: the run is skipped, with status 0."
+- The system `awk` (version 20200816) handles `?` in the pattern.
+- The re-wrapped header lines have the same words: the header text of
+  `ff921f2` and of `96d54fb`, with `# ` removed and whitespace squeezed,
+  compares equal (`cmp`).
+- The only line changed that isn't a comment is the `-h|--help` line.
