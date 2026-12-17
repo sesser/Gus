@@ -1922,8 +1922,8 @@ failures: "The change couldn't be saved. Photos are back to their saved values,
 and Undo and Redo were cleared.", with the system's reason. Writes queued behind
 the failed one still run. `Scripts/test-app.sh` has a seventh scenario,
 `failedsave`; an eighth, `addfolder` (#404, the split of `LibraryModel`), adds a
-folder to a scratch library through the app and checks the import, the sidecars
-and the keyword suggestions. Known limits: if the catalog can't be read either, the window
+folder without copying: it becomes a project, its files untouched, and is kept
+after a relaunch. Known limits: if the catalog can't be read either, the window
 can't be restored; during a long import the warning can arrive late; a later
 successful write can save a value the warning said wasn't saved. Shipped; the
 owner signed off 2026-12-15. The Info tab's Metadata field (a failed title edit

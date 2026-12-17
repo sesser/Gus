@@ -20,11 +20,10 @@
 # state can be left behind (QA saw launches restore it after the `checks`
 # scenario; what leaves it is not known), and once a launch restored from it
 # and opened no window, so every later launch of the copy hung the same way
-# (#404, QA Q2). A launch still
-# running after TEST_APP_LAUNCH_LIMIT seconds (default 120) is killed and
-# fails. TEST_APP_PHOTOBENCH names a photobench to use instead of building
-# one. Without a window server session (an SSH login), the app can't open its
-# window: the run is skipped, with status 0.
+# (#404, QA Q2). A launch still running after TEST_APP_LAUNCH_LIMIT seconds
+# (default 120) is killed and fails. TEST_APP_PHOTOBENCH names a photobench to
+# use instead of building one. Without a window server session (an SSH login),
+# the app can't open its window: the run is skipped, with status 0.
 
 set -u
 zmodload zsh/datetime zsh/zselect
@@ -38,7 +37,7 @@ while (( $# )); do
     --bundle) [[ -n "${2:-}" ]] || { echo "test-app: --bundle needs a path" >&2; exit 64 }
               bundle=${2:A}; shift 2 ;;
     --keep) keep=1; shift ;;
-    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     -*) echo "test-app: unknown option $1" >&2; exit 64 ;;
     *) only+=("$1"); shift ;;
   esac
