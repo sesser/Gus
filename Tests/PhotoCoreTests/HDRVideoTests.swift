@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreImage
 import CoreVideo
 import Foundation
+import os
 import PhotoFixtures
 import Testing
 @testable import PhotoCore
@@ -116,12 +117,14 @@ struct HDRVideoTests {
     }
 
     /// One reader and its output, used by one Dispatch thread (`readAll`)
-    /// after it is handed off; only `cancel` (`cancelReading`, which
-    /// AVFoundation allows from any thread) comes from another. Hence
-    /// `@unchecked Sendable`.
+    /// after it is handed off; only `cancel` comes from another, and it only
+    /// sets a locked flag: AVFoundation forbids `cancelReading` while
+    /// `copyNextSampleBuffer` runs on another thread (issue #376), so
+    /// `readAll` cancels the reader itself. Hence `@unchecked Sendable`.
     final class ReadingSession: @unchecked Sendable {
         private let reader: AVAssetReader
         private let output: AVAssetReaderOutput
+        private let cancelled = OSAllocatedUnfairLock(initialState: false)
 
         init(reader: AVAssetReader, output: AVAssetReaderOutput) {
             self.reader = reader
@@ -131,14 +134,15 @@ struct HDRVideoTests {
         func readAll() -> (frames: [Frame], undecodable: Int, completed: Bool, error: String?) {
             var frames: [Frame] = []
             var undecodable = 0
-            while let sample = output.copyNextSampleBuffer() {
+            while !cancelled.withLock({ $0 }), let sample = output.copyNextSampleBuffer() {
                 guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
                 if let frame = Frame(buffer) { frames.append(frame) } else { undecodable += 1 }
             }
+            if cancelled.withLock({ $0 }) { reader.cancelReading() }
             return (frames, undecodable, reader.status == .completed, reader.error.map { "\($0)" })
         }
 
-        func cancel() { reader.cancelReading() }
+        func cancel() { cancelled.withLock { $0 = true } }
     }
 
     static func export(_ source: URL, trim: VideoTrim? = nil, codec: VideoExportSettings.Codec = .h264,
