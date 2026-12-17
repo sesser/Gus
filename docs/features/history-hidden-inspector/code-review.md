@@ -52,3 +52,51 @@ None.
 - The panel's two `.onChange` handlers that clear `wantsKeyboard` can be dropped while the inspector is hidden. The engineer already noted this in `status.md`, and it is harmless.
 
 ## Follow-up
+
+### Second pass
+
+Date: 2026-12-17. Reviewed: `a552e81c..8cde46b0` (one commit, `8cde46b0`),
+and the whole branch once more (`origin/develop..8cde46b0`). Build and tests:
+`swift build --build-tests` clean, and no warnings on a rebuild of the two
+changed files in a scratch copy. `HistoryPanelTests`: 30 of 30 runs passed
+("4 tests in 1 suite passed", about 0.27 s each). `swift test --skip-build
+--filter PhotoAppTests`: "Test run with 85 tests in 14 suites passed after
+8.774 seconds". The full suite was not run (one access level and one test
+changed).
+
+The commit changes only `HistoryPanelModel.swift` (one line: `reading` is
+now `@ObservationIgnored private(set)`), `LibraryPanelTests.swift` (the
+#415 test) and `status.md`. No other behavior changed.
+
+| # | Result | Commit | Evidence |
+|---|---|---|---|
+| C1 | Fixed | `8cde46b0` | The test takes `model.history.reading` before `library.open("B.JPG")` and expects it cancelled once B's list is in. I ran the mutation in a scratch copy (`reading?.cancel()` removed from `readIfTargetChanged`, the one in `load` kept). `HistoryPanelTests` failed 3 of 3 runs: "Expectation failed: readForA.isCancelled" at line 120. With the source restored it passes. The check is not vacuous. `library.open` (`AdjustmentEditorTests.swift:233`) selects and follows the photo and never calls `history.load`, so nothing else cancels that task. It does not depend on timing either. The cancel runs in the same synchronous `readIfTargetChanged` call that starts B's read, so it has happened before `labels(b) != nil` can be true, and a cancelled task keeps `isCancelled` after it finishes. It cannot hang: `#require` throws at once if `reading` were nil, and the wait before the check is bounded by the test's one-minute limit. |
+| C2 | Fixed | `8cde46b0` | B is now changed in the grid (`changeAdjustments(ofVersions: [b], actionName: "Vibrance")`, which bumps `revision` inside its `persist` step while the target has no photo). The test then waits for "Vibrance, Saturation, Exposure" back in the loupe. Nothing reads in the grid (`targetVersion` is nil there), so only a read after the return can satisfy the wait. A test mutation in the scratch copy (the `model.mode = .loupe` line removed) failed at the time limit: "Time limit was exceeded: 60.000 seconds" (60.137 s in all), waiting at line 141. So the wait is no longer true on arrival, and it is bounded. |
+
+Determinism: there is structural evidence (above), and the new lines passed
+30 of 30 runs here plus 30 of 30 in `status.md`, 60 in all.
+
+Whole branch, read again: nothing new to report. Three things were worth
+checking:
+
+- `load(forVersion:)` is now called only by tests. Sources have no caller,
+  and the debug script's `history wait` polls `list.versionID`. It cancels
+  the model's read but leaves `requested` as it was. In
+  `aListIsKeptForThePhotoItWasReadFor`, a model read started after a `load`
+  can only be for the focused photo A at an unchanged revision, and the
+  later `load` calls cancel it. The final `load(b)` therefore stands: no
+  new target arrives after it, because every write was settled first.
+- `historyChanged()` runs inside the `persist` step for editor writes
+  (`AdjustmentEditor.swift:1096`), batch changes and undo
+  (`AdjustmentActions.swift:190, 220`). `settle()` therefore returns after
+  the revision bump, and the waits that follow are not racing a write still
+  under way.
+- `private(set)` on an `@ObservationIgnored` property of an `@Observable`
+  class compiles cleanly and exposes nothing writable.
+
+Not filed (second pass): the engineer's note in `status.md` that "the grid
+reads nothing" is not pinned by a test still stands. A read that does not
+happen gives no event to wait for, and the rule is unchanged from the
+view's task, which the first pass checked by reading.
+
+Verdict: C1 and C2 are fixed and no findings are open. Ready for qa-tester.
