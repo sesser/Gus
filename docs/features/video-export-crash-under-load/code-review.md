@@ -219,3 +219,88 @@ Build and tests:
   `cancelWriting`** (seen in mutation A's listings). `removeLeftovers` already copes with this:
   `try?` ignores a file that is already gone. This is noted only so that no one later reads a
   vanished file as a bug.
+
+### Third pass
+
+Third pass, 2026-12-17, by a new reviewer, on `222033bb` (`git diff fc4fa95d..222033bb`). That
+commit changes `Tests/PhotoCoreTests/VideoAudioExportTests.swift` (one new test, +44) and
+`status.md`. `git diff --stat fc4fa95d..222033bb -- Sources Package.swift Scripts` is empty.
+
+Build and tests (worktree, each run under `perl -e 'alarm …'`):
+- `swift build --build-tests`: "Build complete!".
+- The new test alone, idle: 15 of 15 passed (0.95 to 1.02 s).
+- The new test with every core busy (14 `yes` processes, stopped by PID afterwards): 6 of 6
+  passed (1.07 to 1.29 s).
+- `--filter "Video|AudioFile"`, twice: "141 tests in 19 suites passed" (15.9 s, 15.7 s).
+- Full `swift test` (`alarm 1500`): exit 0, "2157 tests in 272 suites passed after 124.7 s with
+  1 known issue" and "85 tests in 14 suites passed" (8.9 s).
+
+The probes and mutations below ran in a scratch copy
+(`/private/tmp/claude-501/s/284674967493/scratchpad/cr376-p3`, now deleted). In some of them a
+temporary `stderr` line in `ReaderBox` showed where the stop landed.
+
+**Verdict.** No defect in `Sources/`, and the new test is sound: it is not flaky, it holds the
+gate for about a second, and it removes its 115 MB on every path that returns. Two things are open
+before QA's second pass. First, the test and `status.md` claim more coverage of the changed
+`ReaderBox` lines than the test gives under load (C5). Second, `status.md` still has passages that
+misquote QA's numbers or overstate Stop (C7, C8). One Nit (C6). Item 3 of the brief is answered
+under C7 and C8: the summary at the top is right, and no sentence left says only stopped exports
+hang.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C5 | Should fix | `Tests/PhotoCoreTests/VideoAudioExportTests.swift:636-647`, `:671`; `docs/features/video-export-crash-under-load/status.md:296-303` | Whether the stop lands in the decode loop depends on load, and the test passes either way. Where the stop landed (scratch, `stderr` line): **idle**, 3 of 3 single runs and 2 of 2 full-suite runs inside the loop (1,164 to 1,513 s of 7,200 decoded). **All 14 cores busy**: 6 of 6 inside, but only 8 to 167 s decoded, so the stop came as the decode began. **28 busy processes**: 4 of 5 stopped before the decode started (no `ReaderBox` line), 1 at 0 s decoded. Mutations: **M1** (`cancel()` sets nothing) failed 5 of 5 on both expectations. **M2** (the loop ignores the flag: `while let buffer = …`) passed 5 of 5 (2.05 s against 1.0 s). **M3** (`ReaderBox` as on `develop`) passed 5 of 5, as `status.md` says. So the test pins "a stop during the check ends `.cancelled` and keeps nothing". It does not pin the loop's check: the "ends at once" in its comment is bounded only by the 240 s `Deadline`. The comment says it landed in the decode "in 15 of 15 probe runs"; `status.md` says 20 of 20. | A change that drops the in-loop check (a Stop then waits out the whole decode, up to the 2 GB limit) passes. On CI's 3-core runner, which also runs other suites, the stop probably lands before the decode most of the time, so the lines Q2 asked to cover would seldom run, and the record says they do. | **Tests**; the shown / inferred split; **Determinism claims** (the measured rate is given for an idle machine only) |
+| C6 | Nit | `Tests/PhotoCoreTests/VideoAudioExportTests.swift:665-670` | The wait for a complete copy never checks whether `add` has already ended. | Shown by mutation **M5** (`add` throws `.copyFailed` before copying). The test spun for 243 s holding `.videoWork`, then failed with "stopping the add of long.wav did not finish within 240 s", not the add's own error. This is the same class as C2. An add that ends before the loop ever sees the full size (a pool stall of more than about 1.5 s) would fail the same way. | Tests: deadlines that fail by name (C2) |
+| C7 | Should fix | `docs/features/video-export-crash-under-load/status.md:149-153` | Cause 2's **Shown** paragraph does not match `qa.md`. (i) "One Stop of 290 on that clip also hung on the branch (and one on `develop`)": `qa.md` S2 has 1 of 140 Stops on `CLIP_0001` on the branch (290 counts both clips; the 150 `NOBF_0001` Stops never hung) and 1 of 36 on `develop`. (ii) "QA's app runs cannot stop as early as the Stop race needs (200 ms in)": nothing shows the race needs an earlier Stop. `qa.md` says only that 200 ms is later than the test's failing point (1.7 %), and this file's own stress hung Stops placed from 0.1 % to 30 % (line 188). The conclusion, "may be either cause", stands. (iii) "(the sound pump had finished)" is listed as shown. A sample without an `export.audio` thread shows only that no sound block was running. A pump waiting for its input to become ready has no thread either. | The record gives a Stop hang rate on QA's clip about half the measured one, states a timing premise its own table contradicts, and lists as observed an inference that bears on the unknown cause 2. | Accuracy of `status.md`; shown / inferred / not known kept apart |
+| C8 | Should fix | `docs/features/video-export-crash-under-load/status.md:247`, `:111-112`, `:60-62` | Three passages still claim more for Stop than the evidence supports. (i) "Stop behaves as specified (R24): the export ends and leaves nothing." QA had a Stop on the branch hang and leave `.<name>.<uuid>.partial` and `….sb-…` (1 of 140 on `CLIP_0001`, cause unknown). (ii) "which pump is caught depends on which read the cancel lands on" presents the issue's `export.audio` sample as a Stop. Line 72 calls that inferred, and cause 2 is not shown to spare the sound pump. (iii) "none with the fix in 1,950 Stops" is the engineer's stress test only; QA's Stop hang belongs beside it. | A reader of these lines would take every Stop on the branch as fixed, and the issue's sample as Stop's. Neither is shown. | Same as C7 |
+
+**Checked and fine.**
+- **Scope.** `Sources/`, `Package.swift` and `Scripts/` are untouched by `222033bb`. The worktree
+  was clean before and after this pass, apart from this section.
+- **Early stops all end `.cancelled` with nothing kept.** A probe stopped the add 0, 20, 50, …,
+  400 ms after the copy reached full size, 3 times at each point (30 probes in all). Each ended
+  `.cancelled` within 2 ms, with the store folder empty.
+  - `AudioFileStore.check` in a task that was already cancelled: `.cancelled`, 5 of 5.
+  - `AVURLAsset.load(.isReadable, .duration)` ignores task cancellation (macOS 27.3). A Stop during
+    the first load therefore cannot reach the `.unreadable` mapping at `AudioFileStore.swift:259`.
+    It reaches `keepsItsSamples` or `ReaderBox`, which both give `.cancelled`.
+  - So the comment's claim that an earlier stop also passes holds for the whole time before the
+    decode, not only for the chunk walk.
+- **A late stop is not a practical risk.** The test fails only if its wake-up comes after the
+  decode has finished, which is about 1.1 s after the stop's planned time here and longer on a
+  slower machine.
+  - A stall of the cooperative pool also stalls the add: its steps before the decode run on the
+    pool, and the decode barely advanced during a stall.
+  - Probes that blocked every pool thread for 1.5 to 2.5 s, starting at 0, 300 or 420 ms, still
+    ended `.cancelled` (9 of 9).
+  - CPU load alone moves the stop earlier, not later (C5).
+- **Determinism.** 21 worktree runs and about 25 scratch runs of the unmutated test, idle, loaded
+  and inside 3 full suites, all passed. That rules out a flake rate above about 1 in 15.
+  Structurally, pass or fail depends only on the stop landing before the decode ends (see above).
+- **The 115 MB are removed on every path that returns or throws.**
+  - `RepositoryFiles.withTemporaryDirectory`'s `defer` removes them, including after a `Deadline`
+    timeout (M5's 240 s run left nothing).
+  - Only a killed process leaves them, as for every test using the helper.
+  - No `photocore-tests-*` folder newer than this pass's start was left in `$TMPDIR`.
+- **Cost.**
+  - About 1 s per run (0.95 to 1.3 s), plus up to 230 MB of temporary disk (source and copy) while
+    it runs.
+  - It holds `.videoWork` for that second, and for at most 240 s if it fails.
+  - In the full run it reported 87.7 s, which is almost all time spent waiting at the gate behind
+    other video tests.
+  - It shares nothing else: the store and folder are its own.
+- **`status.md`'s summary** (lines 5-13), "Cause 2"'s **Suggestive** and **Not known** paragraphs,
+  and the corrected passages (lines 38-41, 72-79, 93-96, 191-193, 207-213):
+  - They state two causes, Stop fixed and the never-stopped hang shown but not fixed, with its cause
+    not known.
+  - They say the branch does not close #376 until the owner decides.
+  - The counts match `qa.md`: 2 of 77, 1 of 219, 200 of 200 twice, 0.6 % and 13 %, 1 in 40 to
+    1 in 100, the line numbers 339 and 330, and the sample paths.
+  - No sentence left says or implies that only stopped exports hang.
+
+**Not filed** (third pass):
+- **Scratch-copy artefact.** In a scratch copy without `.git`, `InAppHelpTests` "AC2: no generated
+  page … is ignored" fails (it asks git). Both instrumented full runs there failed on that one test
+  only. It is not related to the diff.
+- **Old leftovers in `$TMPDIR`.** There are 13 small (4.2 MB) `photocore-tests-*` folders from
+  Dec 15-17 runs that were killed. None is from this test.
