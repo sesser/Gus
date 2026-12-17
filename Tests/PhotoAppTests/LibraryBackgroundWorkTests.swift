@@ -17,9 +17,9 @@ import Testing
 @MainActor
 @Suite("Keyword suggestions", .timeLimit(.minutes(10)))
 struct KeywordSuggestionTests {
-    /// Analysis of the photos asked for: progress shows while it runs and
-    /// clears, the revision moves on, and the photo is analyzed (it is no
-    /// longer a target) while the one not asked for still is. The app's
+    /// Analysis of the photos asked for: when it ends, progress is cleared,
+    /// the revision has moved on, and the photo is analyzed (it is no longer
+    /// a target) while the one not asked for still is. The app's
     /// on-device suggester, as in the app: what it suggests for a synthetic
     /// image is not checked, only that the analysis ran and was stored.
     @Test func analysisRunsForThePhotosAskedFor() async throws {
@@ -39,8 +39,8 @@ struct KeywordSuggestionTests {
     }
 
     /// With a suggester of the test's own (L4: it is injected): what it
-    /// suggests is stored and offered, and photos asked for while an
-    /// analysis runs are analyzed by that run, after the one it is on.
+    /// suggests is stored and offered, and a photo asked for while an
+    /// analysis runs is analyzed as well.
     @Test func analysisStoresWhatTheSuggesterSaysAndTakesLaterRequests() async throws {
         let suggester = HeldSuggester(name: "harbour")
         defer { suggester.gate.open() }
@@ -302,6 +302,32 @@ struct FolderImportTests {
         }
     }
 
+    /// The new photos are analyzed for keyword suggestions (added with L5,
+    /// with a suggester of the test's own); the photo already there is not.
+    @Test func importedPhotosAreAnalyzed() async throws {
+        let suggester = HeldSuggester(name: "harbour")
+        suggester.gate.open()
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true, suggester: suggester) { library throws in
+            let model = library.model
+            let trip = try folder("Trip", photos: ["T1"], in: library)
+            let posted = model.activity.messages.count
+            let revision = model.keywordSuggestions.revision
+
+            model.folderImport.importFolder(trip)
+            await waitUntil { model.activity.messages.count > posted }
+            // Asked for before the batch's message: running, or already done.
+            try #require(model.keywordSuggestions.analysisTask != nil || suggester.calls == 1)
+            await waitUntil { model.keywordSuggestions.progress == nil && model.keywordSuggestions.revision > revision }
+
+            #expect(suggester.calls == 1)
+            let project = try #require(model.projects.first { $0.project.name == "Trip" })
+            let imported = try await library.catalog.libraryItems(matching: LibraryFilter(scope: .project(project.id)))
+            #expect(try await library.catalog.suggestionSummary(forVersions: imported.map(\.versionID))
+                .suggestions.map(\.name) == ["harbour"])
+            await pollUntil { !model.folderImport.isRunning }
+        }
+    }
+
     /// A folder of JPEGs at `<root>/<name>`.
     private func folder(_ name: String, photos: [String], in library: ScratchLibrary) throws -> URL {
         let folder = library.root.appending(path: name, directoryHint: .isDirectory)
@@ -326,8 +352,10 @@ struct FolderImportTests {
 }
 
 /// L-T6. Sidecar writing: turned on, it writes the catalog's values after
-/// each change; a removal pauses it and it resumes after; another app's edit
-/// is counted, not overwritten, and settled. The harness pins sidecar writing
+/// each change; it goes on after a removal; another app's edit is counted,
+/// not overwritten, and settled. That a removal pauses the writing while it
+/// runs is not checked here: the pause is `SidecarSync`'s own state, which
+/// nothing outside it can see. The harness pins sidecar writing
 /// off (`TestDefaults`), so each test turns it on in the model and off again.
 @MainActor
 @Suite("Sidecar sync", .timeLimit(.minutes(10)))
@@ -338,16 +366,16 @@ struct SidecarSyncModelTests {
     @Test func turnedOnItWritesTheCatalogsValues() async throws {
         try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
             let model = library.model
-            defer { model.writesSidecars = false }
+            defer { model.sidecarSync.writesSidecars = false }
             let sidecar = library.photos.appending(path: "A.xmp")
             try library.select("A.JPG")
             library.inEvent { model.perform(.setRating(Rating(clamping: 3))) }
             await library.settle()
-            #expect(model.sidecarSyncTask == nil)
+            #expect(model.sidecarSync.task == nil)
             #expect(!FileManager.default.fileExists(atPath: sidecar.path))
 
-            model.writesSidecars = true
-            #expect(model.sidecarSyncTask != nil)
+            model.sidecarSync.writesSidecars = true
+            #expect(model.sidecarSync.task != nil)
             await syncRuns(model)
             #expect(try SidecarFiles.read(sidecar).values.rating == Rating(clamping: 3))
 
@@ -358,15 +386,14 @@ struct SidecarSyncModelTests {
         }
     }
 
-    /// A removal waits behind a change queued before it, with sidecar
-    /// writing paused around it: afterwards the change is written, the
-    /// removed photo has no sidecar, and a later change is written too (the
-    /// queue was resumed).
+    /// A removal waits behind a change queued before it: afterwards the
+    /// change is written, the removed photo has no sidecar, and a later
+    /// change is written too (the queue was resumed after the removal).
     @Test func aRemovalResumesSidecarWritingWhenItEnds() async throws {
         try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
             let model = library.model
-            defer { model.writesSidecars = false }
-            model.writesSidecars = true
+            defer { model.sidecarSync.writesSidecars = false }
+            model.sidecarSync.writesSidecars = true
             await syncRuns(model)
             let a = library.photos.appending(path: "A.xmp")
             let b = library.photos.appending(path: "B.xmp")
@@ -405,17 +432,17 @@ struct SidecarSyncModelTests {
     /// library's values settles it, writes them, and the Changed on Disk
     /// source hands back to All Photos once nothing is left in it.
     @Test func anOutsideEditIsCountedLeftAloneAndSettled() async throws {
-        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
             let model = library.model
-            defer { model.writesSidecars = false }
+            defer { model.sidecarSync.writesSidecars = false }
             let sidecar = library.photos.appending(path: "A.xmp")
             let id = try library.item("A.JPG").versionID
-            model.writesSidecars = true
+            model.sidecarSync.writesSidecars = true
             try library.select("A.JPG")
             library.inEvent { model.perform(.setRating(Rating(clamping: 3))) }
             await library.settle()
             await syncRuns(model)
-            #expect(model.diskChangeCount == 0)
+            #expect(model.sidecarSync.diskChangeCount == 0)
 
             // Another app: a different rating, saved later.
             let written = try SidecarFiles.read(sidecar).values
@@ -424,14 +451,14 @@ struct SidecarSyncModelTests {
             _ = try SidecarFiles.write(theirs, previous: written, to: sidecar)
             try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: sidecar.path)
 
-            let revision = model.diskChangeRevision
-            model.checkForDiskChanges()
-            let check = try #require(model.diskCheckTask)
+            let revision = model.sidecarSync.diskChangeRevision
+            model.sidecarSync.checkForDiskChanges()
+            let check = try #require(model.sidecarSync.diskCheckTask)
             await check.value
-            #expect(model.diskChangeCount == 1)
-            #expect(model.diskChangeRevision > revision)
-            #expect(!model.isCheckingDisk)
-            #expect(model.diskCheckTask == nil)
+            #expect(model.sidecarSync.diskChangeCount == 1)
+            #expect(model.sidecarSync.diskChangeRevision > revision)
+            #expect(!model.sidecarSync.isCheckingDisk)
+            #expect(model.sidecarSync.diskCheckTask == nil)
 
             // The library changes the photo again: its sidecar is not written over.
             library.inEvent { model.perform(.setRating(Rating(clamping: 4))) }
@@ -439,14 +466,22 @@ struct SidecarSyncModelTests {
             await syncRuns(model)
             #expect(try SidecarFiles.read(sidecar).values.rating == Rating(clamping: 5))
 
+            // Changed on Disk lists A alone (All Photos lists A and B). No
+            // reload is under way after this (`items` itself is not observed).
             model.sidebarSelection = .changedOnDisk
+            await pollUntil { model.itemsAreLoaded }
+            #expect(model.items.map(\.fileName) == ["A.JPG"])
             let changes = try await library.catalog.diskChanges(forVersions: [id])
             #expect(changes.count == 1)
-            model.resolveDiskChanges(changes, with: .keepLibrary)
-            await waitUntil { model.diskChangeCount == 0 }
+            // Settling reads the count again, then the list: once the list
+            // has moved on (no other reload was under way), the count is read.
+            let listed = model.itemsRevision
+            model.sidecarSync.resolveDiskChanges(changes, with: .keepLibrary)
+            await waitUntil { model.itemsRevision > listed }
+            #expect(model.sidecarSync.diskChangeCount == 0)
+            #expect(model.sidebarSelection == .allPhotos)
             await library.settle()
             await syncRuns(model)
-            #expect(model.sidebarSelection == .allPhotos)
             #expect(try SidecarFiles.read(sidecar).values.rating == Rating(clamping: 4))
         }
     }
@@ -454,7 +489,7 @@ struct SidecarSyncModelTests {
     /// Waits for sidecar runs until none is running or queued. Each run is a
     /// task the model holds; one asked for while another runs goes after it.
     private func syncRuns(_ model: LibraryModel) async {
-        while let task = model.sidecarSyncTask {
+        while let task = model.sidecarSync.task {
             await task.value
         }
     }

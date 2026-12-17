@@ -175,6 +175,8 @@ final class LibraryModel {
     let keywordSuggestions: KeywordSuggestionModel
     /// Folders added without copying, and the previews of new projects (`FolderImportModel`).
     let folderImport = FolderImportModel()
+    /// XMP sidecar writing and the review of outside changes (`SidecarSyncModel`).
+    let sidecarSync = SidecarSyncModel()
     /// The adjustment presets and the preset manager (`PresetLibraryModel`).
     let presetLibrary = PresetLibraryModel()
     /// What the loupe and comparison show of the photo on screen: zoom, HDR (`LoupeDisplayModel`).
@@ -214,11 +216,6 @@ final class LibraryModel {
     var sidebarCounts: [SidebarSelection: Int] = [:]
     /// A sheet asked for by the sidebar or a menu command.
     var sidebarSheet: SidebarSheet?
-    /// Photos whose sidecar or file another app changed, waiting for review.
-    var diskChangeCount = 0
-    /// Bumped when outside changes are found or settled.
-    var diskChangeRevision = 0
-    var isCheckingDisk = false
     /// Set when a card mounts and the import window should open for it.
     var requestsImportWindow = false
     /// A mounted card, named in the empty library's Import button.
@@ -268,13 +265,6 @@ final class LibraryModel {
     /// Open the import window when a card is inserted (Settings).
     var opensImportOnCard: Bool {
         didSet { UserDefaults.standard.set(opensImportOnCard, forKey: Self.opensImportOnCardKey) }
-    }
-    /// Write XMP sidecars when photos change (Settings).
-    var writesSidecars: Bool {
-        didSet {
-            UserDefaults.standard.set(writesSidecars, forKey: Self.writesSidecarsKey)
-            if writesSidecars { scheduleSidecarSync() }
-        }
     }
 
     /// Remembered across launches; each source keeps its own filter and sort.
@@ -480,9 +470,6 @@ final class LibraryModel {
     var isDuplicating = false
     /// The running Duplicate as Activity shows it, once it has run a moment.
     var duplicateJob: RemovalJob?
-    /// The sidecar task is inside a queue run, not waiting to start one: a
-    /// removal lets it finish its file instead of cancelling it (`pauseSidecarSync`).
-    @ObservationIgnored var sidecarSyncIsWriting = false
     /// The open ⌘K keyword field, with the photos it will tag.
     var keywordEntry: KeywordEntryRequest?
     /// Masking's row should scroll into view once the inspector shows it
@@ -600,7 +587,6 @@ final class LibraryModel {
     private static let showsInspectorKey = "browser.showsInspector"
     private static let gridInspectorTabKey = "browser.inspectorTab"
     private static let loupeInspectorTabKey = "loupe.inspectorTab"
-    private static let writesSidecarsKey = "sidecars.write"
     private static let opensImportOnCardKey = "import.openOnCard"
     private static let sidebarSelectionKey = "sidebar.selection"
     private static let sortKeyKey = "browser.sortKey"
@@ -729,9 +715,6 @@ final class LibraryModel {
     @ObservationIgnored private var volumeObservers: [any NSObjectProtocol] = []
     @ObservationIgnored private var metadataTask: Task<Void, Never>?
     @ObservationIgnored private var sidebarRefreshTask: Task<Void, Never>?
-    @ObservationIgnored var sidecarSyncTask: Task<Void, Never>?
-    @ObservationIgnored var sidecarSyncPending = false
-    @ObservationIgnored var diskCheckTask: Task<Void, Never>?
     /// Version ids being dragged from the grid, for drops on the sidebar.
     @ObservationIgnored var draggedVersionIDs: [Int64] = []
 
@@ -761,7 +744,6 @@ final class LibraryModel {
         gridInspectorTab = defaults.string(forKey: Self.gridInspectorTabKey).flatMap(InspectorTab.init(rawValue:)) ?? .info
         loupeInspectorTab = defaults.string(forKey: Self.loupeInspectorTabKey).flatMap(InspectorTab.init(rawValue:))
             ?? .adjust
-        writesSidecars = defaults.object(forKey: Self.writesSidecarsKey) as? Bool ?? true
         sort = LibrarySort(key: defaults.string(forKey: Self.sortKeyKey).flatMap(LibrarySort.Key.init(rawValue:)) ?? .captureDate,
                            ascending: defaults.object(forKey: Self.sortAscendingKey) as? Bool ?? true)
         // The source selected last time, with its filter and sort (checked
@@ -785,6 +767,7 @@ final class LibraryModel {
         presetLibrary.library = self
         keywordSuggestions.library = self
         folderImport.library = self
+        sidecarSync.library = self
         PublishJob.removeLeftovers()
     }
 
@@ -834,15 +817,15 @@ final class LibraryModel {
         await refreshProjects()
         await refreshKeywords()
         reloadItems(keepFocus: false)
-        scheduleSidecarSync()
+        sidecarSync.schedule()
         await presetLibrary.refresh()
         await lookTableLibrary.reload()
         let lookTables = self.lookTables
         Task.detached(priority: .utility) { lookTables.installBuiltIns() }
         removeUnreferencedMaskRasters()
-        await refreshDiskChanges()
+        await sidecarSync.refreshDiskChanges()
         // Changes other apps made while this one was not running.
-        checkForDiskChanges(delay: .seconds(5))
+        sidecarSync.checkForDiskChanges(delay: .seconds(5))
     }
 
     // MARK: Loading
@@ -1149,8 +1132,8 @@ final class LibraryModel {
                 Task { await refreshProjectFolders() }
                 refreshStaleMetadata()
                 if started {
-                    scheduleSidecarSync()
-                    checkForDiskChanges(delay: .seconds(2))
+                    sidecarSync.schedule()
+                    sidecarSync.checkForDiskChanges(delay: .seconds(2))
                 }
             }
         } catch {
@@ -1216,7 +1199,7 @@ final class LibraryModel {
         await refreshVolumes()
         await refreshProjects()
         await refreshKeywords()
-        scheduleSidecarSync()
+        sidecarSync.schedule()
         if let projectID = result.project?.id {
             if sidebarSelection == .project(projectID) {
                 reloadItems(keepFocus: true)
@@ -1604,7 +1587,7 @@ final class LibraryModel {
                 Self.log.error("Saving failed: \(error.localizedDescription, privacy: .public)")
                 saveFailed(error)
             }
-            scheduleSidecarSync()
+            sidecarSync.schedule()
         }
     }
 
@@ -1671,7 +1654,7 @@ final class LibraryModel {
         await refreshProjects()
         await refreshKeywords()
         await refreshSidebar()
-        await refreshDiskChanges()
+        await sidecarSync.refreshDiskChanges()
         let catalog = self.catalog
         do {
             try await readUntilCurrent { () async throws -> SavedState in
@@ -1794,7 +1777,7 @@ final class LibraryModel {
     /// One folder of a batch is in (`FolderImportModel`): its sidecars are
     /// written and its photos analyzed for keyword suggestions.
     func folderImported(insertedVersionIDs: [Int64]) {
-        scheduleSidecarSync()
+        sidecarSync.schedule()
         keywordSuggestions.suggest(for: insertedVersionIDs)
     }
 }

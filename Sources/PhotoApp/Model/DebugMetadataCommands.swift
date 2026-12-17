@@ -13,7 +13,7 @@ import PhotoCore
 enum DebugMetadataCommands {
     static func run(_ verb: String, _ arguments: [String], model: LibraryModel) async {
         if verb == "sidecars" {
-            model.writesSidecars = arguments.first != "off"
+            model.sidecarSync.writesSidecars = arguments.first != "off"
             return
         }
         guard let field = arguments.first.flatMap(DescriptiveField.init(rawValue:)) else {

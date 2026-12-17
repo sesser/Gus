@@ -174,7 +174,7 @@ struct LibraryCommands: Commands {
                 // Dimmed while comparing: it would take a photo out from under the comparison.
                 .disabled(!canByKey { $0.hasTargets && $0.canRemoveFromLibrary && !$0.isComparing })
             Divider()
-            Button("Check for Changes on Disk") { model?.checkForDiskChanges() }
+            Button("Check for Changes on Disk") { model?.sidecarSync.checkForDiskChanges() }
                 .disabled(!can { !$0.isCheckingDisk })
             // One item for ⌘. (design.md P3, I4): the import window's Stop
             // Import while it is key, else the newest job Activity shows.

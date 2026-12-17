@@ -89,7 +89,7 @@ private struct InfoInspector: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .task(id: Reload(selection: model.selectionRevision, keywords: model.keywordRevision,
-                         suggestions: model.keywordSuggestions.revision, disk: model.diskChangeRevision,
+                         suggestions: model.keywordSuggestions.revision, disk: model.sidecarSync.diskChangeRevision,
                          descriptions: model.descriptionRevision, focus: model.focusedItem?.versionID)) {
             // Coalesces bursts of selection changes (shift-arrowing through a shoot).
             try? await Task.sleep(for: .milliseconds(60))
@@ -98,7 +98,7 @@ private struct InfoInspector: View {
             let loaded = (try? await model.catalog.keywordUsage(forVersions: ids)) ?? []
             let loadedDetails = try? await model.catalog.details(forVersion: model.focusedItem?.versionID ?? -1)
             let loadedSuggestions = (try? await model.catalog.suggestionSummary(forVersions: ids)) ?? SuggestionSummary()
-            let loadedChanges = model.diskChangeCount > 0 ? ((try? await model.catalog.diskChanges(forVersions: ids)) ?? []) : []
+            let loadedChanges = model.sidecarSync.diskChangeCount > 0 ? ((try? await model.catalog.diskChanges(forVersions: ids)) ?? []) : []
             let loadedDescriptive = (try? await model.catalog.descriptiveSummary(forVersions: ids)) ?? DescriptiveSummary()
             guard !Task.isCancelled else { return }
             descriptive = loadedDescriptive

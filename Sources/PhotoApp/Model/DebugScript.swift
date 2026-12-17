@@ -445,12 +445,12 @@ enum DebugScript {
             default: model.sidebarSheet = nil
             }
         case "checkdisk":
-            model.checkForDiskChanges()
+            model.sidecarSync.checkForDiskChanges()
             try? await Task.sleep(for: .milliseconds(200))
-            while model.diskCheckTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            while model.sidecarSync.diskCheckTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
         case "resolvedisk":
             let changes = (try? await model.catalog.diskChanges(forVersions: model.actionTargetVersionIDs)) ?? []
-            model.resolveDiskChanges(changes, with: rest.first == "file" ? .useFile : .keepLibrary)
+            model.sidecarSync.resolveDiskChanges(changes, with: rest.first == "file" ? .useFile : .keepLibrary)
         case "import":
             await runImportCommand(rest, model: model.cardImport, library: model)
         case "dropfolders":
@@ -1747,7 +1747,7 @@ enum DebugScript {
             let months: String = model.captureMonths.map { "\($0.id)=\($0.count)" }.joined(separator: " ")
             print("debug-script: albums \(albums) | months \(months) | \(counts.joined(separator: " ")) | showing \(model.items.count)")
         case "disk":
-            print("debug-script: changed on disk \(model.diskChangeCount), writes \(model.writesSidecars)")
+            print("debug-script: changed on disk \(model.sidecarSync.diskChangeCount), writes \(model.sidecarSync.writesSidecars)")
         case "import":
             ImportDebugCommands.printState(model.cardImport)
         case "adjustments":

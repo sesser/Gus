@@ -253,32 +253,16 @@ extension LibraryModel {
     private func removeInOrder(_ remove: @escaping @Sendable () async throws -> RemovalResult) async throws -> RemovalResult {
         let outcome: Result<RemovalResult, any Error> = await withCheckedContinuation { continuation in
             writes.enqueue { [self] in
-                await pauseSidecarSync()
+                await sidecarSync.pause()
                 do {
                     continuation.resume(returning: .success(try await remove()))
                 } catch {
                     continuation.resume(returning: .failure(error))
                 }
-                resumeSidecarSync()
+                sidecarSync.resume()
             }
         }
         return try outcome.get()
-    }
-
-    /// Stops sidecar writing and waits for a run in flight. The run ends
-    /// after the file it is on (`SidecarSync.pauseQueue`); it is not
-    /// cancelled, which could end it between writing a sidecar and
-    /// recording that it did. A task still waiting to start its run is
-    /// cancelled, so the removal does not wait out its delay.
-    private func pauseSidecarSync() async {
-        sidecars.pauseQueue()
-        if !sidecarSyncIsWriting { sidecarSyncTask?.cancel() }
-        await sidecarSyncTask?.value
-    }
-
-    private func resumeSidecarSync() {
-        sidecars.resumeQueue()
-        scheduleSidecarSync()
     }
 
     /// The removal is in the catalog: the photos leave every source, the
@@ -301,7 +285,7 @@ extension LibraryModel {
         await refreshProjects()
         await refreshKeywords()
         await refreshSidebar()
-        await refreshDiskChanges()
+        await sidecarSync.refreshDiskChanges()
         // Their server links and publish records went with them (#325).
         cardImport.libraryMarksChanged()
         AccessibilityText.announce(announcement)

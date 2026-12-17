@@ -351,7 +351,7 @@ struct LibraryMenuState: Equatable {
         // Photos or videos (issue #368, design §7); never mid-trim.
         canExport = ExportTargets.canExport(model.actionTargets.lazy.map { model.items[$0] }, isExporting: isExporting,
                                             includingVideos: true) && !isTrimming
-        isCheckingDisk = model.isCheckingDisk
+        isCheckingDisk = model.sidecarSync.isCheckingDisk
         hiddenSidebarSections = model.hiddenSidebarSections
         canShowTargetsInFinder = model.canShowTargetsInFinder
         canShowInFinder = model.sidebarHasKeyboard
