@@ -405,16 +405,16 @@ extension LibraryModel {
     /// active comparison pane's.
     var showsHDRHistogram: Bool {
         if isComparing {
-            guard let side = comparison?.active, case .hdr = comparisonHDRStatus[side] else { return false }
+            guard let side = comparison?.active, case .hdr = loupeDisplay.comparisonHDRStatus[side] else { return false }
             return true
         }
-        return mode == .loupe && loupeHistogramIsHDR
+        return mode == .loupe && loupeDisplay.histogramIsHDR
     }
 
     /// That photo's HDR counts, nil until they are made: the inspector then
     /// draws the HDR frame with no curve, never SDR counts (design §19.2).
     var hdrHistogramCounts: HDRHistogram? {
-        if isComparing { return comparisonHDRHistogram }
+        if isComparing { return loupeDisplay.comparisonHDRHistogram }
         guard editor.state == .ready, editor.item?.versionID == focusedItem?.versionID else { return nil }
         return editor.hdrHistogram
     }

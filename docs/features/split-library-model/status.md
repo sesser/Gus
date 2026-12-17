@@ -2,7 +2,9 @@ Issue: #404 · Complexity: Hard
 
 # Split state out of LibraryModel and AdjustmentEditor: proposal
 
-Status: Done: part 1 of 3, the editor (steps E0 to E3). Parts 2 and 3 (L1 to L6) not started.
+Status: Done: part 2 of 3, the library panels (steps L0 to L3), on
+`feature/split-library-model-part2`. Part 1 (the editor, E0 to E3) merged as
+#414. Part 3 (L4 to L6) not started.
 
 ## Owner's rulings (2026-12-15, recorded on #404)
 
@@ -154,6 +156,227 @@ whether it passes.
 The proposal below was written against `origin/develop` at `e68d1b0` (which
 includes #399's failed-save restore in `LibraryModel`, `AdjustmentEditor` and
 `VideoEditor`).
+
+## Part 2: the library panels (L0 to L3)
+
+Started 2026-12-16 on `feature/split-library-model-part2`, cut from
+`origin/develop` at `7d4f224` (#414 merged). Scope as ruled: L1, L2 and L3,
+each a `let` on `LibraryModel`; L4 to L6 are part 3.
+
+### Commits
+
+| Step | Commit | What |
+|------|--------|------|
+| L0 | `9bff589` | `Tests/PhotoAppTests/LibraryPanelTests.swift`: 11 characterisation tests in 3 suites, green on the unsplit model |
+| L1 | `bbb3095` | New `HistoryPanelModel.swift`; `HistoryActions.swift` keeps `EditHistoryList`, the `historyChanged()` forwarder and `revertHistory(to:)` |
+| L2 | `2902134` | New `PresetLibraryModel.swift`; `PresetActions.swift` keeps applying and previewing presets |
+| L3 | `e9e11f7` | New `LoupeDisplayModel.swift`; `ComparisonActions` and `reconcileComparison` call `comparisonEnded()` and `forgetComparisonPane(_:)` |
+
+`LibraryModel.swift` goes from 2154 to 2071 lines; 31 files change in all
+(+996, −567, including the tests and this file).
+
+### What each model owns
+
+Each is a `@MainActor @Observable final class`, a `let` on `LibraryModel`
+made with it, and reaches the window through `@ObservationIgnored weak var
+library` (as `ExportModel` and `MergeModel` do) where it needs to.
+
+- **`history` (`HistoryPanelModel`)**: `isExpanded` (was `showsHistory`, same
+  defaults key `inspector.showsHistory`), `list` (was `history`), `revision`
+  (was `historyRevision`), `wantsKeyboard` (was `historyWantsKeyboard`);
+  `state` (was `historyPanelState`), `canShow`, `isOpen`, `toggle()` (was
+  `toggleHistory`), `changed()`, `load(forVersion:)` (was `loadHistory`).
+  `revertHistory(to:)` stays on `LibraryModel` (an edit through the editor or
+  the video editor). `historyChanged()` stays as a one-line forwarder, so
+  `AdjustmentEditor`, `VideoEditor`, `finishRestore` and the batch writes
+  call it as before.
+- **`presetLibrary` (`PresetLibraryModel`)**: `presets` (was
+  `adjustmentPresets`), `importReport` (was `presetImportReport`),
+  `managerPage` (was `presetManagerPage`), `pendingImports` and
+  `importChain` (were `pendingPresetImports` and `presetImportChain`);
+  `refresh()`, `collections`, `collectionNames`, `save`, `promptToSave`,
+  `update`, `delete`, `renameCollection`, `deleteCollection`, `fileTypes`,
+  `isImporting`, `chooseImport()`, `importPresets(_:showsSummary:)`,
+  `summary(of:)`, `exportPresets`, `write(_:to:)`. Stay on `LibraryModel`:
+  applying and previewing (`applyAdjustmentPreset` and the rest),
+  `focusedAdjustments()` (now internal, so the model can read it),
+  `canSaveAdjustmentPreset`, `presetImportSummary` and `presetSheetWaits`
+  (the one-sheet rule in `LibraryModal`, as the proposal's 2.2 says; the
+  matrix in 2.1 had counted `presetSheetWaits` among the six).
+  `PresetText` stays in `PresetActions.swift`, which `PresetPackTableTests`
+  reads for its keys.
+- **`loupeDisplay` (`LoupeDisplayModel`)**, which needs no reference to the
+  library: `zoom` (was `loupeZoom`), `hdrHeadroom`, `hdrStatus`,
+  `hdrSpinner`, `histogramIsHDR`, `fitCount` (were `loupeHDRHeadroom` and so
+  on), `comparisonHDRHeadroom`, `comparisonHDRStatus`,
+  `comparisonHDRSpinner`, `comparisonHDRHistogram`, the gain-map memo (`noteGainMap`,
+  `knowsGainMap`, `gainMapKnown`), `displayHeadrooms` and the debug
+  overrides, `gainMapReport` (was `loupeGainMapReport`). New:
+  `comparisonEnded()` (the three clears that were written out at four
+  sites) and `forgetComparisonPane(_:)` (replacing the active pane). The
+  `@ObservationIgnored` marks moved as they were.
+
+Names: the proposal wrote `display.comparisonEnded()` as an illustration; the
+property is `loupeDisplay`, beside `history` and `presetLibrary`, because
+`display` alone reads like the screen. The proposal's non-goal "forwarding
+properties keep every view's spelling" was written for the editor; for the
+library panels the callers (views, menus, debug commands) read the new
+model directly, with no forwarding properties, as `export.` and `merge.` do.
+`LibraryMenuContext` keeps its own field `loupeZoom`. No defaults key,
+debug-script command, string or catalog call changed.
+
+### Behavior
+
+The same, as far as the tests and the scripted checks show. The only new
+paths are `library == nil` guards in `HistoryPanelModel` and
+`PresetLibraryModel` (`state` is `.absent`,
+`write(_:to:)` throws `CocoaError(.fileWriteUnknown)`, the other methods
+return), which cannot happen: the library owns the models and sets
+`library` in its `init`.
+
+### Tests (L0, `Tests/PhotoAppTests/LibraryPanelTests.swift`)
+
+Each suite has `.timeLimit(.minutes(10))`; each waits with `waitUntil` on
+observed properties only.
+
+| Suite | Test | Pins (L-T) |
+|-------|------|------------|
+| The History panel | `anEditIsListedAndARevertIsOneUndoStep` | L-T1: an edit bumps the revision; the load lists Contrast, Exposure; reverting to Exposure is one undo step, named as the menu names it, listed first; undo brings Contrast back |
+| | `showAndHideHistory` | L-T1: outside the loupe the toggle does nothing; in the loupe it shows the inspector, expands, and asks for the keyboard; again collapses, keeps the inspector and drops the request |
+| | `aListIsKeptForThePhotoItWasReadFor` | The list read for one photo is not shown for another; a failed read (the scratch catalog's `editHistory` table renamed away, so SQLite answers "no such table") leaves the list empty and failed, and the panel `.unavailable(.failed)`; a later read replaces it (C5) |
+| The preset library | `importingAPresetFileListsItAndShowsTheSummary` | L-T2: listed, summary alert, no report, List page, no sheet |
+| | `importingAPackOpensTheReport` | L-T2: a pack opens the Import Report page in the manager |
+| | `aPackReportWaitsForTheExportSheet` | L-T2: with the Export sheet up, `presetSheetWaits` and no sheet |
+| | `anImportWithoutSummaryShowsNothing` | The debug script's path |
+| | `savingAndManagingPresets` | L-T2: save (trimmed name), update, rename and delete a collection, delete |
+| | `applyingAPresetIsOneUndoStep` | L-T2: one step, "Apply Preset Warm" |
+| The loupe's display state | `gainMapsAreKnownOnceNoted` | L-T3 |
+| | `theComparisonsHDRStateEndsWithIt` | L-T3: Stop Comparing clears headroom, status and spinner (not the histogram flags); entering clears them, checked right after entering (C4); walking clears the replaced pane only |
+
+Mutations, each applied to the moved code, run with `swift test --filter`,
+then restored (`git status` clean after each):
+
+| Step | Mutation | Result |
+|------|----------|--------|
+| L1 | `changed()` does nothing | 3 issues (`LibraryPanelTests` :26, :44; `FailedSaveTests` :563) |
+| L1 | `toggle()` does not ask for the keyboard | 2 issues (:77, :78) |
+| L1 | `load` keeps the old list | Fails (several issues). The first version of the test crashed here on `entries[1]`; it now uses `#require`, in the L1 commit |
+| L2 | No Report page for a pack | 2 issues (:140, :161) |
+| L2 | No `openPresetSheetWhenFree()` | 2 issues (:141, :158) |
+| L2 | The import count never goes down | 1 issue (:125) |
+| L2 | `save` ignores the collection | Fails, but only at the suite's 10-minute limit ("6 tests in 1 suite failed after 601.567 seconds with 7 issues"): the test's `waitUntil` waits for a list that never comes |
+| L2 | Renaming a collection does not refresh | Fails the same way, at the limit ("601.556 seconds with 6 issues") |
+| L3 | `comparisonEnded()` leaves the spinner | 2 issues (:296) |
+| L3 | `forgetComparisonPane` keeps the status | 1 issue (:317) |
+| L3 | `noteGainMap` stores nothing | 4 issues |
+| L3 | `knowsGainMap` ignores what was noted | 1 issue (:261) |
+| L3 | Stop Comparing no longer calls `comparisonEnded()` (`ComparisonActions`) | 3 issues (:294 to :296) |
+| C4 | Entering no longer calls `comparisonEnded()` (`ComparisonActions.swift:62`) | Before the fix: passed (the review's finding). After: "69 tests in 11 suites failed after 3.788 seconds with 3 issues" (:317, :318, :319, the three `isEmpty` checks) |
+| C5 | `load`'s catch stores `failed: false` | Before the fix: passed. After: "69 tests in 11 suites failed after 3.828 seconds with 2 issues" (:108 `list.failed`, :109 `state == .unavailable(.failed)`) |
+
+Not covered by a test:
+
+- The Report page opening once the Export sheet closes
+  (`modalDidClose()`): it reads `NSApp`, which is nil in the test process,
+  and crashes there (`LibraryModal.swift:104`). The waiting half is tested.
+- `reconcileComparison`'s `.ended` path (the comparison ends because its
+  photos left the list) calls the same `comparisonEnded()` that Stop
+  Comparing does, which is tested.
+- The gain-map memo's 50,000-file cap: `CatalogItem.contentHash` is a `let`,
+  so a test can't make that many cheaply.
+- Two L2 mutations fail only at the 10-minute limit (above).
+- `showAndHideHistory` writes `inspector.showsHistory` and the inspector
+  key into the test runner's defaults, as `FailedSaveTests` does with
+  `groupPairs` (the L8 note under Not filed).
+
+### Results (2026-12-16, at `e9e11f7`)
+
+| Check | Result |
+|-------|--------|
+| L0 at `9bff589`, on the unsplit model | `LibraryPanelTests`: 11 tests in 3 suites passed; `PhotoAppTests` 69 tests in 11 suites passed, twice |
+| `swift build --build-tests` | Build complete |
+| `swift test` (full, bounded by `alarm 1500`) | "Test run with 2155 tests in 272 suites passed after 125.565 seconds with 1 known issue." and "Test run with 69 tests in 11 suites passed after 3.994 seconds."; exit 0, no hang |
+| `PhotoAppTests`, idle, 5 runs | 69 tests in 11 suites passed each time (3.94 to 4.10 s) |
+| `PhotoAppTests`, under load (28 CPU burners), 3 runs | Passed: 11.904, 12.286, 12.468 s |
+| Xcode 26.3: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | "Build complete! (20.38s)", exit 0 |
+| `Scripts/build-app.sh` | "Build complete! (124.72 sec)", exit 0 |
+| `Scripts/test-app.sh --bundle build/Gus.app` | "test-app: 7 passed, 0 failed (33 s)" |
+
+Scripted check of the panels on the bundle (a copy with the identifier
+`….apptest-p2`, a photobench library of 6 JPEGs, `--library-root` on every
+launch, not activated): with the History panel open, two edits list as
+"Debug contrast", "Debug exposure"; `history revert 1` lists "Revert to
+“Debug exposure”" first and sets contrast back to 0; undo brings contrast 20
+back and lists "Undo Revert to “Debug exposure”"; `preset save Bright`
+lists "Bright [Tone]"; `hdr` prints the loupe's headroom. Exit 0.
+
+### Code review, part 2 (`code-review.md`, "Part 2", 2026-12-16)
+
+Both fixed in the tests only; no source change.
+
+| # | Finding | Fix |
+|---|---------|-----|
+| C4 (Should fix) | "Entering clears what an earlier comparison left" could not fail: `compareAB()` wrote both panes' status after entering | `compareAB()` is split into `enterAB()` and `fillBothPanes()`. The test fills both panes, enters, and checks the three collections are empty before anything is written. Mutation in the table above: now 3 issues |
+| C5 (Nit) | The comment claimed a failed read no test made | The test now makes the read fail for real: it renames the scratch catalog's `editHistory` table (`ALTER TABLE … RENAME`, through `catalog.database`, as `FailedSaveTests` writes raw rows), checks the list is empty and failed and the panel says `.unavailable(.failed)`, renames it back, and checks the next read replaces it. Mutation above: now 2 issues |
+
+After the fixes: `LibraryPanelTests`' two changed suites "5 tests in 2
+suites passed"; `PhotoAppTests` 4 runs, each "69 tests in 11 suites passed"
+(3.778 to 3.847 s); Xcode 26.3 `swift build --build-tests --scratch-path
+.build-xcode26.3`: "Build complete! (12.54s)", exit 0. No new warnings.
+
+### QA, part 2 (`qa.md`, "Part 2", 2026-12-16)
+
+**Q1. The debug script's `history` print could crash the app.** Fixed in
+`DebugHistoryCommands.printState` (debug script only; same on `develop`).
+
+- Cause, confirmed: `printState` asked the table for
+  `view(atColumn: 0, row: index, makeIfNecessary: true)` for every entry
+  of the **model**. The table takes new entries on its next update, so for
+  a moment it can have fewer rows. AppKit raises for a row past
+  `numberOfRows`. A standalone AppKit program (a 1-row table asked for row 2)
+  ends with "uncaught exception 'NSTableViewException', reason: 'Row index 2
+  out of row range (numberOfRows: 1)'". The unified log of QA's runs has the
+  same exception with `-[NSTableRowData rowViewAtRow:createIfNeeded:]`, five
+  times between 14:16 and 14:17. The exception unwinds through Swift, and the
+  app dies later.
+- Fix: the view is asked for only when `index < table.numberOfRows`.
+- Output: the lines are unchanged when the table has every row. An entry
+  the table has no row for yet prints `drawn -`, the token already used when
+  there is no table or no cell. The state line's `entries N … rows M` shows
+  the mismatch. I did not add a new token, so scripts that read the lines
+  see nothing new.
+- QA's race did not happen on this machine. The unfixed bundle ran QA's
+  variant (hidden inspector, 2 edits, `history open`, a 3rd edit,
+  `history wait; history`) 21 times without a crash: 4 with the 3rd edit
+  awaited, 5 without, 6 more under load (28 CPU burners), and 6 more on a
+  library with 2 DNGs, focused on photo 0. Each time the table kept up
+  (`entries 3 … rows 3`). So the fallback branch is shown by the AppKit
+  program instead: the guarded lookup prints `row 0 drawn row 0`, `row 1
+  drawn -`, `row 2 drawn -`, exit 0.
+- Fixed bundle, a copy with the identifier `….apptest-p2`, `--library-root`
+  on a scratch library, never activated, preferences deleted before each
+  run: QA's variant 6 of 6 exit 0, and the DNG variant 3 of 3 exit 0. Run 1's
+  output is identical to the unfixed copy's, with times stripped.
+- After the fix: `Scripts/build-app.sh` "Build complete! (118.24 sec)";
+  `PhotoAppTests` 3 runs, each "69 tests in 11 suites passed" (3.881 to
+  3.966 s); Xcode 26.3 test build "Build complete! (9.92s)", exit 0;
+  `Scripts/test-app.sh --bundle build/Gus.app` "7 passed, 0 failed (33 s)".
+
+The hidden-inspector History bug itself (below) is untouched.
+
+### Found on the way (not fixed)
+
+**The History list misses edits made while the inspector is hidden.** On a
+fresh preferences domain (inspector hidden), the script `adjust exposure
+0.5`, `adjust contrast 20` (each awaited to `writes`), then `history open`
+(which shows the inspector and expands the panel) lists one entry, Exposure,
+not two, and still one after a further 2 s. With the inspector already
+shown, the same edits list two. Exactly the same on the `develop` bundle at
+`7d4f224` (three runs each, identical output), so it predates this part.
+Not looked at on screen (the scripted app is never active, and SwiftUI
+updates a hidden inspector differently in that state, possibly); the root
+cause is not found. The panel's `.task(id:)` on the focused version and
+`history.revision` is where it reloads. Proposed as an issue below.
 
 ## Baseline
 
@@ -538,7 +761,26 @@ change to the debug script's commands, and no change to `VideoEditor` or
 
 ## Proposed issue (for the owner to pick at sign-off)
 
-Filed and fixed as #409 (merged as `2c25e92`); kept here as written.
+**Part 2:**
+
+- **Title:** The History list misses edits made while the inspector is
+  hidden
+- **Type:** Bug
+- **Body:** With the inspector hidden, edit a photo in the loupe twice (the
+  debug script: `adjust exposure 0.5`, `adjust contrast 20`, each to `await
+  writes`), then View ▸ Show History (`history open`). The panel lists one
+  entry (the first edit), not two, and still one 2 s later; with the
+  inspector shown during the edits it lists both. Same on `develop` at
+  `7d4f224` and on the part 2 branch, three runs each, so it predates #404's
+  split. Seen only in scripted launches, which are never the active app; not
+  yet checked by hand. Where it reloads: `HistoryPanel`'s `.task(id:)` on
+  the focused version and `history.revision`. Details in
+  `docs/features/split-library-model/status.md` (part 2, "Found on the
+  way").
+- **Why:** if it happens by hand, the History panel offers a revert list
+  that is missing the latest edits, which is the list a person reverts from.
+
+**Part 1:** filed and fixed as #409 (merged as `2c25e92`); kept here as written.
 
 - **Title:** Leaving a photo with the mask overlay on keeps the editor in live
   mode on the next photo
@@ -573,9 +815,21 @@ Filed and fixed as #409 (merged as `2c25e92`); kept here as written.
 - `LibraryMenuState` (the audit's hand-mirrored 101-field snapshot) is not
   part of this issue.
 - `LibraryModel` reads `UserDefaults.standard` directly, so model tests write
-  the test runner's defaults (L8 would fix that).
+  the test runner's defaults (L8 would fix that). `HistoryPanelModel` keeps
+  that pattern for `inspector.showsHistory`.
+- (Part 2) `comparisonHDRHistogram` is not cleared when a comparison ends,
+  as before the split. Harmless: the inspector shows it only with an HDR
+  status while comparing, and that status is cleared.
+- (Part 2) `waitUntil` has no shorter bound than the suite's limit, so a
+  test waiting for a list that never comes (two L2 mutations) fails after 10
+  minutes rather than at once. A per-wait timeout in the harness would help;
+  a harness change, not part of this issue.
+- (Part 2) The debug script's `history wait` and `preset save` sleep a fixed
+  time instead of awaiting a condition; they predate this issue.
 
 ## README
 
-No change: part 1 adds `Sources/PhotoApp/Model/PhotoVisit.swift` and a test
-file, and changes no requirement, build command or repository layout.
+No change: part 1 adds `Sources/PhotoApp/Model/PhotoVisit.swift`, part 2
+adds `HistoryPanelModel.swift`, `PresetLibraryModel.swift` and
+`LoupeDisplayModel.swift` beside it, and each adds a test file. Neither
+changes a requirement, build command or the repository layout.

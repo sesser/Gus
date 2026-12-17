@@ -232,7 +232,7 @@ private struct SizeControl: View {
         } else {
             Picker("Zoom", selection: Binding<Zoom?>(
                 get: {
-                    let zoom = model.loupeZoom
+                    let zoom = model.loupeDisplay.zoom
                     return zoom.isActualSize ? .actualSize : (zoom.isZoomed ? nil : .fit)
                 },
                 set: { choice in

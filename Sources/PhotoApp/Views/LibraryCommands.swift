@@ -371,7 +371,7 @@ struct LibraryCommands: Commands {
             // The loupe's History panel (edit-history design §8): the title follows its state.
             Button(menu?.state.historyIsOpen == true ? String(localized: "Hide History")
                                                      : String(localized: "Show History")) {
-                model?.toggleHistory()
+                model?.history.toggle()
             }
             .keyboardShortcut("3", modifiers: [.command, .option])
             .disabled(!can { $0.canShowHistory })
@@ -754,9 +754,9 @@ struct LibraryCommands: Commands {
             }
             .disabled(!can { $0.canShowFringeMap })
             Divider()
-            Button("Save Adjustments as Preset…") { model?.promptForAdjustmentPreset() }
+            Button("Save Adjustments as Preset…") { model?.presetLibrary.promptToSave() }
                 .disabled(!can { $0.canSaveAsPreset })
-            Button("Import Presets…") { model?.chooseAdjustmentPresetImport() }
+            Button("Import Presets…") { model?.presetLibrary.chooseImport() }
                 .disabled(!can())
             Button("Manage Presets…") { model?.showsPresetSheet = true }
                 .disabled(!can())

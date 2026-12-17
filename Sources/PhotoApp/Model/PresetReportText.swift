@@ -103,7 +103,7 @@ enum PresetReportText {
         }
         if !result.otherPresets.imported.isEmpty {
             lines.append("# " + String(localized: "Other presets"))
-            let other = LibraryModel.summary(of: result.otherPresets)
+            let other = PresetLibraryModel.summary(of: result.otherPresets)
             lines.append("  \(other.title) \(other.message)")
         }
         return lines

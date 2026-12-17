@@ -589,13 +589,13 @@ enum DebugScript {
                 // Issue #282: what the loupe takes the screen to allow now (a settled reading), `sdr`:
                 // a screen without extended range, `system`: the screen's own.
                 let value = rest.dropFirst().first
-                model.debugNoExtendedRange = value == "sdr"
+                model.loupeDisplay.debugNoExtendedRange = value == "sdr"
                 // `flat`: the screen's potential reads 1 in place (review F6); anything else ends it.
-                model.debugFlatScreen = value == "flat"
-                model.debugDisplayHeadroom = value.flatMap(Float.init)
+                model.loupeDisplay.debugFlatScreen = value == "flat"
+                model.loupeDisplay.debugDisplayHeadroom = value.flatMap(Float.init)
             } else if rest.first == "fail" {
                 // Issue #282: gain-map photos' HDR versions fail from the next opening (design §5, reason 4).
-                model.debugFailsGainMapHDR = rest.dropFirst().first != "off"
+                model.loupeDisplay.debugFailsGainMapHDR = rest.dropFirst().first != "off"
             } else {
                 model.showsHDR = rest.first != "off"
             }
@@ -641,22 +641,22 @@ enum DebugScript {
             case "heading":
                 await DebugPresetViewCommands.runHeading(Array(rest.dropFirst()), model: model, window: window)
             case "save":
-                model.saveAdjustmentPreset(named: name)
+                model.presetLibrary.save(named: name)
                 try? await Task.sleep(for: .milliseconds(300))
             case "import":
                 let urls = rest.dropFirst().map { URL(fileURLWithPath: $0) }
-                if let result = await model.importAdjustmentPresets(urls, showsSummary: false) {
+                if let result = await model.presetLibrary.importPresets(urls, showsSummary: false) {
                     if result.includesPacks {
                         print("debug-script: " + PresetReportText.lines(of: result).joined(separator: "\n"))
                     } else {
-                        let summary = LibraryModel.summary(of: result)
+                        let summary = PresetLibraryModel.summary(of: result)
                         print("debug-script: \(summary.title)\n\(summary.message)")
                     }
                 }
             case "report":
                 // preset report: the Import Report page's text, as it reads it (labels and values).
-                if let result = model.presetImportReport {
-                    print("debug-script: page \(model.presetManagerPage == .report ? "report" : "list")\n"
+                if let result = model.presetLibrary.importReport {
+                    print("debug-script: page \(model.presetLibrary.managerPage == .report ? "report" : "list")\n"
                           + PresetReportText.lines(of: result).joined(separator: "\n"))
                 } else {
                     print("debug-script: no import report")
@@ -667,7 +667,7 @@ enum DebugScript {
                 let attached = NSApp.windows.filter { $0.attachedSheet != nil }.count
                 let modals = LibraryModal.allCases.map { "\($0) \(model.isUp($0))" }.joined(separator: " ")
                 print("debug-script: sheets \(modals) presets \(model.showsPresetSheet) "
-                      + "page \(model.presetManagerPage == .report ? "report" : "list") "
+                      + "page \(model.presetLibrary.managerPage == .report ? "report" : "list") "
                       + "waits \(model.presetSheetWaits) attached \(attached)")
             case "close":
                 // preset close removal|summary|manager: answers the removal question (Cancel) or the summary alert (OK), or closes the preset manager.
@@ -680,21 +680,21 @@ enum DebugScript {
                 try? await Task.sleep(for: .milliseconds(500))
             case "reportpage":
                 // preset reportpage: the preset manager on its Import Report page (dimmed button: no report yet).
-                model.presetManagerPage = .report
+                model.presetLibrary.managerPage = .report
                 model.showsPresetSheet = true
                 try? await Task.sleep(for: .milliseconds(500))
             case "export":
                 // preset export <file> [name]: every preset, or the one named.
                 let url = URL(fileURLWithPath: rest.dropFirst().first ?? "")
                 let named = rest.dropFirst(2).joined(separator: " ")
-                let presets = model.adjustmentPresets.filter { named.isEmpty || $0.name == named }
+                let presets = model.presetLibrary.presets.filter { named.isEmpty || $0.name == named }
                 do {
-                    try model.writeAdjustmentPresets(presets, to: url)
+                    try model.presetLibrary.write(presets, to: url)
                 } catch {
                     print("debug-script: export failed: \(error)")
                 }
             case "preview":
-                if let preset = model.adjustmentPresets.first(where: { $0.name == name }) {
+                if let preset = model.presetLibrary.presets.first(where: { $0.name == name }) {
                     model.previewAdjustmentPreset(preset)
                     try? await Task.sleep(for: .milliseconds(600))
                 }
@@ -713,20 +713,20 @@ enum DebugScript {
                 }
                 WindowSnapshot.write(window, to: URL(fileURLWithPath: (name as NSString).expandingTildeInPath))
             case "summary":
-                if let result = await model.importAdjustmentPresets(rest.dropFirst().map { URL(fileURLWithPath: $0) }) {
+                if let result = await model.presetLibrary.importPresets(rest.dropFirst().map { URL(fileURLWithPath: $0) }) {
                     print("debug-script: imported \(result.imported.count)")
                 }
                 try? await Task.sleep(for: .milliseconds(500))
             case "apply":
-                if let preset = model.adjustmentPresets.first(where: { $0.name == name }) { model.applyAdjustmentPreset(preset) }
+                if let preset = model.presetLibrary.presets.first(where: { $0.name == name }) { model.applyAdjustmentPreset(preset) }
                 await waitForBatchMeasuring(model)
             case "delete":
-                if let preset = model.adjustmentPresets.first(where: { $0.name == name }) {
-                    model.deleteAdjustmentPreset(preset)
+                if let preset = model.presetLibrary.presets.first(where: { $0.name == name }) {
+                    model.presetLibrary.delete(preset)
                     try? await Task.sleep(for: .milliseconds(300))
                 }
             default:
-                print("debug-script: presets " + model.adjustmentPresets.map {
+                print("debug-script: presets " + model.presetLibrary.presets.map {
                     ($0.collection.isEmpty ? "" : "\($0.collection)/") + $0.name + " [\(PresetText.groups($0))]"
                 }.joined(separator: ", "))
             }
@@ -959,8 +959,8 @@ enum DebugScript {
             } else if rest.first == "filmstrip" {
                 let strip = window.flatMap(filmStrip(in:))
                 print("debug-script: filmstrip setting \(model.showsFilmStrip) stored \(model.filmStripSize) shown \(strip != nil)"
-                      + (strip.map { " " + $0.debugState } ?? "") + " fits \(model.loupeFitCount)")
-                model.loupeFitCount = 0
+                      + (strip.map { " " + $0.debugState } ?? "") + " fits \(model.loupeDisplay.fitCount)")
+                model.loupeDisplay.fitCount = 0
             } else if rest.first == "presetsbar" {
                 DebugPresetViewCommands.printBar(in: window)
             } else if rest.first == "inspectorwidth" {
@@ -1635,11 +1635,11 @@ enum DebugScript {
         case "hdr":
             let potential = window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
             let current = window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1
-            let headroom = model.loupeHDRHeadroom.map { String(format: "%.2f", $0) } ?? "none"
+            let headroom = model.loupeDisplay.hdrHeadroom.map { String(format: "%.2f", $0) } ?? "none"
             print("debug-script: hdr setting \(model.showsHDR) screen potential \(potential) current \(current)"
                   + " loupe headroom \(headroom)")
             // Issue #282: a gain-map photo in HDR (the temporary switch, then the visit).
-            let report = model.loupeGainMapReport
+            let report = model.loupeDisplay.gainMapReport
             func value(_ number: Float?) -> String { number.map { String(format: "%.2f", $0) } ?? "none" }
             let frame = model.editor.frame.map { $0.headroom.map { String(format: "hdr %.2f", $0) } ?? "sdr" } ?? "none"
             // The region frame at 100% and above (review F1, F11).
@@ -1650,7 +1650,7 @@ enum DebugScript {
                   + " item \(item?.hdr ?? false) wants \(report.wantsHDR)"
                   + " gain-map \(report.isGainMap) shown \(report.visit.shown?.rawValue ?? "none")"
                   + " changes \(report.visit.changes) versions \(report.shownVersions.map(\.rawValue).joined(separator: ","))"
-                  + " badge '\(report.badge)' spinner \(model.loupeHDRSpinner) failed \(report.failed)"
+                  + " badge '\(report.badge)' spinner \(model.loupeDisplay.hdrSpinner) failed \(report.failed)"
                   + " rendered \(value(report.visit.renderedHeadroom)) display \(value(report.displayHeadroom))"
                   + " allowed \(value(report.allowedHeadroom)) allowed now \(value(report.allowedNow))"
                   + " known limit \(value(report.settledReading)) request \(value(report.requestedHeadroom))"
@@ -1658,10 +1658,10 @@ enum DebugScript {
                   + " live frame \(frame) tile \(tile) showsLive \(model.editor.showsLive)"
                   + " crop image \(model.editor.cropImage.map { String(format: "%.2f", $0.contentHeadroom) } ?? "none")"
                   + " histogram \(model.editor.hdrHistogram.map { String(format: "hdr above white %.3f", $0.shareAboveWhite) } ?? "none")"
-                  + " shows hdr histogram \(model.loupeHistogramIsHDR)"
+                  + " shows hdr histogram \(model.loupeDisplay.histogramIsHDR)"
                   + " inspector histogram \(model.showsHDRHistogram ? (model.hdrHistogramCounts == nil ? "hdr empty" : "hdr") : "sdr")")
-            print("debug-script: hdr badge text '\(HDRText.badge(model.loupeHDRStatus) ?? "")'"
-                  + " help '\(HDRText.help(model.loupeHDRStatus) ?? "")'")
+            print("debug-script: hdr badge text '\(HDRText.badge(model.loupeDisplay.hdrStatus) ?? "")'"
+                  + " help '\(HDRText.help(model.loupeDisplay.hdrStatus) ?? "")'")
         case "messages":
             // Every Activity row, oldest first, and whether an alert or sheet is up.
             for message in model.activity.messages {

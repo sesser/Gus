@@ -12,7 +12,7 @@ struct PresetImportReportPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                PageHeader(title: String(localized: "Import Report")) { model.presetManagerPage = .list }
+                PageHeader(title: String(localized: "Import Report")) { model.presetLibrary.managerPage = .list }
                 Text(verbatim: PresetReportText.summary(of: result))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -45,7 +45,7 @@ struct PresetImportReportPage: View {
                 let other = result.otherPresets
                 if !other.imported.isEmpty {
                     Section {
-                        let summary = LibraryModel.summary(of: other)
+                        let summary = PresetLibraryModel.summary(of: other)
                         Text(verbatim: summary.message.isEmpty ? summary.title : "\(summary.title)\n\(summary.message)")
                             .fixedSize(horizontal: false, vertical: true)
                     } header: {

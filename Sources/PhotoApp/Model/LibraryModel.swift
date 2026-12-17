@@ -170,6 +170,12 @@ final class LibraryModel {
     let merge = MergeModel()
     /// File ▸ Publish…: the sheet, its pages and the runs behind it (issue #28).
     let publish = PublishModel()
+    /// The loupe's History panel (`HistoryPanelModel`).
+    let history = HistoryPanelModel()
+    /// The adjustment presets and the preset manager (`PresetLibraryModel`).
+    let presetLibrary = PresetLibraryModel()
+    /// What the loupe and comparison show of the photo on screen: zoom, HDR (`LoupeDisplayModel`).
+    let loupeDisplay = LoupeDisplayModel()
     /// The video loupe's player (View ▸ Play / Pause).
     let playback = VideoPlayback()
     /// The trim of the video in the loupe (issue #368).
@@ -181,7 +187,6 @@ final class LibraryModel {
     /// The catalog read before the sheet opens, outside the loupe: a second
     /// request meanwhile does nothing (design §2).
     @ObservationIgnored var copySheetRead: Task<Void, Never>?
-    var adjustmentPresets: [AdjustmentPreset] = []
     let lookTables: LookTableStore
     /// Copies of the audio files added to videos (issue #370), in the library.
     let audioFiles: AudioFileStore
@@ -260,18 +265,9 @@ final class LibraryModel {
     }
     /// What the last preset import did, shown in an alert.
     var presetImportSummary: PresetImportSummary?
-    /// What the last import with a preset pack did, read on the preset
-    /// manager's Import Report page; replaced by the next, never stored.
-    var presetImportReport: PresetImport.Result?
-    /// The preset manager's page: its presets, or the import report.
-    var presetManagerPage = PresetManagerPage.list
     /// A pack import ended while the Export or look-up table sheet was up:
     /// the preset manager opens on its report when that sheet has closed.
     var presetSheetWaits = false
-    /// Preset imports started and not finished; they run one after another.
-    var pendingPresetImports = 0
-    /// The newest preset import, which the next one waits for.
-    var presetImportChain: Task<Void, Never>?
     /// Open the import window when a card is inserted (Settings).
     var opensImportOnCard: Bool {
         didSet { UserDefaults.standard.set(opensImportOnCard, forKey: Self.opensImportOnCardKey) }
@@ -491,8 +487,6 @@ final class LibraryModel {
     /// The sidecar task is inside a queue run, not waiting to start one: a
     /// removal lets it finish its file instead of cancelling it (`pauseSidecarSync`).
     @ObservationIgnored var sidecarSyncIsWriting = false
-    /// What the menus need of the loupe's zoom (its controller owns the zoom).
-    var loupeZoom = LoupeZoomState()
     /// The open ⌘K keyword field, with the photos it will tag.
     var keywordEntry: KeywordEntryRequest?
     /// Masking's row should scroll into view once the inspector shows it
@@ -510,18 +504,6 @@ final class LibraryModel {
         // Review hides it for a while; the person's choice is what's kept.
         didSet { if !review.isReviewing { UserDefaults.standard.set(showsInspector, forKey: Self.showsInspectorKey) } }
     }
-    /// The loupe's History panel at the bottom of the inspector is expanded
-    /// (collapsed by default, remembered; never part of the review layout).
-    var showsHistory: Bool {
-        didSet { UserDefaults.standard.set(showsHistory, forKey: Self.showsHistoryKey) }
-    }
-    /// The open photo's history entries and the photo they belong to.
-    var history = EditHistoryList()
-    /// Bumped when a write recorded an entry, so the list reloads.
-    var historyRevision = 0
-    /// View ▸ Show History asked for the keyboard; the list takes it once it
-    /// is on screen and clears this.
-    var historyWantsKeyboard = false
     /// The sidebar column (the split view's visibility).
     var showsSidebar = true
     /// Review mode (View ▸ Enter Review, F) and the layout it goes back to.
@@ -548,12 +530,6 @@ final class LibraryModel {
     /// it was left: its partner, the sides and the active side (design §3
     /// "Partner", §16 D3). Forgotten when the loupe closes.
     @ObservationIgnored var comparisonMemory: [Int64: ComparisonState] = [:]
-    /// Headroom of the HDR image each pane shows, for its caption's badge.
-    var comparisonHDRHeadroom: [ComparisonSide: Float] = [:]
-    /// Each comparison pane's version badge for a gain-map photo (issue #282, design §9).
-    var comparisonHDRStatus: [ComparisonSide: HDRVersionBadge] = [:]
-    /// Panes whose HDR version has been loading for more than 0.5 s: their caption's spinner (design §4, review F4).
-    var comparisonHDRSpinner: Set<ComparisonSide> = []
     /// The inspector's tab, remembered separately for the grid and the loupe.
     var inspectorTab: InspectorTab {
         get { mode == .loupe ? loupeInspectorTab : gridInspectorTab }
@@ -596,60 +572,6 @@ final class LibraryModel {
     var showsHDR: Bool {
         didSet { UserDefaults.standard.set(showsHDR, forKey: Self.showsHDRKey) }
     }
-    /// Headroom of the HDR image the loupe is showing (brightest value relative to
-    /// SDR white), or nil while it shows an SDR image.
-    var loupeHDRHeadroom: Float?
-    /// Files known to have a gain map or not (issue #282), by content hash,
-    /// learned when the editor reads a file's header: an offline photo with
-    /// the HDR choice off shows the SDR badge only when its file is known to
-    /// have one (RI-3).
-    @ObservationIgnored private var gainMapFiles: [String: Bool] = [:]
-
-    /// Whether `item`'s file has a gain map, nil while its header hasn't been read.
-    func gainMapKnown(_ item: CatalogItem) -> Bool? {
-        item.hdr ? true : gainMapFiles[item.contentHash]
-    }
-
-    func noteGainMap(_ hasGainMap: Bool, for item: CatalogItem) {
-        if gainMapFiles.count > 50_000 { gainMapFiles.removeAll(keepingCapacity: true) }
-        gainMapFiles[item.contentHash] = hasGainMap
-    }
-
-    /// Whether `item`'s file is known to have a gain map: its HDR choice is
-    /// on (only such a file can have it), or its header was read.
-    func knowsGainMap(_ item: CatalogItem) -> Bool {
-        item.hdr || gainMapFiles[item.contentHash] == true
-    }
-
-    /// The version badge of the photo in the single loupe and review (issue
-    /// #282, design §4): which version of a gain-map photo is on screen, and why.
-    var loupeHDRStatus = HDRVersionBadge.none
-    /// The HDR version has been loading for more than 0.5 s: the caption's spinner (design §4).
-    var loupeHDRSpinner = false
-    /// The loupe's visit shows a gain-map photo's HDR version, a map over it
-    /// included: the inspector's histogram is the HDR one (design §7.2).
-    var loupeHistogramIsHDR = false
-    /// The HDR histogram of the active comparison pane's photo while it shows
-    /// its HDR version (issue #282, design §7.2); nil otherwise.
-    var comparisonHDRHistogram: HDRHistogram?
-    /// What each screen allows (issue #282, design §18.1): kept here, outside
-    /// the loupe, for as long as the app runs.
-    @ObservationIgnored var displayHeadrooms = DisplayHeadroomMemory()
-    /// The debug script's `hdr display`: the display headroom the loupe
-    /// takes in place of the screen's reading, nil for the screen's.
-    var debugDisplayHeadroom: Float?
-    /// The debug script's `hdr display sdr`: the display reports no extended range.
-    var debugNoExtendedRange = false
-    /// The debug script's `hdr display flat`: the screen stops reporting
-    /// extended range in place, with no screen change or View setting
-    /// change to reload the loupe (review F6); read only where the screen's
-    /// potential is (`@ObservationIgnored`, as the screen's own is).
-    @ObservationIgnored var debugFlatScreen = false
-    /// The debug script's `hdr fail on`: the next HDR versions of gain-map photos fail.
-    @ObservationIgnored var debugFailsGainMapHDR = false
-    /// What the loupe shows of a gain-map photo in HDR, for the debug
-    /// script's `print hdr` (issue #282).
-    @ObservationIgnored var loupeGainMapReport = LoupeGainMapReport()
     /// One item per RAW+JPEG pair instead of both files.
     var groupPairs: Bool {
         didSet {
@@ -678,7 +600,6 @@ final class LibraryModel {
     private static let groupPairsKey = "browser.groupPairs"
     private static let showsHDRKey = "loupe.showsHDR"
     private static let showsFilmStripKey = "loupe.showsFilmStrip"
-    private static let showsHistoryKey = "inspector.showsHistory"
     private static let filmStripSizeKey = "loupe.filmStripSize"
     private static let showsInspectorKey = "browser.showsInspector"
     private static let gridInspectorTabKey = "browser.inspectorTab"
@@ -835,9 +756,6 @@ final class LibraryModel {
     @ObservationIgnored var restoreDidReadList: (@MainActor () async -> Void)?
     @ObservationIgnored private var lastLiveRefresh = Date.distantPast
     @ObservationIgnored private(set) var started = false
-    /// Times the loupe canvas refitted to a new frame (debug scripts check a
-    /// film strip change refits it once).
-    @ObservationIgnored var loupeFitCount = 0
     @ObservationIgnored private var volumeObservers: [any NSObjectProtocol] = []
     @ObservationIgnored var pendingAnalysis: [Int64] = []
     @ObservationIgnored private var metadataTask: Task<Void, Never>?
@@ -870,7 +788,6 @@ final class LibraryModel {
         showsFilmStrip = defaults.object(forKey: Self.showsFilmStripKey) as? Bool ?? true
         filmStripSize = FilmStripGeometry.validatedSize(defaults.object(forKey: Self.filmStripSizeKey) as? Double)
         showsInspector = defaults.bool(forKey: Self.showsInspectorKey)
-        showsHistory = defaults.bool(forKey: Self.showsHistoryKey)
         gridInspectorTab = defaults.string(forKey: Self.gridInspectorTabKey).flatMap(InspectorTab.init(rawValue:)) ?? .info
         loupeInspectorTab = defaults.string(forKey: Self.loupeInspectorTabKey).flatMap(InspectorTab.init(rawValue:))
             ?? .adjust
@@ -894,6 +811,8 @@ final class LibraryModel {
         export.library = self
         merge.library = self
         publish.library = self
+        history.library = self
+        presetLibrary.library = self
         PublishJob.removeLeftovers()
     }
 
@@ -944,7 +863,7 @@ final class LibraryModel {
         await refreshKeywords()
         reloadItems(keepFocus: false)
         scheduleSidecarSync()
-        await refreshAdjustmentPresets()
+        await presetLibrary.refresh()
         await lookTableLibrary.reload()
         let lookTables = self.lookTables
         Task.detached(priority: .utility) { lookTables.installBuiltIns() }
@@ -1091,9 +1010,7 @@ final class LibraryModel {
             return .kept
         case .ended(let remaining):
             comparison = nil
-            comparisonHDRHeadroom = [:]
-            comparisonHDRStatus = [:]
-            comparisonHDRSpinner = []
+            loupeDisplay.comparisonEnded()
             return .ended(remaining: remaining)
         }
     }

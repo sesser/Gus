@@ -64,7 +64,7 @@ enum DebugLensCorrectionCommands {
             // command ends the older read, so only the preset is written (owner ruling, C13).
             let presetName = words.dropFirst().first ?? ""
             let name = words.dropFirst(2).joined(separator: " ")
-            guard let preset = model.adjustmentPresets.first(where: { $0.name == presetName }) else {
+            guard let preset = model.presetLibrary.presets.first(where: { $0.name == presetName }) else {
                 return print("debug-script: lens no preset \(presetName)")
             }
             model.pasteAdjustments()

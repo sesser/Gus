@@ -106,7 +106,7 @@ final class ComparisonController: NSObject {
         headroomTimer?.invalidate()
         headroomTimer = nil
         histogramTask?.cancel()
-        if model.comparisonHDRHistogram != nil { model.comparisonHDRHistogram = nil }
+        if model.loupeDisplay.comparisonHDRHistogram != nil { model.loupeDisplay.comparisonHDRHistogram = nil }
         stopAnimation()
         neighborTasks.forEach { $0.cancel() }
         panes.forEach { $0.tearDown() }
@@ -126,7 +126,7 @@ final class ComparisonController: NSObject {
     func update() {
         let wasLinked = linked
         linked = model.linksComparison
-        for pane in panes { pane.hdrSetting = model.showsHDR && !model.debugNoExtendedRange }
+        for pane in panes { pane.hdrSetting = model.showsHDR && !model.loupeDisplay.debugNoExtendedRange }
         if let state = model.comparison {
             let previous = shown
             if isLeaving {
@@ -178,7 +178,7 @@ final class ComparisonController: NSObject {
             fittedSize = size
             animatesFitUntil = .distantPast
             // One refit per change of the canvas's frame (the film strip's rule).
-            model.loupeFitCount += 1
+            model.loupeDisplay.fitCount += 1
         }
         // The pane that grows from, or to, the whole loupe: the one the
         // loupe's photo goes into, or the active one when leaving.
@@ -324,8 +324,8 @@ final class ComparisonController: NSObject {
         guard let screen = hostView.window?.screen else { return }
         let number = HDRScreens.number(screen)
         let request = panes.compactMap { $0.gainMapTag != nil ? $0.gainMapCeiling : nil }.max()
-        model.displayHeadrooms[number].setRequest(request, at: ProcessInfo.processInfo.systemUptime)
-        model.displayHeadrooms[number].read(Float(screen.maximumExtendedDynamicRangeColorComponentValue),
+        model.loupeDisplay.displayHeadrooms[number].setRequest(request, at: ProcessInfo.processInfo.systemUptime)
+        model.loupeDisplay.displayHeadrooms[number].read(Float(screen.maximumExtendedDynamicRangeColorComponentValue),
                                             at: ProcessInfo.processInfo.systemUptime, remembers: NSApp?.isActive ?? true)
         for pane in panes {
             if pane.reloadIfHDRPossibilityChanged() { continue }
@@ -337,11 +337,11 @@ final class ComparisonController: NSObject {
     /// The inspector's HDR histogram follows the active pane while it shows
     /// its HDR version (design §7.2); nil otherwise.
     func updateHistogram() {
-        guard let active = activePane, case .hdr = model.comparisonHDRStatus[active.side], let item = active.item,
+        guard let active = activePane, case .hdr = model.loupeDisplay.comparisonHDRStatus[active.side], let item = active.item,
               let request = model.previewRequest(for: item, tier: .preview) else {
             histogramTask?.cancel()
             histogramKey = nil
-            if model.comparisonHDRHistogram != nil { model.comparisonHDRHistogram = nil }
+            if model.loupeDisplay.comparisonHDRHistogram != nil { model.loupeDisplay.comparisonHDRHistogram = nil }
             return
         }
         let key = "\(item.versionID)|\(item.editStackHash)"
@@ -349,12 +349,12 @@ final class ComparisonController: NSObject {
         histogramKey = key
         histogramTask?.cancel()
         // Another photo's counts never stand in while these are made (design §19.2, review F2).
-        if model.comparisonHDRHistogram != nil { model.comparisonHDRHistogram = nil }
+        if model.loupeDisplay.comparisonHDRHistogram != nil { model.loupeDisplay.comparisonHDRHistogram = nil }
         let previews = model.previews
         histogramTask = Task { [weak self] in
             let histogram = try? await previews.gainMapHDRHistogram(for: request)
             guard !Task.isCancelled, let self, self.histogramKey == key else { return }
-            self.model.comparisonHDRHistogram = histogram
+            self.model.loupeDisplay.comparisonHDRHistogram = histogram
         }
     }
 
@@ -561,7 +561,7 @@ final class ComparisonController: NSObject {
                                    canZoomIn: ComparisonLink.step(zoomIn: true, active: active, panes: states, maximum: maximum) != nil,
                                    canZoomOut: ComparisonLink.step(zoomIn: false, active: active, panes: states, maximum: maximum) != nil,
                                    isActualSize: zoom != .fit && abs(current - 1) < 0.01)
-        if model.loupeZoom != state { model.loupeZoom = state }
+        if model.loupeDisplay.zoom != state { model.loupeDisplay.zoom = state }
     }
 
     @objc private func zoomRequested(_ notification: Notification) {
@@ -667,7 +667,7 @@ final class ComparisonController: NSObject {
     func accessibilityValue(of pane: ComparisonPane, withVersion: Bool = true) -> String? {
         guard let state = model.comparison ?? shown, let item = pane.item,
               let index = model.indexOfVersion(item.versionID) else { return nil }
-        let version = withVersion ? model.comparisonHDRStatus[pane.side].flatMap(HDRText.accessibilityLabel) : nil
+        let version = withVersion ? model.loupeDisplay.comparisonHDRStatus[pane.side].flatMap(HDRText.accessibilityLabel) : nil
         return AccessibilityText.list([
             ComparisonText.paneValue(pane.side, isActive: state.active == pane.side),
             PhotoAccessibility.loupeValue(for: item, offline: model.isOffline(item), notes: version.map { [$0] } ?? [],
@@ -938,7 +938,7 @@ final class ComparisonPane: NSObject {
             }
             if hdrAllowed {
                 let gainMapHeadroom = self.gainMapHeadroom
-                let failsOnPurpose = model.debugFailsGainMapHDR
+                let failsOnPurpose = model.loupeDisplay.debugFailsGainMapHDR
                 hdrTask = Task { [weak self] in
                     // A gain-map photo with its HDR choice on: its HDR version or a failure (issue #282).
                     if let gainMapHeadroom {
@@ -979,8 +979,8 @@ final class ComparisonPane: NSObject {
     /// allows no HDR.
     private var possibleHeadroom: Float? {
         guard let item, item.hdr, !model.isOffline(item), hdrAllowed, let screen = view.window?.screen else { return nil }
-        if let override = model.debugDisplayHeadroom { return override }
-        return model.displayHeadrooms[HDRScreens.number(screen)]
+        if let override = model.loupeDisplay.debugDisplayHeadroom { return override }
+        return model.loupeDisplay.displayHeadrooms[HDRScreens.number(screen)]
             .headroom(potential: Float(screen.maximumPotentialExtendedDynamicRangeColorComponentValue))
     }
 
@@ -1027,11 +1027,11 @@ final class ComparisonPane: NSObject {
     /// header once, so the pane can say SDR (R4).
     private func learnWhetherItHasAGainMap(_ item: CatalogItem) {
         headerTask?.cancel()
-        guard model.gainMapKnown(item) == nil, !item.isVideo, let url = model.sourceURL(for: item) else { return }
+        guard model.loupeDisplay.gainMapKnown(item) == nil, !item.isVideo, let url = model.sourceURL(for: item) else { return }
         headerTask = Task { [weak self] in
             let has = await Task.detached(priority: .utility) { GainMap.exists(url) }.value
             guard !Task.isCancelled, let self else { return }
-            self.model.noteGainMap(has, for: item)
+            self.model.loupeDisplay.noteGainMap(has, for: item)
             self.publishHDRStatus()
         }
     }
@@ -1039,33 +1039,33 @@ final class ComparisonPane: NSObject {
     /// The pane's version badge, published for its caption (design §4, §9).
     func publishHDRStatus() {
         guard let item else {
-            if model.comparisonHDRStatus[side] != nil { model.comparisonHDRStatus[side] = nil }
-            if model.comparisonHDRSpinner.contains(side) { model.comparisonHDRSpinner.remove(side) }
+            if model.loupeDisplay.comparisonHDRStatus[side] != nil { model.loupeDisplay.comparisonHDRStatus[side] = nil }
+            if model.loupeDisplay.comparisonHDRSpinner.contains(side) { model.loupeDisplay.comparisonHDRSpinner.remove(side) }
             return
         }
         let ceiling = item.hdr ? model.previewRequest(for: item, tier: .preview)
             .flatMap { model.previews.gainMapHeadroom(for: $0) } : nil
         let screen = view.window?.screen
-        let allowed = model.debugDisplayHeadroom ?? screen.flatMap { model.displayHeadrooms[HDRScreens.number($0)].allowedNow }
+        let allowed = model.loupeDisplay.debugDisplayHeadroom ?? screen.flatMap { model.loupeDisplay.displayHeadrooms[HDRScreens.number($0)].allowedNow }
         let status = HDRVersionBadge(
-            hasGainMap: model.knowsGainMap(item), choice: item.hdr, offline: model.isOffline(item),
+            hasGainMap: model.loupeDisplay.knowsGainMap(item), choice: item.hdr, offline: model.isOffline(item),
             viewSetting: model.showsHDR,
-            extendedRange: !model.debugNoExtendedRange && !model.debugFlatScreen && (screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1,
+            extendedRange: !model.loupeDisplay.debugNoExtendedRange && !model.loupeDisplay.debugFlatScreen && (screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1,
             failed: gainMapFailed, shown: showsGainMapHDR ? .hdr : .sdr, isMap: false,
             fileHeadroom: ceiling?.file, allowedNow: allowed)
-        if model.comparisonHDRStatus[side] != status { model.comparisonHDRStatus[side] = status }
-        if status != .loading, model.comparisonHDRSpinner.contains(side) { model.comparisonHDRSpinner.remove(side) }
+        if model.loupeDisplay.comparisonHDRStatus[side] != status { model.loupeDisplay.comparisonHDRStatus[side] = status }
+        if status != .loading, model.loupeDisplay.comparisonHDRSpinner.contains(side) { model.loupeDisplay.comparisonHDRSpinner.remove(side) }
         controller?.updateHistogram()
     }
 
     /// The spinner shows once the pane's HDR version has been loading for 0.5 s (design §4).
     private func restartSpinnerWait() {
         spinnerTask?.cancel()
-        if model.comparisonHDRSpinner.contains(side) { model.comparisonHDRSpinner.remove(side) }
+        if model.loupeDisplay.comparisonHDRSpinner.contains(side) { model.loupeDisplay.comparisonHDRSpinner.remove(side) }
         spinnerTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled, let self, self.model.comparisonHDRStatus[self.side] == .loading else { return }
-            self.model.comparisonHDRSpinner.insert(self.side)
+            guard !Task.isCancelled, let self, self.model.loupeDisplay.comparisonHDRStatus[self.side] == .loading else { return }
+            self.model.loupeDisplay.comparisonHDRSpinner.insert(self.side)
         }
     }
 
@@ -1090,7 +1090,7 @@ final class ComparisonPane: NSObject {
     /// Whatever is already decoded: the HDR or SDR preview, or an enlarged thumbnail.
     private func immediateImage(for item: CatalogItem) -> (image: CGImage, rendition: LoupeRendition)? {
         if let request = model.previewRequest(for: item, tier: .preview) {
-            if let headroom = gainMapHeadroom, !model.debugFailsGainMapHDR,
+            if let headroom = gainMapHeadroom, !model.loupeDisplay.debugFailsGainMapHDR,
                let image = model.previews.memoryCachedGainMapHDRImage(for: request, displayHeadroom: headroom) {
                 showsGainMapHDR = true
                 gainMapTag = image.contentHeadroom
@@ -1113,7 +1113,7 @@ final class ComparisonPane: NSObject {
     /// HDR is shown when the setting is on and the window's display has
     /// extended dynamic range, as in the single loupe.
     private var hdrAllowed: Bool {
-        guard model.showsHDR, !model.debugNoExtendedRange, !model.debugFlatScreen,
+        guard model.showsHDR, !model.loupeDisplay.debugNoExtendedRange, !model.loupeDisplay.debugFlatScreen,
               let screen = view.window?.screen else { return false }
         return screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1
     }
@@ -1139,7 +1139,7 @@ final class ComparisonPane: NSObject {
     }
 
     private func setHeadroom(_ headroom: Float?) {
-        if model.comparisonHDRHeadroom[side] != headroom { model.comparisonHDRHeadroom[side] = headroom }
+        if model.loupeDisplay.comparisonHDRHeadroom[side] != headroom { model.loupeDisplay.comparisonHDRHeadroom[side] = headroom }
     }
 
     /// Keeps the image view in the proportions of what it shows, which a

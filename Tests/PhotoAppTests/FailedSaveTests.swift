@@ -552,7 +552,7 @@ struct FailedSaveTests {
             let model = library.model
             try library.select("A.JPG")
             await library.settle()
-            let before = (model.descriptionRevision, model.suggestionRevision, model.historyRevision,
+            let before = (model.descriptionRevision, model.suggestionRevision, model.history.revision,
                           model.failedSaveRestores)
             library.failWrites(count: 1)
             library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
@@ -560,7 +560,7 @@ struct FailedSaveTests {
 
             #expect(model.descriptionRevision > before.0)
             #expect(model.suggestionRevision > before.1)
-            #expect(model.historyRevision > before.2)
+            #expect(model.history.revision > before.2)
             #expect(model.failedSaveRestores == before.3 + 1)
         }
     }

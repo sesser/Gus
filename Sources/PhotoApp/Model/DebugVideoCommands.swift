@@ -213,7 +213,7 @@ enum DebugVideoCommands {
                      + " range \(range) trimming \(video.isTrimming) frames \(video.frames?.frameCount ?? 0)")
         lines.append("debug-script: video menus trim \(state.canTrim) points \(state.canSetTrimPoints)"
                      + " resetTrim \(state.canResetTrim) bareKeys \(state.bareKeysActive) export \(state.canExport)"
-                     + " duplicate \(state.canDuplicate) publish \(state.canPublish) history \(model.historyPanelState)")
+                     + " duplicate \(state.canDuplicate) publish \(state.canPublish) history \(model.history.state)")
         if let coordinator = host?.coordinator, let player = host?.playerView.player, let item = player.currentItem {
             lines.append("debug-script: video player duration \(String(format: "%.3f", item.duration.seconds))"
                          + " at \(String(format: "%.3f", player.currentTime().seconds))"

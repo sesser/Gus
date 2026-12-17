@@ -181,7 +181,7 @@ struct AdjustHeader: View {
                 },
                 .separator,
                 .item(String(localized: "Save Adjustments as Preset…"), isEnabled: model.canSaveAdjustmentPreset) {
-                    model.promptForAdjustmentPreset()
+                    model.presetLibrary.promptToSave()
                 },
                 .separator,
                 .item(String(localized: "Reset All Adjustments"), isEnabled: !editor.adjustments.isDefault) {
