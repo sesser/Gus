@@ -112,9 +112,12 @@ struct HistoryPanelTests {
             await library.settle()
             await waitUntil { labels(a)?.first == HistoryText.undone("Contrast") }
 
-            // Another photo: its own list, then its edits.
+            // Another photo: its own list, then its edits. The read for A is
+            // cancelled, so it can't land after B's and leave A's list (code review C1).
+            let readForA = try #require(model.history.reading)
             let b = try await library.open("B.JPG")
             await waitUntil { labels(b) != nil }
+            #expect(readForA.isCancelled)
             #expect(labels(b)?.contains("Exposure") == false)
             library.inEvent { editor.change("Exposure", phase: .committed) { $0.exposure.ev = -0.5 } }
             await library.settle()
@@ -122,11 +125,20 @@ struct HistoryPanelTests {
             await library.settle()
             await waitUntil { labels(b)?.prefix(2) == ["Saturation", "Exposure"] }
 
-            // Out of the loupe the panel is gone and the list kept; back in, it shows again.
+            // Out of the loupe the panel is gone; a change made in the grid is
+            // listed once back in the loupe (code review C2).
             model.mode = .grid
             #expect(model.history.state == .absent)
+            library.inEvent {
+                model.changeAdjustments(ofVersions: [b], actionName: "Vibrance") { values in
+                    var values = values
+                    values.presence.vibrance = 15
+                    return values
+                }
+            }
+            await library.settle()
             model.mode = .loupe
-            await waitUntil { labels(b)?.prefix(2) == ["Saturation", "Exposure"] }
+            await waitUntil { labels(b)?.prefix(3) == ["Vibrance", "Saturation", "Exposure"] }
             #expect(model.history.state == .entries(model.history.list.entries.count))
         }
     }

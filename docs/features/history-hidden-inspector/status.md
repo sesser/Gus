@@ -73,6 +73,32 @@ fix removed (Sources reverted, test kept) it fails: "Time limit was exceeded:
 60.000 seconds", waiting at line 108 for "Contrast, Exposure"; the other
 three History tests pass. With the fix it passes in about 0.3 s.
 
+## Code review findings (first pass, `code-review.md`)
+
+- **C1 (Should fix): fixed.** Nothing checked that a change of target
+  cancels the read for the previous one, which is what keeps an older read
+  from landing after a newer one and leaving the previous photo's list (the
+  issue's second symptom). `reading` is now `private(set)` (still
+  `@ObservationIgnored`). The new test takes the read for A before opening B
+  and expects it cancelled once B's list is in. A finished task that was
+  cancelled still reports `isCancelled`, so this does not depend on timing.
+  Mutation, `reading?.cancel()` removed from `readIfTargetChanged`:
+  `HistoryPanelTests` fails 3 of 3 runs ("Expectation failed:
+  readForA.isCancelled", line 120). Restored, it passes.
+- **C2 (Nit): fixed.** The last wait was already true when reached. Now B is
+  changed in the grid (`changeAdjustments`, "Vibrance": a write while the
+  target has no photo), and the test waits for "Vibrance, Saturation,
+  Exposure" back in the loupe, which only a read after the grid write can
+  give. I first also expected the list unchanged while in the grid, and
+  dropped that check: a mutation that reads in the grid too still passed it,
+  because that read lands later. So "the grid reads nothing" is not pinned:
+  there is no event to wait for when nothing happens. The rule is unchanged
+  from the view's task, and the review checked it by reading.
+- Runs after the fixes: `swift build --build-tests` clean; `HistoryPanelTests`
+  30 of 30 (`--skip-build`); `PhotoAppTests` "85 tests in 14 suites passed
+  after 8.771 seconds"; Xcode 26.3 test build "Build complete! (17.08s)".
+  The full suite was not rerun: one test file and one access level changed.
+
 ## Checks
 
 | What | How | Result |

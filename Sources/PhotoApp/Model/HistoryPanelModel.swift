@@ -36,7 +36,7 @@ final class HistoryPanelModel {
 
     /// What the list was last asked to hold, and the read under way for it.
     @ObservationIgnored private var requested: Target?
-    @ObservationIgnored private var reading: Task<Void, Never>?
+    @ObservationIgnored private(set) var reading: Task<Void, Never>?
 
     private static let isExpandedKey = "inspector.showsHistory"
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "history")
