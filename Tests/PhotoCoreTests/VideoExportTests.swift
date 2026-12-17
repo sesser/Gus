@@ -370,6 +370,8 @@ struct VideoExportTests {
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
             let started = AsyncStream<Void>.makeStream()
             let task = Task {
+                // An export that fails before it gets going ends the wait too.
+                defer { started.continuation.finish() }
                 try await Self.exporter.export(source: source, edits: .none, values: SidecarValues(),
                                                settings: .init(size: .original), metadata: .all,
                                                to: out.appending(path: "long.mov"), replacing: false) { fraction in
@@ -422,12 +424,18 @@ struct VideoExportTests {
                                 task.cancel()
                                 await #expect(throws: CancellationError.self) { try await task.value }
                             }
-                            #expect(!FileManager.default.fileExists(atPath: url.path))
+                            // No file, and none of the hidden ones the export writes
+                            // beside it (`….partial`, AVFoundation's `….partial.sb-…`).
+                            let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+                            #expect(!names.contains(url.lastPathComponent))
+                            #expect(!names.contains { $0.hasPrefix(".\(url.lastPathComponent).") },
+                                    "\(names.filter { $0.hasPrefix(".") })")
                         }
                     }
                     try await group.waitForAll()
                 }
             }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["long.mov"])
         }
     }
 

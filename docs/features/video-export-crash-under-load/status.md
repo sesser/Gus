@@ -73,6 +73,17 @@ What is shown and what is inferred:
   caller runs on a Dispatch queue or, for `VideoFrameTimes`, a
   cooperative-pool thread), and that sample was not kept, so I could not
   check it. If it recurs with the fix in, keep the `sample` output.
+- **Not explained (code review C1):** the earlier hang recorded in
+  `docs/features/hdr-video-first-frame/status.md`, "Pre-existing": during
+  that branch's Xcode 26.3 build, one of five runs of the video suites
+  hung with the video pump in `copyNextSampleBuffer` on an export that was
+  never stopped (`aTrimIsExactToTheFrame`'s `out.mp4`). There was no
+  `.videoWork` gate then, so `stoppingLeavesNothing` may have been running
+  beside it, but nothing here shows that one export's Stop can stall
+  another export's read: the stress runs above had many exports at once
+  and only the stopped ones hung. So this fix may not cover that hang. If
+  it recurs, the test that hit it now fails by name at its 240 s
+  `Deadline` with every thread's stack on stderr.
 
 **Hang stack, reproduced** (cancelled export, unfixed; Deadline's `sample`):
 
@@ -154,7 +165,9 @@ the new test's 6 of 6 failing runs before, 30 of 30 passing after).
 
 Determinism of the new test: with the fix there is no path left on which a
 Stop races a read (structural: `cancel` touches no AVFoundation object), so
-the test cannot hang; its other checks are the existing R24 ones. 30 of 30
+the test cannot hang from this race. That says nothing about a hang with
+another cause (see the unexplained hang above); each Stop's 60 s `Deadline`
+would fail it by name. Its other checks are the existing R24 ones. 30 of 30
 runs is the count, not the argument.
 
 ## Build and tests
@@ -189,6 +202,32 @@ being read (milliseconds). `docs/USER_GUIDE.md` unchanged.
 ## README
 
 No change to requirements, build commands or layout.
+
+## Code review findings (first pass, `code-review.md`)
+
+No defect found in `Sources/`; three findings, all fixed in tests and this
+file (no `Sources/` change).
+
+- **C1 (Should fix): fixed.** The hang of an export that was never stopped,
+  from the HDR branch's "Pre-existing" notes, is now listed under "Not
+  explained", and the determinism claim is narrowed to "cannot hang from
+  this race".
+- **C2 (Note): fixed.** `stoppingLeavesNothing` now finishes its `started`
+  stream when the export task ends (`defer { started.continuation.finish() }`,
+  as the new test does), so an export that fails before 5% fails the test
+  at once with its own error instead of waiting out the 240 s `Deadline`
+  while holding the video gate.
+- **C3 (Note): fixed.** `stoppingNeverLeavesAnExportWaiting` now checks,
+  after each Stop, that the folder holds neither the export's file nor any
+  hidden name starting with it (`.<name>.<uuid>.partial` and AVFoundation's
+  `….partial.sb-…`), and at the end that the folder holds only the source.
+- Runs after the fixes (all bounded with `perl -e 'alarm …'`):
+  `swift build --build-tests` "Build complete!", no new warnings;
+  `swift test --skip-build --filter VideoExportTests` 5 of 5 passed ("13
+  tests in 1 suite passed", 6.2 to 6.3 s each); one full `swift test`
+  (stall watch 400 s, `alarm 1500`): exit 0 in 137 s, "2156 tests in 272
+  suites passed after … with 1 known issue" and "85 tests in 14 suites
+  passed".
 
 ## Not covered by a test
 
