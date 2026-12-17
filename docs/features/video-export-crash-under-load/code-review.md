@@ -130,4 +130,92 @@ so the issue does not close on a stronger claim than the evidence supports.
 
 ## Follow-up
 
-(Second pass: fill in after the engineer's fixes.)
+Second pass, 2026-12-17, on `543ad684` (`git diff 6bfb959a..543ad684`). That commit changes only
+`Tests/PhotoCoreTests/VideoExportTests.swift` and `status.md`. `git diff --stat 6bfb959a..543ad684 --
+Sources Package.swift Scripts` is empty.
+
+- **C1: Fixed** (`543ad684`). `status.md:76-86` lists the 2026-12-09 hang of the never-stopped
+  `aTrimIsExactToTheFrame` export under "Not explained". It says this fix may not cover that hang,
+  and that the test would now fail by name at its 240 s `Deadline`. `status.md:166-171` narrows
+  the claim to "cannot hang from this race" and adds that the 30 runs are the count, not the
+  argument.
+- **C2: Fixed** (`543ad684`, `VideoExportTests.swift:373-374`). The `defer` is inside the export's
+  `Task`, which is the right scope: the stream finishes when the export returns or throws, and
+  never before. Checked by mutation in a scratch copy: an export that throws `emptyRange` before
+  it starts made `stoppingLeavesNothing` fail at once (0.69 s) with "expected error of type
+  CancellationError, but ".emptyRange" … was thrown instead", not after 240 s.
+- **C3: Fixed** (`543ad684`, `VideoExportTests.swift:427-432`, `:438`). Checked by mutation in a
+  scratch copy. With the `defer { Self.removeLeftovers(of:) }` at `VideoExporter.swift:94`
+  removed, the per-Stop check failed 40 of 40 Stops, listing `.stopped-r-i.mov.<uuid>.partial`
+  and `….partial.sb-…` files, and the final `== ["long.mov"]` check failed too. So the check
+  sees the leftovers it is meant to find.
+
+### Second pass
+
+Reviewed: `origin/develop..HEAD` (`d6be53c2..543ad684`) again from scratch, plus the new test code.
+Build and tests:
+- `swift build --build-tests`: complete.
+- `swift test --skip-build --filter VideoExportTests`, 30 runs, each under `alarm 900`: 30 of 30
+  passed ("13 tests in 1 suite passed", 6.21 to 6.41 s each). That is 1,200 Stops in the new test
+  and 30 in `stoppingLeavesNothing`, with 0 leftovers and 0 hangs.
+- `--filter "Video|AudioFile"`: "140 tests in 19 suites passed" (14.8 s).
+- Full `swift test` (`alarm 1500`): exit 0, "2156 tests in 272 suites passed after 127.3 s with
+  1 known issue" and "85 tests in 14 suites passed" (9.0 s).
+
+**Verdict.** Ready for QA. C1 to C3 are fixed. No new defect in `Sources/` or the tests. One Nit
+(C4) in `status.md`'s record.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C4 | Nit | `docs/features/video-export-crash-under-load/status.md:215`, `:220` | `status.md` calls C2 and C3 "(Note)". This file rated them Nit. | The record disagrees with the review it answers. There is no effect on the code. | Accuracy of `status.md` |
+
+**The new test code, checked and fine.**
+- **No early or misplaced `finish`.** Both `defer`s are in the export's own unstructured `Task`. A
+  `yield` before `finish` is kept (unbounded buffer), so a normal run still breaks out of
+  `for await` on its first progress past the stop point. The wait is not already true when it
+  starts: the first stop point is 0.002, and the second frame's progress is 0.0017.
+- **The leftover check cannot race the export's own cleanup.** `removeLeftovers` runs in
+  `export`'s `defer` (`VideoExporter.swift:94`), so it finishes before `task.value` throws. The
+  check at `:429` runs only after `#expect(throws:)` has awaited `task.value`.
+  - The prefix `.<name>.` matches only that export's own hidden files. The other three exports
+    in the round have their own names, and `stopped-r-i.mov.` is never a prefix of another
+    round's name.
+  - Mutation A shows that AVFoundation itself removes some of these files asynchronously after
+    `cancelWriting`. A file showing up after `removeLeftovers` would be a real R24 leftover, not
+    a test flake.
+  - 30 clean runs (1,200 Stops) rule out a flake rate above about 1 in 10 runs (`docs/WORKFLOW.md`,
+    **Determinism claims**). Pass 1's 400 Stops add to that.
+- **The gate is held for a bounded time.** Each Stop is under a 60 s `Deadline`. If one child
+  throws, the group cancels the others. Each cancelled body leaves its `for await`, stops its
+  export and is still bounded by its own timer. So a hang holds `.videoWork` for about 120 s at
+  most. `stoppingLeavesNothing` holds it for 240 s at most.
+
+**Sources, independent look** (`VideoExporter.swift:58-124`, `:184-377`;
+`AudioFileStore.swift:345-455`; `HDRVideoTests.swift:94-146`):
+- **A Stop is always honoured.** `onCancel` sets the flag, and does so at once for a task that is
+  already cancelled. Each pump checks the flag before every read (`:339`). A back-pressured input
+  is invoked again when it becomes ready, or when the other input's `markAsFinished` ends
+  interleaving. A Stop after the pumps have returned takes the branch at `:309`. A Stop during
+  `finishWriting` is caught by `Task.checkCancellation()` at `:105`, before the move.
+- **Each continuation resumes exactly once.** `PumpBox.finish` is guarded and runs only on the
+  pump's serial queue. `AudioFileStore` and `Deadline.blocking` each resume once from their
+  Dispatch block.
+- **No `cancelReading` or `cancelWriting` overlaps a read or an append.** The calls at `:291`,
+  `:295-296`, `:310-312` and `:316` run before the pumps start or after both have called
+  `markAsFinished`. `AVAssetWriterInput.h` guarantees no further invocations of the block after
+  that. `ReaderBox.decode` and `ReadingSession.readAll` cancel their reader on the thread that
+  reads.
+- **No call site was missed.** A grep of `Sources` and `Tests` for `cancelReading`,
+  `cancelWriting` and `copyNextSampleBuffer` finds no other caller that cancels from another
+  thread.
+- **No partial file is left.** The `defer` at `:94` covers every throw after the hidden name is
+  chosen, including the `Transcode` initializer's. Mutation A confirms that the tests would see a
+  leftover.
+
+**Not filed** (second pass):
+- **The scratch copy used for the mutations has been deleted.** It was under
+  `/private/tmp/claude-501/s/284674967493/scratchpad/cr376-p2`, and the worktree is unchanged.
+- **AVFoundation removes some `.sb-` and `.partial` files by itself, a moment after
+  `cancelWriting`** (seen in mutation A's listings). `removeLeftovers` already copes with this:
+  `try?` ignores a file that is already gone. This is noted only so that no one later reads a
+  vanished file as a bug.

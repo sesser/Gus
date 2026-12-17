@@ -212,12 +212,12 @@ file (no `Sources/` change).
   from the HDR branch's "Pre-existing" notes, is now listed under "Not
   explained", and the determinism claim is narrowed to "cannot hang from
   this race".
-- **C2 (Note): fixed.** `stoppingLeavesNothing` now finishes its `started`
+- **C2 (Nit): fixed.** `stoppingLeavesNothing` now finishes its `started`
   stream when the export task ends (`defer { started.continuation.finish() }`,
   as the new test does), so an export that fails before 5% fails the test
   at once with its own error instead of waiting out the 240 s `Deadline`
   while holding the video gate.
-- **C3 (Note): fixed.** `stoppingNeverLeavesAnExportWaiting` now checks,
+- **C3 (Nit): fixed.** `stoppingNeverLeavesAnExportWaiting` now checks,
   after each Stop, that the folder holds neither the export's file nor any
   hidden name starting with it (`.<name>.<uuid>.partial` and AVFoundation's
   `….partial.sb-…`), and at the end that the folder holds only the source.
