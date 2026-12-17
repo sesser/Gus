@@ -1070,3 +1070,12 @@ fixed one running clean from it, because the state could not be made again.
 - My scratch folder (bundle copy, library, scripts, logs) is deleted.
 - `test-app.Gd8RphpCVn` in the temporary folder dates from 18:37, before any
   of my sessions, and I left it.
+
+**Sign-off, part 3, 2026-12-17 (relayed by the main session).** The main
+session told the owner that Q2's fix was never compared against a recreated
+stuck state, and named what no test or script reaches (late progress from an
+earlier folder, the per-folder import failure message, preview-warming
+progress). The owner answered "Sign off". Part 3 had no check for a person;
+nothing was run at sign-off.
+
+Checks left open: none new. P4 (part 2) stays open under #415.
