@@ -1,0 +1,405 @@
+import Foundation
+@testable import PhotoApp
+import PhotoCore
+import PhotoFixtures
+import Testing
+
+// What keyword suggestions, folder imports and sidecar sync do for the
+// library window (issue #404, part 3, L-T4 to L-T6). Written against
+// `LibraryModel` before that state moved into models of its own, and kept
+// as the move's safety net. Scratch libraries and folders only: the masters
+// and sidecars are in each test's temporary folder.
+
+/// L-T4. Keyword suggestions: analysis, accepting and dismissing, each as
+/// one undo step, and a pair sharing what is accepted.
+@MainActor
+@Suite("Keyword suggestions", .timeLimit(.minutes(10)))
+struct KeywordSuggestionTests {
+    /// Analysis of the photos asked for: progress shows while it runs and
+    /// clears, the revision moves on, and the photo is analyzed (it is no
+    /// longer a target) while the one not asked for still is. The app's
+    /// on-device suggester, as in the app: what it suggests for a synthetic
+    /// image is not checked, only that the analysis ran and was stored.
+    @Test func analysisRunsForThePhotosAskedFor() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let a = try library.item("A.JPG").versionID
+            let b = try library.item("B.JPG").versionID
+            let version = model.suggester.analysisVersion
+            #expect(try await library.catalog.analysisTargets(forVersions: [a, b], analysisVersion: version).count == 2)
+            let before = model.suggestionRevision
+            model.suggestKeywords(for: [a])
+            await waitUntil { model.suggestionProgress == nil && model.suggestionRevision > before }
+            #expect(model.analysisTask == nil)
+            let targets = try await library.catalog.analysisTargets(forVersions: [a, b], analysisVersion: version)
+            #expect(targets.map(\.versionID) == [b])
+        }
+    }
+
+    /// Accepting a suggestion adds the keyword to the selected photo it was
+    /// suggested for, as one undo step; undo takes it off and offers the
+    /// suggestion again; redo adds it back.
+    @Test func acceptingIsOneUndoStep() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")]) { library throws in
+            let model = library.model
+            let a = try library.item("A.JPG")
+            let b = try library.item("B.JPG")
+            try await suggest("beach", for: a, in: library)
+            try library.select("A.JPG")
+
+            let registrations = library.undoManager.registrations
+            let accepted = model.suggestionRevision
+            library.inEvent { model.acceptSuggestion("beach") }
+            await waitUntil { model.suggestionRevision > accepted }
+            #expect(library.undoManager.registrations == registrations + 1)
+            #expect(library.undoManager.undoActionName == "Add Suggested Keyword")
+            #expect(try await keywordNames(a.versionID, in: library) == ["beach"])
+            #expect(try await keywordNames(b.versionID, in: library).isEmpty)
+            #expect(try await suggested(for: a, in: library).isEmpty)
+            #expect(model.keywords.map(\.name).contains("beach"))
+
+            let undone = model.suggestionRevision
+            library.undo()
+            await waitUntil { model.suggestionRevision > undone }
+            #expect(try await keywordNames(a.versionID, in: library).isEmpty)
+            #expect(try await suggested(for: a, in: library) == ["beach"])
+
+            let redone = model.suggestionRevision
+            library.redo()
+            await waitUntil { model.suggestionRevision > redone }
+            #expect(try await keywordNames(a.versionID, in: library) == ["beach"])
+            #expect(try await suggested(for: a, in: library).isEmpty)
+        }
+    }
+
+    /// Dismissing hides the suggestion without adding the keyword, as one
+    /// undo step; undo offers it again; redo hides it again.
+    @Test func dismissingIsOneUndoStep() async throws {
+        try await ScratchLibrary.with([.jpeg("A")]) { library throws in
+            let model = library.model
+            let a = try library.item("A.JPG")
+            try await suggest("beach", for: a, in: library)
+            try library.select("A.JPG")
+
+            let registrations = library.undoManager.registrations
+            let dismissed = model.suggestionRevision
+            library.inEvent { model.dismissSuggestion("beach") }
+            await waitUntil { model.suggestionRevision > dismissed }
+            #expect(library.undoManager.registrations == registrations + 1)
+            #expect(library.undoManager.undoActionName == "Hide Suggestion")
+            #expect(try await suggested(for: a, in: library).isEmpty)
+            #expect(try await keywordNames(a.versionID, in: library).isEmpty)
+
+            let undone = model.suggestionRevision
+            library.undo()
+            await waitUntil { model.suggestionRevision > undone }
+            #expect(try await suggested(for: a, in: library) == ["beach"])
+
+            let redone = model.suggestionRevision
+            library.redo()
+            await waitUntil { model.suggestionRevision > redone }
+            #expect(try await suggested(for: a, in: library).isEmpty)
+        }
+    }
+
+    /// A RAW+JPEG pair, listed as one photo: an accepted suggestion reaches
+    /// both files (`ImagePairing`).
+    @Test func aPairSharesAnAcceptedSuggestion() async throws {
+        try await ScratchLibrary.with([.pair("P")]) { library throws in
+            let model = library.model
+            let listed = try #require(model.items.first)
+            try await suggest("tree", for: listed, in: library)
+            model.setFocus(0)
+            let revision = model.suggestionRevision
+            library.inEvent { model.acceptSuggestion("tree") }
+            await waitUntil { model.suggestionRevision > revision }
+            #expect(try await keywordNames(try await library.versionID(ofFile: "P.DNG"), in: library) == ["tree"])
+            #expect(try await keywordNames(try await library.versionID(ofFile: "P.JPG"), in: library) == ["tree"])
+        }
+    }
+
+    /// Stores `name` as an open suggestion for the master `item` is analyzed
+    /// through (a pair's JPEG), as an analysis would.
+    private func suggest(_ name: String, for item: CatalogItem, in library: ScratchLibrary) async throws {
+        let target = try #require(try await library.catalog.analysisTargets(forVersions: [item.versionID],
+                                                                            analysisVersion: 1).first)
+        try await library.catalog.storeSuggestions([SuggestedKeyword(name: name, confidence: 0.9)],
+                                                   forImage: target.imageID, analysisVersion: 1)
+    }
+
+    private func suggested(for item: CatalogItem, in library: ScratchLibrary) async throws -> [String] {
+        try await library.catalog.suggestionSummary(forVersions: [item.versionID]).suggestions.map(\.name)
+    }
+
+    private func keywordNames(_ versionID: Int64, in library: ScratchLibrary) async throws -> [String] {
+        try await library.catalog.keywords(forVersion: versionID).map(\.name).sorted()
+    }
+}
+
+/// L-T5. Adding folders without copying: each folder becomes a project of
+/// its own, imported in place; one Activity message for a batch; drops of
+/// things that are not folders; cancelling.
+@MainActor
+@Suite("Folder import", .timeLimit(.minutes(10)))
+struct FolderImportTests {
+    /// One folder: a project named after it, selected; one Activity message;
+    /// progress cleared; the masters stay where they were, unchanged, and
+    /// nothing is copied beside them.
+    @Test func aFolderBecomesAProjectInPlace() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let trip = try folder("Trip", photos: ["T1", "T2"], in: library)
+            let bytes = try masters(in: trip)
+            let posted = model.activity.messages.count
+
+            model.importFolder(trip)
+            #expect(model.isImportRunning)
+            await waitUntil { model.activity.messages.count > posted }
+            await pollUntil { !model.isImportRunning }
+
+            #expect(model.activity.messages.count == posted + 1)
+            let message = try #require(model.activity.messages.last)
+            #expect(message.text == "Imported: 2. Already in the library: 0.")
+            #expect(message.title == ActivityTitle.addFolder("Trip"))
+            #expect(!message.isWarning)
+            let project = try #require(model.projects.first { $0.project.name == "Trip" })
+            #expect(project.versionCount == 2)
+            #expect(model.sidebarSelection == .project(project.id))
+            #expect(model.importProgress == nil && model.importBatch == nil && !model.isImporting)
+
+            #expect(try masters(in: trip) == bytes)
+            let paths = try await library.catalog.libraryItems(matching: LibraryFilter(scope: .project(project.id)))
+                .map(\.relativePath).sorted()
+            #expect(paths.count == 2)
+            #expect(paths.allSatisfy { $0.hasSuffix("Trip/T1.JPG") || $0.hasSuffix("Trip/T2.JPG") })
+        }
+    }
+
+    /// Two folders in one drop: one project each, one message for the
+    /// batch, and the first new project selected.
+    @Test func twoFoldersAreOneBatch() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let first = try folder("First", photos: ["F1"], in: library)
+            let second = try folder("Second", photos: ["S1", "S2"], in: library)
+            let posted = model.activity.messages.count
+
+            model.importFolders([first, second])
+            await waitUntil { model.activity.messages.count > posted }
+            await pollUntil { !model.isImportRunning }
+
+            #expect(model.activity.messages.count == posted + 1)
+            let message = try #require(model.activity.messages.last)
+            #expect(message.text == "2 folders. Imported: 3. Already in the library: 0.")
+            #expect(message.title == ActivityTitle.addFolders(2))
+            let firstProject = try #require(model.projects.first { $0.project.name == "First" })
+            #expect(model.projects.contains { $0.project.name == "Second" && $0.versionCount == 2 })
+            #expect(model.sidebarSelection == .project(firstProject.id))
+            #expect(model.importBatch == nil && model.importProgress == nil)
+        }
+    }
+
+    /// A drop of a file alone imports nothing and warns at once; a folder
+    /// dropped with a file imports and says the file was ignored.
+    @Test func whatIsNotAFolderIsIgnored() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let stray = library.root.appending(path: "Stray.JPG")
+            try SyntheticImages.writeJPEG(to: stray, width: 32, height: 32, seed: 9)
+
+            var posted = model.activity.messages.count
+            model.importFolders([stray])
+            #expect(!model.isImportRunning)
+            #expect(model.activity.messages.count == posted + 1)
+            var message = try #require(model.activity.messages.last)
+            #expect(message.text == "Only folders can be imported. Drag in a folder of photos.")
+            #expect(message.title == ActivityTitle.addFolder(nil))
+            #expect(message.isWarning)
+
+            let trip = try folder("Trip", photos: ["T1"], in: library)
+            posted = model.activity.messages.count
+            model.importFolders([trip, stray])
+            await waitUntil { model.activity.messages.count > posted }
+            await pollUntil { !model.isImportRunning }
+            message = try #require(model.activity.messages.last)
+            #expect(message.text == "Imported: 1. Already in the library: 0. Ignored 1 items that are not folders.")
+        }
+    }
+
+    /// Stop before the first folder is read: "Import cancelled.", no project.
+    @Test func cancellingSaysSo() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let trip = try folder("Trip", photos: ["T1"], in: library)
+            let posted = model.activity.messages.count
+
+            model.importFolder(trip)
+            model.cancelImport()
+            await waitUntil { model.activity.messages.count > posted }
+            await pollUntil { !model.isImportRunning }
+
+            let message = try #require(model.activity.messages.last)
+            #expect(message.text == "Import cancelled.")
+            #expect(message.title == ActivityTitle.addFolder("Trip"))
+            #expect(!model.projects.contains { $0.project.name == "Trip" })
+            #expect(model.importProgress == nil && model.importBatch == nil)
+        }
+    }
+
+    /// A folder of JPEGs at `<root>/<name>`.
+    private func folder(_ name: String, photos: [String], in library: ScratchLibrary) throws -> URL {
+        let folder = library.root.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for photo in photos {
+            // A seed of its own per name, so no two photos have the same bytes
+            // (the importer would find the second already in the library).
+            let seed = photo.utf8.reduce(UInt64(1000)) { $0 &* 31 &+ UInt64($1) }
+            try SyntheticImages.writeJPEG(to: folder.appending(path: "\(photo).JPG"), width: 48, height: 32, seed: seed)
+        }
+        return folder
+    }
+
+    /// Every file in `folder` with its bytes.
+    private func masters(in folder: URL) throws -> [String: Data] {
+        var files: [String: Data] = [:]
+        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
+            files[name] = try Data(contentsOf: folder.appending(path: name))
+        }
+        return files
+    }
+}
+
+/// L-T6. Sidecar writing: turned on, it writes the catalog's values after
+/// each change; a removal pauses it and it resumes after; another app's edit
+/// is counted, not overwritten, and settled. The harness pins sidecar writing
+/// off (`TestDefaults`), so each test turns it on in the model and off again.
+@MainActor
+@Suite("Sidecar sync", .timeLimit(.minutes(10)))
+struct SidecarSyncModelTests {
+    /// Off, a change schedules no run and no sidecar appears; turned on, a
+    /// run starts and writes the change made while off; a later change is
+    /// written after its write.
+    @Test func turnedOnItWritesTheCatalogsValues() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let model = library.model
+            defer { model.writesSidecars = false }
+            let sidecar = library.photos.appending(path: "A.xmp")
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 3))) }
+            await library.settle()
+            #expect(model.sidecarSyncTask == nil)
+            #expect(!FileManager.default.fileExists(atPath: sidecar.path))
+
+            model.writesSidecars = true
+            #expect(model.sidecarSyncTask != nil)
+            await syncRuns(model)
+            #expect(try SidecarFiles.read(sidecar).values.rating == Rating(clamping: 3))
+
+            library.inEvent { model.perform(.setRating(Rating(clamping: 4))) }
+            await library.settle()
+            await syncRuns(model)
+            #expect(try SidecarFiles.read(sidecar).values.rating == Rating(clamping: 4))
+        }
+    }
+
+    /// A removal waits behind a change queued before it, with sidecar
+    /// writing paused around it: afterwards the change is written, the
+    /// removed photo has no sidecar, and a later change is written too (the
+    /// queue was resumed).
+    @Test func aRemovalResumesSidecarWritingWhenItEnds() async throws {
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
+            let model = library.model
+            defer { model.writesSidecars = false }
+            model.writesSidecars = true
+            await syncRuns(model)
+            let a = library.photos.appending(path: "A.xmp")
+            let b = library.photos.appending(path: "B.xmp")
+
+            try library.select("B.JPG")
+            model.removeTargetsFromLibrary()
+            await waitUntil { model.pendingRemoval != nil }
+            let pending = try #require(model.pendingRemoval)
+
+            // The rating and the removal queue behind the gate, in that order.
+            let gate = Gate()
+            defer { gate.open() }
+            model.writes.enqueue { await gate.wait() }
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 2))) }
+            model.confirmRemoval(pending)
+            gate.open()
+            await waitUntil { !model.isRemoving }
+            await library.settle()
+            await syncRuns(model)
+
+            #expect(!model.items.contains { $0.fileName == "B.JPG" })
+            #expect(try SidecarFiles.read(a).values.rating == Rating(clamping: 2))
+            #expect(!FileManager.default.fileExists(atPath: b.path))
+
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
+            await library.settle()
+            await syncRuns(model)
+            #expect(try SidecarFiles.read(a).values.rating == Rating(clamping: 5))
+        }
+    }
+
+    /// Another app changes a sidecar: the check counts it and moves the
+    /// revision on; the next run leaves that file alone; keeping the
+    /// library's values settles it, writes them, and the Changed on Disk
+    /// source hands back to All Photos once nothing is left in it.
+    @Test func anOutsideEditIsCountedLeftAloneAndSettled() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let model = library.model
+            defer { model.writesSidecars = false }
+            let sidecar = library.photos.appending(path: "A.xmp")
+            let id = try library.item("A.JPG").versionID
+            model.writesSidecars = true
+            try library.select("A.JPG")
+            library.inEvent { model.perform(.setRating(Rating(clamping: 3))) }
+            await library.settle()
+            await syncRuns(model)
+            #expect(model.diskChangeCount == 0)
+
+            // Another app: a different rating, saved later.
+            let written = try SidecarFiles.read(sidecar).values
+            var theirs = written
+            theirs.rating = Rating(clamping: 5)
+            _ = try SidecarFiles.write(theirs, previous: written, to: sidecar)
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: sidecar.path)
+
+            let revision = model.diskChangeRevision
+            model.checkForDiskChanges()
+            let check = try #require(model.diskCheckTask)
+            await check.value
+            #expect(model.diskChangeCount == 1)
+            #expect(model.diskChangeRevision > revision)
+            #expect(!model.isCheckingDisk)
+            #expect(model.diskCheckTask == nil)
+
+            // The library changes the photo again: its sidecar is not written over.
+            library.inEvent { model.perform(.setRating(Rating(clamping: 4))) }
+            await library.settle()
+            await syncRuns(model)
+            #expect(try SidecarFiles.read(sidecar).values.rating == Rating(clamping: 5))
+
+            model.sidebarSelection = .changedOnDisk
+            let changes = try await library.catalog.diskChanges(forVersions: [id])
+            #expect(changes.count == 1)
+            model.resolveDiskChanges(changes, with: .keepLibrary)
+            await waitUntil { model.diskChangeCount == 0 }
+            await library.settle()
+            await syncRuns(model)
+            #expect(model.sidebarSelection == .allPhotos)
+            #expect(try SidecarFiles.read(sidecar).values.rating == Rating(clamping: 4))
+        }
+    }
+
+    /// Waits for sidecar runs until none is running or queued. Each run is a
+    /// task the model holds; one asked for while another runs goes after it.
+    private func syncRuns(_ model: LibraryModel) async {
+        while let task = model.sidecarSyncTask {
+            await task.value
+        }
+    }
+}

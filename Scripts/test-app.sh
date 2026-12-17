@@ -8,7 +8,7 @@
 #   Scripts/test-app.sh --bundle PATH   runs against that bundle, builds nothing
 #   Scripts/test-app.sh --keep          keeps the temporary folder (logs, libraries) and says where
 #   Scripts/test-app.sh NAME …          runs only those scenarios, in that order
-#                                       (launch checks culling editor refusal export failedsave)
+#                                       (launch checks culling editor refusal export failedsave addfolder)
 #
 # Every launch runs a copy of the bundle with its own bundle identifier (its
 # preferences are deleted before and after) on a library made by photobench in
@@ -47,8 +47,9 @@ described=(
   refusal "a library in use exits 75, a newer catalog 65"
   export "one photo exported to a folder"
   failedsave "a rating whose save fails goes back to the saved one, undo emptied, one warning"
+  addfolder "a folder added without copying becomes a project, its files untouched, kept after a relaunch"
 )
-scenarios=(launch checks culling editor refusal export failedsave)
+scenarios=(launch checks culling editor refusal export failedsave addfolder)
 for name in $only; do
   (( ${scenarios[(Ie)$name]} )) || { echo "test-app: no scenario $name (there are: $scenarios)" >&2; exit 64 }
 done
@@ -281,6 +282,29 @@ scenario_failedsave() {
   local warnings=$(grep -cF "debug-script: message [Save Changes] warning The change couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared." "$work/failedsave.out")
   [[ "$warnings" == 1 ]] || note "Activity has $warnings warnings that the rating wasn't saved (want 1)"
   launch failedsave-relaunch "$work/failedsave" 0 "await grid; expect rating IMG_00002 4; expect undo -; quit"
+}
+
+# (g) Add Folder Without Copying (issue #404, L5): a folder of three new
+# photos becomes a project of its own, selected, with one Activity message;
+# its files are neither moved nor changed (referenced masters); a relaunch
+# still lists it. Sidecar files the app may write beside them are left out
+# of the comparison.
+scenario_addfolder() {
+  fresh addfolder || return
+  "$photobench" generate --output "$work/more" --jpeg 3 --dng 0 --heic 0 --jpeg-size 640x480 > /dev/null ||
+    { note "photobench couldn't make the folder to add"; return }
+  local folder=(${(f)"$(print -l "$work"/more/*(/N))"})
+  [[ ${#folder} == 1 ]] || { note "photobench made ${#folder} folders to add (want 1)"; return }
+  local name=${folder[1]:t}
+  folder_files() { (cd "$1" && find . -type f ! -name '*.xmp' | sort | xargs shasum) }
+  local before=$(folder_files "$folder[1]")
+  [[ $(print -r -- "$before" | wc -l) -eq 3 ]] || { note "the folder to add doesn't hold 3 files"; return }
+  launch addfolder "$work/addfolder" 0 "await grid; expect projects 1; expect library 6;
+    addfolder $folder[1]; await import; await grid; expect projects 2; expect library 9; expect items 3; print messages; quit" || return
+  grep -qF "debug-script: message [Add Folder “$name”] Imported: 3. Already in the library: 0." "$work/addfolder.out" ||
+    note "Activity doesn't say the folder's 3 photos were imported"
+  [[ "$(folder_files "$folder[1]")" == "$before" ]] || note "the added folder's files changed"
+  launch addfolder-relaunch "$work/addfolder" 0 "await grid; expect projects 2; expect library 9; quit"
 }
 
 began=$EPOCHREALTIME
