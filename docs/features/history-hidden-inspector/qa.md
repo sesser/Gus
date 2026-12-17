@@ -311,3 +311,10 @@ observation reported: it is not marked observed-pass. Nothing else was run at
 sign-off.
 
 Checks left open: P1 (no observation reported).
+
+**P1 observed, 2026-12-17 (relayed by the main session).** After the pull
+request was opened the owner reported on the check they ran at sign-off:
+"history works properly now. All checks out. I saw in the release version but
+not this version so we're good." So the bug showed by hand in their release
+build and not in the fixed copy (source head `8cde46b0`). P1 passes; no checks
+are left open.
