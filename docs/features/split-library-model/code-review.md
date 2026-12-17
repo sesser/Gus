@@ -940,3 +940,52 @@ states as fact a cause the evidence doesn't show. Ready for QA's recheck.
     launches don't read it.
   - Whether this ends the hang can only be shown if the stuck state comes
     back. `status.md` says as much.
+
+## Part 3, fourth pass
+
+Date: 2026-12-17. Reviewed: `ad64b08..00f46fd` (`7c7c6c3`, `cd0cab0`,
+`349fac0`, `00f46fd`). I only read; no build or test was run, because a
+full test run was in progress in this worktree.
+
+- **Files changed:** `README.md`, `Scripts/test-app.sh`, `docs/SCOPE.md` and
+  `qa.md`. Nothing under `Sources/` or `Tests/`, and not `Package.swift`.
+- **Checks run:** `zsh -n Scripts/test-app.sh` exits 0, and
+  `Scripts/test-app.sh --help` prints and exits before doing anything.
+
+### Verdict
+
+C8 is fixed. There are two new findings, both in text: C9, the script's
+`--help` now stops mid-sentence, and C10, the new `docs/SCOPE.md` sentence
+claims checks the scenario doesn't make. Both are a few lines to fix before
+the pull request; neither touches code.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|----------|-------|---------|---------|------|
+| C9 | Should fix | `Scripts/test-app.sh:41` (`sed -n '2,22p'`), with the header at `:2-27` | `--help` prints a fixed range of lines, 2 to 22. Before `e2cbd36` the header ended at line 22; the Q2 comment made it 4 lines longer and `7c7c6c3` one more. I missed this in the third pass | `Scripts/test-app.sh --help` now ends "…so every later launch of the copy hung the same way", cut off mid-sentence. It no longer shows `TEST_APP_LAUNCH_LIMIT`, `TEST_APP_PHOTOBENCH` or the skip without a window server. Develop's script (`54c4e7b`) prints through "window: the run is skipped, with status 0." Fix: `2,27p`, or a range that ends at the first line that isn't a comment, so it can't drift again | A regression in the script's own documentation |
+| C10 | Should fix | `docs/SCOPE.md:1924-1926` | The new sentence says `addfolder` "checks the import, the sidecars and the keyword suggestions". The scenario (`Scripts/test-app.sh`, `scenario_addfolder`) checks none of the last two. It checks projects 1 → 2, library 6 → 9, 3 items listed, the Activity message, the folder's files unchanged, and the counts after a relaunch. It leaves sidecars *out* of the comparison and never looks at suggestions | `docs/SCOPE.md` claims the scripted suite covers sidecar writing and keyword suggestions for added folders; it does not. Suggested wording, after the script's own description: "adds a folder without copying; it becomes a project, its files untouched, and is kept after a relaunch". `docs/SCOPE.md` is the product manager's file, so the main session relays this | `docs/SCOPE.md` states what shipped features do |
+
+### Checked and fine
+
+- **C8: Fixed in `7c7c6c3`.** The comment now says the state "can be left
+  behind (QA saw launches restore it after the `checks` scenario; what
+  leaves it is not known)". That is exactly what QA's log and the engineer's
+  runs show. The diff changes only lines that begin with `#`: 0 other `+`
+  or `-` lines.
+- **`README.md`.** "eight scripted scenarios (launch, checks, culling,
+  editor, refusal, export, failedsave, addfolder)" matches `scenarios=` at
+  `test-app.sh:57`, names and order. "About half a minute" still fits: the
+  suite takes 37 s.
+- **`qa.md`.** QA's own file; I checked it only for claims about code. It
+  agrees with the script: the option on every launch, and the two removals.
+- **CLAUDE.md rules.**
+  - No brand values were added to code. The README and `docs/SCOPE.md` edits
+    are the product manager's, made at Ship as `docs/WORKFLOW.md` assigns.
+  - No goldens, migrations or dependencies were touched.
+
+### Not filed
+
+- `CLAUDE.md:67` still says "six scenarios" (now eight). It was already
+  stale, and `CLAUDE.md` is the owner's file. `status.md` proposes the
+  sentence under **README**.
