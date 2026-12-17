@@ -173,7 +173,7 @@ struct ActivityToolbarItem: View {
             jobs.append(ActivityJob(id: "previews", title: String(localized: "Rendering previews \(progress.done) of \(progress.total)"),
                                     progress: Double(progress.done) / Double(max(progress.total, 1)), stop: nil))
         }
-        if let progress = model.suggestionProgress, let start = model.suggestionStarted,
+        if let progress = model.keywordSuggestions.progress, let start = model.keywordSuggestions.started,
            ActivityLog.shows(background: true, startedAt: start, now: now) {
             jobs.append(ActivityJob(id: "suggestions",
                                     title: String(localized: "Suggesting keywords \(progress.done) of \(progress.total)"),

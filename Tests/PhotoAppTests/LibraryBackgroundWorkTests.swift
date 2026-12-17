@@ -1,7 +1,9 @@
+import CoreGraphics
 import Foundation
 @testable import PhotoApp
 import PhotoCore
 import PhotoFixtures
+import Synchronization
 import Testing
 
 // What keyword suggestions, folder imports and sidecar sync do for the
@@ -25,14 +27,40 @@ struct KeywordSuggestionTests {
             let model = library.model
             let a = try library.item("A.JPG").versionID
             let b = try library.item("B.JPG").versionID
-            let version = model.suggester.analysisVersion
+            let version = model.keywordSuggestions.suggester.analysisVersion
             #expect(try await library.catalog.analysisTargets(forVersions: [a, b], analysisVersion: version).count == 2)
-            let before = model.suggestionRevision
-            model.suggestKeywords(for: [a])
-            await waitUntil { model.suggestionProgress == nil && model.suggestionRevision > before }
-            #expect(model.analysisTask == nil)
+            let before = model.keywordSuggestions.revision
+            model.keywordSuggestions.suggest(for: [a])
+            await waitUntil { model.keywordSuggestions.progress == nil && model.keywordSuggestions.revision > before }
+            #expect(model.keywordSuggestions.analysisTask == nil)
             let targets = try await library.catalog.analysisTargets(forVersions: [a, b], analysisVersion: version)
             #expect(targets.map(\.versionID) == [b])
+        }
+    }
+
+    /// With a suggester of the test's own (L4: it is injected): what it
+    /// suggests is stored and offered, and photos asked for while an
+    /// analysis runs are analyzed by that run, after the one it is on.
+    @Test func analysisStoresWhatTheSuggesterSaysAndTakesLaterRequests() async throws {
+        let suggester = HeldSuggester(name: "harbour")
+        defer { suggester.gate.open() }
+        try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true, suggester: suggester) { library throws in
+            let model = library.model
+            let a = try library.item("A.JPG")
+            let b = try library.item("B.JPG")
+            let before = model.keywordSuggestions.revision
+
+            model.keywordSuggestions.suggest(for: [a.versionID])
+            await pollUntil { suggester.calls == 1 }
+            model.keywordSuggestions.suggest(for: [b.versionID])
+            #expect(model.keywordSuggestions.analysisTask != nil)
+            suggester.gate.open()
+            await waitUntil { model.keywordSuggestions.progress == nil && model.keywordSuggestions.revision > before }
+
+            #expect(suggester.calls == 2)
+            #expect(model.keywordSuggestions.analysisTask == nil)
+            #expect(try await suggested(for: a, in: library) == ["harbour"])
+            #expect(try await suggested(for: b, in: library) == ["harbour"])
         }
     }
 
@@ -48,25 +76,26 @@ struct KeywordSuggestionTests {
             try library.select("A.JPG")
 
             let registrations = library.undoManager.registrations
-            let accepted = model.suggestionRevision
-            library.inEvent { model.acceptSuggestion("beach") }
-            await waitUntil { model.suggestionRevision > accepted }
-            #expect(library.undoManager.registrations == registrations + 1)
+            let accepted = model.keywordSuggestions.revision
+            library.inEvent { model.keywordSuggestions.accept("beach") }
+            await waitUntil { model.keywordSuggestions.revision > accepted }
+            // Required: without the step, the undo below would wait for a change that never comes.
+            try #require(library.undoManager.registrations == registrations + 1)
             #expect(library.undoManager.undoActionName == "Add Suggested Keyword")
             #expect(try await keywordNames(a.versionID, in: library) == ["beach"])
             #expect(try await keywordNames(b.versionID, in: library).isEmpty)
             #expect(try await suggested(for: a, in: library).isEmpty)
             #expect(model.keywords.map(\.name).contains("beach"))
 
-            let undone = model.suggestionRevision
+            let undone = model.keywordSuggestions.revision
             library.undo()
-            await waitUntil { model.suggestionRevision > undone }
+            await waitUntil { model.keywordSuggestions.revision > undone }
             #expect(try await keywordNames(a.versionID, in: library).isEmpty)
             #expect(try await suggested(for: a, in: library) == ["beach"])
 
-            let redone = model.suggestionRevision
+            let redone = model.keywordSuggestions.revision
             library.redo()
-            await waitUntil { model.suggestionRevision > redone }
+            await waitUntil { model.keywordSuggestions.revision > redone }
             #expect(try await keywordNames(a.versionID, in: library) == ["beach"])
             #expect(try await suggested(for: a, in: library).isEmpty)
         }
@@ -82,22 +111,23 @@ struct KeywordSuggestionTests {
             try library.select("A.JPG")
 
             let registrations = library.undoManager.registrations
-            let dismissed = model.suggestionRevision
-            library.inEvent { model.dismissSuggestion("beach") }
-            await waitUntil { model.suggestionRevision > dismissed }
-            #expect(library.undoManager.registrations == registrations + 1)
+            let dismissed = model.keywordSuggestions.revision
+            library.inEvent { model.keywordSuggestions.dismiss("beach") }
+            await waitUntil { model.keywordSuggestions.revision > dismissed }
+            // Required: without the step, the undo below would wait for a change that never comes.
+            try #require(library.undoManager.registrations == registrations + 1)
             #expect(library.undoManager.undoActionName == "Hide Suggestion")
             #expect(try await suggested(for: a, in: library).isEmpty)
             #expect(try await keywordNames(a.versionID, in: library).isEmpty)
 
-            let undone = model.suggestionRevision
+            let undone = model.keywordSuggestions.revision
             library.undo()
-            await waitUntil { model.suggestionRevision > undone }
+            await waitUntil { model.keywordSuggestions.revision > undone }
             #expect(try await suggested(for: a, in: library) == ["beach"])
 
-            let redone = model.suggestionRevision
+            let redone = model.keywordSuggestions.revision
             library.redo()
-            await waitUntil { model.suggestionRevision > redone }
+            await waitUntil { model.keywordSuggestions.revision > redone }
             #expect(try await suggested(for: a, in: library).isEmpty)
         }
     }
@@ -110,9 +140,9 @@ struct KeywordSuggestionTests {
             let listed = try #require(model.items.first)
             try await suggest("tree", for: listed, in: library)
             model.setFocus(0)
-            let revision = model.suggestionRevision
-            library.inEvent { model.acceptSuggestion("tree") }
-            await waitUntil { model.suggestionRevision > revision }
+            let revision = model.keywordSuggestions.revision
+            library.inEvent { model.keywordSuggestions.accept("tree") }
+            await waitUntil { model.keywordSuggestions.revision > revision }
             #expect(try await keywordNames(try await library.versionID(ofFile: "P.DNG"), in: library) == ["tree"])
             #expect(try await keywordNames(try await library.versionID(ofFile: "P.JPG"), in: library) == ["tree"])
         }
@@ -133,6 +163,32 @@ struct KeywordSuggestionTests {
 
     private func keywordNames(_ versionID: Int64, in library: ScratchLibrary) async throws -> [String] {
         try await library.catalog.keywords(forVersion: versionID).map(\.name).sorted()
+    }
+}
+
+/// Suggests one keyword for every image, counting the images it is asked
+/// about; the first answer waits for `gate`, so a test can ask for more
+/// while an analysis runs.
+private final class HeldSuggester: KeywordSuggester, Sendable {
+    let name: String
+    let gate = Gate()
+    private let count = Mutex(0)
+
+    init(name: String) {
+        self.name = name
+    }
+
+    var analysisVersion: Int { 1 }
+
+    var calls: Int { count.withLock { $0 } }
+
+    func suggestions(for image: CGImage) async throws -> [SuggestedKeyword] {
+        let call = count.withLock { count -> Int in
+            count += 1
+            return count
+        }
+        if call == 1 { await gate.wait() }
+        return [SuggestedKeyword(name: name, confidence: 0.8)]
     }
 }
 

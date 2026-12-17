@@ -146,7 +146,6 @@ final class LibraryModel {
     let catalog: Catalog
     let importer: Importer
     let previews: PreviewService
-    let suggester: any KeywordSuggester = VisionKeywordSuggester()
     let sidecars: SidecarSync
     /// Server keys (issue #271, R1): the Keychain, under a service named from
     /// the running bundle's identifier; memory with no bundle or in a
@@ -172,6 +171,8 @@ final class LibraryModel {
     let publish = PublishModel()
     /// The loupe's History panel (`HistoryPanelModel`).
     let history = HistoryPanelModel()
+    /// Keyword suggestions: the analysis, accepting and dismissing (`KeywordSuggestionModel`).
+    let keywordSuggestions: KeywordSuggestionModel
     /// The adjustment presets and the preset manager (`PresetLibraryModel`).
     let presetLibrary = PresetLibraryModel()
     /// What the loupe and comparison show of the photo on screen: zoom, HDR (`LoupeDisplayModel`).
@@ -203,12 +204,6 @@ final class LibraryModel {
     var keywordRevision = 0
     /// Bumped after descriptive fields (title, copyright, contact…) are written.
     var descriptionRevision = 0
-    /// Bumped when new suggestions are stored or their state changes.
-    var suggestionRevision = 0
-    /// Background keyword analysis in progress.
-    var suggestionProgress: (done: Int, total: Int)? {
-        didSet { if (oldValue == nil) != (suggestionProgress == nil) { suggestionStarted = suggestionProgress == nil ? nil : Date() } }
-    }
     var albums: [AlbumSummary] = []
     var smartAlbums: [SmartAlbum] = []
     var captureMonths: [CaptureMonth] = []
@@ -651,13 +646,10 @@ final class LibraryModel {
     }
     /// Photos in the selected source before rating, flag and search.
     private(set) var sourceTotal: Int?
-    /// When rendering previews and suggesting keywords started: the Activity
-    /// item shows them only after `ActivityLog.backgroundDelay`.
+    /// When rendering previews started: the Activity item shows it only
+    /// after `ActivityLog.backgroundDelay`.
     @ObservationIgnored private(set) var warmingStarted: Date? {
         didSet { if warmingStarted != nil { scheduleActivityTick() } }
-    }
-    @ObservationIgnored private(set) var suggestionStarted: Date? {
-        didSet { if suggestionStarted != nil { scheduleActivityTick() } }
     }
     /// Bumped when a background job passes its delay, to show it.
     private(set) var activityTick = 0
@@ -683,7 +675,9 @@ final class LibraryModel {
     /// Which batch measurement is current: a cancelled one clears only its own state.
     @ObservationIgnored var batchAutoRun = BatchEdit.LatestRun()
 
-    private func scheduleActivityTick() {
+    /// A background job started: once its delay has passed, the Activity
+    /// item shows it (`activityTick`).
+    func scheduleActivityTick() {
         Task {
             try? await Task.sleep(for: .seconds(ActivityLog.backgroundDelay))
             activityTick += 1
@@ -757,7 +751,6 @@ final class LibraryModel {
     @ObservationIgnored private var lastLiveRefresh = Date.distantPast
     @ObservationIgnored private(set) var started = false
     @ObservationIgnored private var volumeObservers: [any NSObjectProtocol] = []
-    @ObservationIgnored var pendingAnalysis: [Int64] = []
     @ObservationIgnored private var metadataTask: Task<Void, Never>?
     @ObservationIgnored private var sidebarRefreshTask: Task<Void, Never>?
     @ObservationIgnored var sidecarSyncTask: Task<Void, Never>?
@@ -765,13 +758,14 @@ final class LibraryModel {
     @ObservationIgnored var diskCheckTask: Task<Void, Never>?
     /// Version ids being dragged from the grid, for drops on the sidebar.
     @ObservationIgnored var draggedVersionIDs: [Int64] = []
-    @ObservationIgnored var analysisTask: Task<Void, Never>?
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "library")
 
     init(locations: LibraryLocations, catalog: Catalog, importer: Importer, previews: PreviewService,
-         lookTables: LookTableStore, maskRasters: MaskRasterStore) {
+         lookTables: LookTableStore, maskRasters: MaskRasterStore,
+         suggester: any KeywordSuggester = VisionKeywordSuggester()) {
         self.locations = locations
+        keywordSuggestions = KeywordSuggestionModel(suggester: suggester)
         self.catalog = catalog
         self.importer = importer
         self.previews = previews
@@ -813,6 +807,7 @@ final class LibraryModel {
         publish.library = self
         history.library = self
         presetLibrary.library = self
+        keywordSuggestions.library = self
         PublishJob.removeLeftovers()
     }
 
@@ -1252,7 +1247,7 @@ final class LibraryModel {
                 sidebarSelection = .project(projectID)
             }
             warmPreviews(projectIDs: [projectID])
-            suggestKeywords(for: result.insertedVersionIDs)
+            keywordSuggestions.suggest(for: result.insertedVersionIDs)
         }
     }
 
@@ -1775,7 +1770,7 @@ final class LibraryModel {
         }
         // The Info tab, the suggestions and History read the catalog again.
         descriptionRevision += 1
-        suggestionRevision += 1
+        keywordSuggestions.readAgain()
         historyChanged()
         failedSaveRestores += 1
         if let burst {
@@ -1930,7 +1925,7 @@ final class LibraryModel {
         await refreshVolumes()
         await refreshProjects()
         scheduleSidecarSync()
-        suggestKeywords(for: summary.insertedVersionIDs)
+        keywordSuggestions.suggest(for: summary.insertedVersionIDs)
     }
 
     private func finishImportBatch(_ totals: FolderImportQueue.Totals, folderCount: Int, ignored: Int,

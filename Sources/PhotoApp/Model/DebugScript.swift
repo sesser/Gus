@@ -414,10 +414,10 @@ enum DebugScript {
                 model.sidebarSelection = .keyword(model.keywords[index].id)
             }
         case "suggest":
-            model.suggestKeywords(for: model.actionTargetVersionIDs)
-            while model.analysisTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            model.keywordSuggestions.suggest(for: model.actionTargetVersionIDs)
+            while model.keywordSuggestions.analysisTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
         case "accept":
-            model.acceptSuggestion(rest.joined(separator: " "))
+            model.keywordSuggestions.accept(rest.joined(separator: " "))
         case "album":
             model.createAlbum(named: rest.joined(separator: " "), projectID: nil, adding: model.actionTargetVersionIDs)
         case "projectalbum":

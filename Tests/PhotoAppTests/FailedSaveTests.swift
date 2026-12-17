@@ -552,14 +552,14 @@ struct FailedSaveTests {
             let model = library.model
             try library.select("A.JPG")
             await library.settle()
-            let before = (model.descriptionRevision, model.suggestionRevision, model.history.revision,
+            let before = (model.descriptionRevision, model.keywordSuggestions.revision, model.history.revision,
                           model.failedSaveRestores, model.diskChangeRevision)
             library.failWrites(count: 1)
             library.inEvent { model.perform(.setRating(Rating(clamping: 5))) }
             await library.restored(1)
 
             #expect(model.descriptionRevision > before.0)
-            #expect(model.suggestionRevision > before.1)
+            #expect(model.keywordSuggestions.revision > before.1)
             #expect(model.history.revision > before.2)
             #expect(model.failedSaveRestores == before.3 + 1)
             // Issue #404, L-T7: the outside-changes count is read again too.
