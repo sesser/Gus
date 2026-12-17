@@ -606,6 +606,85 @@ Tests and this file only; no source change.
     `LibraryBackgroundWorkTests.swift.o` (20:02:14) is newer than the file
     (19:58:30), so it compiled the current content.
 
+### QA, part 3 (`qa.md`, "Part 3", 2026-12-16)
+
+**Q2 (`Scripts/test-app.sh`, launches hanging on saved window state):
+fixed in the script; no app source change.**
+
+What I confirmed:
+
+- **AppKit keeps the copy's saved window state across launches that don't
+  quit cleanly.** A clean quit logs `discardAllPersistentStateAndClose` and
+  leaves nothing. I left restorable state with a launch given
+  `-NSQuitAlwaysKeepsWindows YES`. Three launches after it that ended with
+  exit 1 each logged `hasPersistentStateToRestore=1` and restored the
+  `library` window, and none discarded the state. The next clean quit did.
+  The `checks` scenario's exit 1, 2 and 64 launches therefore pass state on
+  to the next launch, as QA saw.
+- **QA's hung launch (PID 84658, 20:48:36) is in the unified log.** Its
+  `hasPersistentStateToRestore=1` was followed at once by "Restoring windows"
+  ending, with no `restoreWindowWithIdentifier` call. A launch that restores
+  normally logs `restoreWindowWithIdentifier … identifier=library` there.
+  SwiftUI opens no default window while restoration is under way, so this
+  one opened none.
+- **The flag makes a launch ignore the state and leaves it untouched.** With
+  restorable state for `me.sesser.gus.apptest`:
+  - The script before the fix (`launch checks culling`): the first launch
+    restored (1 of 6 launches with `=1`).
+  - The fixed script: all 6 launches logged
+    `hasPersistentStateToRestore=0` and passed.
+  - A plain launch afterwards still found the state (`=1`). That matches
+    QA's note that a flagged clean quit doesn't clear it.
+  - AppKit says so itself: "ApplePersistenceIgnoreState: Existing state will
+    not be touched. New state will be written to
+    $TMPDIR/me.sesser.gus.apptest.savedState".
+
+What I could not do:
+
+- **Reproduce the stuck state.** None of these opened a window-less launch:
+  - 48 restoring launches in the `checks` pattern (exit 1, 2, 64, then 0,
+    twelve times);
+  - restoring launches killed at 0.05, 0.15, 0.3, 0.5, 1 and 2 s;
+  - unrestoring launches killed at 0.3 to 3 s.
+  In my runs, launches never left state behind on their own. QA's runs did
+  from 20:46 to 21:07 only, and launches before and after did not. What
+  made the difference is not known.
+- **Find the store on disk.** It is not under
+  `~/Library/Saved Application State` (the folder doesn't exist on this Mac,
+  even read outside the sandbox), nor anywhere else under `~/Library` or
+  `/var/folders` by name.
+
+The fix rests on QA's log of the hung launch and on the checks above: with
+the flag, no launch takes the restoring path that hung, whatever state is
+stored. Changes to `Scripts/test-app.sh`:
+
+- Every launch passes `-ApplePersistenceIgnoreState YES`, before
+  `--library-root`. The app's `LaunchOptions` skips both words, and AppKit
+  reads the option with its value, as `.claude/rules/ui-checks.md` asks.
+- `forget_window_state` runs at the start and in the exit trap. It removes
+  `<id>.savedState` from `~/Library/Saved Application State` (older systems)
+  and from `$TMPDIR` (where AppKit writes under the flag), for the script's
+  own `.apptest` identifier only.
+- No terminate-by-PID on a time-out: a flagged launch doesn't take the
+  restoring path, so the old state can't hang the next one. A launch that
+  hangs for another reason is still killed at the limit and fails.
+
+Runs, as run, with no other build or test running:
+
+- Before the `$TMPDIR` cleanup (flag only): 15 runs in a row, each "8
+  passed, 0 failed (37 s)", exit 0.
+- A launch killed mid-scenario: `culling`'s first launch (PID 95532) killed
+  0.8 s after it appeared. The run: "7 passed, 1 failed (33 s)", `culling:
+  exit 137 (want 0)`, every later scenario ok. Its 13 launches all logged
+  `hasPersistentStateToRestore=0`.
+- Then, with the final script: 15 runs in a row (21:40 to 21:50), each "8
+  passed, 0 failed" (37 or 38 s), exit 0. All 210 launches logged
+  `hasPersistentStateToRestore=0`.
+- One mistake on the way: my first try at the kill matched my own shell
+  (its command line held the pattern) and killed that subshell, not the
+  app. The suite it had started ran on beside my next two runs; all three
+  passed, and nothing was left running. Those runs are not counted above.
+
 ## Baseline
 
 | What | Command | Result |

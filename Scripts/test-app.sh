@@ -15,7 +15,11 @@
 # a temporary folder, always with --library-root. Each scenario has a library
 # and master files of its own, so none sees another's sidecars or edits and
 # the order doesn't matter. Nothing is opened with `open`, so the app is never
-# activated (its windows show, but don't take the keyboard). A launch still
+# activated (its windows show, but don't take the keyboard). Every launch
+# ignores the copy's saved window state (-ApplePersistenceIgnoreState YES): a
+# launch that ends with exit 1, 2 or 64, or is killed, leaves that state
+# behind, and once a launch restored from it and opened no window, so every
+# later launch of the copy hung the same way (#404, QA Q2). A launch still
 # running after TEST_APP_LAUNCH_LIMIT seconds (default 120) is killed and
 # fails. TEST_APP_PHOTOBENCH names a photobench to use instead of building
 # one. Without a window server session (an SSH login), the app can't open its
@@ -87,6 +91,15 @@ if [[ -z "$photobench" ]]; then
   photobench="$(swift build --show-bin-path)/photobench"
 fi
 
+# forget_window_state: removes the copy's saved window state where it can be
+# found: where older systems keep it, and where AppKit writes it under
+# -ApplePersistenceIgnoreState (the temporary folder). On macOS 27 the first
+# is not in the home folder, which is why the launches ignore it instead.
+forget_window_state() {
+  rm -rf "$HOME/Library/Saved Application State/$test_id.savedState"
+  rm -rf "${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}/$test_id.savedState"
+}
+
 work=$(mktemp -d -t test-app) || exit 1
 launched=()
 cleanup() {
@@ -95,7 +108,7 @@ cleanup() {
   # `defaults delete` leaves an empty file behind.
   defaults delete "$test_id" > /dev/null 2>&1
   rm -f "$HOME/Library/Preferences/$test_id.plist"
-  rm -rf "$HOME/Library/Saved Application State/$test_id.savedState"
+  forget_window_state
   if (( keep )); then echo "test-app: kept $work"; else rm -rf "$work"; fi
 }
 trap cleanup EXIT
@@ -107,6 +120,7 @@ cp -R "$bundle" "$app" || exit 1
 codesign --force --sign - "$app" > /dev/null 2>&1 || { echo "test-app: couldn't sign the copy." >&2; exit 1 }
 exe="$app/Contents/MacOS/$product"
 defaults delete "$test_id" > /dev/null 2>&1
+forget_window_state
 
 # The photos every scenario starts from: six JPEGs, never cataloged themselves.
 "$photobench" generate --output "$work/photos" --jpeg 6 --dng 0 --heic 0 --jpeg-size 1200x800 > /dev/null ||
@@ -127,8 +141,9 @@ passed=0
 pid=""
 
 # start <log> <library> <script>: starts the app in the background; its id is in $pid.
+# AppKit's option takes its value as the next argument; the app skips both.
 start() {
-  "$exe" --library-root "$2" --debug-script "$3" > "$work/$1.out" 2> "$work/$1.err" &
+  "$exe" -ApplePersistenceIgnoreState YES --library-root "$2" --debug-script "$3" > "$work/$1.out" 2> "$work/$1.err" &
   pid=$!
   launched+=($pid)
 }
