@@ -58,8 +58,12 @@ read waits. `AudioFileStore`'s
 What is shown and what is inferred:
 
 - **Shown:** the hang, with the issue's stack, on a cancelled export (below),
-  at 3.3% of single Stops and 6 of 6 runs of the new test; none with the fix
-  in 1,950 Stops.
+  at 3.3% of single Stops and 6 of 6 runs of the new test. With the fix,
+  none in 1,950 Stops of my stress runs and the new test (small synthetic
+  clips). Beside that: in QA's app runs on the branch, 1 Stop of 140 on a
+  720p B-frame clip with sound hung with the same frames and left its
+  `.partial` and `.sb-` files (QA S2); whether that was this race in a form
+  the fix does not cover or cause 2 is not known.
 - **Consistent, not proven:** the crashes. The three 2026-12-10 crash
   reports on this Mac
   (`~/Library/Logs/DiagnosticReports/swiftpm-testing-helper-2026-12-10-*.ips`)
@@ -108,8 +112,9 @@ Thread  DispatchQueue: export.video  (serial)
               __psynch_cvwait
 ```
 
-The issue's sample has the same frames on `export.audio`: which pump is
-caught depends on which read the cancel lands on.
+The issue's 2026-12-15 sample has the same frames on `export.audio`. That
+it was a Stop is inferred, not shown (see above): cause 2 could leave the
+sound pump waiting just as well, since nothing shows it spares that pump.
 
 **Fix.** `cancel()` now only sets the locked flag. Each pump already checked
 the flag before every read; it now is the only way a pump learns of a Stop,
@@ -146,11 +151,18 @@ again and never stopped, hung on this branch 2 of 77 times and on `develop`
 `-[AVAssetReaderOutput copyNextSampleBuffer]` from `Transcode.pump`
 (`VideoExporter.swift:339` on the branch, `:330` on `develop`), waiting in
 `FigSemaphoreWaitRelative` → `__psynch_cvwait`; no `export.audio` thread
-(the sound pump had finished); CoreMedia's own threads waiting; 0% CPU,
-about 150 MB. The `.partial` and `….partial.sb-…` files stay. One Stop of
-290 on that clip also hung on the branch (and one on `develop`); QA's app
-runs cannot stop as early as the Stop race needs (200 ms in), so those two
-may be either cause. Samples:
+in the sample; CoreMedia's own threads waiting; 0% CPU, about 150 MB. The
+`.partial` and `….partial.sb-…` files stay. With Stop on that clip (QA S2),
+1 of 140 Stops hung on the branch and 1 of 36 on `develop` (where the loop
+ended at that hang); the 150 Stops of the clip without B-frames on the
+branch never hung. Those two Stop hangs may be either cause: the app can't
+tell them apart.
+
+**Inferred, not shown.** That the sound pump had finished: a sample without
+an `export.audio` thread shows only that no sound block was running at that
+moment; a pump waiting for its input to become ready has no thread either.
+
+Samples:
 `/private/tmp/claude-501/s/284674967493/scratchpad/qa376/logs/full-b-loop.sample.txt`,
 `full-b-loop2.sample.txt` (branch, never stopped), `full-d-loop2.sample.txt`
 (`develop`, never stopped), `stop-b-mov.sample.txt`, `stop-d-mov.sample.txt`
@@ -244,8 +256,11 @@ runs is the count, not the argument.
 
 ## UI and wording
 
-None. Stop behaves as specified (R24): the export ends and leaves nothing.
-The only difference a person could notice is that a Stop waits for the frame
+None: no screen, menu or wording changes. Stop does not yet behave as
+specified everywhere (R24: the export ends and leaves nothing): QA had 1
+Stop of 140 hang on the branch, on a 720p B-frame clip with sound, leaving
+its `.partial` and `.sb-` files, cause 1 or 2 not known. The fix's only
+other difference a person could notice is that a Stop waits for the frame
 being read (milliseconds). `docs/USER_GUIDE.md` unchanged.
 
 ## README
@@ -285,28 +300,68 @@ file (no `Sources/` change).
   see the summary at the top, "Cause 2", and the corrected passages under
   Cause 1 (the C1 bullet, the stress-run reading and the evidence line).
   The second cause is not worked on until the owner decides where.
-- **Q2 (Low): fixed.** New test
-  `VideoAudioExportTests/anAddStoppedWhileItDecodesKeepsNothing`: adds a
+- **Q2 (Low): fixed, with limits (see C5 below).** New test, now named
+  `VideoAudioExportTests/anAddStoppedDuringItsCheckKeepsNothing`: adds a
   two-hour 8 kHz WAV (115 MB in the test's temporary folder), waits until
   the store's incoming copy has the source's size, stops the add half a
   second later, and expects `.cancelled`, an empty store folder and an end
-  within a `Deadline`. Nothing outside the store says when the check starts
-  decoding, so the stop is timed; a stop that lands earlier (in the chunk
-  walk) also ends `.cancelled` with nothing kept, so the expectations hold
-  either way and only which lines run depends on timing. Where it lands
-  was measured with a temporary `stderr` line in `ReaderBox` (scratch,
-  removed; `Sources/` is as committed): 20 of 20 runs cancelled inside the
-  decode loop, about a sixth of the way through, and a timed cancel ended
-  within 3 ms in 15 of 15 probe runs. Then 10 of 10 runs passed without the
-  print (about 1 s each). It is not shown to fail without the fix: the
-  old code's race is rare, and this test was asked for coverage of the
-  changed lines, not as a failing test.
+  within its 240 s `Deadline`. Nothing outside the store says when the
+  check starts decoding, so the stop is timed. It is not shown to fail
+  without the fix; it was asked for coverage of the changed lines.
 - Runs after these changes (bounded with `perl -e 'alarm …'`):
   `swift build --build-tests` "Build complete!", no new warnings; the new
   test 10 of 10; `swift test --skip-build --filter "Video|AudioFile"` 3 of 3
   ("141 tests in 19 suites passed", 15.7 to 16.0 s); one full `swift test`
   (stall watch 400 s): exit 0 in 140 s, "2157 tests in 272 suites passed …
   with 1 known issue" and "85 tests in 14 suites passed".
+
+## Code review findings (third pass, `code-review.md`)
+
+No `Sources/` defect; four findings in the new audio test and this file,
+all fixed without a `Sources/` change.
+
+- **C5 (Should fix): fixed by saying what the test pins.** What
+  `anAddStoppedDuringItsCheckKeepsNothing` checks is that a stop during the
+  check ends `.cancelled` and keeps nothing. Where the stop lands depends
+  on load:
+  - idle, measured by me with a temporary `stderr` line in `ReaderBox`
+    (scratch, removed): 20 of 20 runs of the test inside the decode loop,
+    about a sixth of the way through (and 15 of 15 runs of an earlier probe
+    that stopped 300 ms after the copy, each ending within 3 ms of the
+    stop); the reviewer, idle: 5 of 5 inside;
+  - the reviewer, all 14 cores busy: 6 of 6 inside, but as the decode began;
+  - the reviewer, 28 busy processes: 4 of 5 stopped before the decode
+    started, 1 at its start.
+
+  So on a busy machine (CI's 3-core runner running other suites) the
+  decode loop's check seldom runs. A mutation that makes the loop ignore
+  the flag passes (the reviewer's M2: 2.05 s against 1.0 s), so the test
+  does not pin that the loop stops promptly. I did not add a time bound:
+  a correct stop ends within milliseconds here, but a bound tight enough
+  to catch M2 (under a second) would be close to a busy runner's
+  scheduling delays, and on a busy runner M2 is not reached anyway. The
+  test's name, comment and this file now say this; "ends at once" is gone.
+- **C6 (Nit): fixed.** The wait for the complete copy now checks whether
+  the add has already ended (a flag the add's task sets as it returns) and
+  if so returns its result at once. Checked with a throwaway edit of the
+  test (an add of a missing file, test only, reverted): it failed in 0.42 s
+  on "Expectation failed: result == .cancelled", not after 240 s.
+- **C7 (Should fix): fixed.** Cause 2's paragraph now gives QA's counts as
+  `qa.md` has them (1 of 140 Stops on the B-frame clip on the branch, none
+  of 150 on the other clip; 1 of 36 on `develop`), drops the claim that the
+  app can't stop early enough for the race (my own stress hung Stops placed
+  from 0.1% to 30%), and moves "the sound pump had finished" to inferred.
+- **C8 (Should fix): fixed.** "UI and wording" no longer says Stop behaves
+  as specified everywhere; the issue's `export.audio` sample is marked as
+  inferred to be a Stop; QA's hung Stop on the branch now stands beside
+  "none in 1,950 Stops".
+- Runs after these changes (bounded with `perl -e 'alarm …'`):
+  `swift build --build-tests` "Build complete!", no new warnings; the audio
+  test 10 of 10 (0.97 to 1.0 s); `swift test --skip-build --filter
+  "Video|AudioFile"` 2 of 2 ("141 tests in 19 suites passed", 15.6 s); one
+  full `swift test` (stall watch 400 s): exit 0 in 144 s, "2157 tests in
+  272 suites passed … with 1 known issue" and "85 tests in 14 suites
+  passed".
 
 ## Not filed
 
