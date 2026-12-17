@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// Folders dragged in from Finder: each is imported in place as its own
 /// project, as Import Folder… does (see `DroppedFolders` and
-/// `LibraryModel.importFolders`). Photos dragged out of the grid carry their
+/// `FolderImportModel.importFolders`). Photos dragged out of the grid carry their
 /// own type, so these drop targets do not react to them.
 @MainActor
 enum FolderDrop {
@@ -15,7 +15,7 @@ enum FolderDrop {
     static func accept(_ providers: [NSItemProvider], model: LibraryModel) -> Bool {
         let providers = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         guard !providers.isEmpty else { return false }
-        Task { model.importFolders(await urls(from: providers)) }
+        Task { model.folderImport.importFolders(await urls(from: providers)) }
         return true
     }
 

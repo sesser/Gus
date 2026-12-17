@@ -208,10 +208,10 @@ struct FolderImportTests {
             let bytes = try masters(in: trip)
             let posted = model.activity.messages.count
 
-            model.importFolder(trip)
-            #expect(model.isImportRunning)
+            model.folderImport.importFolder(trip)
+            #expect(model.folderImport.isRunning)
             await waitUntil { model.activity.messages.count > posted }
-            await pollUntil { !model.isImportRunning }
+            await pollUntil { !model.folderImport.isRunning }
 
             #expect(model.activity.messages.count == posted + 1)
             let message = try #require(model.activity.messages.last)
@@ -221,7 +221,7 @@ struct FolderImportTests {
             let project = try #require(model.projects.first { $0.project.name == "Trip" })
             #expect(project.versionCount == 2)
             #expect(model.sidebarSelection == .project(project.id))
-            #expect(model.importProgress == nil && model.importBatch == nil && !model.isImporting)
+            #expect(model.folderImport.progress == nil && model.folderImport.batch == nil && !model.folderImport.isImporting)
 
             #expect(try masters(in: trip) == bytes)
             let paths = try await library.catalog.libraryItems(matching: LibraryFilter(scope: .project(project.id)))
@@ -240,9 +240,9 @@ struct FolderImportTests {
             let second = try folder("Second", photos: ["S1", "S2"], in: library)
             let posted = model.activity.messages.count
 
-            model.importFolders([first, second])
+            model.folderImport.importFolders([first, second])
             await waitUntil { model.activity.messages.count > posted }
-            await pollUntil { !model.isImportRunning }
+            await pollUntil { !model.folderImport.isRunning }
 
             #expect(model.activity.messages.count == posted + 1)
             let message = try #require(model.activity.messages.last)
@@ -251,7 +251,7 @@ struct FolderImportTests {
             let firstProject = try #require(model.projects.first { $0.project.name == "First" })
             #expect(model.projects.contains { $0.project.name == "Second" && $0.versionCount == 2 })
             #expect(model.sidebarSelection == .project(firstProject.id))
-            #expect(model.importBatch == nil && model.importProgress == nil)
+            #expect(model.folderImport.batch == nil && model.folderImport.progress == nil)
         }
     }
 
@@ -264,8 +264,8 @@ struct FolderImportTests {
             try SyntheticImages.writeJPEG(to: stray, width: 32, height: 32, seed: 9)
 
             var posted = model.activity.messages.count
-            model.importFolders([stray])
-            #expect(!model.isImportRunning)
+            model.folderImport.importFolders([stray])
+            #expect(!model.folderImport.isRunning)
             #expect(model.activity.messages.count == posted + 1)
             var message = try #require(model.activity.messages.last)
             #expect(message.text == "Only folders can be imported. Drag in a folder of photos.")
@@ -274,9 +274,9 @@ struct FolderImportTests {
 
             let trip = try folder("Trip", photos: ["T1"], in: library)
             posted = model.activity.messages.count
-            model.importFolders([trip, stray])
+            model.folderImport.importFolders([trip, stray])
             await waitUntil { model.activity.messages.count > posted }
-            await pollUntil { !model.isImportRunning }
+            await pollUntil { !model.folderImport.isRunning }
             message = try #require(model.activity.messages.last)
             #expect(message.text == "Imported: 1. Already in the library: 0. Ignored 1 items that are not folders.")
         }
@@ -289,16 +289,16 @@ struct FolderImportTests {
             let trip = try folder("Trip", photos: ["T1"], in: library)
             let posted = model.activity.messages.count
 
-            model.importFolder(trip)
-            model.cancelImport()
+            model.folderImport.importFolder(trip)
+            model.folderImport.cancel()
             await waitUntil { model.activity.messages.count > posted }
-            await pollUntil { !model.isImportRunning }
+            await pollUntil { !model.folderImport.isRunning }
 
             let message = try #require(model.activity.messages.last)
             #expect(message.text == "Import cancelled.")
             #expect(message.title == ActivityTitle.addFolder("Trip"))
             #expect(!model.projects.contains { $0.project.name == "Trip" })
-            #expect(model.importProgress == nil && model.importBatch == nil)
+            #expect(model.folderImport.progress == nil && model.folderImport.batch == nil)
         }
     }
 

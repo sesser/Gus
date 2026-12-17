@@ -173,6 +173,8 @@ final class LibraryModel {
     let history = HistoryPanelModel()
     /// Keyword suggestions: the analysis, accepting and dismissing (`KeywordSuggestionModel`).
     let keywordSuggestions: KeywordSuggestionModel
+    /// Folders added without copying, and the previews of new projects (`FolderImportModel`).
+    let folderImport = FolderImportModel()
     /// The adjustment presets and the preset manager (`PresetLibraryModel`).
     let presetLibrary = PresetLibraryModel()
     /// What the loupe and comparison show of the photo on screen: zoom, HDR (`LoupeDisplayModel`).
@@ -449,7 +451,6 @@ final class LibraryModel {
     }()
     @ObservationIgnored private var searchFocusPending = false
     /// The folder being added, for Activity's "Add Folder “…”".
-    @ObservationIgnored private var batchFolderName: String?
     /// Sections hidden with View ▸ Sidebar Sections, remembered.
     var hiddenSidebarSections: Set<SidebarSection> = Set(
         (UserDefaults.standard.stringArray(forKey: "sidebar.hiddenSections") ?? []).compactMap(SidebarSection.init(rawValue:))
@@ -607,18 +608,6 @@ final class LibraryModel {
 
     // MARK: Background work
 
-    private(set) var importProgress: ImportProgress? {
-        didSet { if (oldValue == nil) != (importProgress == nil) { importStarted = importProgress == nil ? nil : Date() } }
-    }
-    /// When the running batch of folder adds started (File ▸ Stop).
-    @ObservationIgnored private(set) var importStarted: Date?
-    /// The folder being imported, while a batch of several runs.
-    private(set) var importBatch: ImportBatchPosition?
-    /// Folders from Finder are being dragged over the browser.
-    var isFolderDropTargeted = false
-    private(set) var warming: (done: Int, total: Int)? {
-        didSet { if (oldValue == nil) != (warming == nil) { warmingStarted = warming == nil ? nil : Date() } }
-    }
     /// The newest Activity message (debug scripts).
     var statusMessage: String? { activity.messages.last?.text }
     /// Messages for the toolbar's Activity popover, the 20 newest until quit.
@@ -646,11 +635,6 @@ final class LibraryModel {
     }
     /// Photos in the selected source before rating, flag and search.
     private(set) var sourceTotal: Int?
-    /// When rendering previews started: the Activity item shows it only
-    /// after `ActivityLog.backgroundDelay`.
-    @ObservationIgnored private(set) var warmingStarted: Date? {
-        didSet { if warmingStarted != nil { scheduleActivityTick() } }
-    }
     /// Bumped when a background job passes its delay, to show it.
     private(set) var activityTick = 0
     /// Batch Auto Tone measuring the grid's selection.
@@ -721,13 +705,6 @@ final class LibraryModel {
     @ObservationIgnored private var reloadsStarted = 0
     @ObservationIgnored private var reloadsEnded = 0
     @ObservationIgnored private var searchTask: Task<Void, Never>?
-    @ObservationIgnored private var importTask: Task<Void, Never>?
-    @ObservationIgnored private var importQueue = FolderImportQueue()
-    /// Items dropped during the current batch that were not folders.
-    @ObservationIgnored private var ignoredDropCount = 0
-    /// Counts folder imports, so late progress reports of an earlier one are dropped.
-    @ObservationIgnored private var importGeneration = 0
-    @ObservationIgnored private var warmTask: Task<Void, Never>?
     /// Undo for changes to photos and keywords. The grid and loupe answer
     /// undo:/redo: with it, so text fields keep their own undo.
     @ObservationIgnored var undoManager = UndoManager()
@@ -748,7 +725,6 @@ final class LibraryModel {
     /// change the source or start a reload in between (code review C2, C4,
     /// C5).
     @ObservationIgnored var restoreDidReadList: (@MainActor () async -> Void)?
-    @ObservationIgnored private var lastLiveRefresh = Date.distantPast
     @ObservationIgnored private(set) var started = false
     @ObservationIgnored private var volumeObservers: [any NSObjectProtocol] = []
     @ObservationIgnored private var metadataTask: Task<Void, Never>?
@@ -808,6 +784,7 @@ final class LibraryModel {
         history.library = self
         presetLibrary.library = self
         keywordSuggestions.library = self
+        folderImport.library = self
         PublishJob.removeLeftovers()
     }
 
@@ -1246,7 +1223,7 @@ final class LibraryModel {
             } else {
                 sidebarSelection = .project(projectID)
             }
-            warmPreviews(projectIDs: [projectID])
+            folderImport.warmPreviews(projectIDs: [projectID])
             keywordSuggestions.suggest(for: result.insertedVersionIDs)
         }
     }
@@ -1294,7 +1271,7 @@ final class LibraryModel {
     var newestStoppableJob: StoppableJob? {
         var running: [StoppableJob: Date] = [:]
         running[.export] = export.progressStarted
-        running[.addFolders] = importProgress == nil ? nil : importStarted
+        running[.addFolders] = folderImport.progress == nil ? nil : folderImport.started
         running[.cardImport] = cardImport.progressStarted
         running[.merge] = merge.started
         running[.publish] = publish.started
@@ -1318,7 +1295,7 @@ final class LibraryModel {
     func stop(_ job: StoppableJob) {
         switch job {
         case .export: export.cancel()
-        case .addFolders: cancelImport()
+        case .addFolders: folderImport.cancel()
         case .cardImport: cardImport.cancelImport()
         case .merge: merge.cancel()
         case .publish: publish.cancel()
@@ -1812,194 +1789,19 @@ final class LibraryModel {
         writes.afterPendingWrites { [self] in await body(self) }
     }
 
-    // MARK: Import
+    // MARK: Folder import
 
-    var isImporting: Bool { importProgress != nil }
-    /// True until a batch of folder imports has finished, its status included.
-    var isImportRunning: Bool { importTask != nil }
-
-    /// Imports a folder in place as a new project named after it.
-    func importFolder(_ folder: URL) {
-        importFolders([folder])
-    }
-
-    /// Imports folders (chosen, dropped from Finder or scripted) one after
-    /// another, each in place as its own project; see `DroppedFolders` for what
-    /// counts. Folders added while a batch runs join it.
-    func importFolders(_ urls: [URL]) {
-        let dropped = DroppedFolders(urls)
-        let added = importQueue.enqueue(dropped.folders)
-        ignoredDropCount += dropped.ignored.count
-        guard importTask == nil else {
-            updateImportBatch()
-            return
-        }
-        guard !added.isEmpty else {
-            if !dropped.ignored.isEmpty {
-                report(String(localized: "Only folders can be imported. Drag in a folder of photos."),
-                       action: ActivityTitle.addFolder(nil), warning: true)
-            }
-            ignoredDropCount = 0
-            return
-        }
-        importTask = Task {
-            // A drop that arrives while a finished batch reports starts another.
-            repeat {
-                await runImportBatch()
-            } while importQueue.isRunning && !Task.isCancelled
-            importTask = nil
-        }
-    }
-
-    func cancelImport() {
-        importTask?.cancel()
-    }
-
-    private func runImportBatch() async {
-        let importer = self.importer
-        var folderErrors: [(name: String, error: any Error)] = []
-        while let folder = importQueue.next() {
-            batchFolderName = Importer.defaultProjectName(for: folder)
-            importGeneration += 1
-            let generation = importGeneration
-            importProgress = ImportProgress(phase: .scanning)
-            updateImportBatch()
-            do {
-                try Task.checkCancellation()
-                let summary = try await importer.importFolder(folder) { progress in
-                    Task { @MainActor in self.importDidProgress(progress, generation: generation) }
-                }
-                importQueue.record(summary)
-                await finishFolderImport(summary)
-            } catch is CancellationError {
-                importProgress = nil
-                importBatch = nil
-                let started = importQueue.started
-                let totals = importQueue.finish()
-                ignoredDropCount = 0
-                report(String(localized: "Import cancelled."), action: ActivityTitle.addFolders(started, name: batchFolderName))
-                await refreshProjects()
-                warmPreviews(projectIDs: totals.projectIDs)
-                reloadItems(keepFocus: true)
-                return
-            } catch {
-                Self.log.error("Import of \(folder.path, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-                folderErrors.append((Importer.defaultProjectName(for: folder), error))
-            }
-        }
-        importProgress = nil
-        importBatch = nil
-        let folderCount = importQueue.started
-        let totals = importQueue.finish()
-        let ignored = ignoredDropCount
-        ignoredDropCount = 0
-        await finishImportBatch(totals, folderCount: folderCount, ignored: ignored, folderErrors: folderErrors)
-    }
-
-    private func updateImportBatch() {
-        guard let folder = importQueue.current, importQueue.count > 1 else {
-            importBatch = nil
-            return
-        }
-        importBatch = ImportBatchPosition(name: Importer.defaultProjectName(for: folder),
-                                          index: importQueue.started, count: importQueue.count)
-    }
-
-    private func importDidProgress(_ progress: ImportProgress, generation: Int) {
-        // Late reports of the previous folder in a batch are dropped.
-        guard importTask != nil, generation == importGeneration,
-              progress.filesProcessed >= (importProgress?.filesProcessed ?? 0) else { return }
-        importProgress = progress
-        // Let the library fill in while a long import runs.
-        if Date().timeIntervalSince(lastLiveRefresh) > 1.5, progress.imported > 0 {
-            lastLiveRefresh = Date()
-            Task {
-                await refreshProjects()
-                if sidebarSelection == .allPhotos { reloadItems(keepFocus: true) }
-            }
-        }
-    }
-
-    /// One folder of a batch is in: its project shows in the sidebar.
-    private func finishFolderImport(_ summary: ImportSummary) async {
-        await refreshVolumes()
-        await refreshProjects()
+    /// One folder of a batch is in (`FolderImportModel`): its sidecars are
+    /// written and its photos analyzed for keyword suggestions.
+    func folderImported(insertedVersionIDs: [Int64]) {
         scheduleSidecarSync()
-        keywordSuggestions.suggest(for: summary.insertedVersionIDs)
-    }
-
-    private func finishImportBatch(_ totals: FolderImportQueue.Totals, folderCount: Int, ignored: Int,
-                                   folderErrors: [(name: String, error: any Error)]) async {
-        await refreshKeywords()
-        var message: String
-        if let failure = folderErrors.first, folderCount == 1 {
-            message = String(localized: "Import failed: \(failure.error.localizedDescription)")
-        } else if folderCount > 1 {
-            message = totals.failed > 0
-                ? String(localized: "\(folderCount) folders. Imported: \(totals.imported). Already in the library: \(totals.alreadyInLibrary). Could not import: \(totals.failed).")
-                : String(localized: "\(folderCount) folders. Imported: \(totals.imported). Already in the library: \(totals.alreadyInLibrary).")
-            if let failure = folderErrors.first {
-                message += " " + String(localized: "Could not import “\(failure.name)”: \(failure.error.localizedDescription)")
-            }
-        } else {
-            message = totals.failed > 0
-                ? String(localized: "Imported: \(totals.imported). Already in the library: \(totals.alreadyInLibrary). Could not import: \(totals.failed).")
-                : String(localized: "Imported: \(totals.imported). Already in the library: \(totals.alreadyInLibrary).")
-        }
-        if ignored > 0 {
-            message += " " + String(localized: "Ignored \(ignored) items that are not folders.")
-        }
-        report(message, action: ActivityTitle.addFolders(folderCount, name: batchFolderName),
-               warning: totals.failed > 0 || !folderErrors.isEmpty)
-        // The first new project opens; the rest are listed in the sidebar.
-        if let projectID = totals.projectIDs.first {
-            if sidebarSelection == .project(projectID) {
-                reloadItems(keepFocus: true)
-            } else {
-                sidebarSelection = .project(projectID)
-            }
-            warmPreviews(projectIDs: totals.projectIDs)
-        } else {
-            reloadItems(keepFocus: true)
-        }
-    }
-
-    /// Renders previews for freshly imported projects in the background. Visible
-    /// thumbnails still jump the queue.
-    func warmPreviews(projectIDs: [Int64]) {
-        guard !projectIDs.isEmpty else { return }
-        warmTask?.cancel()
-        let catalog = self.catalog
-        let previews = self.previews
-        warmTask = Task {
-            var items: [CatalogItem] = []
-            for projectID in projectIDs {
-                items += (try? await catalog.libraryItems(matching: LibraryFilter(scope: .project(projectID)))) ?? []
-            }
-            let requests = items.compactMap { previewRequest(for: $0, tier: .preview) }.filter { $0.sourceURL != nil }
-            warming = (0, requests.count)
-            var done = 0
-            await withTaskGroup(of: Void.self) { group in
-                var pending = requests.makeIterator()
-                for _ in 0..<PreviewService.defaultGenerateConcurrency {
-                    guard let request = pending.next() else { break }
-                    group.addTask { try? await previews.prepare(request, priority: .background) }
-                }
-                for await _ in group {
-                    done += 1
-                    if done.isMultiple(of: 8) || done == requests.count { warming = (done, requests.count) }
-                    if Task.isCancelled { group.cancelAll(); break }
-                    if let request = pending.next() {
-                        group.addTask { try? await previews.prepare(request, priority: .background) }
-                    }
-                }
-            }
-            warming = nil
-        }
+        keywordSuggestions.suggest(for: insertedVersionIDs)
     }
 }
 
 extension LibraryModel: CardImportLibrary {}
+
+extension LibraryModel: FolderImportLibrary {}
 
 // MARK: Observers
 
@@ -2030,15 +1832,6 @@ extension LibraryModel {
 
 private struct WeakItemsObserver {
     weak var value: (any LibraryItemsObserver)?
-}
-
-/// Where a batch of folder imports stands, for the Activity item.
-struct ImportBatchPosition: Equatable {
-    /// The folder being imported, as its project will be named.
-    var name: String
-    /// 1-based.
-    var index: Int
-    var count: Int
 }
 
 extension LibraryModel {

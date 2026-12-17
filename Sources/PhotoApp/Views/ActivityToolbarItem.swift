@@ -79,10 +79,10 @@ struct ActivityToolbarItem: View {
         if let duplicate = model.duplicateJob {
             jobs.append(ActivityJob(id: "duplicate", title: duplicate.title, detail: duplicate.detail, progress: nil, stop: nil))
         }
-        if let progress = model.importProgress {
+        if let progress = model.folderImport.progress {
             // Add Folder “Trip” or Add 3 Folders; "Folder 1 of 3 · 12 of 412", no
             // plural on a second number (the strings cannot inflect it).
-            let batch = model.importBatch
+            let batch = model.folderImport.batch
             let title = batch.map { ActivityTitle.addFolders($0.count, name: $0.name) } ?? ActivityTitle.addFolder(nil)
             let toolbarTitle = batch.flatMap { $0.count == 1 ? $0.name : nil }.map { name in
                 ToolbarMetrics.statusLine(name: name) { ActivityTitle.addFolder($0) }
@@ -100,7 +100,7 @@ struct ActivityToolbarItem: View {
             jobs.append(ActivityJob(id: "import", title: title, toolbarTitle: toolbarTitle, detail: detail,
                                     progress: progress.phase == .scanning ? nil
                                         : Double(progress.filesProcessed) / Double(max(progress.filesFound, 1)),
-                                    stop: { model.cancelImport() }))
+                                    stop: { model.folderImport.cancel() }))
         }
         // A copy goes on when the import window closes (final review Q1).
         let copy = model.cardImport
@@ -168,7 +168,7 @@ struct ActivityToolbarItem: View {
                                     stop: { model.lensQuestionTask?.cancel() }))
         }
         let now = Date()
-        if let progress = model.warming, let start = model.warmingStarted,
+        if let progress = model.folderImport.warming, let start = model.folderImport.warmingStarted,
            ActivityLog.shows(background: true, startedAt: start, now: now) {
             jobs.append(ActivityJob(id: "previews", title: String(localized: "Rendering previews \(progress.done) of \(progress.total)"),
                                     progress: Double(progress.done) / Double(max(progress.total, 1)), stop: nil))

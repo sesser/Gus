@@ -137,7 +137,7 @@ extension LibraryModel {
     /// them, not beside another removal, and not while a Duplicate is
     /// writing copies the confirmation would have to count (`RemovalAvailability`).
     var canRemoveFromLibrary: Bool {
-        RemovalAvailability.canStart(isRemoving: isRemoving, isAddingFolders: isImporting,
+        RemovalAvailability.canStart(isRemoving: isRemoving, isAddingFolders: folderImport.isImporting,
                                      isCopying: cardImport.progress != nil, isDuplicating: isDuplicating,
                                      isMerging: merge.isMerging)
     }

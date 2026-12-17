@@ -458,16 +458,16 @@ enum DebugScript {
                 .map { ($0.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath }
             // Item providers like Finder's, read by the drop's own code.
             let providers = paths.map { NSItemProvider(object: URL(fileURLWithPath: $0) as NSURL) }
-            model.importFolders(await FolderDrop.urls(from: providers))
+            model.folderImport.importFolders(await FolderDrop.urls(from: providers))
         case "addfolder":
             // What Add Folder Without Copying… does with the folder its panel returns.
-            model.importFolder(URL(fileURLWithPath: (rest.joined(separator: " ") as NSString).expandingTildeInPath))
+            model.folderImport.importFolder(URL(fileURLWithPath: (rest.joined(separator: " ") as NSString).expandingTildeInPath))
         case "waitimport":
-            while model.isImportRunning { try? await Task.sleep(for: .milliseconds(100)) }
+            while model.folderImport.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
             print("debug-script: projects " + model.projects.map { "\($0.project.name)=\($0.versionCount)" }
                 .joined(separator: " ") + " | \(model.statusMessage ?? "")")
         case "drophighlight":
-            model.isFolderDropTargeted = rest.first == "on"
+            model.folderImport.isDropTargeted = rest.first == "on"
         case "click":
             if let window, let point = windowPoint(rest, in: window) {
                 printHit(window, at: point)
