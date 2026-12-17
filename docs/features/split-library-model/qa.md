@@ -714,3 +714,13 @@ same masking as part 2. The scripts are verbatim in **Scripts (part 2)**.
 - `build/Gus.app` in the worktree is the usual gitignored build output.
 
 Q1: Fixed. No findings open. P4 and its launch command are unchanged.
+
+**Sign-off, part 2, 2026-12-16 (relayed by the main session).** The main
+session prepared a scratch copy at `~/gus-qa404p2` (the bundle built from
+source head `a08890f1`, a scratch library of 6 JPEGs and 4 DNGs) and gave the
+launch command for P4. The owner answered "Sign off, file bug". They did not
+say whether they ran P4 or what it showed, so P4 stays open (not recorded as
+observed or passed). The History bug is filed as #415 (Bug). Nothing else was
+run at sign-off.
+
+Checks left open: P4 (now part of #415).
