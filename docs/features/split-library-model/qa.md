@@ -979,3 +979,94 @@ screen) is unchanged.
 - `print keywords` right after `accept … ; await writes` can still show the
   old list (`await writes` doesn't cover the keyword list's refresh). That is
   a scripting detail, and both builds behave the same.
+
+# Part 3, recheck: Q2
+
+Date: 2026-12-16, 21:55 to 22:21, one sitting, nothing else running. Tested
+`Scripts/test-app.sh` at HEAD `7c7c6c39` (the fix is `e2cbd36d`, with its
+comment reworded in `7c7c6c39`), against the script from `54c4e7bd` for
+comparison.
+
+The bundle was rebuilt from HEAD (`Scripts/build-app.sh`, exit 0, minos 15.0,
+sdk 27.3). No file under `Sources`, `Tests` or `Package.swift` changed since
+`05345552`.
+
+## Could the stuck state be brought back? No
+
+I could not recreate it, so I could not run the old and new scripts from it in
+this sitting. Three attempts, all with a scratch copy under the suite's
+identifier `me.sesser.gus.apptest`, launched without the new option:
+1. **As it arose.** 40 rounds of the `checks` scenario's three failing
+   launches (exit 1, 2 and 64, each as expected), then a launch like
+   `culling`'s that restores what they leave, killed if it opened no window
+   within 20 s. 160 launches; all 40 restoring launches opened their window
+   and exited 0 in 2.3 to 2.5 s.
+2. **Kills during restoration.** 20 launches killed 0.12 to 0.50 s in, each
+   after a failing launch. The next launch opened its window every time.
+3. **Whether launches still restore at all.** After an exit-1 launch, the next
+   plain launch logged `hasPersistentStateToRestore=0`. In part 3 the
+   launches after `checks` logged `=1` in every suite run. I don't know what
+   changed. Possibly the state that I cleared at about 21:06, or something in that
+   evening's earlier runs, was what made launches restore.
+
+So the recheck rests on:
+- **What I saw while the state was stuck (part 3, from 20:48 until I cleared it at about 21:06, the same
+  binary).**
+  - Plain launches of the identifier hung (exit 137 when killed, three times).
+  - The pre-fix suite, running `launch culling`, failed both scenarios
+    ("0 passed, 2 failed").
+  - A launch with `-ApplePersistenceIgnoreState YES` from that same stuck
+    state opened its window, printed the grid and quit with exit 0, twice.
+    That is exactly what the fix now passes to every launch.
+- **What AppKit says under the option.** The killed launch below logged
+  "ApplePersistenceIgnoreState: Existing state will not be touched. New state
+  will be written to …/T/me.sesser.gus.apptest.savedState". That is the
+  temporary-folder copy that the fixed script's `forget_window_state` removes
+  at start and end.
+- **The runs below.**
+
+## The fixed suite, 15 runs in a row
+
+After each run, my script checked three things:
+- whether any launch of the copy was still running;
+- whether `$TMPDIR/me.sesser.gus.apptest.savedState` or `~/Library/Saved
+  Application State/me.sesser.gus.apptest.savedState` was left;
+- whether a **plain** launch of the identifier (no option) opened its window.
+
+| Runs | Result | After each |
+|---|---|---|
+| 1 to 15 | Exit 0, "8 passed, 0 failed (37 s)" each | No launch left, no saved state, a plain launch opened its window and exited 0 |
+
+## A launch killed mid-scenario
+
+During one fixed-suite run, I killed the `culling` launch (PID 13455) 1.5 s
+after it started.
+- `culling` failed as it should ("exit 137 (want 0)").
+- The next five scenarios passed ("7 passed, 1 failed (34 s)").
+- After it: no launch left, no saved state in either place, and a plain launch
+  of the identifier opened its window (exit 0).
+- One more full run after that (run 16): "8 passed, 0 failed (37 s)", with the
+  same checks clean.
+
+## Q2: Fixed, with what this rests on
+
+Fixed, as far as can be shown without the stuck state:
+- the option that let a launch open its window from the stuck state is now on
+  every launch;
+- the state written under it is removed;
+- 16 full runs and the kill case passed;
+- the identifier opens its window afterwards.
+
+Not shown in this sitting: the old script hanging from a stuck state, and the
+fixed one running clean from it, because the state could not be made again.
+
+## After the recheck
+
+- No Gus process or helper was running.
+- The owner's library had 0 files newer than the start (21:55:17).
+- `me.sesser.gus.apptest`: preferences deleted, no saved state in the
+  temporary folder, and a plain launch opens its window (last checked after
+  run 16).
+- My scratch folder (bundle copy, library, scripts, logs) is deleted.
+- `test-app.Gd8RphpCVn` in the temporary folder dates from 18:37, before any
+  of my sessions, and I left it.
