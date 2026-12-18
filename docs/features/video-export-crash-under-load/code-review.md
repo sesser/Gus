@@ -394,3 +394,133 @@ for QA's second pass.
 **Not filed** (fourth pass):
 - **Scratch copy deleted.** It was under
   `/private/tmp/claude-501/s/284674967493/scratchpad/cr376-p4`. The worktree is unchanged.
+
+## CI time limits (2026-12-18)
+
+Owner: code-reviewer. Date: 2026-12-18. Step 4 of `docs/WORKFLOW.md`, review of a test-only CI fix.
+Reviewed: `bug/ci-test-time-limits-stop-history`, `a3498ee1..6a3ad8a3` (one commit). This section
+also covers the History test's change (`docs/features/history-hidden-inspector/status.md`, "CI time
+limit (2026-12-18)"). Build and tests: `swift build --build-tests` complete, with one new warning
+(C11). The Stop test passed 10 of 10 (1.47 to 1.51 s) and the History test 10 of 10 (0.11 to
+0.14 s). `--filter "Video|AudioFile"`: 5 of 6 runs "141 tests in 19 suites passed" (13.6 to 14.1 s);
+1 run failed in a test this branch does not touch (see Not filed). `--filter PhotoAppTests`: "85 tests
+in 14 suites passed". Full `swift test`, exit 0: "2157 tests in 272 suites passed after 128.754
+seconds with 1 known issue" (the Stop test 70.5 s, its wait at the gate included) and "85 tests in
+14 suites passed" (141 s in all).
+
+### Verdict
+
+Both tests are now correct. The two-deadline structure is sound, the History test still fails
+without #415's fix, and the Stop test still catches #376: 3 of 3 runs failed by name. C11, a new
+compiler warning, is a one-line fix. C12 is the larger point. By the branch's own estimate, the new
+Stop test holds the video gate on a runner like run 50332201131's for longer than the 10-minute gated
+suites queued behind it can spare. So on its own this branch probably does not turn `develop` green.
+It fails one gated suite's limits in place of another test's (inferred, see C12). Not ready until
+C11 is fixed and C12 is decided.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C11 | Should fix | `Tests/PhotoCoreTests/VideoExportTests.swift:458`; `docs/features/video-export-crash-under-load/status.md:477` | The Stop's `Deadline.run` body is the single expression `await #expect(throws: CancellationError.self) { … }`. Its type is `CancellationError?`, so `run` returns that value and the call site drops it. A clean `swift build --build-tests` (a scratch copy) prints `VideoExportTests.swift:458:28: warning: result of call to 'run(_:seconds:stacks:onTimeout:_:)' is unused`. Every other `Deadline.run` in the file has a body of several statements and returns `Void`. `status.md` records the CI-toolchain build only as "Build complete!", from an incremental build that did not recompile the file. | The build is no longer clean. That is the engineer's Done condition (`docs/WORKFLOW.md` step 3), and `status.md` reports the build as passing with no mention of the warning. Fix: `_ = try await Deadline.run(…)`. | WORKFLOW step 3 (`--build-tests` clean under the CI toolchain) |
+| C12 | Should fix | `Tests/PhotoCoreTests/VideoExportTests.swift:430-437`; `status.md:455-464`, `:490-497`; the gated suites' `.timeLimit(.minutes(10))` (`HDRVideoTests.swift:17`, `VideoFormatTests.swift:276`, `VideoLookTests.swift:333`, `VideoAudioExportTests.swift:16`) | The fix moves the time-limit failure from the Stop test to the gated suites behind it. In run 50332201131 the gated 10-minute suites passed after 487.3 s, 492.4 s, 505.9 s and 521.3 s. That leaves 79 to 113 s of margin. Their tests finished after the Stop test's failure line (for example "AC2: 1920×1080, 120 fps HEVC with AAC" passed after 487.6 s), so they waited behind it at the gate. In run 49882800822 (`develop` before #419, with no Stop test, green) the same suites passed after 461.8 to 503.4 s. The old Stop test held the gate there for about 178 s (16:13:55 to 16:16:53, the sample included). `status.md:458-461` estimates the new one at 6 to 8 minutes on that runner, 180 to 300 s more than that margin allows. The follow-up `status.md` proposes is confirmed (Q below): a test case's `.timeLimit` counts its wait at the gate. So those suites' tests would reach 600 s while still waiting. The engineer's own full run under 168 `yes` shows the same thing on this branch: 29 gated tests ran out of their limits. | Inferred, not shown on CI: the gate's order changes from run to run, and the new test's time on CI is an estimate. On a runner like 50332201131's, CI goes red again with "Time limit was exceeded: 600.000 seconds" in "Video audio export", "HDR video to SDR" and the others, instead of in the Stop test. CI does not run the owner's pull requests, so this shows only after the merge, on `develop`. Fixing it is one of these: take the proposed follow-up into this branch, since it is the CI fix and the change is small (drop or raise those four suite limits; AV work in them already runs under `Deadline`), or show the new test fits in the margin. The estimate says it does not. The engineer and owner choose. | **Follow-ups** rule 1 (the branch's own purpose; small); `docs/WORKFLOW.md` step 8 (a red `develop` run is a bug) |
+
+### Questions
+
+None for the designer or product manager.
+
+### Checked and fine
+
+- **Scope.** `git diff a3498ee1..6a3ad8a3 --stat` touches only `Tests/PhotoAppTests/LibraryPanelTests.swift`,
+  `Tests/PhotoCoreTests/VideoExportTests.swift` and the two `status.md` files. Nothing under `Sources/`,
+  `Package.swift`, `Scripts/` or `.github/` changed.
+- **The two deadlines (`stop`, :442-467), on the passing path.**
+  - The export task always finishes `progressed` (`defer`), so the first wait ends when the export
+    passes `stopAt`, fails, or completes. It never waits forever on a dead export, which also addresses C2's concern
+    for this test.
+  - The second wait awaits `task.value`, so each export has ended before the leftover checks run.
+  - The group awaits all four exports before the next round starts.
+  - The last check (`== ["long.mov"]`, :426) runs only after every export has returned.
+  - No continuation is left unresumed and no task is leaked.
+  - `task` is a `Task<Void, any Error>` captured by the `@Sendable` `onTimeout`, which is Sendable. No
+    other state is shared. It builds under Swift 6 with no concurrency warning.
+- **The two deadlines, on the timeout paths.**
+  - The first deadline's `onTimeout` cancels the export, so a slow export is stopped, not left encoding.
+  - The outer deadline's cancellation reaches the group's children through `Deadline.run`'s
+    `onCancel`. A child waiting for its stop point leaves `for await` (an `AsyncStream` iterator
+    returns nil on cancellation), sends the Stop, and waits for it under its own 240 s.
+  - So no path leaves an export running uncancelled. For the remaining case, exports still running
+    after a timeout, see Not filed.
+- **The 900 s cap bounds the gate hold.** The clip (`SyntheticVideo.write`) and all six rounds are
+  inside the outer `Deadline.run`. Only creating and removing the temporary folder are outside it.
+  The gate wait is outside it as well, in `VideoWorkTrait.provideScope`. So the test holds `.videoWork`
+  for at most 900 s plus one `sample`. The per-step worst case alone is unbounded: up to 480 s per
+  round over six rounds. That makes the cap the binding bound, as `status.md` says.
+- **Still catches #376.** In a scratch copy with `reader.cancelReading()` and
+  `soundReader?.cancelReading()` put back into `Transcode.cancel()` (as before `d680bc0d`), 3 of 3 runs
+  failed after 259.7 s, 258.0 s and 258.3 s. Each failed with "Caught error: stopping stopped-1-2.mov at
+  0.011913043478260868 did not finish within 240 s" (twice) or "…stopped-1-3.mov at 0.01356…" (once).
+  Both of those Stops hung in every run, and the stacks show `copyNextSampleBuffer`. This agrees with
+  `status.md`'s 6 of 6 at 258 to 263 s. The failure is not probabilistic in practice: two of the six
+  in-range Stops hung each time.
+- **Narrowing to 0.2%–4% loses no coverage that matters.**
+  - The old spread found the hang only at its one Stop in range (0.017). By the engineer's runs, 0 of
+    102 Stops past 4% hung.
+  - The fix is structural: no `cancelReading` while a read is in flight, wherever the Stop lands.
+    The test's job is to catch the race coming back, and six Stops in the range do that better than one.
+  - R24's single point at 5% stays in `stoppingLeavesNothing`, and the leftover checks (C3) run for all 24 Stops.
+  - The hang window was measured on this Mac only. This Mac's pre-push hook is where an owner branch is
+    tested (CI skips the owner's pull requests), so this Mac's window is the one that counts.
+- **Numbers in `status.md` agree with the code and the CI log.**
+  - Stop points `0.002 + 0.038·k/23`: six of them (k = 6…11) fall between 0.0106 and 0.0214, and 0.0136
+    is round 1, index 3.
+  - Frames encoded before the Stops: about 302 now against 3,558 before. The 34 Stops past 4% account
+    for 97.9% of the old test's frames.
+  - The old test's round 1 covered 19.2 to 32.7 frames, and CI's label 0.0395 is old round 1, index 1.
+  - 16:09:42 + 431 s = 16:16:53. The sample is dated 16:16:16.624.
+  - The CI sample (log lines 7553-10874) has no `copyNextSampleBuffer`, `Transcode` or
+    `AVAssetReader`/`Writer` frame. `tests.blocking-work` is in `GainMapAdjustmentTests.liveMatchesSettledForEveryAdjustment`, with
+    `VTParavirtualization…` frames.
+  - Shown and inferred are kept apart, in both files. One exception is C12: the 6 to 8 minute
+    estimate is labelled an estimate, but its effect on the other suites is not drawn.
+- **The History test.** The suite's own `.timeLimit(.minutes(10))` (`LibraryPanelTests.swift:15`)
+  now applies. Without the fix (a scratch copy with `followTarget()` emptied, so nothing reads the list), the
+  test failed after 601.7 s. The failures were "Time limit was exceeded: 600.000 seconds", then the cancelled wait for
+  ("Contrast", "Exposure"), and `#require(model.history.reading)` → nil at :120. Ten minutes rather than one is an
+  acceptable cost:
+  - It is paid only when #415 regresses.
+  - On CI the app tests run in the same process as PhotoCore's (2242 tests in one run), so it adds
+    little to a run that already takes about 12 minutes there.
+  - A cheaper sound bound is not available. Every wait in the test is model-driven, and the first one
+    that fails without the fix (:111) comes before anything could start a clock that the main-actor
+    stall could not also run out. The engineer's reasoning holds.
+- **The proposed follow-up's claim is correct.** In a scratch package on this toolchain (Testing Library
+  2503), a test-case-level `TestScoping` trait waited 70 s (suspended) before calling the test, under a
+  suite `.timeLimit(.minutes(1))`. The result was "Time limit was exceeded: 60.000 seconds" at 64.0 s,
+  and the body then still ran. So the time limit wraps the scoping traits and counts a wait at
+  `.videoWork`. CI's durations agree: gated tests that do about a second of work report 487 to 502 s.
+- **Determinism.** The structural argument holds: with the fix, a Stop cannot meet a read in flight, so
+  the test cannot hang on this race. Its passes, 10 of 10 here at idle, bound nothing for CI. That is
+  why its time bounds, not run counts, carry the CI case (C12).
+
+### Not filed
+
+- **Exports left running after a timeout, on the failure paths only.** When the first deadline runs
+  out (:453), `stop` throws without waiting for the export it just cancelled. When the outer 900 s runs
+  out, everything still in flight is abandoned. So a cancelled export can still be finishing as the
+  temporary folder is removed and the gate passes to the next video test. The test has already failed
+  by name, the export is cancelled and stops within a frame, and the old test did the same. The C2 class
+  of problem, not worth a change.
+- **`hdrSourcesExportAsStandardDynamicRange` flaked once.** It failed once in 6 runs of
+  `--filter "Video|AudioFile"`, with `NSCocoaErrorDomain Code=512 "The file couldn't be saved."`, and
+  passed alone and in the other 5. This test is untouched by this branch and runs alone under `.videoWork`. It is
+  the flake `qa.md` already proposes ("Video tests fail now and then with Cocoa error 512 from
+  SyntheticVideo.write"), so this is another data point for it, not a new proposal.
+- **The scratch copies are deleted.** `video/` (the #376 mutation), `history/` (the #415 mutation), the
+  time-limit probe package and the CI log copy were under
+  `/private/tmp/claude-501/s/284674967493/scratchpad/cr-ci-limits`. No process is left running. The
+  worktree is unchanged apart from this section.
+
+### Follow-up
+
+(For the engineer's fixes: C11 and C12, each Fixed, Not fixed or Withdrawn, with the commit.)
