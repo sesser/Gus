@@ -654,6 +654,16 @@ build --build-tests` in an empty scratch path, "Build complete! (67.13
 sec)"; the only warnings are the pre-existing `SmartAlbumTests.swift:165`
 and `VirtualCopiesTests.swift:170`.
 
+### Owner ruling: 12 Stops (2026-12-18)
+
+The owner ruled on the question left open above: the Stop test keeps 12
+Stops and does not go back to 24. The weaker guard on a busy or slow runner
+(C13) is accepted. The fourth review pass's optional Nit C20 was left as it
+is. Final checks on the branch tip: full `swift test` passed (2157 tests in
+272 suites with 1 known issue, #346; 85 tests in 14 suites) and
+`Scripts/build-app.sh all` built both bundles. No QA pass was run: the
+change is tests and docs only.
+
 ## Not filed
 
 - `VirtualCopiesTests.swift:170` warns that a `#require` is redundant
