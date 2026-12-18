@@ -724,3 +724,73 @@ them repeat the second pass's own suggested wording. The engineer may fix or dro
 
 C13, C14, C15 and C16 (second pass): **Fixed** in `204796d5`, each as that pass asked (see Checked and
 fine). C17 to C19: Nits for the engineer to fix or drop.
+
+## CI time limits, fourth pass (2026-12-18)
+
+Owner: code-reviewer. Date: 2026-12-18. Step 4 of `docs/WORKFLOW.md`, fourth pass, by a fresh reviewer.
+Reviewed: `bug/ci-test-time-limits-stop-history`, `8a91e1f1..d3112381` (one commit, signed, `%G?` = G).
+Build and tests: not run, by instruction (a full test run was using this worktree's build folder). The
+commit changes comments and `status.md` only (below), so the third pass's build and test results still
+apply.
+
+### Verdict
+
+Ready for the pull request. `d3112381` fixes C17, C18 and C19 as the third pass asked, and the new
+wording matches the code and the measurements. One Nit remains (C20): an ambiguous half-sentence in the
+C17 fix. The engineer may fix or drop it; it does not block.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C20 | Nit | `Tests/PhotoCoreTests/VideoExportTests.swift:405-407`; `docs/features/video-export-crash-under-load/status.md:635-636` | "it caught #376 every time (3 of 3 each), which shows it catches it often there, not always." The last words can be read as "it does not always catch it". Nothing measured shows a miss idle or inside a full run here: 3 of 3 does not show "always", but it does not show "not always" either. | A reader takes it as a known miss rate here. Suggested: "which shows it catches it often there, not that it always does". | shown/inferred (`docs/WORKFLOW.md`, **Determinism claims**) |
+
+### Questions
+
+- Unchanged and still open with the owner: keep 12 Stops or go back to 24. The commit words it as open:
+  `status.md:588` "whether to go back to 24 Stops is with the owner", `:601-602` "now a question for the
+  owner", and `:630-631` "keeping 12 Stops or going back to 24 is still open with the owner". No sentence
+  says it was decided.
+
+### Checked and fine
+
+- **No executable change.** `git diff -U0 8a91e1f1..d3112381 -- '*.swift'` has no added or removed line
+  that is not a `///` comment. Files: `VideoWork.swift`, `VideoExportTests.swift` and `status.md`. Nothing
+  under `Sources/`, `Scripts/`, `Package.swift` or `.github/`. `stopCount` (12), `stopBudget` (420) and
+  `.videoTimeLimit` (20 minutes) are unchanged.
+- **C17 fixed** (`VideoExportTests.swift:404-407`, `status.md:633-636`). "Idle and inside full runs here
+  it does [show #376 is gone]" is gone. The comment now gives the evidence in the words the third pass
+  suggested ("caught #376 every time (3 of 3 each)"). See C20 for the tail.
+- **C18 fixed** (`VideoExportTests.swift:441-448`; `status.md:519-524`, `:542`, `:603-606`, `:637-642`).
+  The 60 s is now a floor for the old test's second round only. The 3.5 minutes is called an estimate, "not
+  a floor or a measurement for this test", under the condition that each later round took that long
+  (81 + 60 + 60 s is about 3.4 minutes). The frame argument (at most 16 against 19 to 33) and "its third
+  round has no CI figure" are both there. No "at least about 3.5" or "a floor: C14" is left in the three
+  files. "Why 20 minutes" now says "an estimate: C18", and its 710 s (about 500 + 210 s) is unchanged.
+- **C19 fixed, checked against the code** (`VideoWork.swift:55-60`; `status.md:557-561`, `:609-610`,
+  `:643-650`).
+  - `VideoWorkGate.enter()` (`:73-79`) suspends in `withCheckedContinuation` with no cancellation handler.
+    So cancelling a queued test resumes nothing: it keeps waiting and keeps its place in `waiting`.
+  - `leave()` (`:86-92`) resumes the first waiter without clearing `isTaken`, so the gate passes straight
+    to it at its turn.
+  - `provideScope` (`:26-36`) then calls `function()` in the same task. Swift Testing's time limit has
+    already cancelled that task, so the body runs already cancelled.
+  - While it waits it holds no gate: `isTaken` belongs to whichever test is running. The holder is the
+    "wait inside the gate that ignores it", and only that one holds the gate.
+  - The text says each of these points, and nothing in it says more than the code does.
+- **No contradiction between the files.** The comment, `.videoTimeLimit` and `status.md` give the same
+  numbers and the same split between a wait at the gate and a wait inside it. The rewritten C14 and C15
+  entries in `status.md` point to C18 and C19 and no longer repeat the old wording. `status.md:595-598`
+  ("guards it in the conditions it was shown in") agrees with the new comment.
+
+### Not filed
+
+- `status.md:524` is one long line where the C18 text was put in ("for this test, whose rounds stop
+  earlier (C14, C18 below). The clip (600 frames, the"). The Markdown output is the same, so it is not a
+  finding.
+- No build or test was run, and no process was started. The worktree is unchanged apart from this
+  section.
+
+### Follow-up
+
+C17, C18 and C19 (third pass): **Fixed** in `d3112381`. C20: a Nit for the engineer to fix or drop.
