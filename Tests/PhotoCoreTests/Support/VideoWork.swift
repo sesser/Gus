@@ -53,9 +53,11 @@ extension Trait where Self == TimeLimitTrait {
     /// the worst wait there is about 500 + 460 s; 20 minutes covers it. Video
     /// work runs under `Deadline`s, so a hang still fails at its own deadline.
     /// For a wait with none, the limit records an issue and cancels the test:
-    /// a wait that honours cancellation then ends, one that ignores it (the
-    /// gate's own wait among them) keeps holding the test and the gate
-    /// (issue #376, status.md).
+    /// a wait that honours cancellation then ends, and one inside the gate
+    /// that ignores it keeps holding the test and the gate. A test still
+    /// waiting at the gate (`VideoWorkGate.enter`, which ignores cancellation)
+    /// holds only itself: it keeps its place, takes the gate when its turn
+    /// comes and runs already cancelled (issue #376, status.md).
     static var videoTimeLimit: TimeLimitTrait { .timeLimit(.minutes(20)) }
 }
 

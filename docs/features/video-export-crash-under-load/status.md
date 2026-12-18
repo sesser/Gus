@@ -518,8 +518,10 @@ into their 600 s; in the full runs under load here 43 (`develop`) and 29
     not hold (C13 below), so this cut does cost coverage on a busy runner.
     The budget (`stopBudget`) goes from 900 s to 420 s. Estimated, not
     measured, for a runner like run 50332201131's: its clip and a round of
-    four Stops at 0.2% to 2.5% took about 81 s and the next round over 60 s,
-    so at least about 3.5 minutes (C14 below). The clip (600 frames, the
+    four Stops at 0.2% to 2.5% took about 81 s and the old test's next
+    round over 60 s (a floor for that round), so about 3.5 minutes if each
+    later round took that long: an estimate, not a floor or a measurement
+    for this test, whose rounds stop earlier (C14, C18 below). The clip (600 frames, the
     largest part under load here) stays: the hang range was measured on it.
   - (b) Every `.videoWork` suite or test with a time limit now has
     `.videoTimeLimit` (20 minutes, `Tests/PhotoCoreTests/Support/VideoWork.swift`)
@@ -537,7 +539,7 @@ into their 600 s; in the full runs under load here 43 (`develop`) and 29
   failed. Taking about 500 s for the other gated tests, the worst wait on
   such a runner is the new Stop test at its budget plus a stack sample
   (about 460 s): about 960 s, under 1,200 s by about 240 s. The expected
-  case (the Stop test at about 3.5 minutes, a floor: C14) is about 710 s.
+  case (the Stop test at about 3.5 minutes, an estimate: C18) is about 710 s.
 - **What worst case remains, and the 30-minute step.** CI's Test step
   (`timeout-minutes: 30`, `.github/workflows/build.yml`, not changed)
   builds the tests (317 s in run 50332201131) and runs them (710 s there,
@@ -553,8 +555,10 @@ into their 600 s; in the full runs under load here 43 (`develop`) and 29
   a gated wait with no `Deadline` that never ends, the limit now records
   its issue and cancels the test after 20 minutes of test time instead of
   10 (about 25.5 minutes into the step); a wait that honours cancellation
-  ends there, one that ignores it (the gate's own wait among them) keeps
-  holding the test and the gate up to the step's limit, as before (C15).
+  ends there, and one inside the gate that ignores it keeps holding the
+  test and the gate up to the step's limit, as before (C15). A test still
+  waiting at the gate holds only itself: it keeps its place, takes the gate
+  when its turn comes and runs already cancelled (C19).
 - **Not done, proposed instead:** taking the gate outside the time limit.
   Swift Testing applies a test function's own scoping (`testCase == nil`)
   outside the per-case `withTimeLimit`, so `VideoWorkTrait.scopeProvider`
@@ -596,14 +600,14 @@ limits are unchanged (whether to go back to 24 Stops is with the owner).
   half of loaded runs and 24 in about 70%; that is the reviewer's estimate,
   not a measurement. Keeping 12 is a trade-off against gate time, now a
   question for the owner.
-- **C14 (Nit): fixed.** The 3.5 minutes is a floor: run 50332201131's
-  second round ran out of its 60 s, so it took at least that. The new
+- **C14 (Nit): fixed, then reworded by C18.** The 60 s is a floor for run
+  50332201131's second round, which ran out of it. The new
   rounds go to at most 16 frames against that round's 19 to 33, which
   points to shorter rounds. Both are now said in the comment and above.
 - **C15 (Nit): fixed.** `.videoTimeLimit`'s comment and the step paragraph
   above now say that the limit records an issue and cancels the test, and
-  that a wait which ignores cancellation (the gate's own among them) keeps
-  holding the test and the gate. The retry arithmetic: `build.yml`'s retry
+  that a wait which ignores cancellation keeps holding the test (for the
+  gate's own wait, see C19). The retry arithmetic: `build.yml`'s retry
   is a second plain `swift test` in the same step, which rebuilds nothing,
   so it is the test run alone (about 12 minutes there), and 17.6 + 12 is
   about 30 minutes; 17.6 + 17.6 would have been 35.
@@ -619,6 +623,36 @@ limits are unchanged (whether to go back to 24 Stops is with the owner).
 | Clean `swift build --build-tests` in an empty scratch path | "Build complete! (63.43 sec)"; the only warnings are the pre-existing `SmartAlbumTests.swift:165` and `VirtualCopiesTests.swift:170` |
 | Stop test, idle | 5 of 5 passed, 1.09 to 1.14 s |
 | `swift test --filter "Video|AudioFile"` | "141 tests in 19 suites passed after 12.969 seconds" |
+
+### Code review, third pass: C17 to C19 (2026-12-18, fourth commit)
+
+Comments and this file only; the Stops, range, budget and limits are
+unchanged, and keeping 12 Stops or going back to 24 is still open with the
+owner.
+
+- **C17 (Nit): fixed.** The Stop test's comment no longer says that idle
+  and full runs here show #376 gone. It now says what was shown: it caught
+  #376 every time, 3 of 3 idle and 3 of 3 inside a full run, which shows it
+  catches it often there, not always.
+- **C18 (Nit): fixed.** The 60 s is a floor for the old test's second round
+  only. The 3.5 minutes is now called an estimate built from that floor
+  (if each later round took as long), neither a floor nor a measurement
+  for this test, whose rounds stop earlier (at most 16 frames against 19 to
+  33) and whose third round has no CI figure. Changed in the `stopBudget`
+  comment and the C12 and "Why 20 minutes" passages above.
+- **C19 (Nit): fixed.** Checked against `VideoWorkGate`: `enter()` waits in
+  `withCheckedContinuation` with no cancellation handler, and `leave()`
+  resumes the first waiter. So a test whose limit fires while it waits at
+  the gate is cancelled but keeps waiting and its place; it takes the gate
+  at its turn and runs its body already cancelled. It does not hold the
+  gate meanwhile. A wait inside the gate that ignores cancellation is the
+  case that keeps holding the gate. Changed in `.videoTimeLimit`'s comment
+  and the step paragraph above.
+
+Build (bounded with `perl -e 'alarm 1500; exec @ARGV'`): a clean `swift
+build --build-tests` in an empty scratch path, "Build complete! (67.13
+sec)"; the only warnings are the pre-existing `SmartAlbumTests.swift:165`
+and `VirtualCopiesTests.swift:170`.
 
 ## Not filed
 

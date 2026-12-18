@@ -402,7 +402,9 @@ struct VideoExportTests {
     /// 6.0%, less often, and this test with #376 put back passed one of two
     /// loaded runs (it failed 3 of 3 idle and 3 of 3 inside a full
     /// `swift test`). So a pass on a busy or slow runner, CI included, does
-    /// not show that #376 is gone; idle and in full runs here it does.
+    /// not show that #376 is gone. Idle and inside full runs here it caught
+    /// #376 every time (3 of 3 each), which shows it catches it often there,
+    /// not always.
     ///
     /// Each export has two deadlines. Getting to its stop point is export
     /// work like any other and has the usual `Deadline` (on a starved CI
@@ -438,11 +440,12 @@ struct VideoExportTests {
     /// video gate (plus its stack sample if it runs out). Each step has its
     /// own deadline; this keeps their sum bounded. On CI run 50332201131 the
     /// clip and a round of four Stops at 0.2% to 2.5% took about 81 s, and the
-    /// next round ran out of its 60 s, so it took at least that: this test's
-    /// three rounds come to at least about 3.5 minutes there. That 60 s is a
-    /// floor, but the round went to 19 to 33 frames and this test's rounds
-    /// go to at most 16, which points to rounds shorter than it was, so
-    /// probably not much more. `.videoTimeLimit` allows for the full budget.
+    /// old test's next round ran out of its 60 s, a floor for that round. If
+    /// each later round here took that long, this test would come to about
+    /// 3.5 minutes there: an estimate, not a floor or a measurement for this
+    /// test. Its rounds stop earlier (at most 16 frames against that round's
+    /// 19 to 33), which points to shorter ones, and its third round has no CI
+    /// figure at all. `.videoTimeLimit` allows for the full budget.
     static let stopBudget: Double = 420
 
     /// Exports `source` to `url`, stops it once its progress passes `stopAt`,
