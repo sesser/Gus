@@ -396,8 +396,9 @@ struct VideoExportTests {
     /// for most Stops between about 1.1% and 2.1% of the clip (frames 6 to
     /// 13) and for none outside that range (status.md of
     /// docs/features/video-export-crash-under-load, "CI time limits"). So
-    /// this stops 24 exports, four at a time, spread over 0.2% to 4%: about
-    /// six of them in that range.
+    /// this stops 12 exports, four at a time, spread over 0.8% to 2.6%: seven
+    /// of them in that range, the rest just outside it. Stops further out
+    /// would only hold the video gate longer.
     ///
     /// Each export has two deadlines. Getting to its stop point is export
     /// work like any other and has the usual `Deadline` (on a starved CI
@@ -415,7 +416,7 @@ struct VideoExportTests {
                 for round in 0..<(Self.stopCount / width) {
                     try await withThrowingTaskGroup(of: Void.self) { group in
                         for index in 0..<width {
-                            let stopAt = 0.002 + 0.038 * Double(round * width + index) / Double(Self.stopCount - 1)
+                            let stopAt = 0.008 + 0.018 * Double(round * width + index) / Double(Self.stopCount - 1)
                             let url = root.appending(path: "stopped-\(round)-\(index).mov")
                             group.addTask { try await Self.stop(source, to: url, at: stopAt) }
                         }
@@ -427,14 +428,15 @@ struct VideoExportTests {
         }
     }
 
-    static let stopCount = 24
+    static let stopCount = 12
 
     /// The most `stoppingNeverLeavesAnExportWaiting` may take, and so hold the
     /// video gate (plus its stack sample if it runs out). Each step has its
     /// own deadline; this keeps their sum bounded. On CI run 50332201131 the
-    /// clip and the first round took about 81 s; this test's six rounds are
-    /// like that run's first two, so roughly 6 to 8 minutes on that runner.
-    static let stopBudget: Double = 900
+    /// clip and a round of four Stops at 0.2% to 2.5% took about 81 s and the
+    /// next round over 60 s, so this test's three rounds come to roughly 3.5
+    /// minutes there, half the budget. `.videoTimeLimit` allows for it.
+    static let stopBudget: Double = 420
 
     /// Exports `source` to `url`, stops it once its progress passes `stopAt`,
     /// and expects it to end with `CancellationError` and leave no file, the
@@ -455,7 +457,7 @@ struct VideoExportTests {
         }
         task.cancel()
         // A Stop that never ends fails here by name: the #376 hang.
-        try await Deadline.run("stopping \(url.lastPathComponent) at \(stopAt)") {
+        _ = try await Deadline.run("stopping \(url.lastPathComponent) at \(stopAt)") {
             await #expect(throws: CancellationError.self) { try await task.value }
         }
         // No file, and none of the hidden ones the export writes

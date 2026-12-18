@@ -434,7 +434,10 @@ test's 6 of 6 failures were all at 0.017 for the same reason: only one of
 its 40 Stops fell there. Its 34 Stops past 4% account for about 98% of the
 frames its exports encoded, and found nothing.
 
-**What changed** (`Tests/PhotoCoreTests/VideoExportTests.swift`):
+**What changed, first commit** (`6a3ad8a3`,
+`Tests/PhotoCoreTests/VideoExportTests.swift`; the Stops, the budget and
+the gated suites' limits changed again after code review, see "Code review
+C11 and C12" below):
 
 - Each export now has two deadlines: getting to the stop point has the
   usual `Deadline.seconds` (240 s, "one export … on a busy 3-core
@@ -452,7 +455,7 @@ frames its exports encoded, and found nothing.
 - The whole test, the clip included (it had no deadline), runs under one
   `Deadline` of 900 s (`stopBudget`).
 
-**Worst-case time holding the video gate:** 900 s plus one stack sample
+**Worst-case time holding the video gate, first commit:** 900 s plus one stack sample
 (about 37 s on that runner), whatever happens. Before: up to 600 s for the
 ten rounds plus the clip, which had no bound. A #376 hang now fails 240 s
 after its Stop. Estimated, not measured, for a runner as slow as run
@@ -463,7 +466,7 @@ is far off. `.timeLimit` was not used: Swift
 Testing applies it around the test's scoping traits, so it would count the
 wait at the video gate too (see Follow-up proposed).
 
-**Runs** (each bounded with `perl -e 'alarm 1500; exec @ARGV'`):
+**Runs, first commit** (each bounded with `perl -e 'alarm 1500; exec @ARGV'`):
 
 | Run | Result |
 |---|---|
@@ -487,13 +490,85 @@ measured here under load: a Stop at most 2.2 s against 240 s, getting to a
 stop point at most 17.1 s against 240 s, the whole test at most 70 s
 (filtered) against 900 s.
 
-**Follow-up proposed** (for the owner to pick): the gated video suites'
-ten-minute `.timeLimit`s count each test's wait at the video gate. Swift
+**Follow-up first proposed, then taken into this branch (C12 below):** the
+gated video suites' ten-minute `.timeLimit`s count each test's wait at the
+video gate. Swift
 Testing's runner calls `withTimeLimit` around `_applyScopingTraits` for each
 test case (`Sources/Testing/Running/Runner.swift`), and `.videoWork` is a
 per-case scope. On run 50332201131 the last gated tests ended 505 to 509 s
 into their 600 s; in the full runs under load here 43 (`develop`) and 29
-(this branch) ran out. Not fixed here (outside the two tests).
+(this branch) ran out.
+
+### Code review C11 and C12 (2026-12-18, second commit)
+
+- **C11 (Should fix): fixed.** The Stop's `Deadline.run` returned the
+  `#expect`'s `CancellationError?` unused; the call is now `_ = try await
+  Deadline.run(…)`. A clean `swift build --build-tests` of a copy (no
+  `.build`) prints no warning in a changed file; its only two warnings are
+  pre-existing (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`).
+- **C12 (Should fix): fixed, both parts.**
+  - (a) The Stop test's gate hold is cut without leaving the hang range:
+    12 Stops (three rounds of four) over 0.8% to 2.6% instead of 24 over
+    0.2% to 4%. Seven fall between 1.06% and 2.14% (0.0113 to 0.0211; six
+    did before), two lie below and three above as a margin. What is cut:
+    Stops further outside the range; in the stress runs above (six runs of
+    40) no Stop outside 1.06% to 2.14% hung.
+    The budget (`stopBudget`) goes from 900 s to 420 s. Estimated, not
+    measured, for a runner like run 50332201131's: its clip and a round of
+    four Stops at 0.2% to 2.5% took about 81 s and the next round over 60 s,
+    so about 3.5 minutes, half the budget. The clip (600 frames, the
+    largest part under load here) stays: the hang range was measured on it.
+  - (b) Every `.videoWork` suite or test with a time limit now has
+    `.videoTimeLimit` (20 minutes, `Tests/PhotoCoreTests/Support/VideoWork.swift`)
+    in place of `.timeLimit(.minutes(10))`: "HDR video to SDR", "Video format
+    read from files", "Video look rendering" and "Video audio export", the
+    only four. The other gated suites ("Video export", "Video trims",
+    "Videos", "Video export job") and the two gated tests have no limit.
+    `FailedVideoSaveTests` (PhotoAppTests, not gated) keeps ten minutes; its
+    comment now says the video suites carry 20.
+- **Why 20 minutes.** A gated test's limit counts its wait at the gate, and
+  the last one in the queue waits for all the others. On CI the gated suites
+  ended 462 to 503 s into run 49882800822 (`develop` before #419, no
+  `stoppingNeverLeavesAnExportWaiting`) and 487 to 521 s into run
+  50332201131, where the old Stop test held the gate about 178 s before it
+  failed. Taking about 500 s for the other gated tests, the worst wait on
+  such a runner is the new Stop test at its budget plus a stack sample
+  (about 460 s): about 960 s, under 1,200 s by about 240 s. The expected
+  case (the Stop test at about 3.5 minutes) is about 710 s.
+- **What worst case remains, and the 30-minute step.** CI's Test step
+  (`timeout-minutes: 30`, `.github/workflows/build.yml`, not changed)
+  builds the tests (317 s in run 50332201131) and runs them (710 s there,
+  ended by the "MemoryHeavy" suite, not the gate chain, which ended at
+  521 s), and on signal 11 runs them a second time. With the gate chain at
+  its worst (about 960 s) one run comes to about 16 minutes and the step
+  to about 21.5; a signal-11 retry on top of that would pass 30 minutes.
+  But run 50332201131's own step (17.6 minutes) plus a retry of the same
+  length was already at about 30 minutes before this change, so with a
+  retry the step limit was and stays the binding one. Without a retry it is
+  not. A gated wait with no `Deadline` that never ends now fails after 20
+  minutes of test time instead of 10, about 25.5 minutes into the step.
+- **Not done, proposed instead:** taking the gate outside the time limit.
+  Swift Testing applies a test function's own scoping (`testCase == nil`)
+  outside the per-case `withTimeLimit`, so `VideoWorkTrait.scopeProvider`
+  could take the gate per test function instead of per case. The cost: the
+  cases of a parameterized gated test (`arguments: [false, true]` in "HDR
+  video to SDR" and "Video look rendering") would then run side by side
+  inside the gate, which is what the gate exists to prevent (#369), unless
+  each such test is also `.serialized`. Small, but it changes how video
+  tests run together; left for the owner.
+
+**Runs, second commit** (each bounded with `perl -e 'alarm 1500; exec @ARGV'`):
+
+| Run | Result |
+|---|---|
+| Clean `swift build --build-tests` (a copy with no `.build`) | "Build complete! (62.25 sec)"; no warning in a changed file |
+| Stop test without the #376 fix (that copy, `cancelReading` back in `cancel()`) | 3 of 3 failed by name, 258 to 265 s: "stopping stopped-0-3.mov at 0.0129 did not finish within 240 s" each time; the stacks show `Transcode.pump` in `copyNextSampleBuffer` |
+| Stop test, idle | 20 of 20 passed, 1.07 to 1.11 s |
+| `swift test --filter "Video|AudioFile"` | 3 of 3: "141 tests in 19 suites passed" (12.7 to 13.3 s) |
+| Full `swift test`, idle | exit 0 in 140 s: "2157 tests in 272 suites passed after 127.841 seconds with 1 known issue" and "85 tests in 14 suites passed" |
+| Full `swift test` under 168 `yes`, this branch | exit 0 in 1,121 s: "2157 tests in 272 suites passed after 1002.424 seconds with 1 known issue", "85 tests in 14 suites passed"; no time limit ran out. The Stop test passed after 286 s (its wait included); the last gated suite ended at 1,002 s, past ten minutes and under twenty |
+| Full `swift test` under 168 `yes`, `develop` (`a3498ee1`, a copy without `.git`), same load session | exit 1 in 1,074 s: 39 gated tests ran out of their ten-minute limits (10 in "HDR video to SDR", 10 in "Video format read from files", 10 in "Video look rendering", 6 in "Video audio export", and 3 more of "Video look rendering" in `VideoLoupeLookTests.swift`), the History test of #415 at its 60 s, and `InAppHelpTests` AC2 (the copy has no `.git`); the old Stop test passed after 453 s. Before against after under this load: 39 gated tests out of time against 0 |
+| CI toolchain, `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | "Build complete! (35.03s)", no warning in a changed file |
 
 ## Not filed
 
