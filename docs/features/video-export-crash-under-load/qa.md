@@ -295,3 +295,103 @@ Afterwards no Gus process was running. Nothing under `~/Library/Application Supp
 ## Follow-up
 
 (Reruns after fixes, and the owner's sign-off, go here.)
+
+### Second pass
+
+Date: 2026-12-17, by a new tester. Tested: `bug/video-export-crash-under-load` at `9b1515d8`, on the same Mac
+(macOS 27.3, 26C62; Xcode 27.3, Swift 6.4.4; Xcode 26.3 for the CI build).
+
+**What changed since the first pass (`a36ad8eb`).** `git diff --stat a36ad8eb..HEAD -- Sources Package.swift Scripts`
+is empty. The diff is a new test, `VideoAudioExportTests/anAddStoppedDuringItsCheckKeepsNothing` (+58 lines), and
+`status.md`, `code-review.md` and this file. Since no source changed, the bundle was not rebuilt or relaunched, and
+the app runs S2 to S6 still stand as they were.
+
+**Q2: Fixed, with the limits `status.md` states.**
+- The test exists (`Tests/PhotoCoreTests/VideoAudioExportTests.swift:637-692`). It does what `status.md` says:
+  - it adds a 7,200 s 8 kHz WAV;
+  - it waits until the store's `.incoming-` copy has the source's size, or returns at once if the add already ended
+    (C6);
+  - it stops the add 500 ms later, under `Deadline.run` (240 s default);
+  - it expects `.cancelled` and an empty store folder.
+- Branch: 10 of 10 runs passed (0.968 to 1.020 s each). Logs:
+  `/private/tmp/claude-501/s/284674967493/scratchpad/qa376-p2/q2-1.log` … `q2-10.log`.
+- What it does not pin, checked: it also passes on `develop`'s sources. A `git archive` of `d6be53c2` was given the
+  branch's test file, so only `AudioFileStore.ReaderBox` differs (+12 −5), and it passed 5 of 5 (0.968 to 0.987 s).
+  Logs: `/private/tmp/claude-501/s/284674967493/scratchpad/qa376-p2/develop-q2-1.log` … `-5.log`. That matches
+  `status.md`: "It is not shown to fail without the fix; it was asked for coverage of the changed lines". It also
+  matches the test's comment, which says a loop that ignores the stop would still pass. Q2 asked for coverage, not a
+  failing test, so the coverage is there. The test is a check that a stopped add keeps nothing. It is not a
+  regression guard for the race.
+
+**Q1: Recorded, not fixed (open; the owner rules where it is fixed).** It was not re-tested in the app, as instructed:
+nothing in the bundle changed. `status.md` at `9b1515d8` agrees with this file's numbers:
+- unstopped exports: branch 2 of 77, `develop` 1 of 219;
+- Stops on `CLIP_0001`: 1 of 140 on the branch (stop 134), 1 of 36 on `develop`;
+- Stops on the no-B-frame clip: 150 of 150 on the branch;
+- clips with one of the two traits removed: 200 of 200 without B-frames and 200 of 200 without sound;
+- by-chance odds: 0.6% and 13%;
+- stack: `VideoExporter.swift:339` on the branch and `:330` on `develop`, `FigSemaphoreWaitRelative`, 0% CPU, about
+  150 MB, with the `.partial` and `.sb-` files left behind;
+- sample paths: the same.
+
+Nowhere does it claim that the branch closes #376. Its opening says "#376 has two causes, and this branch fixes one …
+until then this branch does not close #376". Nor does it say that only stopped exports hang:
+- "Cause 2: exports that were never stopped (open, QA Q1)";
+- the stress-run reading: "That does not mean unstopped exports cannot hang";
+- the full-run hangs: "Cause 2 … may account for some of them";
+- the hang on the HDR branch, now said to fit cause 2.
+
+The status line reads "Done … for the Stop race". C9 and C10 are fixed in the current text (`status.md:252-255`,
+`:336-337`).
+
+One omission, not a defect: `status.md` cites the branch's 150 clean Stops of the no-B-frame clip but not
+`develop`'s 150 of 150 (MOV). Nothing it says is wrong.
+
+**Regression runs** (each under `perl -e 'alarm 1500; exec @ARGV' swift test …`, with a watch that would `sample`
+the test helpers after 300 s (filtered) or 400 s (full) without output; it never fired, so there are no samples):
+
+| Run | Result |
+|---|---|
+| `swift build --build-tests` | "Build complete!" |
+| `--filter "Video\|AudioFile"`, 3 runs | 3 of 3 exit 0: "141 tests in 19 suites passed" (16.04 to 16.07 s) and "1 test in 1 suite passed" |
+| Full `swift test`, 2 runs | 2 of 2 exit 0 (140 and 141 s): "2157 tests in 272 suites passed after 125.5 seconds with 1 known issue" and "85 tests in 14 suites passed" (9.0 to 9.2 s) |
+| CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | "Build complete! (16.47s)", exit 0, no warnings |
+
+- The known issue is `RAWDecodeTests` "A small negative Exposure or Highlights does not brighten a raw (#346)",
+  marked `failsUntilFixed`. It is not in the diff.
+- No failure outside the diff this time. `HDRVideoTests.onlyHDRSourcesTakeTheCompositor`, which failed once in the
+  first pass with Cocoa error 512, passed in all 5 runs that include it.
+- Logs: `/private/tmp/claude-501/s/284674967493/scratchpad/qa376-p2/filter-1.log` … `-3.log`, `full-1.log`,
+  `full-2.log`, `summary.txt`.
+
+**Criteria, after this pass** (the 13 rows of the table above; only "Added audio file check: stopping it" changes,
+from Open to Pass by test):
+
+| | Count | Rows |
+|---|---|---|
+| Passed by test | 9 | steps 1–2, actual on `develop`, root cause (as a cause), the failing test, `stoppingLeavesNothing`, a normal audio add, the stopped audio add (Q2), full `swift test`, CI toolchain |
+| Passed by script | 2 | unstopped exports unchanged (S5), `Scripts/test-app.sh` |
+| Open for a person | 0 | P1 is optional |
+| Failed | 2 | Stop always ends and leaves nothing in the app (1 hang in 140); unstopped exports complete (2 hangs in 77, pre-existing). Both are Q1 |
+
+**Verdict, under each possible ruling by the owner.**
+- **(a) Merged as "Part of #376", issue left open.** **Passes for its scope.** The scope is the Stop race (cause 1)
+  and the `ReaderBox` cancel path. The fix is shown by a test that fails 5 of 5 on `develop` and passes 20 of 20 on
+  the branch. The two failed rows are Q1, which is cause 2 and outside that scope. They stay open on #376 or on the
+  follow-up issue proposed above. The pull request must say "Part of #376", not "Closes #376", and should name Q1. A
+  person who stops an export of a clip like `CLIP_0001` may still, rarely, see it hang (1 in 140 here, cause not
+  known). No finding is left for the engineer, so the next step is the owner's sign-off.
+- **(b) Work continues on this branch.** **Not passed.** Q1 stays an open finding for the engineer. After a fix,
+  QA's third pass reruns the app loops on the bundle, on the branch and on `develop`. That means S4, unstopped, with
+  enough exports to tell about 1 in 40 from 0 (at least 200 on `CLIP_0001`), and S2, Stop, at least 150, plus the
+  regression runs. The test for cause 2 must fail on `develop`.
+
+**For a person.** P1 stays relevant and optional. It measures how often Q1 hangs on the owner's own clips with sound,
+and its commands still work as written: the bundle built from `9b1515d8` matches `a36ad8eb` in every source. It covers
+no M-number. It is most useful under (b), or to decide the priority of the follow-up under (a).
+
+**Not filed (this pass).** None new.
+
+**Cleanup.** This pass started no app and opened no library. It removed the scratch `develop` tree
+(`qa376-p2/develop-src` and its `.build`). It started no test helper that is still running. Kept: the logs and
+`run.zsh` under `/private/tmp/claude-501/s/284674967493/scratchpad/qa376-p2/`.
