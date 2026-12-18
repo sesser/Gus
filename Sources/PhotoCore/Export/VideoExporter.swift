@@ -186,10 +186,16 @@ public struct VideoExporter: Sendable {
 /// source's own times, so both start at the in point. AVFoundation's
 /// readers, writer and their inputs and outputs are not `Sendable`; this
 /// object owns them, and each output-input pair is only touched on its own
-/// serial queue (the writer's `requestMediaDataWhenReady`), except for
-/// `cancel`, whose calls (`cancelReading`, `cancelWriting`) AVFoundation
-/// allows from any thread. That is the whole of the sharing, hence
+/// serial queue (the writer's `requestMediaDataWhenReady`) while it is
+/// pumped, and by `run` before and after. `cancel` only sets a locked flag,
+/// from any thread. That is the whole of the sharing, hence
 /// `@unchecked Sendable`.
+///
+/// `cancel` must not call `cancelReading` itself: AVFoundation forbids it
+/// while `copyNextSampleBuffer` runs on another thread (`AVAssetReader.h`),
+/// and doing so left a pump waiting in `copyNextSampleBuffer` for good or
+/// crashed it (issue #376). The pumps see the flag before their next read
+/// and stop; `run` cancels the readers once both have returned.
 final class Transcode: @unchecked Sendable {
     private let reader: AVAssetReader
     private let soundReader: AVAssetReader?
@@ -271,10 +277,10 @@ final class Transcode: @unchecked Sendable {
         }
     }
 
+    /// Stops the export at the pumps' next read (one frame or sound buffer
+    /// at most). From any thread.
     func cancel() {
         cancelled.withLock { $0 = true }
-        reader.cancelReading()
-        soundReader?.cancelReading()
     }
 
     private var isCancelled: Bool { cancelled.withLock { $0 } }
@@ -299,7 +305,10 @@ final class Transcode: @unchecked Sendable {
         async let sound: Void = pumpSound()
         _ = await (pictures, sound)
 
+        // Both pumps have returned, so no read is in flight.
         if isCancelled || Task.isCancelled {
+            reader.cancelReading()
+            soundReader?.cancelReading()
             writer.cancelWriting()
             throw CancellationError()
         }

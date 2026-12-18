@@ -418,8 +418,11 @@ private final class ChunkWalk: @unchecked Sendable {
     }
 }
 
-/// A reader and its output, used on one Dispatch queue (`decode`), and
-/// cancelled from any thread (`cancelReading`, which AVFoundation allows).
+/// A reader and its output, used on one Dispatch queue (`decode`). `cancel`
+/// only sets a locked flag, from any thread: `decode` sees it before its
+/// next read and cancels the reader itself, since AVFoundation forbids
+/// `cancelReading` while `copyNextSampleBuffer` runs on another thread
+/// (`AVAssetReader.h`; issue #376).
 private final class ReaderBox: @unchecked Sendable {
     let reader: AVAssetReader
     let output: AVAssetReaderOutput
@@ -432,16 +435,20 @@ private final class ReaderBox: @unchecked Sendable {
 
     func cancel() {
         cancelled.withLock { $0 = true }
-        reader.cancelReading()
     }
 
     func decode(rate: Double) throws -> Double {
+        let isCancelled = { self.cancelled.withLock { $0 } }
+        if isCancelled() { throw CancellationError() }
         guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadCorruptFile) }
         var frames = 0
-        while let buffer = output.copyNextSampleBuffer() {
+        while !isCancelled(), let buffer = output.copyNextSampleBuffer() {
             frames += CMSampleBufferGetNumSamples(buffer)
         }
-        if cancelled.withLock({ $0 }) { throw CancellationError() }
+        if isCancelled() {
+            reader.cancelReading()
+            throw CancellationError()
+        }
         guard reader.status == .completed else { throw reader.error ?? CocoaError(.fileReadCorruptFile) }
         return Double(frames) / rate
     }

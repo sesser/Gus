@@ -370,16 +370,72 @@ struct VideoExportTests {
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
             let started = AsyncStream<Void>.makeStream()
             let task = Task {
+                // An export that fails before it gets going ends the wait too.
+                defer { started.continuation.finish() }
                 try await Self.exporter.export(source: source, edits: .none, values: SidecarValues(),
                                                settings: .init(size: .original), metadata: .all,
                                                to: out.appending(path: "long.mov"), replacing: false) { fraction in
                     if fraction > 0.05 { started.continuation.yield() }
                 }
             }
-            for await _ in started.stream { break }
-            task.cancel()
-            await #expect(throws: CancellationError.self) { try await task.value }
+            // Under a deadline, so a Stop that never ends fails here by name
+            // rather than holding the video gate for the rest of the run (#376).
+            try await Deadline.run("stopping the export of long.mov") {
+                for await _ in started.stream { break }
+                task.cancel()
+                await #expect(throws: CancellationError.self) { try await task.value }
+            }
             #expect(try FileManager.default.contentsOfDirectory(atPath: out.path).isEmpty)
+        }
+    }
+
+    /// Issue #376: Stop never leaves an export waiting for good. Stop used
+    /// to cancel the readers while a pump was inside `copyNextSampleBuffer`,
+    /// which AVFoundation forbids; about one Stop in 30 (one in 11 with four
+    /// exports at once) left that read waiting forever, and some crashed.
+    /// The race is one of timing, so this stops 40 exports, four at a time,
+    /// each at a different point of its first third; before the fix about
+    /// three of them hung (each past its deadline here). A Stop takes well
+    /// under a second; the deadline is generous for a busy CI runner.
+    @Test func stoppingNeverLeavesAnExportWaiting() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "long.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 20,
+                                                                      framesPerSecond: 30, toneFrequency: 300))
+            let width = 4
+            for round in 0..<10 {
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    for index in 0..<width {
+                        let stopAt = 0.002 + 0.3 * Double(round * width + index) / 40
+                        group.addTask {
+                            let url = root.appending(path: "stopped-\(round)-\(index).mov")
+                            try await Deadline.run("stopping \(url.lastPathComponent) at \(stopAt)", seconds: 60) {
+                                let progressed = AsyncStream<Void>.makeStream()
+                                let task = Task {
+                                    // An export that fails before `stopAt` ends the wait too.
+                                    defer { progressed.continuation.finish() }
+                                    try await Self.exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                                                   settings: .init(size: .original), metadata: .none,
+                                                                   to: url, replacing: false) { fraction in
+                                        if fraction > stopAt { progressed.continuation.yield() }
+                                    }
+                                }
+                                for await _ in progressed.stream { break }
+                                task.cancel()
+                                await #expect(throws: CancellationError.self) { try await task.value }
+                            }
+                            // No file, and none of the hidden ones the export writes
+                            // beside it (`….partial`, AVFoundation's `….partial.sb-…`).
+                            let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+                            #expect(!names.contains(url.lastPathComponent))
+                            #expect(!names.contains { $0.hasPrefix(".\(url.lastPathComponent).") },
+                                    "\(names.filter { $0.hasPrefix(".") })")
+                        }
+                    }
+                    try await group.waitForAll()
+                }
+            }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["long.mov"])
         }
     }
 
