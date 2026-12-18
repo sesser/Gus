@@ -524,3 +524,125 @@ None for the designer or product manager.
 ### Follow-up
 
 (For the engineer's fixes: C11 and C12, each Fixed, Not fixed or Withdrawn, with the commit.)
+
+## CI time limits, second pass (2026-12-18)
+
+Owner: code-reviewer. Date: 2026-12-18. Step 4 of `docs/WORKFLOW.md`, second pass, by a fresh reviewer.
+Reviewed: `bug/ci-test-time-limits-stop-history`, `a3498ee1..562c0aa6` (three commits), mostly `562c0aa6`.
+Build and tests (all run here, each bounded with `perl -e 'alarm …'`): clean `swift build --build-tests`
+in an empty scratch path, "Build complete! (63.96 sec)", exit 0, two warnings, both pre-existing. The Stop
+test passed 10 of 10 idle (1.07 to 1.14 s). The History test passed 5 of 5 (0.110 to 0.117 s).
+`--filter "Video|AudioFile"`: 3 of 3 "141 tests in 19 suites passed" (13.06 to 13.21 s). Full `swift test`,
+exit 0: "2157 tests in 272 suites passed after 127.957 seconds with 1 known issue" (the Stop test 38.7 s,
+its wait at the gate included) and "85 tests in 14 suites passed". Another session was loading the
+machine during part of this (load average 33 at the start of the video runs; none of it mine). The
+Cocoa 512 flake did not show.
+
+### Verdict
+
+C11 and C12 are fixed, and the diff is test and docs only. The Stop test still catches #376 in the
+conditions that guard an owner's branch: idle, and inside a full `swift test` as the pre-push hook runs
+it. But the hang window the narrowing rests on (1.06% to 2.14%) holds only on an idle machine. Under heavy
+load, hangs showed up from 0.3% to 3.3%, at a lower rate, and the narrowed test passed once with #376 back
+(C13). That is a wording fix plus a trade-off for the owner to accept, not a bug. Ready for the pull
+request once C13's wording is fixed. C14 to C16 are Nits.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C13 | Should fix | `Tests/PhotoCoreTests/VideoExportTests.swift:394-401`; `status.md:432`, `:513-515` | The comment says the unfixed exporter hung "for none outside that range" and that "Stops further out would only hold the video gate longer". `status.md` says "no Stop outside 1.06% to 2.14% hung". Every run behind that was idle. Shown here, with `cancelReading` put back into `Transcode.cancel()` in a scratch copy: (1) In full `swift test` runs (the pre-push hook's conditions), 3 of 3 failed by name, but run 3 failed at 0.96% (`stopped-0-1`), below the idle window. (2) Under 28 `yes` plus a loop of the `GainMap` and `HDRExport` suites, the narrowed test **passed** once, in 8.5 s. The other run failed at 2.27% and 2.44% (`stopped-2-1`, `stopped-2-2`, stacks in `copyNextSampleBuffer`), above the window. (3) A scratch probe (40 Stops, four at a time, counted, not failed) found 7 of 40 hung idle, all between 1.24% and 2.13%. Under that load, over 0.2% to 4% with a 60 s bound, it found 2 and 3 of 40, at 0.30%, 1.56%, 2.15%, 2.54% and 3.32%. Two runs over 0.2% to 6% found 0 of 40 (90 s bound) and 3 of 40 (10 s bound: 0.20%, 0.65%, 6.0%). | A pass on a busy or slow machine (CI) does not show that #376 is gone. The comment and `status.md` say that only Stops inside 1.06% to 2.14% matter, and that is shown false under load. Estimate, not measured: the loaded runs saw about 1 hang in 20 Stops, wherever the Stop fell. At that rate 12 Stops catch #376 in about half of runs (1 − 0.95¹² ≈ 0.46) and 24 Stops in about 70% (1 − 0.95²⁴ ≈ 0.71). Fix: say in both places that the window was measured idle, that under load hangs were seen between 0.3% and 3.3% and the test caught #376 in 1 of 2 runs, and that it guards reliably only in the conditions where it was shown to (idle 3 of 3, full run 3 of 3 here). Keeping 12 Stops is then a stated trade-off against gate time (see Questions). | `docs/WORKFLOW.md`, **Determinism claims**; the engineer's shown/inferred rule |
+| C14 | Nit | `VideoExportTests.swift:434-438`; `status.md:516-519` | "the next round over 60 s, so this test's three rounds come to roughly 3.5 minutes there, half the budget." The 60 s is a floor: that round's deadline ran out at 60 s, so the CI log does not say how long the round took. Its Stops went further than any new round's (19 to 33 frames against at most 16), which points the other way. | The estimate reads as a central value, but it is a lower bound with one argument for it being high. If a round on CI takes about 170 s or more, the test fails at 420 s ("stopping 12 exports did not finish within 420 s") with #376 fixed. Say "at least about 3.5 minutes", and give the frame-count argument for why it should not be much more. | shown/inferred |
+| C15 | Nit | `Tests/PhotoCoreTests/Support/VideoWork.swift:54-55`; `status.md:545-549` | "this limit ends only waits that have none" and "A gated wait with no `Deadline` that never ends now fails after 20 minutes". Swift Testing's limit records the issue and cancels the test case. A wait that ignores cancellation, including the gate's own `withCheckedContinuation`, still holds the test and the gate until it returns: the first pass's probe saw the body run on after the limit. Also, "plus a retry of the same length was already at about 30 minutes": 17.6 + 17.6 is 35. The figure of about 30 holds only if the retry is the test run alone (about 12 minutes, with no build). | The issue is recorded at 20 minutes, but such a run still goes on to the step's 30-minute limit. The conclusion about the step limit does not change. Wording only. | shown/inferred |
+| C16 | Nit | `Tests/PhotoAppTests/FailedSaveTests.swift:603-605` | "the video suites in PhotoCoreTests run 255 to 460 s there, their wait at the video gate included, and now carry 20-minute limits". Only four of the eight gated suites carry a limit. The 255 to 460 s is #410's figure (`6930eeee`); the two runs this branch cites show 462 to 521 s for those four suites. | A reader sizing a limit from this comment uses a stale range. Say "the four video suites with limits ran 462 to 521 s there (runs 49882800822 and 50332201131) … now 20 minutes". | — |
+
+### Questions
+
+- For the owner (through the main session), with C13: is a #376 guard that holds idle and in full runs on
+  this Mac, but caught the hang in only 1 of 2 runs under heavy load, acceptable in exchange for the
+  shorter gate hold? The alternative is more Stops (24 over 0.2% to 4%, the first commit's choice). By the
+  branch's own estimates that holds the gate about 3 to 4.5 minutes longer on a slow runner (6 to 8
+  minutes against about 3.5), and the 20-minute arithmetic would need redoing.
+- The engineer's proposal to take the gate outside the time limit (per test function, `.serialized` on the
+  two parameterized gated tests) is sound as described. It would make `.videoTimeLimit` unnecessary. It
+  is for the owner to pick, not a finding.
+
+### Checked and fine
+
+- **C11 fixed** (verified). `VideoExportTests.swift:460` is `_ = try await Deadline.run(…)`. A clean build
+  in an empty `--scratch-path` recompiled everything. Its only warnings are `SmartAlbumTests.swift:165`
+  and `VirtualCopiesTests.swift:170`, both pre-existing; none is in a changed file. (A touch-and-rebuild of
+  the eight changed files in `.build` also printed none, but Swift Build does not show whether it
+  recompiled, so only the clean build counts.)
+- **C12 fixed** (verified):
+  - `stopBudget` is 420 s, and the per-step bounds (240 s + 240 s a round) are above it, so the budget
+    binds.
+  - The outer `Deadline.run` returns at 420 s plus at most one `sample`, whatever the children do, so the
+    gate is held at most that long.
+  - The 12 stop points, from `0.008 + 0.018·k/11`, are 0.80%, 0.96%, 1.13% … 2.44%, 2.60%. Seven of them
+    (1.13% to 2.11%) lie in 1.06% to 2.14%, two below and three above, as `status.md` says.
+- **Scope** (verified). `git diff --stat origin/develop...HEAD` touches only `Tests/` (eight files) and
+  three files under `docs/features/`. Nothing is under `Sources/`, `Package.swift`, `Scripts/` or
+  `.github/`. All three commits are signed (`%G?` = G).
+- **`.videoTimeLimit` coverage** (verified by grep):
+  - Every `.videoWork` suite with a time limit now takes it: "HDR video to SDR", "Video format read from
+    files", "Video look rendering" (which also covers its extension in `VideoLoupeLookTests.swift:196`)
+    and "Video audio export".
+  - The other gated suites ("Video export", "Video trims", "Videos", "Video export job") have no limit.
+  - The two gated tests (`aPresetReachesPhotosAndVideosAsOneChange` in "Video looks", and
+    `aVideoTestHoldsTheGate` in "Video work gate") are in suites with no limit.
+  - No test-level `.timeLimit` inside the four suites would undercut the 20 minutes.
+  - `FailedVideoSaveTests` is not gated: the gate lives in PhotoCoreTests' target.
+- **The 20-minute arithmetic** (verified against both CI logs, downloaded with `gh run view --log`):
+  - The four limited suites passed after 487.3, 492.4, 505.9 and 521.3 s in run 50332201131, and after
+    461.8 to 503.4 s in run 49882800822.
+  - The test build was 317.48 s. The Test step ran 16:04:02.9 to 16:21:38.3 (17.6 minutes), and the test
+    run took 710.4 s, ended by `MemoryHeavy`.
+  - With about 500 s of other gated work (the larger of the two runs' figures) and 420 s plus a sample
+    for the Stop test, the last gated test waits about 960 s, under 1,200 s. One run then comes to about
+    21.5 minutes of the step's 30.
+- **A real hang costs CI about the same as before** (reasoned from the code). AV work runs under
+  `Deadline` (240 s), which fails the test and releases the gate whatever the limit is. A #376 regression
+  fails 240 s after its Stop. If it hangs only in round 2 on a slow runner, it fails at the 420 s budget
+  instead, under the budget's label, with the stacks still showing `copyNextSampleBuffer`. Only a wait
+  with no `Deadline` that honours cancellation, in one of the four suites, now runs 10 minutes longer. A
+  wait that ignores cancellation runs to the step limit, before and after alike. That is acceptable.
+- **Still catches #376** (verified). The scratch copy had `reader.cancelReading()` and
+  `soundReader?.cancelReading()` back in `Transcode.cancel()`; the worktree was never edited, and its
+  `git status` is clean.
+  - Idle: 3 of 3 failed, after 259.6, 258.0 and 258.3 s. Each failed with "stopping stopped-0-3.mov at
+    0.012909… did not finish within 240 s". The stacks show `Transcode.pump` in `copyNextSampleBuffer` /
+    `FigSemaphoreWaitRelative`.
+  - Full `swift test`: 3 of 3 failed by name, after 318, 306 and 285 s. The failing Stops were at 1.45%
+    to 1.95% (all four of round 1), at 1.62%, and at 0.96%.
+  - Load: see C13.
+  - The probability of a miss is not bounded by these counts: 6 of 6 rules out only a miss rate of about
+    1 in 2 (`docs/WORKFLOW.md`, **Determinism claims**).
+- **The History test** (verified). `562c0aa6` does not touch `LibraryPanelTests.swift`, so the first commit's
+  change stands, and the first pass checked it fails without #415's fix. It passed 5 of 5 here and in the
+  full run.
+- **Numbers in `status.md` checked against the CI logs or the code**:
+  - The History test failed after 122.9 s with the three issues quoted. Its suite took 125.2 s,
+    "Adjustment editor" 125.3 s and "Culling and undo" 128.7 s.
+  - The old Stop test failed after 431.0 s, at `stopped-1-1` 0.0395.
+  - `stoppingLeavesNothing` took 248.1 s.
+  - The C12 section's 462 to 503 s and 487 to 521 s.
+  - Seven Stops in range, two below and three above.
+  - Estimates are labelled as estimates, except for what C13 and C14 point out.
+- **Determinism, with the fix.** The first pass's structural argument still holds (no Stop can meet a read
+  in flight). Passes here: 10 of 10 idle, three filtered video runs, one full run.
+
+### Not filed
+
+- **The hang window moves with load.** It is a property of AVFoundation's timing, not of this branch. It
+  is recorded in C13 so the test's comment says it; no issue needed.
+- **The scratch copies are deleted.** The unfixed copy (with the probe
+  `Tests/PhotoCoreTests/ReviewHangWindowProbe.swift`, never in the worktree) and the clean build folder
+  were under `/private/tmp/claude-501/s/284674967493/scratchpad/`. Its logs stay there: `unfixed-*.log`,
+  `full-unfixed-*.log`, `stop-unfixed-loaded-*.log`, `probe-*.log`. Every `yes` and test process this
+  pass started has ended. The worktree is unchanged apart from this section.
+
+### Follow-up
+
+(For the engineer's fixes to C13 to C16, each Fixed, Not fixed or Withdrawn, with the commit.) C11 and C12
+from the first pass: both **Fixed** in `562c0aa6` (see Checked and fine).
