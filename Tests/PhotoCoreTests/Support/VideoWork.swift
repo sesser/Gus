@@ -51,8 +51,11 @@ extension Trait where Self == TimeLimitTrait {
     /// run 50332201131, with ten-minute limits. `stoppingNeverLeavesAnExportWaiting`
     /// can hold the gate for its whole budget (420 s plus a stack sample), so
     /// the worst wait there is about 500 + 460 s; 20 minutes covers it. Video
-    /// work runs under `Deadline`s, so a hang still fails at its own deadline;
-    /// this limit ends only waits that have none (issue #376, status.md).
+    /// work runs under `Deadline`s, so a hang still fails at its own deadline.
+    /// For a wait with none, the limit records an issue and cancels the test:
+    /// a wait that honours cancellation then ends, one that ignores it (the
+    /// gate's own wait among them) keeps holding the test and the gate
+    /// (issue #376, status.md).
     static var videoTimeLimit: TimeLimitTrait { .timeLimit(.minutes(20)) }
 }
 

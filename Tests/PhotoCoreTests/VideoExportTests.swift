@@ -392,13 +392,17 @@ struct VideoExportTests {
     /// Issue #376: Stop never leaves an export waiting for good. Stop used
     /// to cancel the readers while a pump was inside `copyNextSampleBuffer`,
     /// which AVFoundation forbids, and a Stop then sometimes left that read
-    /// waiting forever (some crashed). On this clip the unfixed exporter hung
-    /// for most Stops between about 1.1% and 2.1% of the clip (frames 6 to
-    /// 13) and for none outside that range (status.md of
+    /// waiting forever (some crashed). On an idle Mac the unfixed exporter
+    /// hung for most Stops between about 1.1% and 2.1% of the clip (frames 6
+    /// to 13) and for none outside that range (status.md of
     /// docs/features/video-export-crash-under-load, "CI time limits"). So
     /// this stops 12 exports, four at a time, spread over 0.8% to 2.6%: seven
-    /// of them in that range, the rest just outside it. Stops further out
-    /// would only hold the video gate longer.
+    /// of them in that range, the rest just outside it. That range holds idle
+    /// only: under heavy load code review saw hangs anywhere from 0.20% to
+    /// 6.0%, less often, and this test with #376 put back passed one of two
+    /// loaded runs (it failed 3 of 3 idle and 3 of 3 inside a full
+    /// `swift test`). So a pass on a busy or slow runner, CI included, does
+    /// not show that #376 is gone; idle and in full runs here it does.
     ///
     /// Each export has two deadlines. Getting to its stop point is export
     /// work like any other and has the usual `Deadline` (on a starved CI
@@ -433,9 +437,12 @@ struct VideoExportTests {
     /// The most `stoppingNeverLeavesAnExportWaiting` may take, and so hold the
     /// video gate (plus its stack sample if it runs out). Each step has its
     /// own deadline; this keeps their sum bounded. On CI run 50332201131 the
-    /// clip and a round of four Stops at 0.2% to 2.5% took about 81 s and the
-    /// next round over 60 s, so this test's three rounds come to roughly 3.5
-    /// minutes there, half the budget. `.videoTimeLimit` allows for it.
+    /// clip and a round of four Stops at 0.2% to 2.5% took about 81 s, and the
+    /// next round ran out of its 60 s, so it took at least that: this test's
+    /// three rounds come to at least about 3.5 minutes there. That 60 s is a
+    /// floor, but the round went to 19 to 33 frames and this test's rounds
+    /// go to at most 16, which points to rounds shorter than it was, so
+    /// probably not much more. `.videoTimeLimit` allows for the full budget.
     static let stopBudget: Double = 420
 
     /// Exports `source` to `url`, stops it once its progress passes `stopAt`,

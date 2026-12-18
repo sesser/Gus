@@ -429,7 +429,9 @@ time, each Stop given 10 s and counted rather than failed:
 | 0.2% to 30% (about the old test's spread) | 3 | 1 of 40 each time, always the Stop at 0.0173 |
 | 0.2% to 3% | 3 | 11, 14 and 14 of 40, all between 0.0106 and 0.0214 |
 
-None hung outside 1.1% to 2.1% (frames 6 to 13 of the 20 s clip). The old
+None hung outside 1.1% to 2.1% (frames 6 to 13 of the 20 s clip), on an
+idle Mac: all these runs were idle. Under load the range does not hold (see
+the second pass, C13, below). The old
 test's 6 of 6 failures were all at 0.017 for the same reason: only one of
 its 40 Stops fell there. Its 34 Stops past 4% account for about 98% of the
 frames its exports encoded, and found nothing.
@@ -512,11 +514,12 @@ into their 600 s; in the full runs under load here 43 (`develop`) and 29
     0.2% to 4%. Seven fall between 1.06% and 2.14% (0.0113 to 0.0211; six
     did before), two lie below and three above as a margin. What is cut:
     Stops further outside the range; in the stress runs above (six runs of
-    40) no Stop outside 1.06% to 2.14% hung.
+    40, all idle) no Stop outside 1.06% to 2.14% hung. Under load that does
+    not hold (C13 below), so this cut does cost coverage on a busy runner.
     The budget (`stopBudget`) goes from 900 s to 420 s. Estimated, not
     measured, for a runner like run 50332201131's: its clip and a round of
     four Stops at 0.2% to 2.5% took about 81 s and the next round over 60 s,
-    so about 3.5 minutes, half the budget. The clip (600 frames, the
+    so at least about 3.5 minutes (C14 below). The clip (600 frames, the
     largest part under load here) stays: the hang range was measured on it.
   - (b) Every `.videoWork` suite or test with a time limit now has
     `.videoTimeLimit` (20 minutes, `Tests/PhotoCoreTests/Support/VideoWork.swift`)
@@ -534,7 +537,7 @@ into their 600 s; in the full runs under load here 43 (`develop`) and 29
   failed. Taking about 500 s for the other gated tests, the worst wait on
   such a runner is the new Stop test at its budget plus a stack sample
   (about 460 s): about 960 s, under 1,200 s by about 240 s. The expected
-  case (the Stop test at about 3.5 minutes) is about 710 s.
+  case (the Stop test at about 3.5 minutes, a floor: C14) is about 710 s.
 - **What worst case remains, and the 30-minute step.** CI's Test step
   (`timeout-minutes: 30`, `.github/workflows/build.yml`, not changed)
   builds the tests (317 s in run 50332201131) and runs them (710 s there,
@@ -542,11 +545,16 @@ into their 600 s; in the full runs under load here 43 (`develop`) and 29
   521 s), and on signal 11 runs them a second time. With the gate chain at
   its worst (about 960 s) one run comes to about 16 minutes and the step
   to about 21.5; a signal-11 retry on top of that would pass 30 minutes.
-  But run 50332201131's own step (17.6 minutes) plus a retry of the same
-  length was already at about 30 minutes before this change, so with a
-  retry the step limit was and stays the binding one. Without a retry it is
-  not. A gated wait with no `Deadline` that never ends now fails after 20
-  minutes of test time instead of 10, about 25.5 minutes into the step.
+  The retry is a second plain `swift test` in the same step
+  (`build.yml`), so it rebuilds nothing and is the test run again, about 12
+  minutes there: run 50332201131's step (17.6 minutes) plus such a retry
+  was already about 30 minutes before this change, so with a retry the
+  step limit was and stays the binding one. Without a retry it is not. For
+  a gated wait with no `Deadline` that never ends, the limit now records
+  its issue and cancels the test after 20 minutes of test time instead of
+  10 (about 25.5 minutes into the step); a wait that honours cancellation
+  ends there, one that ignores it (the gate's own wait among them) keeps
+  holding the test and the gate up to the step's limit, as before (C15).
 - **Not done, proposed instead:** taking the gate outside the time limit.
   Swift Testing applies a test function's own scoping (`testCase == nil`)
   outside the per-case `withTimeLimit`, so `VideoWorkTrait.scopeProvider`
@@ -569,6 +577,48 @@ into their 600 s; in the full runs under load here 43 (`develop`) and 29
 | Full `swift test` under 168 `yes`, this branch | exit 0 in 1,121 s: "2157 tests in 272 suites passed after 1002.424 seconds with 1 known issue", "85 tests in 14 suites passed"; no time limit ran out. The Stop test passed after 286 s (its wait included); the last gated suite ended at 1,002 s, past ten minutes and under twenty |
 | Full `swift test` under 168 `yes`, `develop` (`a3498ee1`, a copy without `.git`), same load session | exit 1 in 1,074 s: 39 gated tests ran out of their ten-minute limits (10 in "HDR video to SDR", 10 in "Video format read from files", 10 in "Video look rendering", 6 in "Video audio export", and 3 more of "Video look rendering" in `VideoLoupeLookTests.swift`), the History test of #415 at its 60 s, and `InAppHelpTests` AC2 (the copy has no `.git`); the old Stop test passed after 453 s. Before against after under this load: 39 gated tests out of time against 0 |
 | CI toolchain, `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | "Build complete! (35.03s)", no warning in a changed file |
+
+### Code review, second pass: C13 to C16 (2026-12-18, third commit)
+
+Comments and this file only; the Stops, their range, the budget and the
+limits are unchanged (whether to go back to 24 Stops is with the owner).
+
+- **C13 (Should fix): fixed.** The 1.06% to 2.14% range was measured idle
+  only, and the test's comment and this file now say so. Code review's
+  measurements (scratch copies with #376 put back, not mine): under heavy
+  load hangs were seen anywhere from 0.20% to 6.0%, less often than idle;
+  the narrowed test passed one of two loaded runs, and failed 3 of 3 idle
+  and 3 of 3 inside a full `swift test`. So a pass on a busy or slow
+  runner, CI included, does not show that #376 is gone; the test guards it
+  in the conditions it was shown in (idle, and full runs on this Mac, as
+  the pre-push hook runs them). The reviewer estimates, from about one hang
+  in 20 loaded Stops wherever they fell, that 12 Stops catch #376 in about
+  half of loaded runs and 24 in about 70%; that is the reviewer's estimate,
+  not a measurement. Keeping 12 is a trade-off against gate time, now a
+  question for the owner.
+- **C14 (Nit): fixed.** The 3.5 minutes is a floor: run 50332201131's
+  second round ran out of its 60 s, so it took at least that. The new
+  rounds go to at most 16 frames against that round's 19 to 33, which
+  points to shorter rounds. Both are now said in the comment and above.
+- **C15 (Nit): fixed.** `.videoTimeLimit`'s comment and the step paragraph
+  above now say that the limit records an issue and cancels the test, and
+  that a wait which ignores cancellation (the gate's own among them) keeps
+  holding the test and the gate. The retry arithmetic: `build.yml`'s retry
+  is a second plain `swift test` in the same step, which rebuilds nothing,
+  so it is the test run alone (about 12 minutes there), and 17.6 + 12 is
+  about 30 minutes; 17.6 + 17.6 would have been 35.
+- **C16 (Nit): fixed.** `FailedVideoSaveTests`' comment now says the four
+  video suites with limits ran 462 to 521 s on runs 49882800822 and
+  50332201131 and carry 20 minutes, in place of #410's 255 to 460 s and
+  "the video suites".
+
+**Runs, third commit** (bounded with `perl -e 'alarm 1500; exec @ARGV'`):
+
+| Run | Result |
+|---|---|
+| Clean `swift build --build-tests` in an empty scratch path | "Build complete! (63.43 sec)"; the only warnings are the pre-existing `SmartAlbumTests.swift:165` and `VirtualCopiesTests.swift:170` |
+| Stop test, idle | 5 of 5 passed, 1.09 to 1.14 s |
+| `swift test --filter "Video|AudioFile"` | "141 tests in 19 suites passed after 12.969 seconds" |
 
 ## Not filed
 
