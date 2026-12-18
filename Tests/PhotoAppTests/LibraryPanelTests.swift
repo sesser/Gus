@@ -89,8 +89,11 @@ struct HistoryPanelTests {
     /// on its own, with no panel on screen. Nothing here shows a window or
     /// asks for a read, so only the model reloading by itself passes: before
     /// the fix, the panel's view did, and in a hidden inspector it missed
-    /// edits. One minute, so the unfixed model fails in one, not ten.
-    @Test(.timeLimit(.minutes(1))) func theListFollowsEditsWithNoPanelOnScreen() async throws {
+    /// edits; the unfixed model fails at the suite's ten-minute limit. A
+    /// one-minute limit of its own ran out on CI (run 50332201131) while
+    /// photo B was still opening; this suite's other tests took 121 to 125 s
+    /// there, and about 0.1 s here (issue #410).
+    @Test func theListFollowsEditsWithNoPanelOnScreen() async throws {
         try await ScratchLibrary.with([.jpeg("A"), .jpeg("B")], loadsVolumes: true) { library throws in
             let model = library.model
             let editor = model.editor

@@ -41,6 +41,26 @@ extension Trait where Self == VideoWorkTrait {
     static var videoWork: VideoWorkTrait { VideoWorkTrait() }
 }
 
+extension Trait where Self == TimeLimitTrait {
+    /// The time limit for a suite or test that takes `.videoWork`: 20 minutes.
+    ///
+    /// Swift Testing times a test case around its scoping traits, so the limit
+    /// counts the wait at the gate as well as the test, and a gated test may
+    /// wait for every other one. On CI the gated tests take minutes in all:
+    /// the last ended 462 to 503 s into run 49882800822 and 487 to 521 s into
+    /// run 50332201131, with ten-minute limits. `stoppingNeverLeavesAnExportWaiting`
+    /// can hold the gate for its whole budget (420 s plus a stack sample), so
+    /// the worst wait there is about 500 + 460 s; 20 minutes covers it. Video
+    /// work runs under `Deadline`s, so a hang still fails at its own deadline.
+    /// For a wait with none, the limit records an issue and cancels the test:
+    /// a wait that honours cancellation then ends, and one inside the gate
+    /// that ignores it keeps holding the test and the gate. A test still
+    /// waiting at the gate (`VideoWorkGate.enter`, which ignores cancellation)
+    /// holds only itself: it keeps its place, takes the gate when its turn
+    /// comes and runs already cancelled (issue #376, status.md).
+    static var videoTimeLimit: TimeLimitTrait { .timeLimit(.minutes(20)) }
+}
+
 /// A first-come, first-served gate for one test case at a time. `leave`
 /// hands the gate straight to the next waiter, so no test overtakes one
 /// that was already waiting.

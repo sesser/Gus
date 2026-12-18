@@ -600,8 +600,10 @@ struct FailedSaveTests {
 }
 
 /// The failed-save rule for the video loupe (issue #399, QA Q1), in a suite of
-/// its own: opening a video takes minutes on the CI runner (the video suites in
-/// PhotoCoreTests run 255 to 460 s there and carry 10-minute limits). It was
+/// its own: opening a video takes minutes on the CI runner (the four video
+/// suites in PhotoCoreTests with limits ran 462 to 521 s there, their wait at
+/// the video gate included, in runs 49882800822 and 50332201131, and now carry
+/// 20 minutes, `.videoTimeLimit`). It was
 /// split off when `FailedSaveTests` had a one-minute limit, and Swift Testing
 /// gives a test the shortest of its own and its suite's `.timeLimit`s, so a
 /// longer limit on the test could not lift it (issue #410). Both suites now

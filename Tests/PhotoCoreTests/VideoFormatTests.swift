@@ -273,7 +273,7 @@ struct VideoFormatTextTests {
 
 /// The same, read from generated files (AVFoundation), one at a time with
 /// the other video suites. Each write and read runs under `Deadline`.
-@Suite("Video format read from files", .timeLimit(.minutes(10)), .videoWork)
+@Suite("Video format read from files", .videoTimeLimit, .videoWork)
 struct VideoFormatFileTests {
     static func line(_ format: VideoFormat) -> String? {
         VideoFormatText.line(format, words: VideoFormatTextTests.words, locale: VideoFormatTextTests.english)

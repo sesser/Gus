@@ -167,6 +167,57 @@ fix only changes who decides when the list is read. No design review needed.
   not in the script, and the fix no longer depends on it, so the active app
   should behave the same; a person can confirm it at sign-off.
 
+## CI time limit (2026-12-18)
+
+On `bug/ci-test-time-limits-stop-history`, from `develop` at `a3498ee1`.
+Test-only: nothing under `Sources/`, `Package.swift` or `.github/` changed.
+
+**What CI showed.** `develop`'s run 50332201131 (macos-26 runner, about 3
+cores, paravirtual GPU; 710 s for the whole run against about 128 s here)
+failed `theListFollowsEditsWithNoPanelOnScreen`: "Time limit was exceeded:
+60.000 seconds", then the cancelled wait (`Waiting.swift:25`) and "B.JPG did
+not open for editing: .loading" (`AdjustmentEditorTests.swift:238`, the
+`open` helper); failed after 123 s.
+
+- Shown: the test had got through photo A (its edits, the list's waits and
+  the undo) and was opening photo B, which was still loading when its own
+  one-minute limit ran out. The other four tests of the suite passed after
+  121 to 125 s there (0.1 s each here), as did the app suites around it
+  ("Adjustment editor" 125 s, "Culling and undo" 129 s).
+- Shown (test code): the one-minute limit was the test's own
+  (`@Test(.timeLimit(.minutes(1)))`, added so the unfixed model would fail
+  in one minute rather than ten) and covered the whole test: making the
+  library, importing, and opening two photos in the editor (decode and
+  render on the GPU) as well as the list's reloads.
+- Inferred: the open was slow for the reason every test there was, the
+  runner's stall in the first two minutes (issue #410 measured 60 to 110 s
+  and raised every one-minute limit to ten minutes for it). The test ended
+  63 s after its limit, presumably as the main actor got to run again.
+
+**What changed** (`Tests/PhotoAppTests/LibraryPanelTests.swift`): the
+test's own limit is gone, so the suite's ten minutes applies, as #410 set
+for the app suites. The cost: the unfixed model now fails after ten
+minutes instead of one. Not done: a shorter bound on the list's waits
+alone, after the photos open. `waitUntil` has no clock by design, a clock
+there would still be exposed to the main actor stalling, and no CI timing
+exists to size it.
+
+**Runs** (each bounded with `perl -e 'alarm 1500; exec @ARGV'`):
+
+| Run | Result |
+|---|---|
+| Without the fix (scratch copy, `followTarget()` returning at once, so nothing reloads the list) | 2 of 2 failed, 606 and 612 s: "Time limit was exceeded: 600.000 seconds" while waiting for the first list ("Contrast, Exposure"), then the expectations after it. A first try that put a bare `return` before `withObservationTracking` passed 2 of 2: Swift reads the next line as the value returned, so nothing was turned off |
+| Idle | 20 of 20 passed, 0.11 to 0.13 s |
+| Filtered, under 168 `yes` + a full `swift test` in another copy, alternating | before 4 of 4 passed, after 4 of 4 passed (0.8 to 1.2 s): this load alone does not reach a minute |
+| Full `swift test` under 168 `yes` (CI's start: every test at once) | before (`develop`): failed, "Time limit was exceeded: 60.000 seconds" at 61 s, in `ScratchLibrary`'s select; after: passed in 79.6 s |
+| `swift test --filter PhotoAppTests` | 3 of 3: "85 tests in 14 suites passed" (8.7 s) |
+| Full `swift test` | 2 of 2, exit 0: "2157 tests in 272 suites passed after 128.3 / 127.6 seconds with 1 known issue" and "85 tests in 14 suites passed" (9.0 s), 140 s each |
+| CI toolchain, `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | "Build complete! (15.37s)", exit 0 |
+
+Determinism: unchanged from above (it waits on the model's observed
+changes, no clock). Only the bound changed: it ends a passing run only if
+the runner stalls the test for ten minutes.
+
 ## Not filed
 
 - The panel's two `.onChange` handlers that clear `wantsKeyboard` (focus and

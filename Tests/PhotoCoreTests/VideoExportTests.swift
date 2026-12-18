@@ -391,52 +391,91 @@ struct VideoExportTests {
 
     /// Issue #376: Stop never leaves an export waiting for good. Stop used
     /// to cancel the readers while a pump was inside `copyNextSampleBuffer`,
-    /// which AVFoundation forbids; about one Stop in 30 (one in 11 with four
-    /// exports at once) left that read waiting forever, and some crashed.
-    /// The race is one of timing, so this stops 40 exports, four at a time,
-    /// each at a different point of its first third; before the fix about
-    /// three of them hung (each past its deadline here). A Stop takes well
-    /// under a second; the deadline is generous for a busy CI runner.
+    /// which AVFoundation forbids, and a Stop then sometimes left that read
+    /// waiting forever (some crashed). On an idle Mac the unfixed exporter
+    /// hung for most Stops between about 1.1% and 2.1% of the clip (frames 6
+    /// to 13) and for none outside that range (status.md of
+    /// docs/features/video-export-crash-under-load, "CI time limits"). So
+    /// this stops 12 exports, four at a time, spread over 0.8% to 2.6%: seven
+    /// of them in that range, the rest just outside it. That range holds idle
+    /// only: under heavy load code review saw hangs anywhere from 0.20% to
+    /// 6.0%, less often, and this test with #376 put back passed one of two
+    /// loaded runs (it failed 3 of 3 idle and 3 of 3 inside a full
+    /// `swift test`). So a pass on a busy or slow runner, CI included, does
+    /// not show that #376 is gone. Idle and inside full runs here it caught
+    /// #376 every time (3 of 3 each), which shows it catches it often there,
+    /// not always.
+    ///
+    /// Each export has two deadlines. Getting to its stop point is export
+    /// work like any other and has the usual `Deadline` (on a starved CI
+    /// runner, run 50332201131, one 60 s deadline over the whole export ran
+    /// out for four exports at once, none of them in a read). The Stop, which
+    /// is what is tested, has its own from the moment it is sent. The whole
+    /// test is held to `stopBudget`, so it never holds the video gate longer.
     @Test func stoppingNeverLeavesAnExportWaiting() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
-            let source = root.appending(path: "long.mov")
-            try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 20,
-                                                                      framesPerSecond: 30, toneFrequency: 300))
-            let width = 4
-            for round in 0..<10 {
-                try await withThrowingTaskGroup(of: Void.self) { group in
-                    for index in 0..<width {
-                        let stopAt = 0.002 + 0.3 * Double(round * width + index) / 40
-                        group.addTask {
+            try await Deadline.run("stopping \(Self.stopCount) exports", seconds: Self.stopBudget) {
+                let source = root.appending(path: "long.mov")
+                try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 20,
+                                                                          framesPerSecond: 30, toneFrequency: 300))
+                let width = 4
+                for round in 0..<(Self.stopCount / width) {
+                    try await withThrowingTaskGroup(of: Void.self) { group in
+                        for index in 0..<width {
+                            let stopAt = 0.008 + 0.018 * Double(round * width + index) / Double(Self.stopCount - 1)
                             let url = root.appending(path: "stopped-\(round)-\(index).mov")
-                            try await Deadline.run("stopping \(url.lastPathComponent) at \(stopAt)", seconds: 60) {
-                                let progressed = AsyncStream<Void>.makeStream()
-                                let task = Task {
-                                    // An export that fails before `stopAt` ends the wait too.
-                                    defer { progressed.continuation.finish() }
-                                    try await Self.exporter.export(source: source, edits: .none, values: SidecarValues(),
-                                                                   settings: .init(size: .original), metadata: .none,
-                                                                   to: url, replacing: false) { fraction in
-                                        if fraction > stopAt { progressed.continuation.yield() }
-                                    }
-                                }
-                                for await _ in progressed.stream { break }
-                                task.cancel()
-                                await #expect(throws: CancellationError.self) { try await task.value }
-                            }
-                            // No file, and none of the hidden ones the export writes
-                            // beside it (`….partial`, AVFoundation's `….partial.sb-…`).
-                            let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
-                            #expect(!names.contains(url.lastPathComponent))
-                            #expect(!names.contains { $0.hasPrefix(".\(url.lastPathComponent).") },
-                                    "\(names.filter { $0.hasPrefix(".") })")
+                            group.addTask { try await Self.stop(source, to: url, at: stopAt) }
                         }
+                        try await group.waitForAll()
                     }
-                    try await group.waitForAll()
                 }
             }
             #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["long.mov"])
         }
+    }
+
+    static let stopCount = 12
+
+    /// The most `stoppingNeverLeavesAnExportWaiting` may take, and so hold the
+    /// video gate (plus its stack sample if it runs out). Each step has its
+    /// own deadline; this keeps their sum bounded. On CI run 50332201131 the
+    /// clip and a round of four Stops at 0.2% to 2.5% took about 81 s, and the
+    /// old test's next round ran out of its 60 s, a floor for that round. If
+    /// each later round here took that long, this test would come to about
+    /// 3.5 minutes there: an estimate, not a floor or a measurement for this
+    /// test. Its rounds stop earlier (at most 16 frames against that round's
+    /// 19 to 33), which points to shorter ones, and its third round has no CI
+    /// figure at all. `.videoTimeLimit` allows for the full budget.
+    static let stopBudget: Double = 420
+
+    /// Exports `source` to `url`, stops it once its progress passes `stopAt`,
+    /// and expects it to end with `CancellationError` and leave no file, the
+    /// Stop under a deadline of its own.
+    static func stop(_ source: URL, to url: URL, at stopAt: Double) async throws {
+        let progressed = AsyncStream<Void>.makeStream()
+        let task = Task {
+            // An export that fails before `stopAt` ends the wait too.
+            defer { progressed.continuation.finish() }
+            try await exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                      settings: .init(size: .original), metadata: .none,
+                                      to: url, replacing: false) { fraction in
+                if fraction > stopAt { progressed.continuation.yield() }
+            }
+        }
+        try await Deadline.run("exporting \(url.lastPathComponent) to \(stopAt)", onTimeout: { task.cancel() }) {
+            for await _ in progressed.stream { break }
+        }
+        task.cancel()
+        // A Stop that never ends fails here by name: the #376 hang.
+        _ = try await Deadline.run("stopping \(url.lastPathComponent) at \(stopAt)") {
+            await #expect(throws: CancellationError.self) { try await task.value }
+        }
+        // No file, and none of the hidden ones the export writes
+        // beside it (`….partial`, AVFoundation's `….partial.sb-…`).
+        let names = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
+        #expect(!names.contains(url.lastPathComponent))
+        #expect(!names.contains { $0.hasPrefix(".\(url.lastPathComponent).") },
+                "\(names.filter { $0.hasPrefix(".") })")
     }
 
     /// AC12 (R17, owner ruling 2026-12-08): with no remembered choice the

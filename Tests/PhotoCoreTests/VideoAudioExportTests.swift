@@ -13,7 +13,7 @@ import Testing
 /// is measured on its own in the decoded export (`level`). Levels are
 /// compared with a reference export of the same part at full level, so the
 /// encoder's and the down-mix's own gains cancel out.
-@Suite("Video audio export", .timeLimit(.minutes(10)), .videoWork)
+@Suite("Video audio export", .videoTimeLimit, .videoWork)
 struct VideoAudioExportTests {
     static let originalTone = 1_000.0
     static let addedTone = 3_000.0
