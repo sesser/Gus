@@ -646,3 +646,81 @@ request once C13's wording is fixed. C14 to C16 are Nits.
 
 (For the engineer's fixes to C13 to C16, each Fixed, Not fixed or Withdrawn, with the commit.) C11 and C12
 from the first pass: both **Fixed** in `562c0aa6` (see Checked and fine).
+
+## CI time limits, third pass (2026-12-18)
+
+Owner: code-reviewer. Date: 2026-12-18. Step 4 of `docs/WORKFLOW.md`, third pass, by a fresh reviewer.
+Reviewed: `bug/ci-test-time-limits-stop-history`, `6c3854f2..204796d5` (one commit, signed, `%G?` = G).
+Build and tests (each bounded with `perl -e 'alarm 900; exec @ARGV'`): clean `swift build --build-tests`
+in an empty scratch path, exit 0, "Build complete! (59.97 sec)". Its only warnings are the pre-existing
+`SmartAlbumTests.swift:165` and `VirtualCopiesTests.swift:170`. `swift test --filter "Video|AudioFile"` on
+that build, once, exit 0: "141 tests in 19 suites passed after 12.963 seconds", plus "1 test in 1 suite
+passed" (PhotoAppTests' `FailedVideoSaveTests`).
+
+### Verdict
+
+Ready for the pull request. `204796d5` changes comments and `status.md` only. C13 to C16 are fixed as the
+second pass asked, and the numbers check out against that pass's measurements, the CI logs it verified and
+`build.yml`. Three Nits remain (C17 to C19): sentences that still say a little more than was shown. Two of
+them repeat the second pass's own suggested wording. The engineer may fix or drop them; none blocks.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C17 | Nit | `Tests/PhotoCoreTests/VideoExportTests.swift:404-405` | "So a pass on a busy or slow runner … does not show that #376 is gone; idle and in full runs here it does." Idle, the stress runs support it: 7 Stops in a range where 11 to 14 of about 15 Stops hung each run. For full runs, the evidence is 3 of 3 failures, and one of them was at 0.96%, outside the idle range, so full runs here already behave partly like load. Three failures out of three rule out only a miss rate above about 63% (the second pass: 6 of 6 rules out about 1 in 2). | A reader treats a green pre-push run as proof that #376 is gone, which 3 of 3 does not show. `status.md:592-594` says it correctly ("guards it in the conditions it was shown in"). Suggested: "idle and inside full runs here it caught #376 every time (3 of 3 each)". | `docs/WORKFLOW.md`, **Determinism claims** |
+| C18 | Nit | `VideoExportTests.swift:440-445`; `status.md:522`, `:540`, `:599-602` | "this test's three rounds come to at least about 3.5 minutes there", then "this test's rounds go to at most 16 [frames], which points to rounds shorter than it was". The 60 s is a floor for the old test's second round (Stops at 3.3% to 5.5%, frames 19 to 33), not for this test's rounds. The comment's own argument says this test's rounds are shorter. The old round most like them (Stops up to 2.5%, at most 15 frames) fit inside the 81 s together with the clip. The third round is not measured at all. | The figure is called a floor ("at least", "a floor: C14") while the next sentence argues that it overstates. This came from the second pass's own suggested wording in C14. It does not change the budget: both arguments make 420 s safer, not tighter. Suggested: "about 3.5 minutes if each later round takes as long as that round's 60 s, which is a floor for that round; an estimate, not measured". | shown/inferred |
+| C19 | Nit | `Tests/PhotoCoreTests/Support/VideoWork.swift:55-58`; `status.md:555-557`, `:604-606` | "one that ignores it (the gate's own wait among them) keeps holding the test and the gate". A test that waits in `VideoWorkGate.enter()` (`withCheckedContinuation`, line 76) does not hold the gate: another test does. Trace: test B is queued, and its 20-minute limit fires. Swift Testing records the issue and cancels B, but cancelling does not resume the continuation. B keeps waiting until the holder calls `leave()`, then takes the gate and runs its body already cancelled. | Only "and the gate" is wrong for the gate's own wait. Such a wait holds its test and keeps its place in the queue, and it takes the gate only when its turn comes. The second pass's C15 used the same phrase. Suggested: "keeps holding the test (a test waiting at the gate keeps its place, and takes the gate when its turn comes)". | shown/inferred |
+
+### Questions
+
+- Unchanged from the second pass and still open with the owner: keep 12 Stops (a guard that holds idle
+  and in full runs here) or go back to 24 (more cover under load, a longer gate hold). The commit says this
+  is open: `status.md:584` "whether to go back to 24 Stops is with the owner" and `:597-598` "now a
+  question for the owner". No sentence says it was decided.
+
+### Checked and fine
+
+- **No executable change** (verified). `git diff -U0 6c3854f2..204796d5 -- '*.swift'` has no added or
+  removed line that is not a `///` comment. Files: the three test files and `status.md`. Nothing under
+  `Sources/`, `Scripts/`, `Package.swift` or `.github/`. `stopCount` (12), the stop-point formula,
+  `stopBudget` (420), `.videoTimeLimit` (20 minutes) and `FailedVideoSaveTests`' 10 minutes are as before.
+- **C13 fixed.** The comment (`VideoExportTests.swift:395-405`) and `status.md:432-434`, `:517-518` now
+  say the 1.06% to 2.14% range was measured idle only. They give the loaded results and the 1 of 2 loaded
+  pass. "0.20% to 6.0%" is wider than the second pass's suggested "0.3% to 3.3%", but it is that pass's
+  data: `probe-loaded-1.log` (the 10 s bound) has `HUNG` at 0.0020, 0.0065 and 0.0600. In that run every
+  other Stop reached its point in 0.3 to 1.6 s and ended within its round, so a Stop still running after
+  10 s is very likely a hang. The 50% and 70% figures are labelled as the reviewer's estimate, not a
+  measurement (`status.md:594-597`). "3 of 3 idle and 3 of 3 inside a full `swift test`" matches.
+- **C14 fixed as asked.** "At least" and the frame-count argument are both there. 19 to 33 frames checks
+  out (the old Stops 4 to 7 at 3.26% to 5.5% of 600 frames), and so does at most 16 (2.60% of 600 is
+  15.6). See C18 for the remaining wording.
+- **C15 fixed.** The comment and `status.md` now say the limit records an issue and cancels the test. The
+  retry claim checks against `.github/workflows/build.yml`: the Test step runs `swift test`, and on a
+  signal-11 match it runs a second plain `swift test` in the same step. The first run has already built
+  the tests (the Build step runs plain `swift build`, without the tests), so the retry recompiles nothing and is the test run
+  again: 710.4 s (about 11.8 minutes) in run 50332201131. 17.6 + 11.8 ≈ 29.4, "about 30"; 17.6 × 2 = 35.2.
+  Also verified: "about 25.5 minutes into the step" (317 s of build plus 1,200 s ≈ 25.3) and "about 21.5"
+  (317 + 960 s ≈ 21.3).
+- **C16 fixed.** "The four video suites … with limits ran 462 to 521 s … in runs 49882800822 and
+  50332201131": the second pass verified 461.8 to 503.4 s and 487.3 to 521.3 s for those four suites.
+- **No new contradiction** between the files. "None outside that range" (`VideoExportTests.swift:397`)
+  now sits under "On an idle Mac". "Half the budget" and "would only hold the video gate longer" are gone
+  from both files.
+
+### Not filed
+
+- `FailedSaveTests.swift:603-606`: "opening a video takes minutes on the CI runner" is backed by suite
+  times that are mostly waiting at the gate. This text is from #410, before this branch, and C16 asked only
+  for the numbers.
+- `VideoExportTests.swift:411-412` "so it never holds the video gate longer" leaves out the stack sample
+  that `stopBudget`'s own comment (`:437-438`) adds. Earlier passes reviewed it, and the sample is a few
+  tens of seconds.
+- The build and test outputs are in the scratchpad (`review3-build.log`, `review3-video.log`,
+  `review3-build/`). This pass started no process that is still running, and the worktree is unchanged
+  apart from this section.
+
+### Follow-up
+
+C13, C14, C15 and C16 (second pass): **Fixed** in `204796d5`, each as that pass asked (see Checked and
+fine). C17 to C19: Nits for the engineer to fix or drop.
