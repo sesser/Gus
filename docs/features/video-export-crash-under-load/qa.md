@@ -395,3 +395,19 @@ no M-number. It is most useful under (b), or to decide the priority of the follo
 **Cleanup.** This pass started no app and opened no library. It removed the scratch `develop` tree
 (`qa376-p2/develop-src` and its `.build`). It started no test helper that is still running. Kept: the logs and
 `run.zsh` under `/private/tmp/claude-501/s/284674967493/scratchpad/qa376-p2/`.
+
+### Owner sign-off (2026-12-18)
+
+The owner ruled on Q1 on 2026-12-17: this branch merges as "Part of #376",
+and #376 stays open for the second cause (exports that were never stopped
+hang in `copyNextSampleBuffer`, on `develop` too), to be investigated on a
+new branch. On 2026-12-18 the owner signed off the Stop-race fix on those
+terms.
+
+- Checks for a person: none required. P1 (50 exports of one of the owner's
+  own clips with sound) is optional and was not run; it is listed on #82.
+- Final checks at `77133037` (main session): full `swift test` passed (2157
+  tests in 272 suites with 1 known issue, #346; 85 tests in 14 suites);
+  `Scripts/build-app.sh all` exit 0. `develop` had not moved.
+- Not filed: the occasional Cocoa error 512 from `SyntheticVideo.write`
+  (seen once in QA's first pass, once during #399).
