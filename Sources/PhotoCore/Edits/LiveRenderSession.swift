@@ -326,6 +326,8 @@ public actor LiveRenderSession {
         // stages' own key holds the stack, and so a LibRaw photo's white balance.)
         let baseKey = "\(base.serial)"
         let (source, context) = try source(of: base, level: level, settings: wanted)
+        // Before the graph is built (`PreviewGenerator.degradations(_:_:)`, code review C1).
+        let degradations = base.degradations + renderer.degradations(for: stack, context: context)
         var image: CIImage
         if content == .fringeMap {
             // The fringe map needs only the decoded image (chromatic-aberration design §6).
@@ -390,7 +392,7 @@ public actor LiveRenderSession {
                      scale: factor, seconds: seconds, filledCache: filledCache, machineLearning: base.machineLearning,
                      headroom: hdr?.headroom, requestedHeadroom: hdrHeadroom, fileHeadroom: hdr?.file, ceiling: hdr?.ceiling,
                      hdrHistogram: hdrHistogram,
-                     degradations: base.degradations + renderer.degradations(for: stack, context: context))
+                     degradations: degradations)
     }
 
     /// The master's gain map, loaded once (`GainMap.load`).

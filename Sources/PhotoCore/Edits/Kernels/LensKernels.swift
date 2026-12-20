@@ -30,7 +30,7 @@ enum LensKernels {
 
     /// The kernels behave, for the current task and the tasks it starts, as
     /// if they had not compiled: every step that uses them renders without
-    /// them (issue #397's tests; nil in normal use).
+    /// them (issue #397's tests; false in normal use).
     @TaskLocal static var injectedFailure = false
 
     private static func kernels() throws -> [String: CIKernel] {

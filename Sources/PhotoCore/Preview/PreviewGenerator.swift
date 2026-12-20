@@ -65,13 +65,13 @@ public struct PreviewGenerator: Sendable {
                    placing gainMap: GainMap? = nil) throws -> Rendering {
         let decoded = try Self.decode(source, longEdge: decodeLongEdge(source, stack: stack, longEdge: longEdge),
                                       draft: draft, settings: renderer.decodeSettings(for: stack), forSizeOnly: forSizeOnly)
+        let degradations = degradations(stack, decoded)
         var image = try renderer.apply(stack, to: decoded.image, context: decoded.context)
         if let longEdge {
             image = image.scaledToFit(longEdge: longEdge)
         }
         var rendering = Rendering(image: image, machineLearning: decoded.machineLearning, decoder: decoded.decoder,
-                                  demosaic: decoded.demosaic, lens: decoded.context.lens,
-                                  degradations: degradations(stack, decoded))
+                                  demosaic: decoded.demosaic, lens: decoded.context.lens, degradations: degradations)
         if let gainMap, longEdge == nil {
             rendering.placedGainMap = gainMap.placed(over: decoded.image.extent, values: Adjustments(stack: stack),
                                                      context: decoded.context)
@@ -80,6 +80,14 @@ public struct PreviewGenerator: Sendable {
     }
 
     /// What rendering `stack` over `decoded` leaves out (`Rendering.degradations`).
+    ///
+    /// Asked before the graph is built, never after (code review C1): a
+    /// look-up table imported between the two reads of the store would
+    /// otherwise leave a picture without it that reports nothing. In this
+    /// order the store's answer can only improve: a table found here is
+    /// kept in its memory (`LookTableStore.cube(for:)` remembers hits), so
+    /// the render reads the same cube, and one that arrives in between makes
+    /// a complete picture reported as degraded, shown and not kept.
     func degradations(_ stack: EditStack, _ decoded: Decoded) -> [RenderDegradation] {
         decoded.degradations + renderer.degradations(for: stack, context: decoded.context)
     }
@@ -234,13 +242,14 @@ public struct PreviewGenerator: Sendable {
               let decoded = try Self.decodeHDR(source, longEdge: decodeLongEdge(source, stack: stack, longEdge: longEdge),
                                                settings: renderer.decodeSettings(for: stack))
         else { return nil }
+        let degradations = degradations(stack, decoded)
         var image = try renderer.apply(stack, to: decoded.image, context: decoded.context)
         if let longEdge {
             image = image.scaledToFit(longEdge: longEdge)
         }
         guard let rendered = engine.makeHDRCGImage(image) else { throw Failure.renderFailed }
         guard rendered.contentHeadroom >= RenderEngine.minimumHDRHeadroom else { return nil }
-        return (rendered, degradations(stack, decoded))
+        return (rendered, degradations)
     }
 
     /// A gain-map photo's HDR version (issue #282), no larger than `longEdge`
@@ -260,6 +269,7 @@ public struct PreviewGenerator: Sendable {
         guard let map = try gainMap ?? GainMap.read(source) else { return nil }
         let decoded = try Self.decode(source, longEdge: decodeLongEdge(source, stack: stack, longEdge: longEdge),
                                       draft: false, settings: renderer.decodeSettings(for: stack))
+        let degradations = degradations(stack, decoded)
         let rendered = try renderer.apply(stack, to: decoded.image, context: decoded.context)
         let placed = map.placed(over: decoded.image.extent, values: Adjustments(stack: stack), context: decoded.context)
         var (image, headroom) = map.hdr(rendered, placed: placed, displayHeadroom: displayHeadroom)
@@ -267,7 +277,7 @@ public struct PreviewGenerator: Sendable {
             image = image.scaledToFit(longEdge: longEdge)
         }
         guard let output = engine.makeHDRCGImage(image, contentHeadroom: headroom) else { throw Failure.renderFailed }
-        return (output, map.headroom, map.ceiling, degradations(stack, decoded))
+        return (output, map.headroom, map.ceiling, degradations)
     }
 
     /// The histogram of a gain-map photo's whole HDR version with `stack`

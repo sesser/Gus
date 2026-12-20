@@ -110,7 +110,7 @@ final class AdjustmentEditor {
     /// The recorded name of the photo's look-up table ("" when the stack has
     /// none) when the library has no copy of it, so the photo renders
     /// without it (issue #397): what the Adjust tab's Look-Up Table group
-    /// says. Taken from the newest frame of the photo's own table (`show`),
+    /// says. Taken from the newest photo frame (not a map) of the photo's own table (`show`),
     /// so a hovered table's frame or a drag of Intensity doesn't flicker it;
     /// nil before such a frame, and while the table would apply nothing
     /// (intensity 0, the group turned off).
@@ -1037,7 +1037,11 @@ final class AdjustmentEditor {
         if rendered.machineLearning == .applied, rendered.adjustments == committed {
             dropFallbackPreview()
         }
-        if rendered.adjustments.effective.lookTable.identifier == adjustments.effective.lookTable.identifier {
+        // Only a picture of the photo says whether its table was applied: a map
+        // (the refiner's full-resolution sharpening map carries no degradations)
+        // leaves the caption as the last photo frame set it (code review C2).
+        if rendered.content == .photo,
+           rendered.adjustments.effective.lookTable.identifier == adjustments.effective.lookTable.identifier {
             let missing = rendered.degradations.missingLookTableName
             if missingLookTableName != missing { missingLookTableName = missing }
         }

@@ -178,6 +178,8 @@ public actor SharpeningMapRefiner {
         try cancellation?.check()
         let settings = decoder.decodeSettings(renderer.decodeSettings(for: adjustments.editStack))
         let decoded = try PreviewGenerator.decode(source, longEdge: nil, draft: false, settings: settings)
+        // Before the graph is built (`PreviewGenerator.degradations(_:_:)`, code review C1).
+        let degradations = decoded.degradations + renderer.degradations(adjustments, context: decoded.context)
         var image = content == .fringeMap
             ? AdjustmentRenderer.sharpeningMapDisplay(renderer.fringeMap(adjustments, to: decoded.image, context: decoded.context))
             : renderer.render(adjustments, to: decoded.image, context: decoded.context)
@@ -204,8 +206,7 @@ public actor SharpeningMapRefiner {
                                        seconds: Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18,
                                        filledCache: true, machineLearning: decoded.machineLearning,
                                        headroom: hdr?.headroom, fileHeadroom: hdr?.file, ceiling: hdr?.ceiling,
-                                       degradations: decoded.degradations
-                                           + renderer.degradations(adjustments, context: decoded.context))
+                                       degradations: degradations)
     }
 
     /// Frees the full-resolution input (the map was hidden).
