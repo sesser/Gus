@@ -118,6 +118,10 @@ What the script tests cover: a finished run keeps its output (stdout and stderr,
 - **Owner decision, with C1**: 480 s trades coverage of a hang late in a signal-11 retry (see How the quiet time was chosen) for a margin of more than twice the longest healthy silence.
 - Not checked here: GitHub's runner cancelling or timing out the step while the watchdog is waiting. The watchdog stops by itself within one poll once its parent shell is gone, and the runner ends the step's process tree, so nothing should be left behind. The relay-buffer numbers were measured with SwiftPM 6.4.4 (default Xcode); with 26.3 only the 40-line case was run, and it held everything back in the same way.
 
+## Owner sign-off (2026-12-20)
+
+The owner signed off on the watchdog for a pull request into `develop`, with the two decisions above left as built: the quiet time is 480 s, and a run the watchdog ends (status 124) is not retried. Review nits C11 to C13 were left as they are, and there was no QA pass (no app change). #421 stays open: the cause of the freeze is unknown, and this branch adds diagnostics only. The re-run of the frozen CI run (50404969047, attempt 2) passed, so the freeze is intermittent.
+
 ## Not filed
 
 - The step's comment says `SWIFT_BACKTRACE` prints a backtrace of every thread on a crash, but the Swift runtime turns the backtracer off for the test process ("not supported for privileged executables", on CI and here). Changing the env block was out of scope for this branch; whoever works on #77 should know.
