@@ -6,10 +6,9 @@ Owner: swift-macos-engineer. Bug fix (no PRD or design), audit item 5.
 Branch `bug/degraded-render-cached`, cut from `develop` at `91c51e9b`.
 Owner rulings of 2026-12-20 are on the issue and listed under the fix.
 
-**Status: Done.** Next: code-reviewer (opus: Hard, and the diff touches
-export, off-main-actor work and the preview cache), the designer (the
-inspector caption and the new report strings changed the UI), then
-qa-tester.
+**Status: Done.** The first review pass is fixed (code review C1, C2;
+design review DQ1, DQ2, D1 to D3): see Review findings. Next:
+code-reviewer and the designer for the second pass, then qa-tester.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -79,7 +78,9 @@ fallback (ruling 2).
 - The renderer reports its own: `EditStackRenderer.degradations(for:context:)`
   (default `[]`); `AdjustmentRenderer` reads the effective values, the
   library's store and the kernels' availability, with the same tests the
-  render steps make. It is a check beside the lazy Core Image graph, not a
+  render steps make, read **before** the graph is built (code review C1:
+  `PreviewGenerator.degradations(_:_:)` says why that order is safe). It
+  is a check beside the lazy Core Image graph, not a
   side channel out of it: the graph is built in many static functions, and
   threading a recorder through them would have touched every step for no
   gain. Nothing in the render path changed, so no pixel of a correct render
@@ -119,8 +120,8 @@ fallback (ruling 2).
   `kernelUnavailable(step: spots)` (the existing `String(describing:)`
   contract) and exports the rest.
 - The inspector (ruling 3): `AdjustmentEditor.missingLookTableName` (on the
-  visit, so it is observed and goes with the photo) is set from each frame
-  of the photo's own table in `show(_:)`, so a hovered table's frame or an
+  visit, so it is observed and goes with the photo) is set from each photo
+  frame (not a map: code review C2) of the photo's own table in `show(_:)`, so a hovered table's frame or an
   Intensity drag doesn't flicker it. The Look-Up Table group shows a caption
   under the Table menu naming the table. It replaces the triangle with a
   tooltip beside the menu, which tested for the file in the view body (file
@@ -237,55 +238,56 @@ every launch with `--library-root`, none activated):
    `preview no`. Passed.
 3. Put the copies back, relaunch: `missingtable -`, `preview yes`. Passed.
 
-## For the designer: strings and the caption
+## Strings and the caption (designer's wording, review DQ1, DQ2)
 
-The caption sits under the Look-Up Table group's Table row, in the Lens
-groups' caption style (`.caption`, secondary, a leading
-`exclamationmark.triangle` hidden from VoiceOver). It replaces the orange
-triangle with a tooltip that sat beside the menu. Proposed wording, all in
-`Localizable.xcstrings`:
+The caption sits under the Look-Up Table group's Table row, full width, in
+`.caption` with secondary text and a leading orange
+`exclamationmark.triangle` hidden from VoiceOver (the triangle of White
+Balance's and machine learning's "Not applied" captions). It replaces the
+triangle with a tooltip that sat beside the menu. All strings are in
+`Localizable.xcstrings`, exactly as `review.md` gives them; the first pass's
+seven keys, and the old tooltip's key, which nothing uses now, are removed.
 
-- Inspector: "“%@” is missing from the library, so it is not applied." (the
-  table's recorded name); with no recorded name, the existing "This table is
-  missing from the library, so it is not applied."
+- Inspector: "“%@” is missing from the library, so this photo is shown
+  without it. Import it again, or choose another table." / "This table is
+  missing from the library, so this photo is shown without it. Import it
+  again, or choose another table."
 - Activity, export: "%@: its look-up table “%@” is missing from the
-  library." / "%@: its look-up table is missing from the library." /
-  "%@: %@ can't be rendered on this Mac." (file name; the group or heading:
-  Lens, Color Alignment, Color Fringes or Spots, from the existing titles).
+  library. Import it again, or choose another table." / "%@: its look-up
+  table is missing from the library. Import it again, or choose another
+  table." / "%@: %@ could not be set up on this Mac. Turn it off to export
+  the photo without it."
 - Publish results: "not published: its look-up table “%@” is missing from
-  the library." / "not published: its look-up table is missing from the
-  library." / "not published: %@ can't be rendered on this Mac."
+  the library. Import it again, or choose another table." / "not
+  published: its look-up table is missing from the library. Import it
+  again, or choose another table." / "not published: %@ could not be set up
+  on this Mac. Turn it off to publish the photo without it."
+- The step (`AdjustText.stepName`): "lens correction" (a new key) for
+  Distortion and Lens Vignetting; Color Alignment, Color Fringes and Spots
+  by their group titles.
 
 ## What to check in the bundled app
 
-I can't see the UI. With a photo whose table copy is gone (steps 1 and 2
-above): the caption under the Table menu, its wrapping in a narrow
-inspector, and that it is gone at Intensity 0, with the group turned off,
-and after the table is imported again; the Activity line of an export that
-includes the photo.
+I can't see the UI. The designer's M1 to M7 in `review.md` are the list.
+With a photo whose table copy is gone (steps 1 and 2 above): the caption
+under the Table menu, orange triangle, wrapping at the inspector's narrowest
+width; gone at Intensity 0, with the group turned off, with None or another
+table, and after the table is imported again (also after damaging the copy
+and importing again: D1); still there while the sharpening map is held at
+100% (C2); the Activity line of an export that includes the photo.
 
 ## Design questions
 
-1. The caption's wording and place, and whether the warning symbol stays
-   (it was orange beside the menu before; now secondary, as the Lens
-   captions are).
-2. "Lens" names Distortion and Lens Vignetting together in the export and
-   publish lines; the step can't say which of the two a photo uses without
-   more plumbing. Acceptable, or name both groups?
+None open. DQ1 and DQ2 are answered in `review.md` and applied as written.
 
 ## Requirements issues
 
-1. **Publishing.** Ruling 1 names export. Publishing renders through the
-   exporter, so a publish now fails for the same photos, with its own
-   sentence. That seemed the only sound reading (sending a wrong picture to
-   a server or Apple Photos is worse than writing one), but it is a
-   decision the rulings didn't make: please confirm.
-2. **`photocli render` of a file without `--library-root`** reads no
-   library, so a `--stack` with a look-up table now refuses
-   (`notRenderedAsEdited`) where it used to render without the table. The
-   message says to give `--library-root`. Confirm that's wanted.
+None open. The owner confirmed all three on 2026-12-20, on the issue:
+publishing fails the same photos as export; `photocli render` of a file
+without `--library-root` refuses a stack that uses a look-up table;
+re-rendering a degraded photo each time it is shown is a known limit.
 
-## Known limits (accepted by design, for SCOPE)
+## Known limits (accepted by the owner 2026-12-20, for SCOPE)
 
 - A degraded rendition is made again every time it is asked for: the grid
   and film strip re-render such a photo whenever its cell comes back into
@@ -308,30 +310,41 @@ includes the photo.
   state shows.
 - Preset hover thumbnails (`PresetPreviewModel`) and Auto Tone's measuring
   renders are not the preview cache and are untouched.
+- Design review D4 and D5: dropped by the owner.
 
 ## Not filed
 
 - `GuidedMaskFilter`'s silent fallback (above): no sighting, kernels compile
   everywhere supported.
+- From the code review: a request at another size for the same damaged
+  cache file can delete the file another request has just made again. That
+  waiter gets one `decodeFailed`, and the next request heals it. It needs a
+  damaged file and two concurrent sizes of one key.
+- From the code review: `GPUDemosaic.Failure.compile`/`.noDevice` fail on
+  every decode, so on such a Mac no LibRaw raw would ever be cached. That is
+  ruling 2 as given, and the kernels compile on every supported Mac.
 
 ## Proposed SCOPE text (for the product manager at Ship)
 
 Degraded renders (`docs/features/degraded-render-cached/`, issue #397,
 branch `bug/degraded-render-cached`): a render that leaves a step out (a
 photo's look-up table missing from the library, a lens or spot step whose
-kernels can't run on this Mac) or makes the picture another way (LibRaw's
-demosaic after the GPU's failed) is shown but never cached, on disk or in
-memory, so the photo renders again next time and the right picture appears
-once the cause is gone. An export or publish writes nothing for such a photo
-and lists it with the reason, naming the table, and the rest goes on; the
-demosaic fallback is exported, and the log says so. `photocli render`
-refuses (`notRenderedAsEdited`) and `photocli export` lists the photo under
-`failures`. The Adjust tab's Look-Up Table group says when the photo's table
-is missing, naming it. A preview cache file that can't be decoded is deleted
+kernels can't be set up on this Mac) or makes the picture another way
+(LibRaw's demosaic after the GPU's failed) is shown but never cached, on
+disk or in memory, so the photo renders again next time and the right
+picture appears once the cause is gone. An export or publish writes nothing
+for such a photo and lists it with the reason and what to do, naming the
+table, and the rest goes on; the demosaic fallback is exported, and the log
+says so. `photocli render` refuses (`notRenderedAsEdited`) and `photocli
+export` lists the photo under `failures`. The Adjust tab's Look-Up Table
+group says when the photo's table is missing, naming it; importing the same
+table again (or choosing another) brings the look back, a damaged copy in
+the library included. A preview cache file that can't be decoded is deleted
 and made again. A table at intensity 0 or turned off counts as nothing. No
-pipeline bump, no golden moved. Known: such a photo is rendered again every
-time it is shown (grid, film strip, loupe prefetch) until the cause is gone;
-video looks are unchanged (their known limit stands).
+pipeline bump, no golden moved. Known (accepted 2026-12-20): such a photo
+is rendered again every time it is shown (grid, film strip, loupe prefetch)
+until the cause is gone; video looks are unchanged (their known limit
+stands).
 
 ## README
 
@@ -339,4 +352,36 @@ No change to requirements, build commands or layout.
 
 ## Review findings
 
-None yet.
+First pass: `code-review.md` and `review.md`, committed as `dbd8f471`.
+
+| Finding | Result | Commit | Test (seen failing without the fix) |
+|---|---|---|---|
+| C1 (Should fix): degradations read after the graph is built | Fixed: read first in all five places. The render and the check don't literally share one read, because the graph is built in many static functions and passing the cube through them would touch every step. In this order they read the same cube: the store keeps a table it found, so a found table can't vanish before the render, and a table that arrives in between only flags a complete render (shown, not kept). | `3aced07c` | "Degradations are read before the render…": a renderer whose table arrives while the graph is built, through `rendering`, `cgRendition`, `LiveRenderSession`, `PreviewService` (not cached), `hdrRendition` (PQ HEIC) and `gainMapHDRImage`. Failed without the fix (6 issues). `SharpeningMapRefiner.renderWhole` is not covered: it takes only the adjustment renderer, and the real store can't be made to change between two reads without a seam in `LookTableStore`. Its change is the same two lines as the others. |
+| C2 (Nit): the refiner's map cleared the caption | Fixed: the caption is updated only from photo frames | `3aced07c` | `theSharpeningMapKeepsTheCaption` (app): failed without the fix (1 issue) |
+| DQ1 (Should fix): caption wording; orange symbol | Fixed as written | `b7835bdc` | `DegradedRenderTextTests.theCaptionNamesTheTableAndSaysWhatToDo` (new wording; not run against the old) |
+| DQ2 (Should fix): export and publish lines, "lens correction" | Fixed as written | `b7835bdc` | `DegradedRenderTextTests.exportLines`, `publishLines` |
+| D1 (Should fix): importing again didn't repair a damaged copy | Fixed: `install` replaces a copy that doesn't parse, never one that does. The built-ins written at launch are still only checked for existence; `cube(for:)` rewrites a built-in's unreadable copy. | `cf54a06d` | "Importing a table again repairs a damaged copy…": failed without the fix (4 issues). Also scripted launch 4 below |
+| D2, D3: guide paragraphs | Fixed with the designer's text | `b7835bdc` | Help Book tests pass |
+| D4, D5 | Dropped by the owner | — | — |
+| Code review, untested: the publish failure path | Tested now | `9c0cb722` | "A publish of a photo whose table is missing…" (fake Photos library): failed with the export throw reverted (3 issues) |
+| Code review nit: `injectedFailure`'s doc said "nil" | Fixed ("false") | `3aced07c` | — |
+
+Still untested, and why:
+
+- The HDR and gain-map HDR `keeps` paths in `PreviewService`. They share
+  `generate`'s rule, the new C1 test shows both renditions carry the
+  degradation, and the memory insert is one `if keeps`.
+- `SharpeningMapRefiner.renderWhole`'s order (above).
+
+Second-pass runs, at `9c0cb722`:
+
+| Command | Result |
+|---|---|
+| This pass's fixes reverted (C1 order, C2 gate, D1 `install`, the export throw); the four new tests | all four failed (14 issues) |
+| `swift test` | PhotoCoreTests 2169 tests in 273 suites passed, the same 1 known issue, 124.5 s; PhotoAppTests 90 tests in 16 suites passed, 9.0 s |
+| The three new suites, 10 times | 10 of 10 passed |
+| Help Book, guide, localization and branding tests | 39 tests passed |
+| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (24.5 s, incremental), no warnings |
+| `Scripts/build-app.sh` | built |
+| Scripted launch 4 (same scratch copy and library): damage the table's copy in `LUTs`, clear previews, open IMG_00002 | `missingtable RedWash`, `preview no` |
+| Launch 4, continued: `lutimport` the same folder again, back to IMG_00002 | `missingtable -`, `preview yes`; the copy is byte for byte the file again. Passed |
