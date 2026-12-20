@@ -133,3 +133,43 @@ None new. The owner decisions already open in `status.md` (retrying a 124, and t
 ### Report notes
 
 - This diff touches a risk area in `docs/WORKFLOW.md`: a subprocess (`sample`, `ps`, `kill`), and files written outside the library (`$RUNNER_TEMP`, published as an artifact). `/security-review` should run on the branch, as for the first pass.
+
+## Third pass (2026-12-20)
+
+Reviewed: `bug/ci-test-process-freeze`, `3af1e838..7f7079a3` only (the C9 and C10 fixes). A fresh reviewer. Build and tests: no Swift changed, so I did not run `swift build` or `swift test` (a full `swift test` was running in the worktree). `Scripts/test-ci-test-watchdog.sh` passed 3 runs of 3, 69 of 69 checks each, in 134 s, 136 s and 136 s. The first run was under load (load average 12 to 25 on 14 cores, alongside the mutant suite and the other `swift test`). Afterwards no watchdog or test process was left.
+
+How each was verified: **R** by running, **D** by reading.
+
+### Verdict
+
+Ready for the pull request. C9 and C10 are fixed. The new case catches the regression it targets, and its real-script margins hold under load. The three findings below are Nits in comments, a check's name and stale lines. Fix them or drop them.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|----------|-------|---------|---------|------|
+| C11 | Nit | `Scripts/test-ci-test-watchdog.sh:106-112`; `docs/features/ci-test-process-freeze/status.md:96` | The case's timing comment and the Determinism paragraph are about 1 s off at each step after the first silence is found. The re-read is at 23 to 24 s, not 24 to 25 s, because rounds of 1 s plus a 4 s pause come to 17 to 18 + 6. The real script's next firing is therefore at 39 s or later, not 40 s. A wrongly timed watchdog ends the run at about 30 to 31 s, not 33 s. | Timed run (R): silence found at 17.41 s, `resumed` at 20.16 s, `::warning::` (the re-read) at 23.79 s, `done` at 36.17 s. The mutant fired again at 24.81 s and ended the run at 31.11 s. The real margins are still at least 2 s on every side: print after detection 2 to 3 s, re-read after print at least 3 s, mutant end 5 s before `done`, real next firing at least 3 s after `done` (and it could end nothing before another 6 s of sampling). So the case is sound, and only the numbers written down are wrong. | `docs/WORKFLOW.md` Determinism claims (the written argument should match the code) |
+| C12 | Nit | `Scripts/test-ci-test-watchdog.sh:117` | "and runs to its end" (`tail -1 rearm.log` is `done`) passes even when the watchdog ends the run. `end_processes` TERMs the child `sleep 16`, and `sh` then goes on to `echo done`. | Mutant suite (R): this check reports `ok` while status is 124. The timed mutant run shows `Terminated: 15 sleep 16` and then `done` at 31.13 s. The case still discriminates through the status and `::error::` checks, so nothing is untested. The check just doesn't test what its name says. Either drop it, or make it mean "not ended", for example by checking that `rearm.out` has no `Terminated` line. | |
+| C13 | Nit | `docs/features/ci-test-process-freeze/status.md:5`; `Scripts/test-ci-test-watchdog.sh:7` | Two lines are stale. The state line still says "Next: code review's second pass", which is now the third and is done. The script header still says "Takes about a minute and a half", but a run now takes 135 s. | Misleads the next reader about the stage and the run time. | |
+
+### Second-pass findings
+
+| # | Result | How checked |
+|---|--------|-------------|
+| C9 | Fixed | R: I removed `since=$SECONDS` (`ci-test-watchdog.sh:267`) in a scratch copy of `Scripts/` and `build.yml`. The suite then failed 2 checks: "a run quiet again … keeps its status" (`'124'`, want `'0'`) and "with one ::warning:: line and no ::error::" (`'1 1'`, want `'1 0'`). The other 67 passed, while the unmodified suite passed 69 of 69 in parallel. D: the mutant fires at the first poll after the re-read, about 1 s later, because `since` still dates from before the first silence. It ends the run after 1 + 4 + 1 s of rounds, about 5 s before `done`. That holds while `sample` takes under about 2.5 s a round; it took about 1.2 s here, under load. The real script re-arms at the re-read (23 s or later), so it cannot fire before 39 s. Even a firing at 30 s would only sample until `done` at 36 s, and the command then keeps its status 0. The one tighter margin is shared with the earlier "resumes" case: the first silence must be found before the print at 20 s. It is found at the first poll at or after 17 whole seconds (`SECONDS` is an integer from the script's start), 17.4 s here, so about 2 s of slack. |
+| C10 | Fixed | D: a silence from 1260 s fires at 1740 s (+ up to a 5 s poll) and has samples by about 1740 + 5 + 10 + 20 + 10 + a few seconds of `sample` writing, about 1785 to 1790 s. The run is then ended within 20 s (`--grace` 15 + 5), at about 1800 s: 1260 + 540, as in the first-pass budget. One from 1280 s gives 1280 + 520 = 1800 for complete samples. Step limit `timeout-minutes: 30` (`build.yml:84`). |
+
+### Checked and fine
+
+- `Scripts/ci-test-watchdog.sh` and `.github/workflows/build.yml` are unchanged in `7f7079a3` (R: `git diff --quiet 3af1e838..7f7079a3 -- …`).
+- `status.md` still says diagnostics only, root cause unknown, and no fix (:9, :14, :15). Nothing in the commit claims otherwise.
+- The status.md runs table (69 checks, about 135 s; mutation fails 2 checks) matches what I saw.
+- Determinism: my 3 runs and the engineer's 11 make 14 clean runs of the 69-check suite. That rules out a flake rate above about 1 in 5 at 95%. The structural argument above (the C9 row) covers the rest.
+
+### Not filed
+
+- The mutation check relies on `sample` finishing a 1 s round in under about 2.5 s; on a much slower machine the mutant would survive (the real script would still pass). A "no `ps-tree-3.txt`" check would catch the mutant with about 10 s of slack, but would cut the real script's margin to about 3 s. The current trade-off is reasonable.
+
+### Report notes
+
+- Same risk area as before (subprocesses, files written to `$RUNNER_TEMP` and uploaded). This commit changes only a test case and docs, so it needs no new `/security-review` beyond the branch-level one already asked for.
