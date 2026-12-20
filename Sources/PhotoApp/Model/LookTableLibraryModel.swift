@@ -417,6 +417,15 @@ enum LookTableTarget {
 
 /// Names of built-in tables and color spaces.
 enum LookTableText {
+    /// The Look-Up Table group's caption for a photo whose table the library
+    /// has no copy of (issue #397); `name` is the one its edits recorded.
+    static func missing(_ name: String) -> String {
+        name.isEmpty
+            ? String(localized: "This table is missing from the library, so it is not applied.")
+            : String(localized: "“\(name)” is missing from the library, so it is not applied.",
+                     comment: "Adjust tab, Look-Up Table group: the photo's table has no copy in the library; the table's name (issue #397)")
+    }
+
     static func builtInName(_ key: String) -> String {
         switch key {
         case "warm": String(localized: "Warm", comment: "Built-in look-up table")

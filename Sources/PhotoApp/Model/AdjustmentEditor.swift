@@ -106,6 +106,18 @@ final class AdjustmentEditor {
     /// Bumped for every new frame.
     private(set) var frameRevision = 0
     private(set) var frame: LiveRenderSession.Frame? { get { visit.frame } set { visit.frame = newValue } }
+
+    /// The recorded name of the photo's look-up table ("" when the stack has
+    /// none) when the library has no copy of it, so the photo renders
+    /// without it (issue #397): what the Adjust tab's Look-Up Table group
+    /// says. Taken from the newest frame of the photo's own table (`show`),
+    /// so a hovered table's frame or a drag of Intensity doesn't flicker it;
+    /// nil before such a frame, and while the table would apply nothing
+    /// (intensity 0, the group turned off).
+    private(set) var missingLookTableName: String? {
+        get { visit.missingLookTableName }
+        set { visit.missingLookTableName = newValue }
+    }
     /// The newest sharp frame of the part of the photo on screen, at 100%
     /// and above (viewport-render-1to1); nil when none applies.
     private(set) var regionFrame: LiveRegionRenderer.Frame? { get { visit.regionFrame } set { visit.regionFrame = newValue } }
@@ -1025,6 +1037,10 @@ final class AdjustmentEditor {
         if rendered.machineLearning == .applied, rendered.adjustments == committed {
             dropFallbackPreview()
         }
+        if rendered.adjustments.effective.lookTable.identifier == adjustments.effective.lookTable.identifier {
+            let missing = rendered.degradations.missingLookTableName
+            if missingLookTableName != missing { missingLookTableName = missing }
+        }
         defer { refreshMachineLearning() }
         if rendered.content == .sharpeningMap {
             showsLive = true
@@ -1223,18 +1239,23 @@ final class AdjustmentEditor {
 
     /// Once the frame on screen shows the saved values, it becomes the cached
     /// preview of the new edit hash and the loupe goes back to its renditions.
+    /// A frame that left something out of the stack (`RenderDegradation`) is
+    /// never cached (issue #397): the loupe's rendition is made again.
     private func seedPreviewIfRendered() {
         guard let library, let item, let frame, !isChanging, !showsOriginal, !wholeFrameIsInteractive, frame.showsPhoto,
               frame.adjustments == committed, adjustments == committed,
               item.editStackHash == committed.editStack.renderHash,
               let request = library.previewRequest(for: item, tier: .preview)
         else { return }
-        if frame.headroom != nil, let fileHeadroom = frame.fileHeadroom, let ceiling = frame.ceiling {
-            // An HDR frame (issue #282) is the new edit's HDR version, never its SDR preview.
-            library.previews.insertGainMapHDRIntoMemory(frame.image.cgImage, fileHeadroom: fileHeadroom, ceiling: ceiling,
-                                                        for: request)
-        } else {
-            library.previews.insertIntoMemory(frame.image.cgImage, for: request)
+        // A degraded frame is not handed over: the loupe's rendition is made again, and kept nowhere either.
+        if frame.degradations.isEmpty {
+            if frame.headroom != nil, let fileHeadroom = frame.fileHeadroom, let ceiling = frame.ceiling {
+                // An HDR frame (issue #282) is the new edit's HDR version, never its SDR preview.
+                library.previews.insertGainMapHDRIntoMemory(frame.image.cgImage, fileHeadroom: fileHeadroom,
+                                                            ceiling: ceiling, for: request)
+            } else {
+                library.previews.insertIntoMemory(frame.image.cgImage, for: request)
+            }
         }
         showsLive = false
     }

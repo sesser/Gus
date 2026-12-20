@@ -879,6 +879,17 @@ enum AdjustText {
         }
     }
 
+    /// The group or heading a step that can't render belongs to (issue
+    /// #397): Lens for Distortion and Lens Vignetting together.
+    static func title(_ step: RenderDegradation.Step) -> String {
+        switch step {
+        case .lensCorrections: title(Adjustments.Section.lens)
+        case .colorAlignment: title(Adjustments.Group.colorAlignment)
+        case .colorFringes: title(Adjustments.Group.colorFringes)
+        case .spots: title(Adjustments.Group.spots)
+        }
+    }
+
     static func title(_ section: Adjustments.Section) -> String {
         switch section {
         // UI names only (decision 15): the sections stay `develop` and `tone`.

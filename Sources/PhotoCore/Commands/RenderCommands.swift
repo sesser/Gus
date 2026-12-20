@@ -20,7 +20,9 @@ enum RenderCommands {
         id: "render",
         summary: """
             Renders a master file, or a version from the library, through the preview pipeline to a PNG (16 bits), \
-            JPEG or TIFF (16 bits), chosen by the output's extension.
+            JPEG or TIFF (16 bits), chosen by the output's extension. A stack that can't be rendered as edited (a \
+            look-up table not in the library read, a step whose kernels can't run) writes nothing \
+            (notRenderedAsEdited).
             """,
         access: .read,
         parameters: [
@@ -210,6 +212,10 @@ enum RenderCommands {
         let rendering = try LibRawDecoder.$demosaicOverride.withValue(demosaic) {
             try generator.rendering(source: source, stack: stack, longEdge: arguments.integer("longEdge"))
         }
+        if let blocking = rendering.degradations.blockingExport {
+            throw CommandError(.notRenderedAsEdited, "\(source.path) can't be rendered as edited, so nothing was written: "
+                               + notRenderedMessage(blocking, hasLibrary: library != nil))
+        }
         let image = rendering.image
         guard let cgImage = engine.makeCGImage(image, colorSpace: colorSpace.cgColorSpace,
                                                bitsPerComponent: format.bitsPerComponent)
@@ -253,6 +259,20 @@ enum RenderCommands {
                                       "applied": .bool(applied && AdjustmentRenderer.lensCorrectionKernelsAvailable)]
         }
         return .object(object)
+    }
+
+    /// Why a photo can't be rendered as edited (issue #397), for `notRenderedAsEdited`.
+    static func notRenderedMessage(_ degradation: RenderDegradation, hasLibrary: Bool) -> String {
+        switch degradation {
+        case .missingLookTable(let identifier, let name):
+            let table = name.isEmpty ? identifier : "\u{201C}\(name)\u{201D} (\(identifier))"
+            return hasLibrary ? "its look-up table \(table) is not in the library"
+                : "its look-up table \(table) needs a library: give --library-root"
+        case .kernelUnavailable(let step):
+            return "the \(step) kernels can't run on this Mac"
+        case .demosaicFallback(let reason):
+            return reason
+        }
     }
 
     static func decoderName(_ decoder: PreviewGenerator.Decoder) -> String {

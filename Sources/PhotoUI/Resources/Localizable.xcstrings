@@ -342,6 +342,17 @@
         }
       }
     },
+    "%@: %@ can't be rendered on this Mac." : {
+      "comment" : "Activity: a photo with a correction this Mac can't render was not exported; file name, the Adjust tab's group or heading (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ can't be rendered on this Mac."
+          }
+        }
+      }
+    },
     "%@: it was deleted on the server during the import." : {
       "comment" : "Server import report: a failed photo",
       "localizations" : {
@@ -360,6 +371,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: its added audio file is missing from the library."
+          }
+        }
+      }
+    },
+    "%@: its look-up table is missing from the library." : {
+      "comment" : "Activity: a photo whose look-up table's library copy is gone was not exported (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: its look-up table is missing from the library."
+          }
+        }
+      }
+    },
+    "%@: its look-up table “%@” is missing from the library." : {
+      "comment" : "Activity: a photo whose look-up table's library copy is gone was not exported; file name, table name (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: its look-up table “%@” is missing from the library."
           }
         }
       }
@@ -5368,6 +5401,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not encrypted (http)"
+          }
+        }
+      }
+    },
+    "not published: %@ can't be rendered on this Mac." : {
+      "comment" : "Publish results: a correction this Mac can't render; the Adjust tab's group or heading (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: %@ can't be rendered on this Mac."
+          }
+        }
+      }
+    },
+    "not published: its look-up table is missing from the library." : {
+      "comment" : "Publish results: a photo whose look-up table's library copy is gone (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: its look-up table is missing from the library."
+          }
+        }
+      }
+    },
+    "not published: its look-up table “%@” is missing from the library." : {
+      "comment" : "Publish results: a photo whose look-up table's library copy is gone; the table's name (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: its look-up table “%@” is missing from the library."
           }
         }
       }
@@ -19288,6 +19354,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” Is No Longer on the Server"
+          }
+        }
+      }
+    },
+    "“%@” is missing from the library, so it is not applied." : {
+      "comment" : "Adjust tab, Look-Up Table group: the photo's table has no copy in the library; the table's name (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is missing from the library, so it is not applied."
           }
         }
       }

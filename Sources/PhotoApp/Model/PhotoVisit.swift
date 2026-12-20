@@ -57,6 +57,7 @@ final class PhotoVisit {
     @ObservationIgnored var frame: LiveRenderSession.Frame?
     @ObservationIgnored var regionFrame: LiveRegionRenderer.Frame?
     var showsLive: Bool = false
+    var missingLookTableName: String?
     var histogram: Histogram?
     var hdrHistogram: HDRHistogram?
     @ObservationIgnored var hdrHistogramValues: Adjustments?
