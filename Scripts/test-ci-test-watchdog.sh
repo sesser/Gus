@@ -1,9 +1,11 @@
 #!/bin/zsh
 # Tests Scripts/ci-test-watchdog.sh with short times and stand-in commands: a
-# run that finishes or fails passes through untouched, a run that keeps
-# printing slowly is left alone, and a run that goes quiet is sampled (the
-# command and the process under it), ended children first, and reported with
-# status 124. Takes about half a minute. Run it after changing the watchdog:
+# run that finishes or fails passes through untouched and at once, a run that
+# keeps printing slowly, or prints again while it is sampled, is left alone,
+# and a run that goes quiet is sampled (the command and the process under it),
+# ended children first, and reported with status 124; and the workflow's Test
+# step around it. Takes about a minute and a half. Neither the pre-push hook
+# nor CI runs it; run it after changing the watchdog or the Test step:
 #   Scripts/test-ci-test-watchdog.sh
 
 set -u
@@ -58,6 +60,48 @@ run slow --quiet 3 --poll 1 --sample-seconds 1 --sample-gap 1 --grace 3 -- \
   sh -c 'for i in 1 2 3 4 5 6; do echo $i; sleep 1; done'
 expect "a run that keeps printing is left alone" "$rc" 0
 expect "and is not sampled" "$([[ -e "$work/slow.samples" ]] && echo yes || echo no)" no
+
+# A finished run returns at once, whatever the quiet time: the watch is
+# stopped, not waited for. Bounded, so a watchdog that waits fails here
+# instead of holding the suite.
+SECONDS=0
+perl -e 'alarm 20; exec @ARGV' "$watchdog" --log "$work/prompt.log" --samples "$work/prompt.samples" \
+  --quiet 600 -- sh -c 'echo fine' > "$work/prompt.out" 2>&1
+rc=$?
+took=$SECONDS
+expect "a finished run returns at once with a long quiet time" "$rc $(( took < 3 ? 1 : 0 ))" "0 1"
+
+# A command that ends by itself during the sampling (here in the pause between
+# the rounds) keeps its own status, and what was sampled is kept.
+run ends --quiet 2 --poll 1 --sample-seconds 3 --sample-gap 3 --grace 3 -- \
+  sh -c 'echo started; sleep 8; exit 7'
+expect "a command that ends during the sampling keeps its status" "$rc" 7
+expect "and no ::error:: line is printed" "$(grep -c '::error::' "$work/ends.out")" 0
+expect "and the first round is kept" \
+  "$([[ -s "$work/ends.samples/ps-tree-1.txt" ]] && echo yes || echo no)" yes
+
+# A run that prints again during the sampling is not ended: it gets a warning,
+# keeps the samples and its own status, and is watched again.
+run resumes --quiet 2 --poll 1 --sample-seconds 1 --sample-gap 4 --grace 3 -- \
+  sh -c 'echo started; sleep 7; for i in 1 2 3 4 5 6 7 8; do echo "resumed $i"; sleep 1; done; echo done'
+expect "a run that prints again during the sampling keeps its status" "$rc" 0
+expect "and runs to its end" "$(tail -1 "$work/resumes.log")" "done"
+expect "it gets one ::warning:: line naming the samples" \
+  "$(grep -c "^::warning::The test run went quiet .*rounds 1 and 2) are in $work/resumes.samples\.\$" "$work/resumes.out")" 1
+expect "and no ::error:: line" "$(grep -c '::error::' "$work/resumes.out")" 0
+expect "both rounds are kept" "$(ls "$work/resumes.samples" | grep -cE '^ps-tree-[12]\.txt$') \
+$(ls "$work/resumes.samples" | grep -E '^sample-[12]-' | cut -d- -f2 | sort -u | tr '\n' ' ')" "2 1 2 "
+
+# Watched again after printing: a second silence is sampled in rounds 3 and 4
+# and ends the run.
+run again --quiet 2 --poll 1 --sample-seconds 1 --sample-gap 4 --grace 3 -- \
+  sh -c 'echo started; sleep 7; echo resumed; exec sleep 600'
+expect "a run that goes quiet again after printing is ended with 124" "$rc" 124
+expect "after one warning" "$(grep -c '^::warning::' "$work/again.out")" 1
+expect "with the second silence in rounds 3 and 4" \
+  "$(grep -c "^::error::.*(rounds 3 and 4)" "$work/again.out")" 1
+expect "and the first silence's rounds kept" \
+  "$(ls "$work/again.samples" | grep -cE '^ps-tree-[1234]\.txt$')" 4
 
 # A run that prints and goes quiet, with a process under it, as swift test
 # runs its test helper. The command writes its own and its child's PIDs, and
@@ -129,6 +173,21 @@ expect "a healthy run without the sampler passes" "$rc" 0
 expect "a healthy run never needs the samples folder" "$?" 0
 "$watchdog" --samples "$work/file/samples" $fast -- sh -c 'echo started; exec sleep 600' > "$work/badfolder.out" 2>&1
 expect "a hang with no samples folder still ends with 124" "$?" 124
+expect "and says no samples were kept, naming no folder as theirs" \
+  "$(grep -c "^::error::.*No samples were kept: $work/file/samples could not be made\.\$" "$work/badfolder.out")" 1
+
+# A log the watch can't read is no reason to end a run: without a log file it
+# runs unwatched, with the old pipeline's status (tee's failure, as before).
+"$watchdog" --log "$work/no-folder/x.log" --samples "$work/nolog.samples" $fast -- \
+  sh -c 'echo a; sleep 4; echo b' > "$work/nolog.out" 2>&1
+expect "a log that can't be made runs unwatched with tee's status" "$?" 1
+expect "and says so" "$(grep -c "running without the watchdog" "$work/nolog.out")" 1
+expect "and keeps the output" "$(grep -cxE 'a|b' "$work/nolog.out")" 2
+"$watchdog" --log /dev/null --samples "$work/devnull.samples" $fast -- \
+  sh -c 'echo a; sleep 4; echo b' > "$work/devnull.out" 2>&1
+expect "a log that isn't a plain file runs unwatched" \
+  "$? $(grep -c "running without the watchdog" "$work/devnull.out")" "0 1"
+expect "and is not sampled" "$([[ -e "$work/devnull.samples" ]] && echo yes || echo no)" no
 
 # The workflow's Test step, run as GitHub runs it (bash with -e and pipefail)
 # with a stand-in swift: its status, and the signal 11 retry, under the
@@ -146,7 +205,7 @@ echo "$*" >> "$CALLS"
 n=$(($(wc -l < "$CALLS")))
 case " ${FAIL_CALLS:-} " in *" $n "*)
   [ -n "${CRASH:-}" ] && echo "error: Exited with unexpected signal code 11"
-  exit 1 ;;
+  exit "${FAIL_STATUS:-1}" ;;
 esac
 echo "Test run passed"
 STUB
@@ -173,12 +232,24 @@ step "the Test step retries a signal 11 crash once" 0 2 FAIL_CALLS=1 CRASH=1
 step "the Test step fails a failed retry" 1 2 FAIL_CALLS="1 2" CRASH=1
 expect "the retry has a log of its own" "$(cat "$work/runner/swift-test-retry.log")" \
   "error: Exited with unexpected signal code 11"
+# The watchdog's 124 reaches the step like any status (the stand-in exits with
+# it): retried only when the log also shows a signal 11 crash.
+step "the Test step fails a quiet run (124) without a retry" 124 1 FAIL_CALLS=1 FAIL_STATUS=124
+step "the Test step retries a quiet run that also crashed with signal 11" 0 2 \
+  FAIL_CALLS=1 FAIL_STATUS=124 CRASH=1
 
 # Mistakes in the options stop before anything runs.
 "$watchdog" --quiet soon -- true 2> /dev/null
 expect "a quiet time that isn't a number is refused" "$?" 64
 "$watchdog" --quiet 0 -- true 2> /dev/null
 expect "a quiet time of 0 is refused" "$?" 64
+"$watchdog" --quiet '' -- true 2> /dev/null
+expect "an empty quiet time is refused" "$?" 64
+"$watchdog" --sample-gap '' -- true 2> /dev/null
+expect "an empty pause is refused" "$?" 64
+"$watchdog" --bogus 2> "$work/usage.out"
+expect "the usage line names the script" "$(head -1 "$work/usage.out" | cut -d' ' -f1-2)" \
+  "usage: ci-test-watchdog.sh"
 "$watchdog" --log 2> /dev/null
 expect "an option without its value is refused" "$?" 64
 "$watchdog" --unknown 1 -- true 2> /dev/null

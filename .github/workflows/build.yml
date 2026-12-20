@@ -75,11 +75,12 @@ jobs:
         # Both runs go through Scripts/ci-test-watchdog.sh, which runs swift
         # test as before (output to the log and the step's log, its exit
         # status kept) and watches for silence (issue #421: a run froze with no
-        # output for 21 minutes and left nothing to tell why). After 300 s
+        # output for 21 minutes and left nothing to tell why). After 480 s
         # with no output, more than twice the longest silence of a healthy
-        # run, it samples the stacks of every process under swift test twice,
-        # 20 s apart, ends them and fails with status 124; the samples are
-        # uploaded below. A run that keeps printing is never touched.
+        # run (219 s), it samples the stacks of every process under swift test
+        # twice, 20 s apart. If the run printed nothing during the sampling
+        # either, it ends them and fails with status 124; if it printed, a
+        # warning says so and the run goes on. The samples are uploaded below.
         timeout-minutes: 30
         env:
           GOLDENS_REPORT: "1"
