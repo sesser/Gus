@@ -1245,6 +1245,24 @@ final class AdjustmentEditor {
     /// preview of the new edit hash and the loupe goes back to its renditions.
     /// A frame that left something out of the stack (`RenderDegradation`) is
     /// never cached (issue #397): the loupe's rendition is made again.
+    /// Tables the library has just gained, by an import of tables or of
+    /// presets (issue #397, QA Q1). When the open photo's table is one of
+    /// them, the photo is rendered again unless the frame of its values on
+    /// screen already has the table: the look and the Look-Up Table group's
+    /// caption follow at once, and the frame becomes the preview
+    /// (`seedPreviewIfRendered`). A built-in table needs no call: reading it
+    /// writes its file again when it is gone (`LookTableStore.cube(for:)`).
+    func lookTablesArrived(_ identifiers: Set<String>) {
+        guard state == .ready, let identifier = adjustments.effective.lookTable.identifier,
+              identifiers.contains(identifier),
+              !(frame?.adjustments == valuesOnScreen && frame?.degradations.missingLookTableName == nil)
+        else { return }
+        // A region frame of these values at 100% is current for the loop: drop it, so the region renders again.
+        regionFrame = nil
+        showsLive = true
+        requestRender(interactive: false)
+    }
+
     private func seedPreviewIfRendered() {
         guard let library, let item, let frame, !isChanging, !showsOriginal, !wholeFrameIsInteractive, frame.showsPhoto,
               frame.adjustments == committed, adjustments == committed,
