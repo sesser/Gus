@@ -79,9 +79,11 @@ public final class PreviewService: Sendable {
     private let memory: MemoryCache
     private let display = DisplayColorSpace()
     private let loadLane: WorkLane<DecodedImage>
-    private let generateLane: WorkLane<Bool>
-    private let fullLane: WorkLane<DecodedImage>
-    private let hdrLane: WorkLane<DecodedImage?>
+    /// Each job gives the rendition of its key's tier when it may not be
+    /// kept (`RenderDegradation`), nil when it was stored.
+    private let generateLane: WorkLane<Data?>
+    private let fullLane: WorkLane<Rendition>
+    private let hdrLane: WorkLane<Rendition?>
     /// Gain-map photos' HDR versions (issue #282), beside the HDR lane's.
     private let gainMapLane: WorkLane<GainMapRendition?>
     /// The HDR headroom of gain-map masters rendered here, by content hash.
@@ -158,17 +160,37 @@ public final class PreviewService: Sendable {
     }
 
     /// The rendition for `request`, generating it if needed.
+    ///
+    /// A render that left something out of the stack (`RenderDegradation`)
+    /// is returned but kept nowhere, so the next request renders again. A
+    /// cached file that can't be decoded is deleted and made again, once
+    /// (issue #397).
     public func image(for request: PreviewRequest, maxPixelSize: Int? = nil,
                       priority: Priority = .visible) async throws -> CGImage {
         let bucket = Self.bucket(for: maxPixelSize, tier: request.key.tier)
         let memoryKey = Self.memoryKey(request.key, bucket: bucket)
         if let image = memory.image(forKey: memoryKey) { return image }
-        if !cache.contains(request.key) {
-            try await prepare(request, priority: priority)
+        if let uncached = try await generate(request, priority: priority) {
+            return try await decode(uncached, for: request, bucket: bucket, priority: priority)
         }
+        do {
+            return try await loadCached(request, bucket: bucket, priority: priority)
+        } catch Failure.decodeFailed {
+            Self.log.notice("\(request.key.relativePath, privacy: .public) could not be decoded; removed and made again")
+            cache.remove(request.key)
+            if let uncached = try await generate(request, priority: priority) {
+                return try await decode(uncached, for: request, bucket: bucket, priority: priority)
+            }
+            return try await loadCached(request, bucket: bucket, priority: priority)
+        }
+    }
+
+    /// The cached rendition for `request`, decoded at `bucket` and kept in memory.
+    private func loadCached(_ request: PreviewRequest, bucket: Int, priority: Priority) async throws -> CGImage {
         let cache = self.cache
         let key = request.key
         let colorSpace = display.value
+        let memoryKey = Self.memoryKey(key, bucket: bucket)
         let decoded = try await loadLane.run(key: memoryKey, priority: priority.rawValue,
                                              taskPriority: priority.taskPriority) {
             guard let image = cache.loadImage(for: key, maxPixelSize: bucket, displayColorSpace: colorSpace) else {
@@ -180,19 +202,42 @@ public final class PreviewService: Sendable {
         return decoded.cgImage
     }
 
+    /// A rendition that may not be kept, decoded as a cached one, and kept nowhere.
+    private func decode(_ data: Data, for request: PreviewRequest, bucket: Int, priority: Priority) async throws -> CGImage {
+        let tier = request.key.tier
+        let colorSpace = display.value
+        let decoded = try await loadLane.run(key: Self.memoryKey(request.key, bucket: bucket) + "#uncached",
+                                             priority: priority.rawValue, taskPriority: priority.taskPriority) {
+            guard let image = PreviewDiskCache.decode(data, tier: tier, maxPixelSize: bucket,
+                                                      displayColorSpace: colorSpace) else {
+                throw Failure.decodeFailed
+            }
+            return DecodedImage(cgImage: image)
+        }
+        return decoded.cgImage
+    }
+
     /// Makes sure the rendition exists on disk, without decoding it for display.
     /// Generating the loupe tier also writes the grid thumbnail from the same decode.
+    /// A render that left something out of the stack is not written
+    /// (`RenderDegradation`, issue #397): the next request renders again.
     public func prepare(_ request: PreviewRequest, priority: Priority = .background) async throws {
-        if cache.contains(request.key) { return }
+        _ = try await generate(request, priority: priority)
+    }
+
+    /// `prepare`, giving the rendition of the request's tier when it was not
+    /// written because the render left something out; nil when the cache has it.
+    private func generate(_ request: PreviewRequest, priority: Priority) async throws -> Data? {
+        if cache.contains(request.key) { return nil }
         guard let source = request.sourceURL else { throw Failure.sourceUnavailable }
         let cache = self.cache
         let generator = self.generator
         let loadStack = self.editStack
         let key = request.key
         let versionID = request.versionID
-        _ = try await generateLane.run(key: key.relativePath, priority: priority.rawValue,
-                                       taskPriority: priority.taskPriority) {
-            if cache.contains(key) { return true }
+        return try await generateLane.run(key: key.relativePath, priority: priority.rawValue,
+                                          taskPriority: priority.taskPriority) { () -> Data? in
+            if cache.contains(key) { return nil }
             let stack = try await Self.stack(loadStack, versionID: versionID, for: key)
             try Task.checkCancellation()
             var keys = [key.tier: key]
@@ -205,13 +250,20 @@ public final class PreviewService: Sendable {
             let tiers = Set(keys.keys)
             let encoded: [PreviewTier: Data]
             var machineLearning = MachineLearningNoiseReduction.Outcome.notRequested
+            var degradations: [RenderDegradation] = []
             if FileKind(pathExtension: source.pathExtension) == .video {
                 // A frame from inside the trimmed range (video-editing-export design §6), with the look.
                 let poster = try await Self.videoPoster(source, stack: stack, longEdge: tiers.map(\.longEdge).max(),
                                                         generator: generator)
                 encoded = try generator.jpegData(decoded: poster, stack: .identity, tiers: tiers)
             } else {
-                (encoded, machineLearning) = try generator.encodedRendering(source: source, stack: stack, tiers: tiers)
+                (encoded, machineLearning, degradations) = try generator.encodedRendering(source: source, stack: stack,
+                                                                                          tiers: tiers)
+            }
+            if !degradations.isEmpty {
+                // Shown, never kept under a key that names the whole stack (issue #397).
+                Self.log.notice("\(key.relativePath, privacy: .public) rendered with \(Self.summary(degradations), privacy: .public); not cached")
+                return encoded[key.tier]
             }
             for (tier, data) in encoded {
                 guard let tierKey = keys[tier] else { continue }
@@ -223,8 +275,26 @@ public final class PreviewService: Sendable {
                     try cache.store(data, for: tierKey)
                 }
             }
-            return true
+            return nil
         }
+    }
+
+    /// What a render left out, for the log: the kinds only, never a table's name.
+    static func summary(_ degradations: [RenderDegradation]) -> String {
+        degradations.map { degradation in
+            switch degradation {
+            case .missingLookTable: "a missing look-up table"
+            case .kernelUnavailable(let step): "no kernels for \(step)"
+            case .demosaicFallback(let reason): "LibRaw's demosaic (\(reason))"
+            }
+        }.joined(separator: ", ")
+    }
+
+    /// A rendition made off the cache, and whether it may be kept in memory
+    /// under its key (it left nothing out of the stack, issue #397).
+    private struct Rendition: Sendable {
+        var image: DecodedImage
+        var keeps = true
     }
 
     /// A video's poster frame for `stack`: inside its trim and, with a look,
@@ -242,7 +312,8 @@ public final class PreviewService: Sendable {
     }
 
     /// Renders the master at full resolution for 1:1 viewing. Not cached on disk;
-    /// only the most recent result is kept in memory.
+    /// only the most recent result is kept in memory, and not one that left
+    /// something out of the stack (issue #397).
     public func fullResolutionImage(for request: PreviewRequest) async throws -> CGImage {
         let memoryKey = Self.memoryKey(request.key, bucket: 0) + "#full"
         if let image = memory.image(forKey: memoryKey) { return image }
@@ -256,17 +327,24 @@ public final class PreviewService: Sendable {
             let stack = try await Self.stack(loadStack, versionID: versionID, for: request.key)
             try Task.checkCancellation()
             if FileKind(pathExtension: source.pathExtension) == .video {
-                return DecodedImage(cgImage: try await Self.videoPoster(source, stack: stack, longEdge: nil,
-                                                                        generator: generator))
+                return Rendition(image: DecodedImage(cgImage: try await Self.videoPoster(source, stack: stack, longEdge: nil,
+                                                                                         generator: generator)))
             }
-            let image = try generator.cgImage(source: source, stack: stack, colorSpace: colorSpace)
-            return DecodedImage(cgImage: image)
+            let made = try generator.cgRendition(source: source, stack: stack, colorSpace: colorSpace)
+            return Rendition(image: DecodedImage(cgImage: made.image), keeps: made.degradations.isEmpty)
         }
-        memory.insertFullResolution(decoded, forKey: memoryKey)
+        if decoded.keeps {
+            memory.insertFullResolution(decoded.image, forKey: memoryKey)
+        }
         if FileKind(pathExtension: source.pathExtension) != .video {
-            remember(CGSize(width: decoded.cgImage.width, height: decoded.cgImage.height), for: request)
+            remember(CGSize(width: decoded.image.cgImage.width, height: decoded.image.cgImage.height), for: request)
         }
-        return decoded.cgImage
+        return decoded.image.cgImage
+    }
+
+    /// The full-resolution rendition in memory for `request`, if any (tests).
+    func memoryCachedFullResolutionImage(for request: PreviewRequest) -> CGImage? {
+        memory.image(forKey: Self.memoryKey(request.key, bucket: 0) + "#full")
     }
 
     /// The size of `fullResolutionImage(for:)`'s rendition, if it is known
@@ -338,18 +416,20 @@ public final class PreviewService: Sendable {
                                             taskPriority: priority.taskPriority) {
             let stack = try await Self.stack(loadStack, versionID: versionID, for: request.key)
             try Task.checkCancellation()
-            return try generator.hdrImage(source: source, stack: stack, longEdge: longEdge).map(DecodedImage.init)
+            return try generator.hdrRendition(source: source, stack: stack, longEdge: longEdge)
+                .map { Rendition(image: DecodedImage(cgImage: $0.image), keeps: $0.degradations.isEmpty) }
         }
         guard let decoded else {
             standardRange.withLock { _ = $0.insert(memoryKey) }
             return nil
         }
-        if fullResolution {
-            memory.insertFullResolution(decoded, forKey: memoryKey)
-        } else {
-            memory.insert(decoded, forKey: memoryKey)
+        // One that left something out of the stack is shown, never kept (issue #397).
+        if decoded.keeps, fullResolution {
+            memory.insertFullResolution(decoded.image, forKey: memoryKey)
+        } else if decoded.keeps {
+            memory.insert(decoded.image, forKey: memoryKey)
         }
-        return decoded.cgImage
+        return decoded.image.cgImage
     }
 
     // MARK: Gain-map photos in HDR (issue #282)
@@ -403,16 +483,18 @@ public final class PreviewService: Sendable {
             try Task.checkCancellation()
             return try generator.gainMapHDRImage(source: source, stack: stack, longEdge: longEdge,
                                                  displayHeadroom: displayHeadroom)
-                .map { GainMapRendition(image: DecodedImage(cgImage: $0.image), file: $0.fileHeadroom, ceiling: $0.ceiling) }
+                .map { GainMapRendition(image: DecodedImage(cgImage: $0.image), file: $0.fileHeadroom, ceiling: $0.ceiling,
+                                        keeps: $0.degradations.isEmpty) }
         }
         guard let made else {
             standardRange.withLock { _ = $0.insert(memoryKey) }
             return nil
         }
         rememberGainMapHeadroom((made.file, made.ceiling), for: request)
-        if fullResolution {
+        // One that left something out of the stack is shown, never kept (issue #397).
+        if made.keeps, fullResolution {
             memory.insertFullResolution(made.image, forKey: memoryKey)
-        } else {
+        } else if made.keeps {
             memory.insert(made.image, forKey: memoryKey)
         }
         return made.image.cgImage
@@ -491,6 +573,8 @@ public final class PreviewService: Sendable {
         var image: DecodedImage
         var file: Float
         var ceiling: Float
+        /// It left nothing out of the stack: it may be kept in memory (issue #397).
+        var keeps: Bool
     }
 
     private static func gainMapMemoryKey(_ request: PreviewRequest, fullResolution: Bool) -> String {

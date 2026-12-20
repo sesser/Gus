@@ -206,10 +206,19 @@ public protocol EditStackRenderer: Sendable {
     /// False when the stack's result would clip values above SDR white, so no
     /// HDR rendition should be made from it.
     func preservesExtendedRange(_ stack: EditStack) -> Bool
+
+    /// What `apply` leaves out of `stack` over an image decoded with
+    /// `context` (issue #397): a rendition with any of these is shown but
+    /// never cached under its key, and an export fails for most
+    /// (`RenderDegradation`). Read from the values, the library and this Mac;
+    /// nothing is rendered.
+    func degradations(for stack: EditStack, context: RenderContext) -> [RenderDegradation]
 }
 
 extension EditStackRenderer {
     public func decodeSettings(for stack: EditStack) -> RAWDecodeSettings { .none }
+
+    public func degradations(for stack: EditStack, context: RenderContext) -> [RenderDegradation] { [] }
 
     public func preservesExtendedRange(_ stack: EditStack) -> Bool { true }
 

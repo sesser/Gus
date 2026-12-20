@@ -67,6 +67,9 @@ public actor LiveRenderSession {
         /// A sharpening map drawn from the full-resolution master
         /// (`SharpeningMapRefiner`), not the estimate on a reduced decode.
         public var isFullResolutionMap = false
+        /// What the render left out of `adjustments` or did another way
+        /// (issue #397): shown, but never handed over as a cached preview.
+        public var degradations: [RenderDegradation] = []
 
         /// The frame shows the photo as it is (no overlay, not the map): only
         /// such a frame may give the histogram or become a cached preview.
@@ -131,6 +134,8 @@ public actor LiveRenderSession {
         var machineLearning = MachineLearningNoiseReduction.Outcome.notRequested
         /// Set when `image` is LibRaw's decode before its color step: each frame applies it.
         var colorStep: CameraColorStep?
+        /// What the decode did another way than the next one will (`PreviewGenerator.Decoded`).
+        var degradations: [RenderDegradation] = []
         var longEdge: Int { max(image.width, image.height) }
     }
 
@@ -384,7 +389,8 @@ public actor LiveRenderSession {
                      maskFrameSize: CGSize(width: base.image.width, height: base.image.height),
                      scale: factor, seconds: seconds, filledCache: filledCache, machineLearning: base.machineLearning,
                      headroom: hdr?.headroom, requestedHeadroom: hdrHeadroom, fileHeadroom: hdr?.file, ceiling: hdr?.ceiling,
-                     hdrHistogram: hdrHistogram)
+                     hdrHistogram: hdrHistogram,
+                     degradations: base.degradations + renderer.degradations(for: stack, context: context))
     }
 
     /// The master's gain map, loaded once (`GainMap.load`).
@@ -616,7 +622,8 @@ public actor LiveRenderSession {
         else { throw PreviewGenerator.Failure.renderFailed }
         nextSerial += 1
         return touch(key, Base(image: image, context: decoded.context, serial: nextSerial,
-                               machineLearning: decoded.machineLearning, colorStep: decoded.camera?.step))
+                               machineLearning: decoded.machineLearning, colorStep: decoded.camera?.step,
+                               degradations: decoded.degradations))
     }
 
     /// Keeps the three most recently used bases (current settings, the original,

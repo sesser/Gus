@@ -203,7 +203,9 @@ public actor SharpeningMapRefiner {
                                        maskFrameSize: decoded.image.extent.size, scale: 1,
                                        seconds: Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18,
                                        filledCache: true, machineLearning: decoded.machineLearning,
-                                       headroom: hdr?.headroom, fileHeadroom: hdr?.file, ceiling: hdr?.ceiling)
+                                       headroom: hdr?.headroom, fileHeadroom: hdr?.file, ceiling: hdr?.ceiling,
+                                       degradations: decoded.degradations
+                                           + renderer.degradations(adjustments, context: decoded.context))
     }
 
     /// Frees the full-resolution input (the map was hidden).
