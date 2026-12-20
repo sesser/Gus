@@ -53,3 +53,83 @@ How each was verified: **R** by running, **D** by reading.
 ## Follow-up
 
 (After the engineer's fixes.)
+
+## Second pass (2026-12-20)
+
+Reviewed: `bug/ci-test-process-freeze`, `4a558d2b..439e4f9a` (the fix commit; `670632a2` is the first review). A fresh reviewer, so the whole script was read again, not only the hunks. Build and tests: no Swift changed; `Scripts/test-ci-test-watchdog.sh` 3 runs of 3, 66 of 66 checks each (100 s, 99 s, 100 s); a watchdog-wrapped `swift test --filter BrandingTests` with default settings exited 0, stdout byte-identical to the log, no process left.
+
+How each was verified: **R** by running, **D** by reading.
+
+### Verdict
+
+Ready for the pull request once C9 is in. That fix is one more check in the test script and needs no change to the watchdog. The watchdog's behaviour holds up under every attack below: I found no input that makes it end or fail a run that is still printing, or change a healthy run's output or status. But the step that makes that true after a resume (re-arming the silence clock) has no check, and a regression there would fail healthy runs on `develop` without the suite noticing.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|----------|-------|---------|---------|------|
+| C9 | Should fix | `Scripts/test-ci-test-watchdog.sh:95-104` (covering `Scripts/ci-test-watchdog.sh:266-267`) | No check pins that, after a resume, the silence is timed again from the resume. The "again" case ends in a second silence much longer than `--quiet`, so a watchdog that fires again right after a resume still passes it. | Mutation (R): with `since=$SECONDS` (:267) removed, the suite passes 66 of 66. Run directly (R), `--quiet 12 --poll 1 --sample-seconds 1 --sample-gap 1 --grace 2 -- sh -c 'echo started; sleep 15; echo resumed; sleep 11; echo done'`: the real script exits **0** in 26 s with one `::warning::`. The mutant warns, fires again at the first poll after the resume ("no output for 16 s", though the run had printed about 2 s earlier), and exits **124**, killing the command's `sleep 11`. On CI that regression would end a healthy run that printed during the sampling and was then quiet for one 5 s poll. That is the outcome the brief calls the worst. Fix: add a case where a run prints during the sampling and then stays quiet for less than `--quiet` but longer than the sampling, then exits by itself. Expect its own status, one warning and no `::error::` (the command above works; choose margins so the real script's next firing is several seconds after `done`). | Brief: a false alarm fails a healthy run; `CLAUDE.md`: always write tests |
+| C10 | Nit | `docs/features/ci-test-process-freeze/status.md:60` | "It is ended only if its silence starts by about 1260 s into the step (samples complete by about 1280 s; …)". As written, this says the samples are complete at 1280 s. A silence that starts at 1260 s fires at about 1740 s and has its samples at about 1780 s. What the parenthesis presumably means is that a silence starting by about 1280 s still gets its samples (1280 + 520 = 1800). | It misleads a reader working out what a late retry hang leaves behind. Reword, for example "(a silence that starts by about 1280 s still leaves complete samples; …)". | |
+
+### First-pass findings
+
+| # | Result | How checked |
+|---|--------|-------------|
+| C1 | Fixed | R: 219.1 s recomputed from run 49402871940's attempt-1 log (`gh api …/attempts/1/logs`): 675.1 to 894.2 s into a 1000.0 s Test step, the run passed (2161 tests, 739.9 s). 180.0 s in run 47972261157 (619.1 to 799.1 s, step 918 s). D: 480 s is the default in the script (:60, reasoning :30-32), the workflow comment (`build.yml:78-80`) and `status.md` (:19, :55). The arithmetic for the frozen run holds: last output at 558.7 s, firing at 1039 to 1044 s (480 s plus up to one poll), samples by about 1085 s, ended by about 1105 s, 695 s inside the 1800 s limit. The signal-11 retry figures (1800 − 540 = 1260; 1260 − 1107 = 153, − 1055 = 205, − 920 = 340; 480 − 300 = 180) hold too. I measured run 48376429068's step at 1109.9 s (to the last line before the next step), against 1107 s in `status.md`; the difference is only where the step's end is taken. One wording slip: C10. |
+| C2 | Fixed | D: the log's size is read again after round 2 (:228-237) and compared with the size at firing, so output at any time during the sampling counts. R: the suite's "resumes" case, and the C9 command against the real script. |
+| C3 | Fixed | R: (a) "ends" (status 7, no `::error::`), (b) "resumes" and "again", (c) "a finished run returns at once with a long quiet time" (bounded by `alarm 20`), (d) the Test step with a 124 and no signal-11 line: one call, exit 124. |
+| C4 | Fixed | D: `: > "$log"` plus `-f` (:113) or it runs unwatched; a log that becomes unreadable stops the watch (:252-255) and leaves the run alone in `on_hang` (:228-231). R: suite cases (`/nonexistent` folder: 1, `/dev/null`: 0). |
+| C5 | Fixed | D: the values are quoted (:89-90). R: the empty-value checks pass. |
+| C6 | Fixed | D: `me=${0:t}` at the top level (:50). R: the usage check. |
+| C7 | Fixed | D: with `kept=0`, `take_round` only sleeps and the `::error::` line says no samples were kept (:242). R: suite check. |
+| C8 | Fixed | D: :26-28. |
+
+### Checked and fine
+
+- **The resume window (D).** The window between re-reading the size (:228) and the first `TERM` (:244 → `end_processes` → one `ps -A` → `kill`) is a `stat`, a file touch, a `print` and one process listing: tens of milliseconds, after at least 480 + 40 s of silence. Output that lands in it is lost to the decision, and the run is ended anyway. That is acceptable. Narrowing it further (re-reading after `descendants`) would not change the odds in any way that matters.
+- **Alternating quiet and output (R).** `--quiet 2 --sample-gap 3` around six 7 s silences, each followed by a line: exit 0, five `::warning::` lines naming rounds 1 and 2, 3 and 4, … 9 and 10. Round 11 was cut off when the command ended, and the main shell stopped the watcher. Nothing was overwritten: 1.7 MB for 11 rounds of two small processes. **No cap is needed.** On CI each episode needs 480 s of silence, so a 30-minute step fits at most 3 per run (6 rounds). At the first pass's sizes (a few hundred KB per round for `swift-test`, the helper and `ps-all`), that is a few MB at most.
+- **The command exiting at each point of `on_hang` (D, R).**
+  - During either round or the gap, the pipeline ends, `fired` does not exist yet, and the main shell `TERM`s the watcher and its `sample` and `sleep` children, then exits with the command's status ("ends" case, R).
+  - Between :227 and :238, the window of microseconds already in Not filed: 124 for a command that ended by itself.
+  - After :238, it was ended on purpose.
+  - Mutation (R): with the check at :227 removed, the suite still passes 66 of 66. That is expected: the main shell kills the watcher as soon as the pipeline ends, so :227 matters only while the command is gone but `tee` is still open (see Not filed).
+- **The log truncated, replaced or very large (D, R).**
+  - Any size change counts as output (`!=`, not `>`), so a truncation never makes a run look quiet.
+  - A large log is not a problem: 300 MB through the watchdog took 1 s and the stdout copy is identical to the log (`cmp`).
+  - Replacement is under Not filed.
+- **The Test step against `origin/develop`'s (R).** I extracted both steps (develop's from `dbed5a2f`) and ran each under `bash --noprofile --norc -eo pipefail` with a stand-in `swift` that writes to stdout and stderr:
+
+  | Case | Old: exit, `swift` calls | New: exit, `swift` calls |
+  |------|--------------------------|--------------------------|
+  | pass | 0, 1 | 0, 1 |
+  | failure | 1, 1 | 1, 1 |
+  | failure with 139 | 139, 1 | 139, 1 |
+  | signal 11, then the retry passes | 0, 2 | 0, 2 |
+  | signal 11, then the retry fails (1) | 1, 2 | 1, 2 |
+  | signal 11, then the retry fails (139) | 139, 2 | 139, 2 |
+
+  Without a retry, stdout and stderr are byte-identical. With a retry, the only difference is that the retry's stderr now arrives on stdout (merged by the watchdog's `2>&1 | tee`, as the first run always was). The runner shows both streams in the same step log. `ruby -ryaml` parses the workflow; Upload hang samples is `if: always()`, between Test and Upload golden failures. Both scripts are `100755`.
+- **Pass-through on the real tool (R).** `Scripts/ci-test-watchdog.sh --log … --samples … -- swift test --filter BrandingTests` (defaults, already built): exit 0 in 4 s, 7 tests passed, stdout (1501 bytes) identical to the log, stderr empty. No samples folder, no `::warning::`/`::error::` or watchdog line, no watchdog or helper process left afterwards.
+- **The suite and determinism (R, D).** 3 of 3 runs, 66 of 66 checks, 99 to 100 s. Mutations of my own:
+  - The silence clock not re-armed after a resume: survives (C9).
+  - The check at :227 removed: survives, as explained above.
+  - `first=1` in `on_hang`: caught by "with the second silence in rounds 3 and 4".
+  - Re-derived for "resumes": firing at the second poll after the first (about 3 s), then at least 1 + 4 + 1 s of rounds, so the re-read is at 9 s or later against output at 7 s, a margin of at least 2 s.
+  - With the engineer's 11 runs, 14 clean runs rule out a flake rate above about 1 in 5 at 95%. Below that, the structural argument (margins of seconds against 1 s polls, no shared state) carries the claim.
+- **`status.md` (D).** It says diagnostics only, cause unknown and nothing fixed. It states what only CI can show (`sample` on the runner, a real freeze). Estimates are labelled "about". The numbers I checked match, except the wording in C10. The workflow comment matches the script.
+
+### Questions
+
+None new. The owner decisions already open in `status.md` (retrying a 124, and the 480 s trade-off against a late retry hang) stand.
+
+### Not filed
+
+- A log replaced under the watchdog (renamed over) keeps a constant size while `tee` writes to the old file, so a printing run could be ended. This can't happen on CI: the log is the watchdog's own, in `$RUNNER_TEMP`.
+- `on_hang`'s check at :227 matters only when the command has exited but something it left keeps `tee` open. The old step would hang in that case too. It has no check, but it changes nothing on CI today.
+- After a resume, the next "no output for N s" is timed from the end of the sampling, not from the last output. That is conservative (it waits longer); only the reported number understates.
+- `sample` interrupts its targets while it runs, so a slow but healthy run that is sampled loses some speed for those 40 s. It happens only after 480 s of silence, and no test's limit is that close.
+- If the watcher exits early (the log unreadable, the command gone), the main shell later `TERM`s its PID. That PID could only belong to something else after a PID wrap.
+
+### Report notes
+
+- This diff touches a risk area in `docs/WORKFLOW.md`: a subprocess (`sample`, `ps`, `kill`), and files written outside the library (`$RUNNER_TEMP`, published as an artifact). `/security-review` should run on the branch, as for the first pass.
