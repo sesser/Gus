@@ -154,6 +154,8 @@ struct PresetFileTests {
             #expect(result.addedTables == 1)
             let identifier = try #require(table.identifier)
             #expect(destination.contains(identifier))
+            // What an open photo using it is told (issue #397, QA Q1).
+            #expect(result.installedTables == [identifier])
             let saved = try await catalog.adjustmentPresets()
             #expect(saved.first { $0.name == "Swap" }?.adjustments.lookTable.intensity == 60)
             #expect(saved.first { $0.name == "Swap" }?.groups == [.lookTable, .light])

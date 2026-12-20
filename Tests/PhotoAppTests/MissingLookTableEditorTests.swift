@@ -55,6 +55,54 @@ struct MissingLookTableEditorTests {
         }
     }
 
+    /// QA Q1: the table is imported again while its photo is open, with no
+    /// edit after it. The photo renders with it at once, the caption goes,
+    /// and the frame becomes the preview. An import of another table renders
+    /// nothing again.
+    @Test func importingTheTableWhileItsPhotoIsOpenShowsItAtOnce() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let model = library.model
+            let editor = model.editor
+            _ = try await library.open("A.JPG")
+            // Opening renders a frame for the histogram after a pause: had in hand first, so no
+            // render other than the import's can land after it (it would hide a missing re-render).
+            await waitUntil { editor.histogram != nil }
+            let table = LookTable(identifier: Digest.sha256Hex(Self.redTable), name: Self.tableName)
+            library.inEvent { editor.change("Look-Up Table", phase: .committed) { $0.lookTable = table } }
+            await library.settle()
+            await waitUntil { !editor.showsLive && editor.missingLookTableName != nil }
+            let request = try #require(model.previewRequest(for: try library.item("A.JPG"), tier: .preview))
+            #expect(model.previews.memoryCachedImage(for: request) == nil)
+
+            // Another table arrives: the photo's is still missing, and nothing renders again.
+            let folder = library.root.appending(path: "Tables", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let other = folder.appending(path: "Green.cube")
+            try Data(("LUT_3D_SIZE 2\n" + String(repeating: "0 1 0\n", count: 8)).utf8).write(to: other)
+            let requests = editor.debugRenderRequests
+            let undoName = model.undoManager.undoActionName
+            await model.lookTableLibrary.runImport(Self.draft(folder))
+            #expect(editor.debugRenderRequests == requests)
+            #expect(editor.missingLookTableName == Self.tableName)
+
+            // The photo's own table: rendered again with it, no edit made.
+            try FileManager.default.removeItem(at: other)
+            try Self.redTable.write(to: folder.appending(path: "Red Wash.cube"))
+            await model.lookTableLibrary.runImport(Self.draft(folder))
+            await waitUntil { editor.missingLookTableName == nil && !editor.showsLive }
+            #expect(editor.frame?.degradations.isEmpty == true)
+            #expect(editor.frame?.adjustments == editor.savedAdjustments)
+            #expect(model.previews.memoryCachedImage(for: request) != nil)
+            // Nothing was edited: no undo step.
+            #expect(model.undoManager.undoActionName == undoName)
+        }
+    }
+
+    private static func draft(_ folder: URL) -> LookTableLibraryModel.ImportDraft {
+        LookTableLibraryModel.ImportDraft(source: folder.path, candidates: LookTableImport.candidates(in: folder),
+                                          collectionID: nil, newName: "Imported")
+    }
+
     /// Code review C2: the refiner's full-resolution sharpening map is not a
     /// picture of the photo, so it leaves the caption as it was.
     @Test func theSharpeningMapKeepsTheCaption() async throws {
