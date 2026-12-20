@@ -54,4 +54,23 @@ struct MissingLookTableEditorTests {
             #expect(model.previews.memoryCachedImage(for: restored) != nil)
         }
     }
+
+    /// Code review C2: the refiner's full-resolution sharpening map is not a
+    /// picture of the photo, so it leaves the caption as it was.
+    @Test func theSharpeningMapKeepsTheCaption() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let editor = library.model.editor
+            _ = try await library.open("A.JPG")
+            let table = LookTable(identifier: Digest.sha256Hex(Self.redTable), name: Self.tableName)
+            library.inEvent { editor.change("Look-Up Table", phase: .committed) { $0.lookTable = table } }
+            await library.settle()
+            await waitUntil { !editor.showsLive && editor.missingLookTableName != nil }
+
+            editor.showSharpeningMap()
+            #expect(editor.showsSharpeningMap)
+            await waitUntil { editor.frameRevision > 0 && editor.frame?.isFullResolutionMap == true }
+            #expect(editor.frame?.content == .sharpeningMap)
+            #expect(editor.missingLookTableName == Self.tableName)
+        }
+    }
 }

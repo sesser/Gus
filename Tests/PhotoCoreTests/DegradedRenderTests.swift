@@ -195,6 +195,69 @@ struct DegradedRenderTests {
         }
     }
 
+    /// A look-up table that arrives while the graph is built (code review
+    /// C1): missing when asked before the render, there when asked after it.
+    struct TableArrivingMidRender: EditStackRenderer {
+        let arrived = Locked(false)
+        static let late = RenderDegradation.missingLookTable(identifier: String(repeating: "ab", count: 32), name: "Late")
+
+        func apply(_ stack: EditStack, to image: CIImage, context: RenderContext) throws -> CIImage {
+            arrived.withLock { $0 = true }
+            return image
+        }
+
+        func degradations(for stack: EditStack, context: RenderContext) -> [RenderDegradation] {
+            arrived.withLock { $0 } ? [] : [Self.late]
+        }
+
+        func preservesExtendedRange(_ stack: EditStack) -> Bool { true }
+    }
+
+    /// The check is made before the render, so a table that arrives in
+    /// between can only make a complete picture count as degraded (shown,
+    /// not kept), never a picture without the table count as complete: in
+    /// every render path that reports degradations and takes any renderer.
+    /// (`SharpeningMapRefiner.renderWhole` takes only the adjustment
+    /// renderer, whose store can't be made to change between two reads.)
+    @Test("Degradations are read before the render, so a table arriving mid-render never passes as applied")
+    func degradationsAreReadFirst() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = try Self.jpeg(in: root)
+            func generator() -> (PreviewGenerator, TableArrivingMidRender) {
+                let renderer = TableArrivingMidRender()
+                return (PreviewGenerator(renderer: renderer), renderer)
+            }
+            #expect(try generator().0.rendering(source: source, stack: .identity, longEdge: 256).degradations
+                    == [TableArrivingMidRender.late])
+            #expect(try generator().0.cgRendition(source: source, stack: .identity, longEdge: 256).degradations
+                    == [TableArrivingMidRender.late])
+
+            let (live, _) = generator()
+            let session = LiveRenderSession(source: source, generator: live, longEdge: 128, colorSpace: nil)
+            #expect(try await session.render(Adjustments()).degradations == [TableArrivingMidRender.late])
+
+            // The cache, through the service: nothing is kept.
+            let (cached, _) = generator()
+            let service = PreviewService(cache: PreviewDiskCache(root: root.appending(path: "cache")),
+                                         generator: cached, editStack: { _ in .identity })
+            let key = try #require(PreviewCacheKey(contentHash: Self.contentHash, editStackHash: EditStack.identity.renderHash,
+                                                   tier: .thumbnail))
+            _ = try await service.image(for: PreviewRequest(versionID: 1, key: key, sourceURL: source), priority: .visible)
+            #expect(!service.cache.contains(key))
+
+            // HDR content (PQ) and a gain-map photo's HDR version.
+            let pq = root.appending(path: "pq.heic")
+            try HDRTestImages.writeHDREncoded(to: pq, width: 400, height: 300, seed: 3, gain: 4, transfer: .pq)
+            let hdr = try #require(try generator().0.hdrRendition(source: pq, stack: .identity, longEdge: 256))
+            #expect(hdr.degradations == [TableArrivingMidRender.late])
+            let gainMapped = root.appending(path: "gain-map.heic")
+            try HDRTestImages.writeGainMap(to: gainMapped, width: 400, height: 300, seed: 4, gain: 4)
+            let lifted = try #require(try generator().0.gainMapHDRImage(source: gainMapped, stack: .identity, longEdge: 256,
+                                                                         displayHeadroom: 4))
+            #expect(lifted.degradations == [TableArrivingMidRender.late])
+        }
+    }
+
     @Test("A cached file that can't be decoded is deleted and made again")
     func damagedCacheFileIsRemade() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
@@ -214,6 +277,47 @@ struct DegradedRenderTests {
             #expect(again.width == first.width && again.height == first.height)
             #expect(service.cache.loadImage(for: key) != nil)
             #expect(service.memoryCachedImage(for: request) != nil)
+        }
+    }
+
+    // MARK: A damaged copy
+
+    /// Design review D1: a copy in the library that can't be read counts as
+    /// missing, and importing the same file again replaces it. A copy that
+    /// reads is never touched, and a built-in table's damaged copy is
+    /// written again from the generated table.
+    @Test("Importing a table again repairs a damaged copy and leaves a readable one alone")
+    func importingAgainRepairsADamagedCopy() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let folder = root.appending(path: "LUTs", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let copy = folder.appending(path: "\(Self.redIdentifier).cube")
+            try Data("LUT_3D_SIZE 2\n1 0".utf8).write(to: copy)
+            let store = LookTableStore(directory: folder)
+            #expect(store.cube(for: Self.redIdentifier) == nil)
+            let renderer = AdjustmentRenderer(lookTables: store)
+            #expect(renderer.degradations(Self.withRedTable(), context: RenderContext())
+                    == [.missingLookTable(identifier: Self.redIdentifier, name: "Red Wash")])
+
+            let file = root.appending(path: "Red Wash.cube")
+            try Self.redTable.write(to: file)
+            _ = try store.importFile(at: file)
+            #expect(try Data(contentsOf: copy) == Self.redTable)
+            #expect(LookTableStore(directory: folder).cube(for: Self.redIdentifier) != nil)
+            #expect(renderer.degradations(Self.withRedTable(), context: RenderContext()).isEmpty)
+
+            // A copy that reads, though not byte for byte the file, is kept as it is.
+            let readable = Data(("LUT_3D_SIZE 2\n" + String(repeating: "1.0 0.0 0.0\n", count: 8)).utf8)
+            try readable.write(to: copy)
+            try store.install(Self.redTable)
+            #expect(try Data(contentsOf: copy) == readable)
+
+            // A built-in table's damaged copy is repaired when it is read.
+            let builtIn = try #require(BuiltInLookTables.all.first)
+            let builtInCopy = folder.appending(path: "\(builtIn.identifier).cube")
+            try Data("damaged".utf8).write(to: builtInCopy)
+            #expect(LookTableStore(directory: folder).cube(for: builtIn.identifier) != nil)
+            #expect(try Data(contentsOf: builtInCopy) == builtIn.data)
         }
     }
 
@@ -343,6 +447,23 @@ struct DegradedRenderTests {
                                                "--stack", stackFile.path, "--out", out.path])
             #expect(plain.exitCode != 0 && plain.standardError.contains("notRenderedAsEdited"))
             #expect(!FileManager.default.fileExists(atPath: out.path))
+        }
+    }
+
+    /// Owner ruling (2026-12-20): publishing fails the same photos as
+    /// export. To the fake Photos library, as every publishing test.
+    @Test("A publish of a photo whose table is missing adds nothing for it, names the table, and publishes the rest")
+    func publishFailsForAMissingTable() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await PhotoLibraryRunTests.fixture(root, files: ["a.jpg", "b.jpg"])
+            let ids = [try await f.version("a.jpg"), try await f.version("b.jpg")]
+            try await f.catalog.setEditStack(Self.withRedTable().editStack, forVersion: ids[0], historyLabel: "Look-Up Table")
+            let ended = await f.job().run(try await f.makeRun(ids))
+            #expect(ended.ending == .completed)
+            #expect(ended.counts.published == 1 && ended.counts.failed == 1)
+            #expect(ended.items[0].failures == [.missingLookTable(name: "Red Wash")])
+            #expect(f.library.adds.map(\.request.fileName) == ["b.jpg"])
+            #expect(f.temporaryIsEmpty)
         }
     }
 
