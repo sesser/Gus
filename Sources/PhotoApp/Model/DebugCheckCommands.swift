@@ -100,6 +100,11 @@ enum DebugCheckCommands {
                 guard editor.state == .ready else { return "no photo open (editor \(editor.state))" }
                 return number(editor.adjustments[keyPath: keyPath])
             },
+            // The open photo's look-up table the library has no copy of (issue #397): its name, `-` for none.
+            "missingtable": .init { _ in
+                guard let name = model.editor.missingLookTableName else { return "-" }
+                return name.isEmpty ? "(unnamed)" : name
+            },
             "preview": .init { _ in
                 guard let item = model.focusedItem, let request = model.previewRequest(for: item, tier: .preview) else {
                     return "no"
