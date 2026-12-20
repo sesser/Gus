@@ -103,6 +103,21 @@ expect "with the second silence in rounds 3 and 4" \
 expect "and the first silence's rounds kept" \
   "$(ls "$work/again.samples" | grep -cE '^ps-tree-[1234]\.txt$')" 4
 
+# After printing during the sampling the silence is timed again from the
+# check, not from before: a run quiet again for less than --quiet, then
+# ending by itself, is not ended. Times from the start: the silence is found
+# at 17 to 18 s, the run prints at 20 s, the log is read again at 24 to 25 s
+# (rounds of 1 s and a 4 s pause), and the run ends at 36 s. Timed again
+# from the check, the next firing is at 40 s or later; timed from the first
+# silence, it would fire at the first poll after the check, read the log
+# again by about 33 s and end the run, 3 s before it ends.
+run rearm --quiet 16 --poll 1 --sample-seconds 1 --sample-gap 4 --grace 2 -- \
+  sh -c 'echo started; sleep 20; echo resumed; sleep 16; echo done'
+expect "a run quiet again for less than the quiet time after printing keeps its status" "$rc" 0
+expect "and runs to its end" "$(tail -1 "$work/rearm.log")" "done"
+expect "with one ::warning:: line and no ::error::" \
+  "$(grep -c '^::warning::' "$work/rearm.out") $(grep -c '::error::' "$work/rearm.out")" "1 0"
+
 # A run that prints and goes quiet, with a process under it, as swift test
 # runs its test helper. The command writes its own and its child's PIDs, and
 # prints a last line when the child ends, as swift-test writes out what it
