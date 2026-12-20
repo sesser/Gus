@@ -269,7 +269,7 @@ struct DegradedRenderTests {
         }
     }
 
-    @Test("A raw whose GPU demosaic failed is reported and not cached; LibRaw's chosen demosaic is not; its export is written and logged",
+    @Test("A raw whose GPU demosaic failed is reported as degraded, LibRaw's chosen demosaic is not, and its export is written and logged",
           .enabled(if: hasMetalDevice, "No Metal device: the demosaic kernels need one"),
           .enabled(if: !systemReadsSmallBayer,
                    "The system decoder reads the small Bayer DNG on this macOS: no LibRaw decode to fall back in"))
