@@ -421,8 +421,9 @@ enum LookTableText {
     /// has no copy of (issue #397); `name` is the one its edits recorded.
     static func missing(_ name: String) -> String {
         name.isEmpty
-            ? String(localized: "This table is missing from the library, so it is not applied.")
-            : String(localized: "“\(name)” is missing from the library, so it is not applied.",
+            ? String(localized: "This table is missing from the library, so this photo is shown without it. Import it again, or choose another table.",
+                     comment: "Adjust tab, Look-Up Table group: the photo's table, with no recorded name, has no copy in the library (issue #397)")
+            : String(localized: "“\(name)” is missing from the library, so this photo is shown without it. Import it again, or choose another table.",
                      comment: "Adjust tab, Look-Up Table group: the photo's table has no copy in the library; the table's name (issue #397)")
     }
 

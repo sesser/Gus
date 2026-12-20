@@ -55,8 +55,11 @@ private struct LookTableControls: View {
                 }
             }
             if let missing = editor.missingLookTableName {
+                // A stored setting not applied: the orange triangle of White
+                // Balance's and machine learning's "Not applied" captions (design review DQ1).
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
                         .accessibilityHidden(true)
                     Text(LookTableText.missing(missing))
                         .fixedSize(horizontal: false, vertical: true)

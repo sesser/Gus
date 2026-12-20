@@ -879,11 +879,15 @@ enum AdjustText {
         }
     }
 
-    /// The group or heading a step that can't render belongs to (issue
-    /// #397): Lens for Distortion and Lens Vignetting together.
-    static func title(_ step: RenderDegradation.Step) -> String {
+    /// A step that could not be set up, in the export and publish lines
+    /// (issue #397, design review DQ2): "lens correction" for Distortion and
+    /// Lens Vignetting together, as the Lens group's own caption names it;
+    /// the other steps by their group titles.
+    static func stepName(_ step: RenderDegradation.Step) -> String {
         switch step {
-        case .lensCorrections: title(Adjustments.Section.lens)
+        case .lensCorrections:
+            String(localized: "lens correction",
+                   comment: "Activity and publish results: the step a photo's Distortion and Lens Vignetting need, in “%@ could not be set up on this Mac” (issue #397)")
         case .colorAlignment: title(Adjustments.Group.colorAlignment)
         case .colorFringes: title(Adjustments.Group.colorFringes)
         case .spots: title(Adjustments.Group.spots)

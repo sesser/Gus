@@ -515,14 +515,14 @@ enum PublishText {
         case .render(let reason):
             return String(localized: "not published: it couldn't be rendered.", comment: "Publish results") + " " + reason
         case .missingLookTable(let table) where table.isEmpty:
-            return String(localized: "not published: its look-up table is missing from the library.",
+            return String(localized: "not published: its look-up table is missing from the library. Import it again, or choose another table.",
                           comment: "Publish results: a photo whose look-up table's library copy is gone (issue #397)")
         case .missingLookTable(let table):
-            return String(localized: "not published: its look-up table “\(table)” is missing from the library.",
+            return String(localized: "not published: its look-up table “\(table)” is missing from the library. Import it again, or choose another table.",
                           comment: "Publish results: a photo whose look-up table's library copy is gone; the table's name (issue #397)")
         case .kernelUnavailable(let step):
-            return String(localized: "not published: \(AdjustText.title(step)) can't be rendered on this Mac.",
-                          comment: "Publish results: a correction this Mac can't render; the Adjust tab's group or heading (issue #397)")
+            return String(localized: "not published: \(AdjustText.stepName(step)) could not be set up on this Mac. Turn it off to publish the photo without it.",
+                          comment: "Publish results: a step this Mac could not set up; the step (lens correction or a group title) (issue #397)")
         case .uploadRefused(.server(let status, let message)):
             // Design §10.2 as ruled (review D-4).
             return String(localized: "not published: the server didn't accept the upload (\(status)).", comment: "Publish results")
