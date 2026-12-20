@@ -319,3 +319,80 @@ VoiceOver or macOS 15 or 26.
 - **M7. Table menu title.** The Table menu still shows the missing table's
   name, and no entry has a check mark. Does it read as chosen but missing
   next to the caption?
+
+## Recheck
+
+Read at the current worktree after the engineer's fixes (commits `b7835bdc`,
+`cf54a06d` per `status.md`). I compared each string character for
+character with the text in this file, in the String Catalog, in the Swift
+call sites, and in the guide. I did not run the app or the tests.
+
+| Finding | Result |
+|---|---|
+| DQ1 caption wording, named | Fixed, exact: `“%@” is missing from the library, so this photo is shown without it. Import it again, or choose another table.` (catalog and `LookTableText.missing`) |
+| DQ1 caption wording, unnamed | Fixed, exact: `This table is missing from the library, so this photo is shown without it. Import it again, or choose another table.` |
+| DQ1 symbol | Fixed: orange `exclamationmark.triangle`, still hidden from assistive technology, the sentence still `.caption` and secondary; placement and padding unchanged |
+| DQ2 export lines (3) | Fixed, exact, in `ExportModel.swift` and the catalog |
+| DQ2 publish lines (3) | Fixed, exact, in `PublishText.swift` and the catalog |
+| DQ2 "lens correction" | Fixed: new key `lens correction` behind `AdjustText.stepName(_:)`; the other three steps use their group titles. Both lines use it; the old `title(step)` helper and the old strings ("can't be rendered on this Mac", "so it is not applied") are gone from the catalog and the code |
+| D1 | Fixed in the code: `LookTableStore.install` now replaces a copy that doesn't parse and never one that does; the built-ins written at launch are only checked for existence (a deliberate exception, and `cube(for:)` rewrites an unreadable built-in), and `importFile` goes through the replacing path, so importing the same file repairs the photo. The guide's "import the table again (the same file gives the same table)" is therefore true for a gone copy and for a damaged one |
+| D2 guide, Look-up tables | Fixed, as written, as its own paragraph; Presets sentence separate |
+| D3 guide, Export and Scripting | Fixed, as written |
+| D4, D5 | Dropped by the owner; nothing to do |
+
+**New findings: none.** Two notes, no action:
+
+- The guide says the copy is "gone" while the caption says "missing" for a
+  gone or a damaged copy. Close enough for a case that is rare; I did not
+  ask for more words.
+- The two fixed strings that the person reads most, the caption and the
+  export line, are now about 110 and 100 characters. Whether they wrap well
+  is still a manual check (M1, M4 below).
+
+Verdict after recheck: **Pass.** What remains is for a person at the
+bundled app.
+
+### Hand checks for the owner (final list)
+
+Each takes about a minute. Every launch uses `--library-root`; nothing here
+needs VoiceOver or macOS 15 or 26. Set up once: open a library with a photo
+that has an imported look-up table applied, quit, delete that table's `.cube`
+copy in the library's `LUTs` folder (the file named with a long hash) and the
+preview cache, relaunch.
+
+- **M1. Caption at two widths.** Select the photo, open the Adjust tab and the
+  Effects heading. Under the Table menu there should be an orange triangle and
+  the sentence naming the table. Drag the inspector to its narrowest and its
+  widest: the sentence wraps to two or three lines and never clips, and the
+  Browse button, when it moves under the menu, stays above the caption. Glance
+  at Light and Dark.
+- **M2. It goes away.** The caption disappears when you set Intensity to 0,
+  when you turn the Look-Up Table group off, when you choose None or another
+  table, and when you select another photo. Turn them back to check it
+  returns.
+- **M3. No flicker.** With the photo still missing its table, hover several
+  entries in the Table menu and drag Intensity: the caption must not blink.
+- **M4. Import again.** In the Look-Up Table browser choose Import…, import the
+  same `.cube` file. The caption disappears and the photo shows the look at
+  once, without relaunching. Then do it once more with a damaged copy: replace
+  the copy's contents with a few lines of text, relaunch, confirm the caption
+  appears, import the same file again, confirm it goes.
+- **M5. Export line.** Select the missing-table photo and one ordinary photo,
+  Export to a scratch folder. Open Activity: the line for the missing-table
+  photo reads `<file name>: its look-up table “<table>” is missing from the
+  library. Import it again, or choose another table.` and wraps cleanly in
+  the popover. The ordinary photo is in the folder; the other is not, and no
+  `.partial` file is left.
+- **M6. Publish line.** Publish the same two photos to an Immich server you
+  trust (or the fake one). The results say `not published: its look-up table
+  “<table>” is missing from the library. Import it again, or choose another
+  table.` for that photo only.
+- **M7. Effects collapsed.** Collapse the Effects heading on the missing-table
+  photo: nothing signals the fault there. Confirm you accept that under the
+  "inspector only" ruling.
+- **M8. Grid cost.** With three or four photos in a folder that all use the
+  missing table, scroll the grid up and down: it should not stutter. (The
+  photos render again each time they scroll into view; accepted limit.)
+- **M9. Table menu title.** The Table menu still shows the missing table's name
+  and no entry has a check mark. Does it read as "chosen but missing" next to
+  the caption?

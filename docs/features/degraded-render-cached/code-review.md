@@ -170,3 +170,107 @@ Both readings look sound to me, and the code does what `status.md` says.
 ## Follow-up
 
 (Second pass: each finding Fixed, Not fixed or Withdrawn, with the commit.)
+See Second pass below.
+
+## Second pass
+
+Owner: code-reviewer. Date: 2026-12-20.
+Reviewed: `dbd8f471..6f78afe4` (`3aced07c`, `cf54a06d`, `b7835bdc`,
+`9c0cb722`, `6f78afe4`), and the whole diff `origin/develop..6f78afe4` read
+once more. Build and tests at `6f78afe4`: full `swift test` passed
+(PhotoCoreTests 2169 tests in 273 suites, 1 known issue (#346), 123.1 s;
+PhotoAppTests 90 tests in 16 suites, 9.2 s; 0 warnings in the log; no video
+suite hung, so #376 did not show). The Xcode 26.3 test build
+(`--scratch-path .build-xcode26.3`) completed with 0 warnings. That build
+was incremental and compiled nothing, because the engineer had already built
+that scratch path at this source.
+
+### Verdict
+
+Ready for QA. C1, C2 and D1 are fixed, and each new test fails with its fix
+reverted. One Nit (C3): the engineer may fix it or drop it.
+
+### First-pass findings and D1
+
+| # | Result | Commit | How confirmed |
+|---|---|---|---|
+| C1 | Fixed | `3aced07c` | **Read order.** The degradations are now read before `renderer.apply` / `render` in `rendering`, `hdrRendition`, `gainMapHDRImage`, `LiveRenderSession.render` and `SharpeningMapRefiner.renderWhole`. Every export, publish, `photocli render`, `cgRendition` and disk-tier render goes through `rendering`. `ExportRenderer.pictures` is the only export render path (`ExportRenderer.swift:84`). **The engineer's claim holds against the store's code.** `LookTableStore.cubes` is only ever added to (`importFile`, `cube(for:)`). Nothing evicts or clears it. A hit read first is therefore the same cube the graph gets. **One store per call.** The check and the graph go through the same `renderer`, so they use the same store instance. That is true even in `photocli`, where `CommandContext.lookTables` makes a new store on each access (`CommandRegistry.swift:281`): it is read once, into the `AdjustmentRenderer`. **Transient failure on the first read.** The miss isn't remembered. If the second read then succeeds, a complete picture is flagged: it is shown, not kept, and the next request keeps it. **First read served from memory after the file was deleted.** The graph uses the same memory hit. The picture is the table's content, so keeping it is right; the file is reported missing on the next launch. **Other readers of the table.** `beforeSharpening` is the only render-path reader (`AdjustmentRenderer.swift:311`; `:94` is the check). Masks' local adjustments use none. The live session never caches the table in a stage: `staged` clears `lookTable` from the upstream key's values, so it is applied downstream on every frame. Region frames (`LiveRegionRenderer`), preset hover previews and the browser's previews are never cached. Video looks are out of scope by ruling, and SCOPE's known limit stays. **Test.** `degradationsAreReadFirst` failed with the five files reverted to `dbd8f471` (6 issues). **`renderWhole` (untested), read by eye: right.** The decode comes first, then the check, then `fringeMap`/`render`, on the same `generator.renderer`. Its fringe-map frames carry a table degradation they don't draw, but `show` ignores non-photo frames and `seedPreviewIfRendered` needs `showsPhoto`, so this is harmless. |
+| C2 | Fixed | `3aced07c` | `show(_:)` updates `missingLookTableName` only from `.photo` frames (`AdjustmentEditor.swift:1043`). `theSharpeningMapKeepsTheCaption` failed with `AdjustmentEditor.swift` reverted to `dbd8f471` (1 issue). |
+| D1 | Fixed | `cf54a06d` | **Replacement content.** The bytes written are always the bytes hashed to make the file name (`identifier = sha256(data)`, `destination = fileURL(for: identifier)`). A transient read error (busy file, permissions, a volume hiccup) can therefore only rewrite the file with the content its name says. It can never put a good table's content anywhere else, or other content under its name. **Atomic.** The write is `Data.write(options: .atomic)`, a temporary file and a rename. A reader sees the old file or the new one, never a partial one. A failed write leaves the old file. **Two installs at once.** They write identical bytes, and the last rename wins. **No deletions.** The change deletes nothing, so the rule "removing a table never deletes a file" still holds. **Path.** It is the store's directory plus 64 hex characters plus `.cube`, so nothing is written outside `LUTs`. **Callers.** `importFile` and `LookTableImport.run` (off the main actor). `PresetFile.installTables`, from `PresetImport.run` (off the main actor). `cube(for:)` for built-ins. `LookTableLibraryModel.isAvailable` (main actor) calls `install` only when the file doesn't exist, so it never parses there. `installBuiltIns` keeps "exists, don't read". **Parse cost.** A re-import now also parses the copy already in the library, which is one more parse of a file at most 65³ entries. That copy is the library's own, written from data already parsed. `cube(for:)` already read such files whole before this branch, so there is no new exposure. **Test.** `importingAgainRepairsADamagedCopy` failed with `ColorCubes.swift` reverted (4 issues). |
+| Untested in `PreviewService`: HDR and gain-map HDR `keeps` | Read by eye: right | — | `hdrImage(for:)` and the gain-map path insert into memory only `if keeps` (`PreviewService.swift:425-431`, `:493-499`). `keeps` is `degradations.isEmpty` from `hdrRendition` and `gainMapHDRImage`, which the C1 test shows carry the degradation. `rememberGainMapHeadroom` stores the map's file headroom and ceiling, which the render doesn't change. |
+| Publish failure (untested in the first pass) | Tested now | `9c0cb722` | `publishFailsForAMissingTable` failed with the `blockingExport` throw in `ExportRenderer` disabled (3 issues). |
+
+After each revert I restored the files with `git checkout`, and `git status`
+showed no source or test change.
+
+### Strings (DQ1, DQ2)
+
+- The six export and publish keys, the two caption keys and `lens correction`
+  in `Localizable.xcstrings` match `review.md`'s final strings character for
+  character, and so do the Swift literals. The triangle is `.orange`.
+- No code refers to a removed key. I grepped `Sources`, `Tests` and the guide
+  for "so it is not applied", "can't be rendered on this Mac" and
+  `AdjustText.title(step`: nothing.
+- `LocalizationTests`, `BrandingTests` and `DegradedRenderTextTests` passed
+  in the full run.
+
+### New findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C3 | Nit | `Sources/PhotoCore/Edits/ColorCubes.swift:349` | `install` decides whether to replace a copy by parsing it. Its name is the SHA-256 of what it should hold, so comparing the copy's hash with its name would be exact, and cheaper than a parse of up to 65³ entries. | A copy changed so that it still parses (a digit flipped; edited in place by another tool) renders a wrong look under the photo's key, is cached as correct, and importing the same file again leaves it as it is. `importingAgainRepairsADamagedCopy` pins this ("a copy that reads, though not byte for byte the file, is kept"). It is outside this bug: such a photo is not reported missing. Each re-import also parses every copy already present, one after another in `installTables`, after #203 made the checks concurrent. I did not time it. Confirmed by reading. | — |
+
+### Re-read of the whole diff: checked and fine
+
+- **Writers into the caches.** Every one sees the degradation:
+  - `cache.store` sits behind `degradations.isEmpty` in `generate`;
+  - `memory.insert` / `insertFullResolution` are behind `keeps`;
+  - the editor's two hand-overs are behind `frame.degradations.isEmpty`;
+  - the two `insert…IntoMemory` functions have no other callers (grepped).
+- **Damaged cache file.** It is deleted once and regenerated once, and a
+  second failure throws, so there is no loop. A transient read error costs
+  one re-render, and the cache is disposable.
+- **Export.** It throws before any encode, so no `.partial` file is left.
+  This is unchanged since the first pass, and its test still passes.
+- **No pipeline bump needed.** `AdjustmentRenderer`'s change only adds the
+  check. `LensKernels` and `SpotKernels` read a `@TaskLocal` that is false by
+  default. `LibRawDecoder` only sets a flag. No golden, `PreviewCacheKey`,
+  migration, `Package.swift` or `Sources/CLibRaw` change is on the branch,
+  and the goldens pass.
+- **Test seams.** They are internal and task-local. `PreviewService`'s lanes
+  are detached, so the seams can't reach a shipping render.
+
+### Runs
+
+| Command | Result |
+|---|---|
+| `perl -e 'alarm 1500; exec @ARGV' swift test` | passed: 2169 + 90 tests, 1 known issue (#346), 2 min 21 s wall |
+| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/… swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, 0 warnings (incremental, nothing compiled) |
+| C1, C2 and D1 reverted (five files at `dbd8f471`), `--filter "DegradedRenderTests\|MissingLookTableEditorTests"` | 3 tests failed: C1 test (6 issues), D1 test (4), C2 test (1) |
+| `ExportRenderer`'s throw disabled, the publish test | failed (3 issues) |
+| Rebuilt at `6f78afe4`, the three new suites, 10 times (`--skip-build`) | 10 of 10 passed |
+
+**Determinism.**
+- **Structural.** I agree with `status.md`. Each test has its own folder,
+  store, cache and service. The table's arrival in the C1 test is driven by
+  the renderer's own call order (a lock set in `apply`), not by timing.
+- **Measured.** With the engineer's 10, there are 20 consecutive passes,
+  which bounds a flake rate above about 14% (95%) and nothing finer.
+
+### `/security-review`
+
+Not needed for this pass. `install` now overwrites a file, but only inside
+the library's `LUTs` folder, at a name derived from the SHA-256 of the bytes
+written. It deletes nothing, takes no path from a file, and the `.cube`
+parser is unchanged.
+
+### Not filed
+
+- **`hdrImage(for:)` remembers a standard-range result even when that render
+  was degraded.** Its `nil` goes into `standardRange` whether or not the
+  render left something out. It matters only if the missing table or step
+  would have added headroom, and a table's output range makes that
+  implausible.
+- **A designer's recheck in this worktree.**
+  `docs/features/degraded-render-cached/review.md` had an uncommitted
+  "Recheck" section while I worked. I did not touch it.
