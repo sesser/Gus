@@ -9,11 +9,15 @@ import Foundation
 /// Retry), when
 /// - another process still holds the lock after `lockTimeout` (a second copy
 ///   of the app; a `photocli` write holds it for moments only),
-/// - the lock file can't be opened or locked (a read-only library folder), or
-/// - the catalog was migrated by a newer build (`Catalog.IncompatibleSchema`).
+/// - the lock file can't be opened or locked (a read-only library folder),
+/// - the catalog was migrated by a newer build (`Catalog.IncompatibleSchema`),
+/// - the catalog is damaged: SQLite can't read it, or it failed the check
+///   before a migration (`DamagedCatalog`, issue #395), or
+/// - the copy that has to be made before a migration couldn't be
+///   (`CatalogBackupFailure`).
 ///
-/// Other failures (no disk space, a damaged catalog) are thrown as before and
-/// shown in the library window. Scripted launches (`--debug-script`,
+/// Other failures (a catalog that can't be opened, a migration that fails) are
+/// thrown as before and shown in the library window. Scripted launches (`--debug-script`,
 /// `--benchmark-scroll`) say why on standard error only, as `LibraryLaunchGuard`
 /// does, since an alert would keep them from ending.
 public enum LibraryOpening {
@@ -25,6 +29,10 @@ public enum LibraryOpening {
         case lockUnavailable(errno: Int32)
         /// The catalog's schema is newer than this build's.
         case incompatibleCatalog(Catalog.IncompatibleSchema)
+        /// SQLite can't read the catalog, or finds it damaged.
+        case damagedCatalog(DamagedCatalog)
+        /// No copy could be made before updating the catalog.
+        case backupFailed(CatalogBackupFailure)
 
         /// The process's exit status after the alert (`sysexits.h`).
         public var exitStatus: Int32 {
@@ -32,6 +40,8 @@ public enum LibraryOpening {
             case .locked: EX_TEMPFAIL
             case .lockUnavailable: EX_CANTCREAT
             case .incompatibleCatalog: EX_DATAERR
+            case .damagedCatalog: EX_NOINPUT
+            case .backupFailed: EX_IOERR
             }
         }
 
@@ -50,8 +60,18 @@ public enum LibraryOpening {
                     + "are unknown to this one)"
             case .incompatibleCatalog(.older(let missing)):
                 "its catalog is older than this version (migrations \(missing.joined(separator: ", ")) have not run)"
+            case .damagedCatalog(let damage):
+                "its catalog is damaged (\(damage.problem)); \(damage.copyCount) backup "
+                    + "\(damage.copyCount == 1 ? "copy" : "copies") in \(damage.backupFolder.path)"
+            case .backupFailed(let failure):
+                "a backup copy could not be made before updating its catalog (\(failure.reasonText))"
             }
-            return "Refusing to open the library at \(libraryPath): \(cause). Nothing was opened; quitting."
+            // The last two are found by opening the catalog, for reading only.
+            let ending = switch self {
+            case .damagedCatalog, .backupFailed: "Nothing was changed"
+            case .locked, .lockUnavailable, .incompatibleCatalog: "Nothing was opened"
+            }
+            return "Refusing to open the library at \(libraryPath): \(cause). \(ending); quitting."
         }
     }
 
@@ -66,10 +86,13 @@ public enum LibraryOpening {
     public static let lockTimeout: Duration = .seconds(2)
 
     /// Takes the lock for `locations`, then opens (creating or migrating) the
-    /// catalog. On a refusal nothing in the catalog was created or changed
-    /// and the lock is not held. Throws only for failures that are not
-    /// refusals (the catalog can't be opened or migrated).
-    public static func open(_ locations: LibraryLocations, lockTimeout: Duration = lockTimeout) throws -> Outcome {
+    /// catalog, which checks it and makes a copy before a migration
+    /// (`Catalog.open`; `now` dates the copy). On a refusal nothing in the
+    /// catalog was created or changed and the lock is not held. Throws only
+    /// for failures that are not refusals (the catalog can't be opened or
+    /// migrated).
+    public static func open(_ locations: LibraryLocations, lockTimeout: Duration = lockTimeout,
+                            now: Date = Date()) throws -> Outcome {
         let lock: LibraryLock
         do throws(LibraryLock.Failure) {
             lock = try LibraryLock.acquire(locations, timeout: lockTimeout)
@@ -79,10 +102,16 @@ public enum LibraryOpening {
             return .refused(.lockUnavailable(errno: code))
         }
         do {
-            return .opened(lock: lock, catalog: try Catalog.open(at: locations.catalogFileURL))
+            return .opened(lock: lock, catalog: try Catalog.open(at: locations.catalogFileURL, now: now))
         } catch let mismatch as Catalog.IncompatibleSchema {
             lock.release()
             return .refused(.incompatibleCatalog(mismatch))
+        } catch let damage as DamagedCatalog {
+            lock.release()
+            return .refused(.damagedCatalog(damage))
+        } catch let failure as CatalogBackupFailure {
+            lock.release()
+            return .refused(.backupFailed(failure))
         } catch {
             lock.release()
             throw error
