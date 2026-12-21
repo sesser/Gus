@@ -289,10 +289,11 @@ final class FilmStripController: NSObject, NSCollectionViewDataSource, LibraryIt
         return cell
     }
 
-    private func configure(_ cell: FilmStripCell, at index: Int) {
+    private func configure(_ cell: FilmStripCell, at index: Int, asksAgainIfUncached: Bool = false) {
         let item = model.items[index]
         cell.configure(with: item, model: model, isFocused: index == model.focusIndex,
-                       comparedSide: model.comparison?.side(of: item.versionID), pixelSize: pixelSize)
+                       comparedSide: model.comparison?.side(of: item.versionID), pixelSize: pixelSize,
+                       asksAgainIfUncached: asksAgainIfUncached)
     }
 
     /// The compared photos' cells and their sides; empty while not comparing.
@@ -368,6 +369,14 @@ final class FilmStripController: NSObject, NSCollectionViewDataSource, LibraryIt
 
     func libraryAvailabilityChanged() {
         refreshVisibleCells()
+    }
+
+    func libraryLookTablesArrived() {
+        for indexPath in collectionView.indexPathsForVisibleItems() {
+            guard model.items.indices.contains(indexPath.item),
+                  let cell = collectionView.item(at: indexPath) as? FilmStripCell else { continue }
+            configure(cell, at: indexPath.item, asksAgainIfUncached: true)
+        }
     }
 
     // MARK: Centering

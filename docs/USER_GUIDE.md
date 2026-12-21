@@ -1456,11 +1456,17 @@ deleting the files afterwards changes nothing. **Manage…** renames collections
 and tables, changes a table's color space, adds tables to a collection (**Add
 Tables…**), and removes a table, or a whole collection after a confirmation.
 Photos that use a removed table keep their look, and no file on disk is
-deleted. **Back** (Esc) returns to the tables. If the library's own copy of a
-photo's table is gone, the Adjust tab marks the table with a warning and it is
-not applied. Presets can
-carry a look-up table, and a preset file exported from **Manage Presets…**
-carries its tables with it.
+deleted. **Back** (Esc) returns to the tables.
+
+If the library's copy of a photo's table is gone, the photo is shown without
+it, and the **Look-Up Table** group says so under the **Table** menu, naming
+the table. To get the look back, import the table again (the same file gives
+the same table) or choose another. Until then the photo's preview is made
+again each time it is shown rather than kept, and exporting or publishing it
+fails with that reason.
+
+Presets can carry a look-up table, and a preset file exported from **Manage
+Presets…** carries its tables with it.
 
 ### Presets
 
@@ -1896,6 +1902,12 @@ HDR** off, how many have HDR on and that the export is SDR (with what to choose
 when the setting is on but the file type or color space rules it out). The
 counts are the plan: a photo that then fails or is skipped is reported in
 Activity.
+
+A photo that can't be exported as edited is not exported: its look-up table
+is missing from the library (see [Look-up tables](#look-up-tables)), or this
+Mac can't set up a lens correction, Color Alignment, Color Fringes or Spots
+it uses. Nothing is written for it, Activity lists it with the reason and
+what to do, and the rest of the export goes on. Publishing does the same.
 
 Settings can be saved as **presets**. When files with the same names are
 already in the folder, the sheet asks once whether to keep both (the new files
@@ -2412,7 +2424,14 @@ the file being rendered. When `render` reads a library (`--version`, or
 any file with the same contents as one. It stops with the code
 `outputIsMaster` and writes nothing. A file rendered without `--library-root`
 reads no library at all, not even the standard one, so there only the file
-being rendered is refused: name the library to have its originals protected. `colorFringes.color1=purple` (or `green`, or OkLab `L,a,b`) fills a
+being rendered is refused: name the library to have its originals protected.
+A version that can't be rendered as edited, because its look-up table isn't
+in the library read (a file rendered without `--library-root` reads none) or
+this Mac can't set up one of its steps (a lens correction, Color
+Alignment, Color Fringes or Spots), is not rendered: `render`
+stops with the code `notRenderedAsEdited` and writes nothing, and `export`
+lists it under `failures` (`missingLookTable` or `kernelUnavailable`) and
+exports the others. `colorFringes.color1=purple` (or `green`, or OkLab `L,a,b`) fills a
 fringe slot, `colorFringes.tolerance1=40` sets its Tolerance, and
 `colorAlignment.automatic=true` measures the original and stores the
 correction (`colorAlignment.red` and `blue` set it by hand), and

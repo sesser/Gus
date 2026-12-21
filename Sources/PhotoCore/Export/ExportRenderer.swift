@@ -21,6 +21,10 @@ public struct ExportRenderer: Sendable {
         /// An HDR export: the original has no gain map that can be used now
         /// (the file changed since its HDR choice was made, say).
         case noUsableGainMap
+        /// The photo can't be rendered as edited (issue #397, owner ruling
+        /// 1): its look-up table is missing from the library, or a step's
+        /// kernels can't run. Nothing is written.
+        case notRenderedAsEdited(RenderDegradation)
     }
 
     /// A fault an HDR export is made to have (the debug script's `export
@@ -73,9 +77,18 @@ public struct ExportRenderer: Sendable {
         var machineLearning: MachineLearningNoiseReduction.Outcome
     }
 
+    /// Throws `notRenderedAsEdited` for a render that left a step out
+    /// (`RenderDegradation.allowsExport`), before anything is rendered; one
+    /// made with LibRaw's demosaic after the GPU's failed goes ahead, logged.
     func pictures(source: URL, stack: EditStack, settings: ExportSettings, gainMap: GainMap?) throws -> Pictures {
         let rendering = try generator.rendering(source: source, stack: stack, longEdge: nil, draft: false,
                                                 forSizeOnly: false, placing: gainMap)
+        if let blocking = rendering.degradations.blockingExport {
+            throw Failure.notRenderedAsEdited(blocking)
+        }
+        for case .demosaicFallback(let reason) in rendering.degradations {
+            Self.log.notice("\(source.lastPathComponent, privacy: .private) exported with LibRaw's demosaic: \(reason, privacy: .public)")
+        }
         let rendered = rendering.image
         let extent = rendered.extent
         let shift = CGAffineTransform(translationX: -extent.minX, y: -extent.minY)

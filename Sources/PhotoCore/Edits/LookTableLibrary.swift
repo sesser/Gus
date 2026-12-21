@@ -272,6 +272,9 @@ public enum LookTableImport {
         public var collectionID: Int64
         public var added: Int
         public var failed: [URL]
+        /// The tables now in the store, listed before or not: an open photo
+        /// that uses one renders with it now (issue #397, QA Q1).
+        public var installed: Set<String> = []
     }
 
     /// The `.cube` files in `folder` (and its subfolders), checked and named.
@@ -324,6 +327,7 @@ public enum LookTableImport {
         case .new(let name): collectionID = try await catalog.createLookTableCollection(named: name)
         }
         let added = try await catalog.addLookTables(entries, toCollection: collectionID)
-        return Result(collectionID: collectionID, added: added, failed: failed)
+        return Result(collectionID: collectionID, added: added, failed: failed,
+                      installed: Set(entries.map(\.identifier)))
     }
 }

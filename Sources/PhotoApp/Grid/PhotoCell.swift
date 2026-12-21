@@ -33,7 +33,10 @@ final class PhotoCell: NSCollectionViewItem {
 
     /// Shows `item`, starting an asynchronous thumbnail load if it is not in memory.
     /// After an edit the previous thumbnail stays until the new one is ready.
-    func configure(with item: CatalogItem, model: LibraryModel, pixelSize: Int) {
+    /// `asksAgainIfUncached`: a look-up table arrived (`libraryLookTablesArrived`).
+    /// A picture not in the memory cache is asked for again (a degraded one is
+    /// kept nowhere, so it renders again); the one on screen stays meanwhile.
+    func configure(with item: CatalogItem, model: LibraryModel, pixelSize: Int, asksAgainIfUncached: Bool = false) {
         let isNewItem = versionID != item.versionID
         let isNewRendition = isNewItem || editStackHash != item.editStackHash
         versionID = item.versionID
@@ -41,7 +44,7 @@ final class PhotoCell: NSCollectionViewItem {
         cellView.showsInfo = model.showFileInfo
         cellView.model = model
         cellView.apply(item, offline: model.isOffline(item))
-        guard isNewRendition || cellView.image == nil else { return }
+        guard isNewRendition || cellView.image == nil || asksAgainIfUncached else { return }
 
         loadTask?.cancel()
         guard let request = model.previewRequest(for: item, tier: .thumbnail) else { return }

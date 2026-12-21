@@ -228,6 +228,14 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
         refreshVisibleCells()
     }
 
+    func libraryLookTablesArrived() {
+        for indexPath in collectionView.indexPathsForVisibleItems() {
+            guard let cell = collectionView.item(at: indexPath) as? PhotoCell,
+                  model.items.indices.contains(indexPath.item) else { continue }
+            cell.configure(with: model.items[indexPath.item], model: model, pixelSize: pixelSize, asksAgainIfUncached: true)
+        }
+    }
+
     private func applyModelSelection() {
         let paths = Set(model.selection.map { IndexPath(item: $0, section: 0) })
         if collectionView.selectionIndexPaths != paths {

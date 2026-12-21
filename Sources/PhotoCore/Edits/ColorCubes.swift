@@ -328,13 +328,25 @@ public final class LookTableStore: Sendable {
         return LookTable(identifier: identifier, name: name)
     }
 
-    /// Writes a table's file unless the store has it; returns its identifier.
+    /// Writes a table's file unless the store has a copy that reads as a
+    /// table; returns its identifier. A copy that can't be read (damaged,
+    /// cut short) is replaced, so importing the same file again repairs a
+    /// photo whose table counted as missing (issue #397, design review D1).
+    /// A copy that reads is never touched.
     @discardableResult
     public func install(_ data: Data) throws -> String {
+        try install(data, replacingUnreadable: true)
+    }
+
+    /// `replacingUnreadable` false: an existing file is kept without being
+    /// read (the built-ins at every launch; `cube(for:)` repairs one of
+    /// theirs that turns out unreadable).
+    private func install(_ data: Data, replacingUnreadable: Bool) throws -> String {
         let identifier = Digest.sha256Hex(data)
         let destination = fileURL(for: identifier)
         let fileManager = FileManager.default
-        if !fileManager.fileExists(atPath: destination.path) {
+        let exists = fileManager.fileExists(atPath: destination.path)
+        if !exists || (replacingUnreadable && (try? CubeLUT(contentsOf: destination)) == nil) {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: destination, options: .atomic)
         }
@@ -345,7 +357,7 @@ public final class LookTableStore: Sendable {
     /// file even after the looks change in a later build.
     public func installBuiltIns() {
         for table in BuiltInLookTables.all {
-            _ = try? install(table.data)
+            _ = try? install(table.data, replacingUnreadable: false)
         }
     }
 
@@ -358,10 +370,13 @@ public final class LookTableStore: Sendable {
     public func cube(for identifier: String) -> ColorCube? {
         guard Self.isValid(identifier) else { return nil }
         if let cube = cubes.withLock({ $0[identifier] }) { return cube }
-        if !contains(identifier), let builtIn = BuiltInLookTables.table(identifier: identifier) {
+        var lut = try? CubeLUT(contentsOf: fileURL(for: identifier))
+        if lut == nil, let builtIn = BuiltInLookTables.table(identifier: identifier) {
+            // A built-in's file, missing or unreadable, is written again from the generated table.
             _ = try? install(builtIn.data)
+            lut = try? CubeLUT(contentsOf: fileURL(for: identifier))
         }
-        guard let lut = try? CubeLUT(contentsOf: fileURL(for: identifier)) else { return nil }
+        guard let lut else { return nil }
         let cube = lut.colorCube()
         cubes.withLock { $0[identifier] = cube }
         return cube

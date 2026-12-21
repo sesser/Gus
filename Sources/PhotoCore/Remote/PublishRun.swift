@@ -34,6 +34,10 @@ public enum PublishItemFailure: Hashable, Sendable {
     case unreadable
     case missingWatermark
     case render(String)
+    /// It can't be rendered as edited (issue #397): as an export's
+    /// `ExportSummary.Failure.Reason.missingLookTable` and `kernelUnavailable`.
+    case missingLookTable(name: String)
+    case kernelUnavailable(step: RenderDegradation.Step)
     case uploadRefused(PublishCause)
     case uploadInterrupted
     case removedFromLibrary

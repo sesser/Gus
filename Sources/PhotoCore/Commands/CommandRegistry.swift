@@ -298,6 +298,10 @@ public struct CommandError: Error, Equatable, Sendable {
         case unreadableEditStack
         case softwareRendererUnavailable
         case renderFailed, writeFailed
+        /// The photo can't be rendered as edited: its look-up table is missing
+        /// from the library, or a step's kernels can't run (issue #397);
+        /// nothing was written.
+        case notRenderedAsEdited
         /// The output named is an original (a library master, or the file being rendered); nothing was written.
         case outputIsMaster
         case failed

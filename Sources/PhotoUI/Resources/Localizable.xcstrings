@@ -342,6 +342,17 @@
         }
       }
     },
+    "%@: %@ could not be set up on this Mac. Turn it off to export the photo without it." : {
+      "comment" : "Activity: a photo with a step this Mac could not set up was not exported; file name, the step (lens correction or a group title) (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ could not be set up on this Mac. Turn it off to export the photo without it."
+          }
+        }
+      }
+    },
     "%@: it was deleted on the server during the import." : {
       "comment" : "Server import report: a failed photo",
       "localizations" : {
@@ -360,6 +371,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: its added audio file is missing from the library."
+          }
+        }
+      }
+    },
+    "%@: its look-up table is missing from the library. Import it again, or choose another table." : {
+      "comment" : "Activity: a photo whose look-up table's library copy is gone was not exported (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: its look-up table is missing from the library. Import it again, or choose another table."
+          }
+        }
+      }
+    },
+    "%@: its look-up table “%@” is missing from the library. Import it again, or choose another table." : {
+      "comment" : "Activity: a photo whose look-up table's library copy is gone was not exported; file name, table name (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: its look-up table “%@” is missing from the library. Import it again, or choose another table."
           }
         }
       }
@@ -3087,6 +3120,17 @@
         }
       }
     },
+    "This table is missing from the library, so this photo is shown without it. Import it again, or choose another table." : {
+      "comment" : "Adjust tab, Look-Up Table group: the photo's table, with no recorded name, has no copy in the library (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This table is missing from the library, so this photo is shown without it. Import it again, or choose another table."
+          }
+        }
+      }
+    },
     "already on the server, but not added to “%@” before publishing stopped." : {
       "comment" : "Publish results: not finished, already there (issue #28, review F16)",
       "localizations" : {
@@ -5129,6 +5173,17 @@
         }
       }
     },
+    "lens correction" : {
+      "comment" : "Activity and publish results: the step a photo's Distortion and Lens Vignetting need, in “%@ could not be set up on this Mac” (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lens correction"
+          }
+        }
+      }
+    },
     "macOS can't tell who issued the certificate that “%@” presented. That is normal for a server you set up yourself, but another device on your network can present a certificate too. Trust it only if the fingerprint below matches your server's." : {
       "comment" : "Certificate page: a certificate the system does not trust; the host",
       "localizations" : {
@@ -5368,6 +5423,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not encrypted (http)"
+          }
+        }
+      }
+    },
+    "not published: %@ could not be set up on this Mac. Turn it off to publish the photo without it." : {
+      "comment" : "Publish results: a step this Mac could not set up; the step (lens correction or a group title) (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: %@ could not be set up on this Mac. Turn it off to publish the photo without it."
+          }
+        }
+      }
+    },
+    "not published: its look-up table is missing from the library. Import it again, or choose another table." : {
+      "comment" : "Publish results: a photo whose look-up table's library copy is gone (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: its look-up table is missing from the library. Import it again, or choose another table."
+          }
+        }
+      }
+    },
+    "not published: its look-up table “%@” is missing from the library. Import it again, or choose another table." : {
+      "comment" : "Publish results: a photo whose look-up table's library copy is gone; the table's name (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: its look-up table “%@” is missing from the library. Import it again, or choose another table."
           }
         }
       }
@@ -17856,17 +17944,6 @@
         }
       }
     },
-    "This table is missing from the library, so it is not applied." : {
-      "comment" : "Warning next to a look-up table whose copy in the library is gone",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This table is missing from the library, so it is not applied."
-          }
-        }
-      }
-    },
     "Thumbnail Size" : {
       "localizations" : {
         "en" : {
@@ -19288,6 +19365,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” Is No Longer on the Server"
+          }
+        }
+      }
+    },
+    "“%@” is missing from the library, so this photo is shown without it. Import it again, or choose another table." : {
+      "comment" : "Adjust tab, Look-Up Table group: the photo's table has no copy in the library; the table's name (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is missing from the library, so this photo is shown without it. Import it again, or choose another table."
           }
         }
       }

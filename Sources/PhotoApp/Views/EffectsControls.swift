@@ -54,6 +54,21 @@ private struct LookTableControls: View {
                         .padding(.leading, 80)
                 }
             }
+            if let missing = editor.missingLookTableName {
+                // A stored setting not applied: the orange triangle of White
+                // Balance's and machine learning's "Not applied" captions (design review DQ1).
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .accessibilityHidden(true)
+                    Text(LookTableText.missing(missing))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+            }
             if table.identifier != nil {
                 adjustSlider(editor, String(localized: "Intensity"), \.lookTable.intensity, range: 0...100,
                              defaultValue: 100, format: .plain)
@@ -70,18 +85,11 @@ private struct LookTableControls: View {
     }
 
     private func tableMenu(_ table: LookTable) -> some View {
-        HStack(spacing: 4) {
-            AppKitMenuButton(title: library.displayName(for: table), entries: menu(selected: table.identifier),
-                             help: String(localized: "Choose a look-up table"),
-                             endPreview: { [editor] menuClosed in
-                                 if menuClosed { editor.endPreview() } else { editor.preview(nil) }
-                             })
-            if let identifier = table.identifier, !model.lookTables.contains(identifier) {
-                Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .help("This table is missing from the library, so it is not applied.")
-            }
-        }
+        AppKitMenuButton(title: library.displayName(for: table), entries: menu(selected: table.identifier),
+                         help: String(localized: "Choose a look-up table"),
+                         endPreview: { [editor] menuClosed in
+                             if menuClosed { editor.endPreview() } else { editor.preview(nil) }
+                         })
     }
 
     private var browseButton: AppKitButton {

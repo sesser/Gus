@@ -46,6 +46,10 @@ public struct PreviewGenerator: Sendable {
         /// The gain map placed over the same decode (`GainMap.placed`), when
         /// asked for (an HDR export, issue #286); at full size only.
         var placedGainMap: CIImage?
+        /// What the render left out of the stack or did another way (issue
+        /// #397): the decode's and the renderer's. Not to be cached when
+        /// there is any; an export fails for most (`RenderDegradation`).
+        public var degradations: [RenderDegradation] = []
     }
 
     /// As `image`, with the machine learning outcome of the decode.
@@ -61,17 +65,31 @@ public struct PreviewGenerator: Sendable {
                    placing gainMap: GainMap? = nil) throws -> Rendering {
         let decoded = try Self.decode(source, longEdge: decodeLongEdge(source, stack: stack, longEdge: longEdge),
                                       draft: draft, settings: renderer.decodeSettings(for: stack), forSizeOnly: forSizeOnly)
+        let degradations = degradations(stack, decoded)
         var image = try renderer.apply(stack, to: decoded.image, context: decoded.context)
         if let longEdge {
             image = image.scaledToFit(longEdge: longEdge)
         }
         var rendering = Rendering(image: image, machineLearning: decoded.machineLearning, decoder: decoded.decoder,
-                                  demosaic: decoded.demosaic, lens: decoded.context.lens)
+                                  demosaic: decoded.demosaic, lens: decoded.context.lens, degradations: degradations)
         if let gainMap, longEdge == nil {
             rendering.placedGainMap = gainMap.placed(over: decoded.image.extent, values: Adjustments(stack: stack),
                                                      context: decoded.context)
         }
         return rendering
+    }
+
+    /// What rendering `stack` over `decoded` leaves out (`Rendering.degradations`).
+    ///
+    /// Asked before the graph is built, never after (code review C1): a
+    /// look-up table imported between the two reads of the store would
+    /// otherwise leave a picture without it that reports nothing. In this
+    /// order the store's answer can only improve: a table found here is
+    /// kept in its memory (`LookTableStore.cube(for:)` remembers hits), so
+    /// the render reads the same cube, and one that arrives in between makes
+    /// a complete picture reported as degraded, shown and not kept.
+    func degradations(_ stack: EditStack, _ decoded: Decoded) -> [RenderDegradation] {
+        decoded.degradations + renderer.degradations(for: stack, context: decoded.context)
     }
 
     /// The decodes of one file that several stacks are rendered over, each
@@ -170,13 +188,15 @@ public struct PreviewGenerator: Sendable {
         try encodedRendering(source: source, stack: stack, tiers: tiers).data
     }
 
-    /// As `jpegData`, with the machine learning outcome of the decode.
+    /// As `jpegData`, with the machine learning outcome of the decode and
+    /// what the render left out (`Rendering.degradations`).
     public func encodedRendering(source: URL, stack: EditStack, tiers: Set<PreviewTier>) throws
-        -> (data: [PreviewTier: Data], machineLearning: MachineLearningNoiseReduction.Outcome) {
-        guard let largest = tiers.max(by: { $0.longEdge < $1.longEdge }) else { return ([:], .notRequested) }
+        -> (data: [PreviewTier: Data], machineLearning: MachineLearningNoiseReduction.Outcome,
+            degradations: [RenderDegradation]) {
+        guard let largest = tiers.max(by: { $0.longEdge < $1.longEdge }) else { return ([:], .notRequested, []) }
         let base = try rendering(source: source, stack: stack, longEdge: largest.longEdge,
                                  draft: tiers.allSatisfy(\.allowsDraftDecode))
-        return (try encode(base.image, tiers: tiers), base.machineLearning)
+        return (try encode(base.image, tiers: tiers), base.machineLearning, base.degradations)
     }
 
     /// Tiers from an already decoded frame (a video's poster frame).
@@ -212,16 +232,24 @@ public struct PreviewGenerator: Sendable {
     /// was 0.86 stops brighter on average), and live frames, previews and exports
     /// are the SDR one, so the loupe jumped between the two.
     public func hdrImage(source: URL, stack: EditStack, longEdge: Int?) throws -> CGImage? {
+        try hdrRendition(source: source, stack: stack, longEdge: longEdge)?.image
+    }
+
+    /// `hdrImage`, with what the render left out (`Rendering.degradations`).
+    public func hdrRendition(source: URL, stack: EditStack, longEdge: Int?) throws
+        -> (image: CGImage, degradations: [RenderDegradation])? {
         guard renderer.preservesExtendedRange(stack),
               let decoded = try Self.decodeHDR(source, longEdge: decodeLongEdge(source, stack: stack, longEdge: longEdge),
                                                settings: renderer.decodeSettings(for: stack))
         else { return nil }
+        let degradations = degradations(stack, decoded)
         var image = try renderer.apply(stack, to: decoded.image, context: decoded.context)
         if let longEdge {
             image = image.scaledToFit(longEdge: longEdge)
         }
         guard let rendered = engine.makeHDRCGImage(image) else { throw Failure.renderFailed }
-        return rendered.contentHeadroom >= RenderEngine.minimumHDRHeadroom ? rendered : nil
+        guard rendered.contentHeadroom >= RenderEngine.minimumHDRHeadroom else { return nil }
+        return (rendered, degradations)
     }
 
     /// A gain-map photo's HDR version (issue #282), no larger than `longEdge`
@@ -232,13 +260,16 @@ public struct PreviewGenerator: Sendable {
     /// tagged with the headroom it was rendered for. Every stack has one:
     /// nothing in the stack turns it away. Nil when the file is not a
     /// gain-map photo; throws `GainMap.ReadFailure` when it can't be read
-    /// (`GainMap.read`). `gainMap` saves loading it again.
+    /// (`GainMap.read`). `gainMap` saves loading it again. `degradations`:
+    /// what the render left out (`Rendering.degradations`).
     public func gainMapHDRImage(source: URL, stack: EditStack, longEdge: Int?, displayHeadroom: Float,
-                                gainMap: GainMap? = nil) throws -> (image: CGImage, fileHeadroom: Float, ceiling: Float)? {
+                                gainMap: GainMap? = nil) throws
+        -> (image: CGImage, fileHeadroom: Float, ceiling: Float, degradations: [RenderDegradation])? {
         // A file that can't be read now throws: it may have a gain map once it can (code review C8).
         guard let map = try gainMap ?? GainMap.read(source) else { return nil }
         let decoded = try Self.decode(source, longEdge: decodeLongEdge(source, stack: stack, longEdge: longEdge),
                                       draft: false, settings: renderer.decodeSettings(for: stack))
+        let degradations = degradations(stack, decoded)
         let rendered = try renderer.apply(stack, to: decoded.image, context: decoded.context)
         let placed = map.placed(over: decoded.image.extent, values: Adjustments(stack: stack), context: decoded.context)
         var (image, headroom) = map.hdr(rendered, placed: placed, displayHeadroom: displayHeadroom)
@@ -246,7 +277,7 @@ public struct PreviewGenerator: Sendable {
             image = image.scaledToFit(longEdge: longEdge)
         }
         guard let output = engine.makeHDRCGImage(image, contentHeadroom: headroom) else { throw Failure.renderFailed }
-        return (output, map.headroom, map.ceiling)
+        return (output, map.headroom, map.ceiling, degradations)
     }
 
     /// The histogram of a gain-map photo's whole HDR version with `stack`
@@ -266,9 +297,17 @@ public struct PreviewGenerator: Sendable {
     /// never by its first draw on the main thread.
     public func cgImage(source: URL, stack: EditStack, longEdge: Int? = nil,
                         colorSpace: CGColorSpace? = nil) throws -> CGImage {
-        let image = try image(source: source, stack: stack, longEdge: longEdge)
-        guard let cgImage = engine.makeSurfaceImage(image, colorSpace: colorSpace) else { throw Failure.renderFailed }
-        return cgImage
+        try cgRendition(source: source, stack: stack, longEdge: longEdge, colorSpace: colorSpace).image
+    }
+
+    /// `cgImage`, with what the render left out (`Rendering.degradations`).
+    public func cgRendition(source: URL, stack: EditStack, longEdge: Int? = nil,
+                            colorSpace: CGColorSpace? = nil) throws -> (image: CGImage, degradations: [RenderDegradation]) {
+        let rendering = try rendering(source: source, stack: stack, longEdge: longEdge)
+        guard let cgImage = engine.makeSurfaceImage(rendering.image, colorSpace: colorSpace) else {
+            throw Failure.renderFailed
+        }
+        return (cgImage, rendering.degradations)
     }
 
     /// The size in pixels of `cgImage(source:stack:)`'s rendition, read from
@@ -356,6 +395,9 @@ public struct PreviewGenerator: Sendable {
         public var camera: CameraDecode?
         /// For LibRaw's decode, which demosaic made it.
         public var demosaic: LibRawDecoder.Demosaic?
+        /// What the decode did another way than the next one will
+        /// (`RenderDegradation.demosaicFallback`).
+        public var degradations: [RenderDegradation] = []
     }
 
     /// LibRaw's linear image and the color step that turns it into the
@@ -493,13 +535,19 @@ public struct PreviewGenerator: Sendable {
                                                   isRaw: false, balancedByDecoder: true,
                                                   lens: Self.libRawLensState(url, corrected: output.hasLensCorrections)),
                            decoder: .libRaw, camera: CameraDecode(linear: output.linear, step: output.step),
-                           demosaic: output.demosaic)
+                           demosaic: output.demosaic, degradations: Self.degradations(of: output))
         } catch let cancelled as CancellationError {
             throw cancelled
         } catch {
             log.error("\(url.lastPathComponent, privacy: .private): no image from the system RAW decoder, and \(String(describing: error), privacy: .public)")
             return nil
         }
+    }
+
+    /// A LibRaw decode's: LibRaw's own demosaic after the GPU's failed.
+    static func degradations(of output: LibRawDecoder.Output) -> [RenderDegradation] {
+        guard output.gpuDemosaicFailed, case .libRaw(let reason) = output.demosaic else { return [] }
+        return [.demosaicFallback(reason: reason)]
     }
 
     /// The lens state of a LibRaw decode: built in exactly when LibRaw applied

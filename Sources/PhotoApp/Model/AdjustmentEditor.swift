@@ -106,6 +106,18 @@ final class AdjustmentEditor {
     /// Bumped for every new frame.
     private(set) var frameRevision = 0
     private(set) var frame: LiveRenderSession.Frame? { get { visit.frame } set { visit.frame = newValue } }
+
+    /// The recorded name of the photo's look-up table ("" when the stack has
+    /// none) when the library has no copy of it, so the photo renders
+    /// without it (issue #397): what the Adjust tab's Look-Up Table group
+    /// says. Taken from the newest photo frame (not a map) of the photo's own table (`show`),
+    /// so a hovered table's frame or a drag of Intensity doesn't flicker it;
+    /// nil before such a frame, and while the table would apply nothing
+    /// (intensity 0, the group turned off).
+    private(set) var missingLookTableName: String? {
+        get { visit.missingLookTableName }
+        set { visit.missingLookTableName = newValue }
+    }
     /// The newest sharp frame of the part of the photo on screen, at 100%
     /// and above (viewport-render-1to1); nil when none applies.
     private(set) var regionFrame: LiveRegionRenderer.Frame? { get { visit.regionFrame } set { visit.regionFrame = newValue } }
@@ -375,8 +387,10 @@ final class AdjustmentEditor {
             if showsOriginal {
                 showsLive = true
                 requestRender(interactive: false)
-            } else if adjustments == committed {
-                // The cached preview already shows the saved adjustments.
+            } else if adjustments == committed, missingLookTableName == nil {
+                // The cached preview already shows the saved adjustments. (With the table
+                // missing there is none: a frame is rendered, which also says whether the
+                // table arrived while the original was shown; code review C6.)
                 showsLive = false
                 // Show Original left the texture at no adjustments' settings:
                 // the next drag starts from the saved ones (R1, code review C4).
@@ -564,6 +578,9 @@ final class AdjustmentEditor {
     private var lastFrameWasInteractive: Bool { get { visit.lastFrameWasInteractive } set { visit.lastFrameWasInteractive = newValue } }
     /// `frame` (the whole-photo one) is a draft of a change under way.
     private var wholeFrameIsInteractive: Bool { get { visit.wholeFrameIsInteractive } set { visit.wholeFrameIsInteractive = newValue } }
+    private var wholeFrameIsStale: Bool { get { visit.wholeFrameIsStale } set { visit.wholeFrameIsStale = newValue } }
+    private var regionFrameIsStale: Bool { get { visit.regionFrameIsStale } set { visit.regionFrameIsStale = newValue } }
+    private var tableArrivals: Int { get { visit.tableArrivals } set { visit.tableArrivals = newValue } }
     /// The frame being rendered is a draft.
     private var renderingInteractive: Bool { get { visit.renderingInteractive } set { visit.renderingInteractive = newValue } }
     private var isChanging: Bool { get { visit.isChanging } set { visit.isChanging = newValue } }
@@ -1025,6 +1042,14 @@ final class AdjustmentEditor {
         if rendered.machineLearning == .applied, rendered.adjustments == committed {
             dropFallbackPreview()
         }
+        // Only a picture of the photo says whether its table was applied: a map
+        // (the refiner's full-resolution sharpening map carries no degradations)
+        // leaves the caption as the last photo frame set it (code review C2).
+        if rendered.content == .photo,
+           rendered.adjustments.effective.lookTable.identifier == adjustments.effective.lookTable.identifier {
+            let missing = rendered.degradations.missingLookTableName
+            if missingLookTableName != missing { missingLookTableName = missing }
+        }
         defer { refreshMachineLearning() }
         if rendered.content == .sharpeningMap {
             showsLive = true
@@ -1221,20 +1246,51 @@ final class AdjustmentEditor {
         }
     }
 
+    /// Tables the library has just gained, by an import of tables or of
+    /// presets (issue #397, QA Q1; `LibraryModel.lookTablesArrived`). When
+    /// the open photo's table is one of them, the photo is rendered again
+    /// unless the frame of its values on screen already has the table: the
+    /// look and the Look-Up Table group's caption follow at once, and the
+    /// frame becomes the preview (`seedPreviewIfRendered`). While Show
+    /// Original is on, turning it off renders the frame instead (code review
+    /// C6). A built-in table needs no call: reading it writes its file again
+    /// when it is gone (`LookTableStore.cube(for:)`).
+    func lookTablesArrived(_ identifiers: Set<String>) {
+        guard state == .ready, let identifier = adjustments.effective.lookTable.identifier,
+              identifiers.contains(identifier) else { return }
+        // The image under the crop frame is the whole photo with every adjustment (code review C5).
+        if cropSession != nil { renderCropImage() }
+        guard !(frame?.adjustments == valuesOnScreen && frame?.degradations.missingLookTableName == nil) else { return }
+        // At 100% or more the loop renders the region and counts a whole frame of the same values
+        // as current: mark both, so both render again with the table. The ones on screen stay
+        // until then. A render already under way may land later without the table: it can't
+        // clear the marks (`tableArrivals`).
+        tableArrivals += 1
+        regionFrameIsStale = true
+        wholeFrameIsStale = true
+        showsLive = true
+        requestRender(interactive: false)
+    }
+
     /// Once the frame on screen shows the saved values, it becomes the cached
     /// preview of the new edit hash and the loupe goes back to its renditions.
+    /// A frame that left something out of the stack (`RenderDegradation`) is
+    /// never cached (issue #397): the loupe's rendition is made again.
     private func seedPreviewIfRendered() {
         guard let library, let item, let frame, !isChanging, !showsOriginal, !wholeFrameIsInteractive, frame.showsPhoto,
               frame.adjustments == committed, adjustments == committed,
               item.editStackHash == committed.editStack.renderHash,
               let request = library.previewRequest(for: item, tier: .preview)
         else { return }
-        if frame.headroom != nil, let fileHeadroom = frame.fileHeadroom, let ceiling = frame.ceiling {
-            // An HDR frame (issue #282) is the new edit's HDR version, never its SDR preview.
-            library.previews.insertGainMapHDRIntoMemory(frame.image.cgImage, fileHeadroom: fileHeadroom, ceiling: ceiling,
-                                                        for: request)
-        } else {
-            library.previews.insertIntoMemory(frame.image.cgImage, for: request)
+        // A degraded frame is not handed over: the loupe's rendition is made again, and kept nowhere either.
+        if frame.degradations.isEmpty {
+            if frame.headroom != nil, let fileHeadroom = frame.fileHeadroom, let ceiling = frame.ceiling {
+                // An HDR frame (issue #282) is the new edit's HDR version, never its SDR preview.
+                library.previews.insertGainMapHDRIntoMemory(frame.image.cgImage, fileHeadroom: fileHeadroom,
+                                                            ceiling: ceiling, for: request)
+            } else {
+                library.previews.insertIntoMemory(frame.image.cgImage, for: request)
+            }
         }
         showsLive = false
     }
@@ -1675,6 +1731,7 @@ final class AdjustmentEditor {
         renderTask = Task {
             while let next = pendingRender, !Task.isCancelled {
                 pendingRender = nil
+                let arrivals = tableArrivals
                 renderingInteractive = next.interactive
                 defer { renderingInteractive = false }
                 do {
@@ -1687,7 +1744,7 @@ final class AdjustmentEditor {
                     if let viewport = loupeViewport, canRenderRegion(content: content), let regions = regionRenderer {
                         if await regions.isReady(for: next.values) {
                             // A frame already shows these values and this overlay over this region, for this display.
-                            let current = regionFrameMatches(viewport)
+                            let current = regionFrameMatches(viewport) && !regionFrameIsStale
                                 && LiveFrameRules.isCurrent(frameValues: regionFrame?.adjustments, frameOverlay: regionFrame?.overlayMask,
                                                             frameHeadroom: regionFrame?.requestedHeadroom,
                                                             wanted: next.values, overlay: overlay, headroom: headroom)
@@ -1697,6 +1754,7 @@ final class AdjustmentEditor {
                                                                         cancellation: next.cancellation)
                                 guard !Task.isCancelled, session === self.session else { break }
                                 showRegionFrame(rendered)
+                                if tableArrivals == arrivals { regionFrameIsStale = false }
                             } else if next.values == awaitedMachineLearningValues {
                                 // The frame the wait was for is already on screen: nothing will land to end it.
                                 stopAwaitingMachineLearning()
@@ -1725,7 +1783,7 @@ final class AdjustmentEditor {
                     // A whole frame already on screen for these values (a pan with nothing changing). One of
                     // the same values rendered SDR, or for another headroom, is rendered again: it gives the
                     // HDR histogram after View ▸ Show HDR at 100% (review F1, design §19.2).
-                    if regionShown, !wholeFrameIsInteractive, frame?.content == content,
+                    if regionShown, !wholeFrameIsInteractive, !wholeFrameIsStale, frame?.content == content,
                        LiveFrameRules.isCurrent(frameValues: frame?.adjustments, frameOverlay: frame?.overlayMask,
                                                 frameHeadroom: frame?.requestedHeadroom,
                                                 wanted: next.values, overlay: overlay, headroom: headroom) {
@@ -1756,6 +1814,7 @@ final class AdjustmentEditor {
                     maskFrameSize = rendered.maskFrameSize
                     lastFrameWasInteractive = next.interactive
                     wholeFrameIsInteractive = next.interactive
+                    if tableArrivals == arrivals { wholeFrameIsStale = false }
                     // A whole frame that stands in for the region (a map, a raw decode still
                     // on its way) is the newest picture: the tile must not cover it.
                     if !regionShown { regionFrame = nil }

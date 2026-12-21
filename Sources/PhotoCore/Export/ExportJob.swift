@@ -80,6 +80,24 @@ public struct ExportSummary: Sendable, Hashable {
             /// A video whose added audio file's copy is not in the library
             /// (issue #370): it is not exported without its sound.
             case missingAudioFile
+            /// A photo whose look-up table is not in the library (issue #397):
+            /// not exported without it. `name` is the one the photo's edits
+            /// recorded ("" when they have none).
+            case missingLookTable(name: String)
+            /// A photo with a step whose kernels can't run on this Mac (issue
+            /// #397): not exported without it.
+            case kernelUnavailable(step: RenderDegradation.Step)
+
+            /// The reason for a photo an export renderer refused
+            /// (`ExportRenderer.Failure.notRenderedAsEdited`).
+            public init(_ degradation: RenderDegradation) {
+                switch degradation {
+                case .missingLookTable(_, let name): self = .missingLookTable(name: name)
+                case .kernelUnavailable(let step): self = .kernelUnavailable(step: step)
+                // Never refused (`allowsExport`); kept as a reason all the same.
+                case .demosaicFallback(let reason): self = .writeFailed(reason)
+                }
+            }
 
             /// One of the two HDR failures: the photo can still be exported in
             /// SDR (design §9).
@@ -434,6 +452,8 @@ public struct ExportJob: Sendable {
             return .failed(.init(fileName: name, reason: .hdrFailed))
         } catch ExportRenderer.Failure.noUsableGainMap {
             return .failed(.init(fileName: name, reason: .noUsableGainMap))
+        } catch ExportRenderer.Failure.notRenderedAsEdited(let degradation) {
+            return .failed(.init(fileName: name, reason: .init(degradation)))
         } catch PreviewGenerator.Failure.undecodable {
             return .failed(.init(fileName: name, reason: .unreadable))
         } catch is GainMap.ReadFailure {

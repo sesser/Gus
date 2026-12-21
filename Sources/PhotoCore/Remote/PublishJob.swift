@@ -884,6 +884,10 @@ enum PublishRendering {
                                 to: file, replacing: false, hdr: false)
         } catch ExportRenderer.Failure.missingWatermark {
             return .failed(.missingWatermark)
+        } catch ExportRenderer.Failure.notRenderedAsEdited(.missingLookTable(_, let name)) {
+            return .failed(.missingLookTable(name: name))
+        } catch ExportRenderer.Failure.notRenderedAsEdited(.kernelUnavailable(let step)) {
+            return .failed(.kernelUnavailable(step: step))
         } catch PreviewGenerator.Failure.undecodable {
             return .failed(.unreadable)
         } catch is CancellationError {

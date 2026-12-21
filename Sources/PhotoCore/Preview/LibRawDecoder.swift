@@ -56,6 +56,11 @@ public enum LibRawDecoder {
         public var iso: Double = 0
         /// The camera's lens corrections were read from the file and applied.
         public var hasLensCorrections = false
+        /// The GPU demosaic was tried and failed, and LibRaw's own made the
+        /// image (`demosaic` says why): not the image the next decode, which
+        /// tries the GPU again, will give (issue #397). False when LibRaw's
+        /// was chosen, or the pattern is not one the kernels take.
+        public var gpuDemosaicFailed = false
 
         /// The photo in the working space, with the camera's own white
         /// balance or the one given.
@@ -407,6 +412,7 @@ public enum LibRawDecoder {
     public static func decode(_ url: URL, halfSize: Bool = false, longEdge: Int? = nil,
                               lensCorrections: Bool = true, demosaic: DemosaicChoice? = nil) throws -> Output {
         var reason = "chosen"
+        var gpuFailed = false
         if (demosaic ?? currentDemosaic) == .automatic {
             do {
                 switch try decodeOnGPU(url, halfSize: halfSize, longEdge: longEdge, lensCorrections: lensCorrections) {
@@ -418,11 +424,14 @@ public enum LibRawDecoder {
             } catch let failure as GPUDemosaic.Failure {
                 // R19: this decode only; the next one tries the GPU again.
                 reason = failure.description
+                gpuFailed = true
                 log.notice("\(url.lastPathComponent, privacy: .private): demosaiced by LibRaw: \(failure.description, privacy: .public)")
             }
         }
-        return try decodeWithLibRawDemosaic(url, halfSize: halfSize, longEdge: longEdge, lensCorrections: lensCorrections,
-                                            reason: reason)
+        var output = try decodeWithLibRawDemosaic(url, halfSize: halfSize, longEdge: longEdge,
+                                                  lensCorrections: lensCorrections, reason: reason)
+        output.gpuDemosaicFailed = gpuFailed
+        return output
     }
 
     /// LibRaw's own decode, demosaic included: for raws whose pattern our

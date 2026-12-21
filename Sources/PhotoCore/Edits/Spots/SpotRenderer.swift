@@ -117,8 +117,19 @@ enum SpotKernels {
     }
 
     static func kernel(_ name: String) throws -> CIKernel {
+        if injectedFailure { throw Failure.compileFailed("a failure injected for a test") }
         guard let kernel = try compiled.get()[name] else { throw Failure.missingKernel(name) }
         return kernel
+    }
+
+    /// The kernels behave, for the current task and the tasks it starts, as
+    /// if they had not compiled: spots render as without them (issue #397's
+    /// tests; false in normal use).
+    @TaskLocal static var injectedFailure = false
+
+    /// The kernels compiled (`AdjustmentRenderer.degradations`).
+    static var isAvailable: Bool {
+        !injectedFailure && (try? compiled.get()) != nil
     }
 
     /// Compiled once, on first use.

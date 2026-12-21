@@ -114,6 +114,9 @@ public enum PresetImport {
         public var addedTables: Int
         /// Preset packs imported, in the order their files were chosen.
         public var packs: [PackReport] = []
+        /// The embedded tables now in the store, listed before or not: an
+        /// open photo that uses one renders with it now (issue #397, QA Q1).
+        public var installedTables: Set<String> = []
 
         public init(imported: [AdjustmentPreset], unsupported: [CameraRawFeature: Int], failures: [Failure],
                     addedTables: Int, packs: [PackReport] = []) {
@@ -333,6 +336,7 @@ public enum PresetImport {
         var result = Result(imported: saved, unsupported: unsupported, failures: scan.failures,
                             addedTables: added.values.reduce(0, +), packs: packs)
         result.otherImported = zip(scan.items, saved).filter { $0.0.pack == nil }.map(\.1)
+        result.installedTables = Set(installed.values)
         return result
     }
 

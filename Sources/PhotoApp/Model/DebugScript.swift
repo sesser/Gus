@@ -8,7 +8,7 @@ import PhotoUI
 ///     await <condition> [<argument>] [<seconds>]   (waits until it holds, 30 s at most: grid, keyboard, writes,
 ///                           loupe, render, import, export, publish, file <path>)
 ///     expect <query> [<argument>] <value>   (items, library, projects, selection, focus, mode, undo, redo,
-///                           rating|flag|label <photo>, adjust <name>, preview, file <path>, files <folder>;
+///                           rating|flag|label <photo>, adjust <name>, preview, missingtable, file <path>, files <folder>;
 ///                           see DebugCheckCommands; `print <query> [<argument>]` shows the value it reads,
 ///                           but items, selection, projects and undo print their older lines)
 ///     wait <seconds>        snapshot <file.png>     key <key> [<key>…]
