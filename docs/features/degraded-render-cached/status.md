@@ -303,6 +303,10 @@ re-rendering a degraded photo each time it is shown is a known limit.
 - Live frames of the photo are shown as before (with the step left out);
   only the 100% region frames don't carry degradations, and they are never
   cached.
+- The side-by-side comparison's panes are not drawn again when a missing
+  table is imported (accepted by the owner 2026-12-21): they keep the
+  picture without it until the comparison is left or the photo changes.
+  Nothing wrong is cached.
 
 ## Left out, and why
 

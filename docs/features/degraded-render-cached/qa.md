@@ -299,3 +299,19 @@ defaults delete me.sesser.gus.debugtest
 - Q1: **Fixed** (see "Q1 and ruling 7").
 - Ruling 7: **Verified** in the bundle for grid cells, film-strip cells, pair cells and a hidden grid; the blink question is P3.
 - P1 to P7: not yet reported.
+
+## Owner sign-off (2026-12-21)
+
+The owner signed off on #397 after being given the hand checks P1 to P7
+("For a person") on the bundle built from `b6bacf46`. They reported no
+problem; they did not report a result for each check one by one.
+
+Ruling 8, given with the sign-off: the side-by-side comparison's panes are
+left as they are. When a missing look-up table is imported while two photos
+are compared, the panes keep the picture without the table until the
+comparison is left or the photo changes. Nothing wrong is cached. A known
+limit, for SCOPE.
+
+Final checks on `b6bacf46` (main session): full `swift test` passed (2169
+tests in 273 suites with the one known issue #346; 94 tests in 16 suites)
+and `Scripts/build-app.sh all` built both bundles. `develop` had not moved.
