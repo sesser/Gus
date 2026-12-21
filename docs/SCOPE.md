@@ -233,7 +233,8 @@ Magnifier (`Edits/PixelMagnifier.swift`, `PixelMagnifierTool`;
 pixels while picking, the pixel a click takes and its values, at a level kept
 as a preference. A view only, built for other tools; only the fringe eyedropper
 uses it so far. If the Lens kernels can't compile, the corrections are skipped
-with no message (RI-CR1, a known limitation). Exception to "tone changes don't
+(RI-CR1); since #397 such a render is shown but never cached, and an export
+or publish of the photo fails with the reason (see Degraded renders). Exception to "tone changes don't
 affect a pick" (DQ-5, #346): Exposure below 0 on a raw the system decoder reads
 is applied by the decoder, like White Balance, so a pick can go stale after a
 large change there and the Fringe Map shows it. Color Alignment's automatic
@@ -735,7 +736,8 @@ menu with a key still held shares one ⌘Z with the next change (C1 residual);
 a spot's center held inside the crop can sit a hair off at an extreme aspect
 ratio (C7, nit); a VoiceOver press on empty canvas adds no spot (adding needs a
 pointer, R-3; Add Spot at Center of View is #210); if the spot kernels can't
-compile, spots are skipped with no message (as RI-CR1); no `photocli spot`
+compile, spots are skipped (as RI-CR1) and, since #397, the render is shown
+but never cached and an export or publish of the photo fails with the reason; no `photocli spot`
 commands; spot names wait for #92 (presets and paste of spots). Not built:
 Remove brush (#208), Visualize Spots (#209). Shipped; the owner signed off
 2026-11-18, P1 to P7 done, 15 of 15 criteria pass (`docs/features/healing/qa.md`).
@@ -844,7 +846,8 @@ presets carry both groups, each receiving photo reading its own table; one
 that can't be corrected is left unchanged and Activity says so. Reset Lens
 returns the four groups to their start. Kernels that can't compile or a
 corrupt table are said on the group (Color Fringes and Color Alignment still
-skip silently, RI-CR1). No migration, `PreviewCacheKey.currentPipelineVersion`
+skip with no message on the group, RI-CR1; since #397 the render is shown but
+never cached and an export or publish fails with the reason). No migration, `PreviewCacheKey.currentPipelineVersion`
 stays 13 (a stack without the groups renders byte for byte as before; one that
 turns them on has a new render hash), five new goldens, CPU references in
 `Reference/LensCorrectionReference.swift`, no existing golden moved. Rulings
@@ -1846,8 +1849,9 @@ pick so every opening starts with Apply dimmed (§17.13), and the pick follows
 changes made on the Manage page. Known limits: a look with Dehaze and Shadows
 or Highlights renders 4K at about 30 fps on an M4 Pro, so playback may drop
 frames (never the look) on 60 fps clips or slower Macs; Dehaze measures each
-frame, so its strength can shift slightly as the picture changes; a look whose
-look-up table is missing from the library renders without it and says nothing;
+frame, so its strength can shift slightly as the picture changes; a video look
+whose look-up table is missing from the library still plays and exports without
+it and says nothing (photos are different since #397: see Degraded renders);
 the grid's context menu has no Remove Look; a preset on only unreadable videos
 leaves an undo step that changes nothing; `photocli develop --reset` or `--set`
 on a video with a look can leave it uneditable. Shipped; the owner signed off
@@ -1929,6 +1933,38 @@ successful write can save a value the warning said wasn't saved. Shipped; the
 owner signed off 2026-12-15. The Info tab's Metadata field (a failed title edit
 shows the saved title again) can't be scripted; it was a manual check at
 sign-off (`docs/features/persist-failure-rollback/qa.md`).
+
+Degraded renders (`docs/features/degraded-render-cached/`, issue #397, branch
+`bug/degraded-render-cached`). A render that leaves a step out (a photo's
+look-up table missing from the library, or a lens or spot step whose kernels
+can't be set up on this Mac) or makes the picture another way (LibRaw's demosaic
+after the GPU's failed) is shown but never cached, on disk or in memory, so the
+photo renders again next time and the right picture appears once the cause is
+gone. Export and publishing (Immich and Apple Photos) write nothing for a photo
+with a missing table or a failed step and list it with the reason and what to
+do, naming the table or step; the rest of the batch goes on. The demosaic
+fallback is exported, and the log says so. `photocli render` refuses it
+(`notRenderedAsEdited`, writing nothing; a file rendered without `--library-root`
+reads no library, so a stack using a table is refused) and `photocli export`
+lists the photo under `failures`. The Adjust tab's Look-Up Table group names the
+table when it is missing; importing it again (the browser, `lutimport` or a
+preset file), a damaged library copy included, brings the look back at once in
+the open photo and in the grid and film-strip cells on screen, with no edit and
+no undo step. Only what the values would render counts: a table at intensity 0,
+a group turned off or a spot at opacity 0 is no degradation, and a raw LibRaw
+demosaics because the kernels don't take its pattern is cached as before. A
+preview cache file that can't be decoded is deleted and made again. No pipeline
+bump, no golden moved. Known limits (accepted by the owner 2026-12-20 and
+2026-12-21): such a photo is rendered again every time it is shown (grid, film
+strip, loupe prefetch) until the cause is gone, so a library with hundreds of
+photos using a missing table pays for it on every scroll; live frames show the
+step left out, as before; the side-by-side comparison's panes are not redrawn
+when the table is imported, until the comparison is left or the photo changes;
+video looks are unchanged (a video look whose table is missing still plays and
+exports without it, silently); the detection masks' edge refinement still falls
+back to the unrefined mask when its kernels fail, and is cached. The cells'
+redraw has no automated check (scripted launches only). Shipped; the owner
+signed off 2026-12-21 (`docs/features/degraded-render-cached/qa.md`).
 
 ## Not yet
 
