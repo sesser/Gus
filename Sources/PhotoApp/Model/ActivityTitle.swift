@@ -44,5 +44,6 @@ enum ActivityTitle {
     static var exportPresets: String { String(localized: "Export Presets", comment: "Activity row title") }
     static var saveAsPreset: String { String(localized: "Save Adjustments as Preset", comment: "Activity row title") }
     static var saveChanges: String { String(localized: "Save Changes", comment: "Activity row title: saving to the library failed") }
+    static var libraryBackup: String { String(localized: "Library Backup", comment: "Activity row title: the backup copy of the library's catalog") }
     static var loadLibrary: String { String(localized: "Load Library", comment: "Activity row title") }
 }

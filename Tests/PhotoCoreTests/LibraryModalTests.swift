@@ -30,7 +30,7 @@ struct LibraryModalTests {
         }
         let cases = try Self.cases()
         #expect(cases == ["export", "lookTables", "sidebarSheet", "sidebarDeletion", "removal", "importSummary", "merge",
-                          "copyAdjustments", "publish", "publishServer", "publishResults"])
+                          "copyAdjustments", "publish", "publishServer", "publishResults", "catalogDamage"])
         // Every modal listed, plus the preset manager itself.
         #expect(presenterLines.count == cases.count + 1, """
             The library window presents \(presenterLines.count) sheets, dialogs and alerts but LibraryModal lists \
