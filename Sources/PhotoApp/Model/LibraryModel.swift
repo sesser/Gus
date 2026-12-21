@@ -16,6 +16,11 @@ protocol LibraryItemsObserver: AnyObject {
     func libraryFocusChanged()
     /// Volumes came or went.
     func libraryAvailabilityChanged()
+    /// Look-up tables arrived in the library (issue #397, owner ruling 7): a
+    /// thumbnail on screen that isn't in the memory cache may have been made
+    /// without one (such renditions are kept nowhere), so it is asked for
+    /// again, keeping its picture until the new one is ready.
+    func libraryLookTablesArrived()
 }
 
 enum SidebarSelection: Hashable {
@@ -1804,6 +1809,16 @@ extension LibraryModel {
     /// The observers still alive, in the order they were added.
     var observers: [any LibraryItemsObserver] {
         itemsObservers.compactMap(\.value)
+    }
+
+    /// Tables an import put in the store, listed before or not (issue #397):
+    /// the open photo renders again if it uses one (`AdjustmentEditor.lookTablesArrived`),
+    /// and the grid and film strip ask again for the thumbnails on screen that
+    /// may have been made without one (owner ruling 7).
+    func lookTablesArrived(_ identifiers: Set<String>) {
+        guard !identifiers.isEmpty else { return }
+        editor.lookTablesArrived(identifiers)
+        notifyObservers { $0.libraryLookTablesArrived() }
     }
 
     /// Calls `body` on each live observer. A copy is iterated, so an

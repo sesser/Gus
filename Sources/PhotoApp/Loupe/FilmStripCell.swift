@@ -39,14 +39,15 @@ final class FilmStripCell: NSCollectionViewItem {
     }
 
     /// `comparedSide`: the comparison pane showing this photo, if one does.
+    /// `asksAgainIfUncached`: as `PhotoCell.configure`'s (issue #397, owner ruling 7).
     func configure(with item: CatalogItem, model: LibraryModel, isFocused: Bool, comparedSide: ComparisonSide? = nil,
-                   pixelSize: Int) {
+                   pixelSize: Int, asksAgainIfUncached: Bool = false) {
         let isNewItem = versionID != item.versionID
         let isNewRendition = isNewItem || editStackHash != item.editStackHash
         versionID = item.versionID
         editStackHash = item.editStackHash
         cellView.apply(item, offline: model.isOffline(item), isFocused: isFocused, comparedSide: comparedSide)
-        guard isNewRendition || cellView.image == nil || pixelSize > loadedPixelSize else { return }
+        guard isNewRendition || cellView.image == nil || pixelSize > loadedPixelSize || asksAgainIfUncached else { return }
 
         cancelLoad()
         guard let request = model.previewRequest(for: item, tier: .thumbnail) else { return }

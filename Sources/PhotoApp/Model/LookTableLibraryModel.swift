@@ -296,7 +296,7 @@ final class LookTableLibraryModel {
             let result = try await LookTableImport.run(candidates, into: destination, colorSpace: colorSpace,
                                                        store: store, catalog: catalog)
             await reload()
-            library.editor.lookTablesArrived(result.installed)
+            library.lookTablesArrived(result.installed)
             if let collection = collections.first(where: { $0.rowID == result.collectionID }) {
                 browsedCollection = collection.uuid
                 expanded.insert(collection.uuid)

@@ -175,7 +175,7 @@ final class PresetLibraryModel {
         }
         await refresh()
         if result.addedTables > 0 { await library.lookTableLibrary.reload() }
-        library.editor.lookTablesArrived(result.installedTables)
+        library.lookTablesArrived(result.installedTables)
         if result.includesPacks {
             importReport = result
             if showsSummary {
