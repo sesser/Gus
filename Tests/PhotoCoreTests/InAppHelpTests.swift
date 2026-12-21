@@ -416,7 +416,8 @@ struct InAppHelpTests {
                       "Your photos and videos, their sidecars, look-up table files, previews", "The loss of the disk",
                       "The library goes back to the day of the copy", "changes nothing and quits", "the app warns you, each time you open it",
                       "and `catalog.sqlite-wal` and `catalog.sqlite-shm` if they are there",
-                      "Rename the pasted file to exactly `catalog.sqlite`", "photocli backup list", "photocli backup restore "] {
+                      "Rename the pasted file to exactly `catalog.sqlite`", "except one you locked in the Finder",
+                      "turn off **Locked**", "copy **all** the files in \"Old catalog\" back to the library folder", "photocli backup list", "photocli backup restore "] {
             #expect(topic.contains(words), "\(words)")
         }
         // The names it shows are names the app gives.

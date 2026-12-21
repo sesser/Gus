@@ -2343,7 +2343,8 @@ and publish records.
   `catalog-2026-12-21-143005-weekly.sqlite` or
   `catalog-2026-12-21-143005-before-update.sqlite`.
 - **How many:** the newest 5, of both kinds together. Older ones are deleted
-  once a new one is complete. Other files in `Backups` are left alone.
+  once a new one is complete, except one you locked in the Finder: it stays
+  until you unlock it. Other files in `Backups` are left alone.
 - **Room:** up to five times the catalog's size.
 
 Each copy is checked when it is made: one that doesn't pass isn't kept.
@@ -2397,12 +2398,15 @@ Each copy is checked when it is made: one that doesn't pass isn't kept.
 - **Step 4.** Open `Backups` and select the copy you want. Choose **Edit ▸
   Copy**, go back to the library folder and choose **Edit ▸ Paste**. Don't drag
   it: that takes the copy out of `Backups`.
-- **Step 5.** Rename the pasted file to exactly `catalog.sqlite`.
+- **Step 5.** Rename the pasted file to exactly `catalog.sqlite`. If you had
+  locked the copy in the Finder, first select the pasted file, choose **File ▸
+  Get Info** and turn off **Locked**: the app has to write to it.
 - **Step 6.** Open the app. To go back to an earlier version of the app,
   install that version first: the newer one would update the catalog again.
 - **Step 7.** Check your library. The app never deletes "Old catalog": delete
-  it when you no longer need it. To undo the restore, do these steps again with
-  the files in it.
+  it when you no longer need it. To undo the restore, quit the app, move the
+  catalog's files into another new folder as in step 3, then copy **all** the
+  files in "Old catalog" back to the library folder and open the app.
 
 <!-- book: not-in-book -->
 A catalog that a `photocli` restore replaced is a folder in `Backups`: in step
@@ -2575,7 +2579,7 @@ catalog is damaged or missing. It checks the copy first, and keeps the replaced
 catalog, with its latest changes, in `Backups`; `replaced` in its answer says
 where. A copy made by an earlier version is restored as it is, so that version
 can open it. What a restore loses is under [Data locations](#data-locations).
-When it stops with one of these codes, the library still has the catalog it had:
+When it stops with one of these codes, the library is as it was:
 
 | code | reason |
 |---|---|
