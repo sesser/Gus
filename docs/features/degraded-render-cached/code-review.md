@@ -404,3 +404,249 @@ also return identifiers they already had.
   soft and without the table,** between `regionFrame = nil` and the new
   region frame. It lasts one region render. That is cosmetic and is what any
   change at 100% shows before its sharp frame.
+
+## Fourth pass
+
+Owner: code-reviewer. Date: 2026-12-20.
+Reviewed: `b998fba4..0fcfad45` (`b74acb4c`, `1fceeaa8`, `c0061681`,
+`12af1a61`, `0fcfad45`): C4 to C6, owner ruling 7, and the race fix. The
+rest of the branch had three passes and was not reviewed again.
+Build and tests at `0fcfad45`: `swift build --build-tests` clean. Full
+`swift test` passed: PhotoCoreTests 2169 tests in 273 suites, 1 known issue
+(#346), 125.0 s; PhotoAppTests 94 tests in 16 suites, 9.1 s; no warnings in
+the log. No video suite hung (#376 did not show). Xcode 26.3 test build
+clean.
+
+### Verdict
+
+Ready for QA's recheck. C4, C5 and C6 are fixed, ruling 7 is built as the
+engineer describes, and the arrival count is right under every interleaving
+I traced. Each new test fails with its own fix reverted. The degraded-render
+suites passed 60 of 60 runs here. One Nit (C7): a cell's new request can
+join a render of its thumbnail that began before the table arrived. One
+question for the owner: the side-by-side comparison's panes are not
+redrawn.
+
+### C4 to C6
+
+| # | Result | How confirmed |
+|---|---|---|
+| C4 | **Fixed.** `seedPreviewIfRendered`'s doc comment is back above it (`AdjustmentEditor.swift:1275-1278`), and `lookTablesArrived` has its own. | Read the diff. |
+| C5 | **Fixed.** `lookTablesArrived` re-renders the crop image when a crop session is open (`:1262`). The call sits before the "frame already has the table" guard, so the crop image follows even when the live frame needs nothing. | `theCropImageFollows` with `:1262` removed: hung 2 of 2 runs (alarm at 60 s; its `waitUntil` has no time limit of its own short of the suite's 10 minutes). Passes at HEAD. |
+| C6 | **Fixed.** When Show Original goes off with nothing unsaved, the handler goes back to the cached rendition only when `missingLookTableName == nil` (`:390`). Otherwise it renders a frame, and `show(_:)` sets the caption from it. | `showOriginalDuringTheImport` with the condition removed: hung 2 of 2 (alarm at 90 s). Passes at HEAD. |
+
+**C6's cost when the table is not missing:** nothing changes. The new
+branch is taken only while the caption names a table. When the table is
+still missing, each toggle off renders one live frame. That frame is
+degraded, so `seedPreviewIfRendered` hands nothing over. It does set
+`showsLive = false`, so the loupe asks the service for the rendition, which
+renders again (known limit 6). So there is one extra render per toggle, on
+a degraded photo only. The change adds no `apply`, `commit`, `change` or
+undo registration; it only calls `requestRender`.
+
+### Ruling 7
+
+**Built.**
+- `LookTableLibraryModel.runImport` and `PresetLibraryModel.runImport` each
+  call `LibraryModel.lookTablesArrived` once, after the import and its
+  reload.
+- `LibraryModel.lookTablesArrived` returns on an empty set. Otherwise it
+  calls the editor, then each live observer's `libraryLookTablesArrived()`.
+- `GridController` and `FilmStripController` both conform; they are the
+  only conformers. The film strip removes itself in `tearDown`.
+- Observers are held weakly (`WeakItemsObserver`), so none is kept past its
+  window.
+- Everything runs on the main actor: the two `runImport`s are on
+  `@MainActor` models, and the call follows their `await`s.
+
+**The cells.**
+- `asksAgainIfUncached` gets each visible cell past its early return.
+- A memory-cache hit is set without animation. It is the same picture, so
+  nothing changes on screen.
+- On a miss, the image is cleared only for a new item (`isNewItem`, as
+  before), so the cell keeps its picture. The new one fades in over
+  0.12 s when it lands.
+- `indexPathsForVisibleItems()` includes the items AppKit has prepared
+  just off screen (per `NSCollectionView.h`). So a cell that scrolls in from
+  that band is covered too.
+
+**No blink, by reading.** I found no path that clears a cell's image on a
+re-request. Failure paths:
+- `PhotoCell`'s failure path (`showUnavailable`) shows the placeholder
+  layer, which sits under the image layer. The picture stays.
+- `FilmStripCell` drops errors (`try?`).
+
+**Late and doubled results.**
+- The old load task is cancelled before the new one starts.
+- If the old task's await had already returned, its result lands first. It
+  is queued on the main actor behind the loop, and the new request still
+  has a render ahead of it. The new picture then replaces it.
+- Two arrivals in a row: the second cancels the first's re-request.
+- A reused cell: `prepareForReuse` cancels its load and resets
+  `versionID` and `editStackHash`, and every landing checks both. This is
+  unchanged.
+
+**Main thread.**
+- A memory hit is a locked lookup.
+- A miss goes through `PreviewService.image`, which decodes and converts
+  to the display color space on `loadLane`.
+
+**Cost.**
+- Every visible cell is asked, whichever table arrived. Cells in memory
+  cost a lookup and an `apply`, the same work as
+  `libraryAvailabilityChanged`'s `refreshVisibleCells`.
+- Cells not in memory cost a disk read and a decode off the main thread.
+  Degraded ones are rendered again.
+
+**Other states.**
+- **Grid hidden behind the loupe:** the grid's scroll view is hidden but its
+  items stay. They are asked again too, at `.visible` priority, and are
+  right when the grid comes back.
+- **Mid-scroll and review mode:** the same path.
+- **The importer:** unaffected. `PhotoImporter` depends on `PhotoCore` and
+  `PhotoUI` only, and `PhotoCell`, `FilmStripCell` and
+  `LibraryItemsObserver` are in `PhotoApp`.
+
+**Tests.** The observer test catches a missing notification. With the
+`notifyObservers` line removed, the import test failed in all three cases
+(6 issues: `observer.arrivals == 1` and `== 2`). It counts notifications
+only. The cells' redraw has no automated check (see the engineer's list,
+and C7).
+
+### The arrival count and stale marks
+
+I traced each case below through `requestRender` (`:1717-1873`),
+`lookTablesArrived` (`:1258-1273`) and `PhotoVisit`.
+
+- **A render under way at the arrival.**
+  - Its iteration took `arrivals` before the bump, so it can't clear
+    either mark.
+  - `lookTablesArrived` always queues a render (`pendingRender`) after
+    bumping. The next iteration takes the new count and clears the marks
+    when its frames land.
+  - A cost, not a fault: at 100%, an iteration that straddles the arrival
+    still sees `wholeFrameIsStale` and renders a whole frame. That frame
+    reads the table but can't clear the mark, so the queued iteration
+    renders the region and the whole frame once more. That is at most two
+    extra renders per import (Not filed).
+- **Two arrivals in a row.** The count goes up twice. Only an iteration
+  that starts after the second can clear, and the second arrival queued
+  one.
+- **During a gesture.** Interactive iterations at 100% render the region
+  (values change), which clears the region mark, then `continue`. The
+  pause's non-interactive pass renders the whole frame, because
+  `wholeFrameIsInteractive` or the stale mark is set, and that clears it.
+  Below 100%, every iteration renders a whole frame.
+- **A cancelled render.** `CancellationError` leaves the mark. The render
+  that superseded it is already queued.
+- **`notReady`.** It re-queues itself (`:1863`).
+- **The photo changing.** The marks and the count live on `PhotoVisit`, and
+  `endVisit` replaces it. A landing from the old visit fails
+  `session === self.session` before any mark is touched, on both paths
+  (`:1755`, `:1811`).
+- **A mark left set.**
+  - Below 100%, `regionFrameIsStale` stays true for the rest of the visit.
+    That is harmless: leaving 100% sets `regionFrame = nil` (`:1452`), so
+    coming back renders a region anyway.
+  - A `wholeFrameIsStale` left set by a cancelled render costs one whole
+    frame on the next non-interactive pass at 100%, which clears it.
+  - Neither mark asks for a render, and the loop runs only on
+    `pendingRender`, so there is no loop.
+  - `isRenderSettled` and the sharp-frame wait don't read either mark, so
+    the loupe always settles.
+- **Live mode (overlay on, `showsLive` true).** This is what
+  `theRegionRendersAgainWithTheOverlayOn` exercises.
+  - With the region mark's check removed (`&& !regionFrameIsStale`), the
+    test hung 6 of 6 runs.
+  - With the marks kept but the arrival count removed (marks cleared
+    unconditionally), it hung 10 of 10.
+  - The test's wait checks that the region frame is a new image and the
+    caption is clear, not that the region has the table: region frames
+    carry no degradations. In practice it still catches both regressions,
+    as above.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C7 | Nit | `Sources/PhotoApp/Grid/PhotoCell.swift:47-63`, `Sources/PhotoApp/Loupe/FilmStripCell.swift:50-68`, with `PreviewService.swift:238` and `WorkLane.swift:78-80` | A cell's new request can join a render of its thumbnail that began before the table was installed. `generate` runs on `generateLane` keyed by the thumbnail key's path, which a table's arrival doesn't change, and `WorkLane` adds a request for a key already running to that job. The cell's old request is cancelled first, but `cancelWaiter` runs in a separate task, and the job keeps running while anyone else waits on it. | A grid cell's thumbnail is rendering when the table is installed. Another request for the same thumbnail key is waiting on that job: `KeywordSuggestionModel` asks for the thumbnail at `.background` (`:69-70`), and the grid cell and film strip cell of one photo share the key. The cell's new request joins the running job, gets the picture made without the table, and keeps it until it is scrolled out and back: the state ruling 7 removes. With no other waiter it depends on task order; `cancelWaiter`'s task is created first and usually wins, and then a fresh job starts. Confirmed by reading `WorkLane.run` and `cancelWaiter`; not reproduced (no seam in the model tests). **Fix, if wanted:** make the arrival break the coalescing. For example, `PreviewService` keeps a generation that `LibraryModel.lookTablesArrived` bumps, and `generate` appends it to its lane key. Or drop it as rare. | Ruling 7 |
+
+### Questions
+
+- **For the owner (ruling 7's reach):** the side-by-side comparison's two
+  panes are not redrawn. `ComparisonController` "never talks to the editor"
+  (`ComparisonView.swift:6-11`). Its panes load renditions and are reloaded
+  only on a screen or HDR change (`reload`, `:856`). Suppose a table is
+  imported while comparing two photos, one of which uses it. Its film-strip
+  cell turns red, but its pane keeps the picture without the table until
+  the comparison is left or the photo changes. Nothing is cached wrong.
+  Ruling 7 names the grid and the film strip. Should the panes follow too
+  (a `reload` of the panes from `lookTablesArrived`), or is this accepted?
+  Confirmed by reading only.
+
+### Checked and fine
+
+- The `LibraryModel.lookTablesArrived` order: the editor first, then the
+  cells. The open photo's film-strip cell asks the service while the editor
+  renders its frame. Both read the store after the install, so whichever
+  lands, it has the table.
+- Built-in tables and the other ways a table arrives: unchanged since the
+  third pass. Only the two `runImport`s call it (grepped
+  `lookTablesArrived`).
+- The marks are `@ObservationIgnored` on `PhotoVisit`, so setting them
+  redraws nothing.
+- No new strings, migrations, pipeline-version change, goldens or
+  dependencies.
+
+### Runs
+
+| Command | Result |
+|---|---|
+| `perl -e 'alarm 1500; exec @ARGV' swift build --build-tests` | Build complete |
+| `perl -e 'alarm 1500; exec @ARGV' swift test` | passed: 2169 tests (273 suites, 1 known issue #346) + 94 tests (16 suites); 0 warnings in the log |
+| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (incremental), no warnings outside the vendored tree |
+| `--filter "DegradedRenderTests\|MissingLookTableEditorTests\|DegradedRenderTextTests"`, 60 times, `--skip-build`, 120 s alarm each | **60 of 60 passed**, no hang |
+| `--filter theRegionRendersAgainWithTheOverlayOn` alone, 30 times | **30 of 30 passed** |
+| C6 condition removed (`:390`) | `showOriginalDuringTheImport` hung 2 of 2 (90 s alarm) |
+| C5 call removed (`:1262`) | `theCropImageFollows` hung 2 of 2 (60 s alarm) |
+| `&& !regionFrameIsStale` removed (`:1747`) | overlay test hung 6 of 6 (60 s alarm) |
+| Arrival count removed (both marks cleared unconditionally, `:1757`, `:1817`) | overlay test hung 10 of 10 (60 s alarm) |
+| `notifyObservers { $0.libraryLookTablesArrived() }` removed | import test failed, 3 of 3 cases (6 issues) |
+
+Each revert was made in place and undone with `git checkout HEAD -- <file>`.
+`git status` was clean after each. I rebuilt at HEAD before the full run.
+A hung run was killed by its own process group and by PIDs matching this
+worktree's build path; no test process of mine was left running.
+
+**Determinism** (`docs/WORKFLOW.md`, Determinism claims): measured.
+- **Suite level.** 60 consecutive passes of the three suites, so by the
+  rule of three the per-run failure rate is under about 5% (95%). With the
+  engineer's 15, 75 consecutive passes put it under about 4%. Before the
+  race fix the engineer saw 2 of 10 hang and 3 of 12 fail, about 20 to
+  25%. At 20% the chance of 60 straight passes is about 1.5 × 10⁻⁶, so that
+  flake is gone.
+- **The overlay test alone.** It failed every run on its own before the
+  fix. 30 of 30 here bounds its rate under about 10%.
+- **Structure.** The new tests wait on observed state (`frameRevision`,
+  `missingLookTableName`, `showsLive`, `cropImage`), never on time.
+
+### `/security-review`
+
+Not needed. The change adds no parser, subprocess, network access, or file
+write.
+
+### Not filed
+
+- **At most two extra renders per import at 100%** when a render straddles
+  the arrival (above). A cost once per import, and only while the photo is
+  open.
+- **The early-return guard at 100%** (`:1263`). A whole frame of the saved
+  values that starts after the install but lands before `lookTablesArrived`
+  makes the guard return. A region frame begun before the install (no
+  table) then stays until a pan or an edit. This needs two renders in the
+  import's catalog window, which only the Finder-opened preset path can
+  overlap with an edit. Reasoning only.
+- **The inspector's histogram outside live frames** is counted from the
+  focused photo's thumbnail, keyed by edit hash (`InspectorView.swift:344`).
+  After the import it keeps the counts of the picture without the table
+  until focus or the edit changes. Display only, and small.
