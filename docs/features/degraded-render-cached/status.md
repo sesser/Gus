@@ -7,8 +7,9 @@ Branch `bug/degraded-render-cached`, cut from `develop` at `91c51e9b`.
 Owner rulings of 2026-12-20 are on the issue and listed under the fix.
 
 **Status: Done.** The first review pass is fixed (code review C1, C2;
-design review DQ1, DQ2, D1 to D3): see Review findings. Next:
-code-reviewer and the designer for the second pass, then qa-tester.
+design review DQ1, DQ2, D1 to D3), and QA's Q1 (see the end of Review
+findings). Code review C3 (second pass) was dropped by the owner. Next:
+code-reviewer on the Q1 commits, then qa-tester to recheck Q1.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -324,6 +325,14 @@ re-rendering a degraded photo each time it is shown is a known limit.
   every decode, so on such a Mac no LibRaw raw would ever be cached. That is
   ruling 2 as given, and the kernels compile on every supported Mac.
 
+- Visible grid and film-strip cells of photos using a table that has just
+  been imported keep the picture without it until they are asked again
+  (scrolled out and back, a reload). Found with QA Q1; nothing is cached
+  wrong. A forced re-request of visible cells after a table import would
+  fix it (proposed issue: "Redraw visible thumbnails when a missing look-up
+  table is imported", Type Bug; small; reason: the loupe updates at once
+  but the strip under it doesn't).
+
 ## Proposed SCOPE text (for the product manager at Ship)
 
 Degraded renders (`docs/features/degraded-render-cached/`, issue #397,
@@ -341,7 +350,8 @@ group says when the photo's table is missing, naming it; importing the same
 table again (or choosing another) brings the look back, a damaged copy in
 the library included. A preview cache file that can't be decoded is deleted
 and made again. A table at intensity 0 or turned off counts as nothing. No
-pipeline bump, no golden moved. Known (accepted 2026-12-20): such a photo
+pipeline bump, no golden moved. Importing the missing table while its
+photo is open shows the look at once. Known (accepted 2026-12-20): such a photo
 is rendered again every time it is shown (grid, film strip, loupe prefetch)
 until the cause is gone; video looks are unchanged (their known limit
 stands).
@@ -385,3 +395,101 @@ Second-pass runs, at `9c0cb722`:
 | `Scripts/build-app.sh` | built |
 | Scripted launch 4 (same scratch copy and library): damage the table's copy in `LUTs`, clear previews, open IMG_00002 | `missingtable RedWash`, `preview no` |
 | Launch 4, continued: `lutimport` the same folder again, back to IMG_00002 | `missingtable -`, `preview yes`; the copy is byte for byte the file again. Passed |
+
+### QA Q1: a table imported while its photo is open
+
+QA (`qa.md`, Q1): with the photo open and its table missing, importing the
+table again restored the copy, but the open photo kept the picture without
+it and the caption stayed, until another photo was opened or an edit made.
+Nothing told the editor that the library had gained a table, and the check
+runs only with a frame.
+
+Fixed in two steps, both needed:
+
+1. `91458c9e`: imports of look-up tables and of presets report the tables
+   they put in the store, listed before or not
+   (`LookTableImport.Result.installed`, `PresetImport.Result.installedTables`).
+   `LookTableLibraryModel.runImport` (the sheet's Import and `lutimport` both
+   go through it) and `PresetLibraryModel.runImport` pass them to
+   `AdjustmentEditor.lookTablesArrived(_:)`. That renders the open photo
+   again when its table is among them, unless the frame of its values on
+   screen already has the table. An import of other tables renders nothing.
+   The new frame clears the caption and becomes the preview
+   (`seedPreviewIfRendered`). No edit and no undo step.
+   - Built-in tables need no call: `LookTableStore.cube(for:)` writes a
+     built-in's file again when it is missing or unreadable, so a built-in is
+     never reported missing.
+   - No other path adds a table to the store: `ExportSettingsEditor`'s
+     `importFile` is the watermark store's.
+2. `a46aebb8`: in the bundle, step 1 was not enough.
+   - The cause: a photo smaller than the window shows whole at 100%. There
+     the render loop draws the region, and counts the whole frame of the
+     same values as current, so it never made a new whole frame. The app
+     test had passed because a test has no loupe viewport.
+   - The fix: the visit now marks the whole frame stale when the table
+     arrives (`PhotoVisit.wholeFrameIsStale`). The loop then renders a whole
+     frame, and a whole frame landing clears the mark. The region frame is
+     dropped as well, so it renders again with the table.
+
+**Tests.** `MissingLookTableEditorTests.importingTheTableWhileItsPhotoIsOpenShowsItAtOnce(atFullSize:)`
+does what QA did: photo open, table missing, the table imported through
+`LookTableLibraryModel.runImport`, no edit. It waits for the opening
+histogram frame first, so no other render can stand in for the one the
+import should cause. It runs below 100% and at 100%; at 100% the
+full-resolution master is prepared first, so the loop takes the region path.
+What it expects:
+
+- importing another table renders nothing and the caption stays;
+- after the photo's own table: the caption clears, the frame has no
+  degradation and is of the saved values, and the preview is in memory;
+- no undo step.
+
+`EffectsTests` and `PresetTests` check the import results' installed sets.
+
+Seen failing without the fix (test time limit set to 1 minute for these
+runs, then put back to 10):
+
+- No fix at all (the call in `runImport` removed), below 100%: failed,
+  4 issues, the caption wait ran to the limit. A first version of the test
+  had passed here by accident: the photo's opening histogram render, due
+  250 ms after opening, landed during the import. Hence the wait for it.
+- Step 1 only, at 100%: failed, 4 issues. This is the bundle's case.
+
+**What I found for the grid and the film strip.** Nothing about a
+degraded photo is cached, so a cell asked for its picture again gets it
+with the table. But cells on screen are not asked again: `PhotoCell.configure`
+requests a new picture only when the rendition's key changes or the cell has
+no image, and the key doesn't change when a table arrives. So the grid's and
+the film strip's visible cells of photos using the table keep the picture
+without it until they are scrolled out and back, or the list reloads. The
+scripted launch's snapshot shows this: after the import the loupe is red and
+the film strip's cell of the same photo is not. Not changed here.
+Redrawing them would mean a new library-observer call from the import, and a
+forced re-request of every visible cell in `GridController` and `FilmStrip`
+(cached cells come back from memory; only degraded ones render). It is
+small, but it is outside Q1 as given, so it is listed under Not filed for
+the owner.
+
+**Runs at `a9d18cfa`:**
+
+| Command | Result |
+|---|---|
+| `swift test` | PhotoCoreTests 2169 tests in 273 suites passed, the same 1 known issue, 124.4 s; PhotoAppTests 91 tests in 16 suites passed, 9.2 s |
+| `DegradedRenderTests\|MissingLookTableEditorTests\|DegradedRenderTextTests`, 10 times | 10 of 10 passed |
+| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (17.5 s, incremental), no warnings |
+| `Scripts/build-app.sh` | built |
+
+**Scripted launches** (a copy of the bundle with its own identifier, the
+scratch library, `--library-root`, never activated, the copy moved out of
+`LUTs` and `Previews` emptied before each):
+
+- L9, through `lutimport`: `expect missingtable RedWash`, `expect preview
+  no`, `lutimport`, `await render`, `expect missingtable -`, `expect
+  preview yes`. Passed. The before and after snapshots show the loupe
+  without the table, then red.
+- L10, the sheet's path (`lutwindow open; lutwindow importmenu …;
+  lutwindow importrun; lutwindow close`): the same checks. Passed.
+- L11, another photo open (no table): the import leaves it as it was.
+  Passed.
+- With step 1 only, the bundle failed L9 (`missingtable` still RedWash).
+  Two instrumented builds (since removed) showed the region path.
