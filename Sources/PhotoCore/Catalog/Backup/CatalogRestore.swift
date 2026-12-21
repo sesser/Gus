@@ -76,8 +76,8 @@ public enum CatalogRestore {
             .appending(path: ".\(target.lastPathComponent)-restore", directoryHint: .isDirectory)
         do {
             // One left by a restore cut short; the lock is held, so none is running.
-            try? FileManager.default.removeItem(at: staging)
-            defer { try? FileManager.default.removeItem(at: staging) }
+            remove(staging: staging)
+            defer { remove(staging: staging) }
             try CatalogBackupStep.stageCopy.begin()
             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
             let staged = staging.appending(path: LibraryLocations.catalogFileName, directoryHint: .notDirectory)
@@ -119,6 +119,15 @@ public enum CatalogRestore {
     }
 
     // MARK: Steps
+
+    /// Deletes the staging folder, with any file in it that is locked: left
+    /// there, it would stop every later restore.
+    private static func remove(staging: URL) {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? [] {
+            try? CatalogFile.unlock(staging.appending(path: name))
+        }
+        try? FileManager.default.removeItem(at: staging)
+    }
 
     /// Copies a database and what holds changes beside it, under the name `destination`.
     private static func copyFiles(of source: URL, to destination: URL) throws {
@@ -181,9 +190,18 @@ public enum CatalogRestore {
             try CatalogBackupStep.swap.begin()
             try CatalogFile.replace(target, with: staged)
         } catch {
-            for (file, place) in aside.reversed() { try? CatalogFile.replace(file, with: place) }
-            // Not replaced after all: the library still has it.
-            if let kept { try? FileManager.default.removeItem(at: kept) }
+            var isBack = true
+            for (file, place) in aside.reversed() {
+                do {
+                    try CatalogFile.replace(file, with: place)
+                } catch {
+                    isBack = false
+                    log.error("\(file.lastPathComponent, privacy: .public) can't be put back: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            // Not replaced after all: the library still has it. Unless a file
+            // couldn't be put back; then the kept folder has the only copy that stays.
+            if isBack, let kept { try? FileManager.default.removeItem(at: kept) }
             throw error
         }
         // Done: from here nothing may report a failure.

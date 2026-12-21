@@ -338,6 +338,54 @@ struct CatalogRestoreTests {
         }
     }
 
+    /// Code review C3. `UF_IMMUTABLE` is the Finder's Locked box.
+    @Test("A copy locked in the Finder can be restored, stays locked, and a locked file left by a restore cut short stops nothing",
+          arguments: [Current.withWAL, .missing])
+    func lockedCopy(current: Current) async throws {
+        try await Fixtures.withLibrary { locations in
+            try Self.write(current, at: locations)
+            let copy = try Self.makeCopy(locations)
+            try #require(chflags(copy.url.path, UInt32(UF_IMMUTABLE)) == 0)
+            defer { _ = chflags(copy.url.path, 0) }
+            let staging = locations.catalogDirectory.appending(path: ".catalog.sqlite-restore")
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+            let left = staging.appending(path: "catalog.sqlite")
+            try Data("left".utf8).write(to: left)
+            try #require(chflags(left.path, UInt32(UF_IMMUTABLE)) == 0)
+            defer { _ = chflags(left.path, 0) }
+
+            for _ in 0..<2 {
+                let (output, _) = await Self.restore(copy.name, locations)
+                #expect(output.exitCode == 0, "\(output.standardError)")
+                #expect(!FileManager.default.fileExists(atPath: staging.path))
+                #expect(try Fixtures.projects(of: locations.catalogFileURL) == ["From the copy"])
+            }
+            var info = stat()
+            #expect(stat(copy.url.path, &info) == 0 && info.st_flags & UInt32(UF_IMMUTABLE) != 0)
+            #expect(stat(locations.catalogFileURL.path, &info) == 0 && info.st_flags & UInt32(UF_IMMUTABLE) == 0)
+            #expect(try CatalogBackupTests.open(locations) == nil)
+        }
+    }
+
+    /// Code review C4: the folder takes no more renames from the swap on.
+    @Test("A -wal that can't be put back after a failed swap stays in the kept folder", .enabled(if: getuid() != 0))
+    func sideFileThatCannotGoBack() async throws {
+        try await Fixtures.withLibrary { locations in
+            try Self.write(.damagedHeader, at: locations)
+            let library = locations.catalogDirectory
+            let wal = try Data(contentsOf: CatalogFile.side("-wal", of: locations.catalogFileURL))
+            let copy = try Self.makeCopy(locations)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library.path) }
+            let (output, json) = await CatalogBackupStep.$onStep.withValue({ step in
+                if step == .swap { try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: library.path) }
+            }) { await Self.restore(copy.name, locations) }
+            #expect(output.exitCode == 1 && json["code"] == "writeFailed", "\(output.standardError)")
+            let kept = try #require(try CatalogBackups(locations).all().first { $0.kind == .replaced })
+            #expect(try Data(contentsOf: CatalogFile.side("-wal", of: kept.catalogFileURL)) == wal)
+            #expect(try Data(contentsOf: kept.catalogFileURL) == Data(contentsOf: locations.catalogFileURL))
+        }
+    }
+
     // MARK: Links and readers
 
     @Test("A linked catalog: the file it points to is replaced with its -wal, the link stays, and the copies are in the library")

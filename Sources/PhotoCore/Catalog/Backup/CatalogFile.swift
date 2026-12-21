@@ -151,9 +151,21 @@ enum CatalogFile {
     // MARK: Files
 
     /// Copies a file under another name, with its dates. On APFS it takes no
-    /// room or time (a clone).
+    /// room or time (a clone). The copy is never locked, though the source may be.
     static func copy(_ source: URL, to destination: URL) throws {
         try FileManager.default.copyItem(at: source, to: destination)
+        try unlock(destination)
+    }
+
+    /// Clears the Finder's Locked box (and append-only), with which a file can
+    /// be neither written, renamed nor deleted. `copyItem` carries it over.
+    static func unlock(_ url: URL) throws {
+        var info = stat()
+        let locks = UInt32(UF_IMMUTABLE | UF_APPEND)
+        guard lstat(url.path, &info) == 0, info.st_flags & locks != 0 else { return }
+        guard lchflags(url.path, info.st_flags & ~locks) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 
     /// Puts a file, or a folder's list of names, on the disk itself, so a
