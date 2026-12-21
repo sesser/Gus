@@ -119,10 +119,10 @@ enum AppLauncher {
         let alert = NSAlert()
         alert.messageText = String(
             localized: "Can't Open the Library",
-            comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked or is newer")
+            comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked, is newer, is damaged, or can't be backed up before an update")
         alert.informativeText = text
         alert.addButton(withTitle: String(localized: "Quit",
-                                          comment: "Button of the alerts that quit at launch: a test launch without --library-root, a library in use, one that can't be locked or is newer"))
+                                          comment: "Button of the alerts that quit at launch: a test launch without --library-root, a library in use, one that can't be locked, is newer, is damaged, or can't be backed up before an update"))
         let help = AlertHelp()
         alert.showsHelp = showsHelp
         alert.delegate = help

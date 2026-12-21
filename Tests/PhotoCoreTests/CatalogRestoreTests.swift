@@ -286,7 +286,8 @@ struct CatalogRestoreTests {
             } else {
                 #expect(log.steps.last == step)
                 #expect(output.exitCode == 1 && json["code"] == "writeFailed", "\(output.standardError)")
-                #expect(json["error"]?.stringValue?.contains("(No space left on device)") == true)
+                // True with and without a catalog before it.
+                #expect(json["error"] == .string("The copy \(copy.name) could not be restored (No space left on device). The library is as it was."))
                 #expect(try Self.isPrevious(current, at: locations.catalogDirectory, before: before, contents: contents))
                 // The copy is there, and nothing half made or needlessly kept.
                 #expect(Fixtures.backupNames(locations) == [copy.name])

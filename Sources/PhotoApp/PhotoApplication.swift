@@ -81,7 +81,7 @@ final class LibraryLoader {
         case nil:
             // Only when PhotoApplication is started without AppLauncher.
             state = .failed(String(localized: "Can't Open the Library",
-                                   comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked or is newer"))
+                                   comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked, is newer, is damaged, or can't be backed up before an update"))
         }
         Self.loaded = state
     }
@@ -187,7 +187,7 @@ private struct LibraryErrorView: View {
         ContentUnavailableView {
             Label {
                 Text("Can't Open the Library",
-                     comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked or is newer")
+                     comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked, is newer, is damaged, or can't be backed up before an update")
             } icon: {
                 Image(systemName: "exclamationmark.triangle")
             }

@@ -104,7 +104,7 @@ enum BackupCommands {
                 """)
         case .failed(let reason):
             CommandError(.writeFailed, """
-                The copy \(name) could not be restored (\(reason.text)). The library still has the catalog it had.
+                The copy \(name) could not be restored (\(reason.text)). The library is as it was.
                 """)
         }
     }
