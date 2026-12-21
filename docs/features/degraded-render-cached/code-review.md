@@ -274,3 +274,133 @@ parser is unchanged.
 - **A designer's recheck in this worktree.**
   `docs/features/degraded-render-cached/review.md` had an uncommitted
   "Recheck" section while I worked. I did not touch it.
+
+## Third pass
+
+Owner: code-reviewer. Date: 2026-12-20.
+Reviewed: the fix for QA's Q1 only, `79a0331d..f85e129c` (`91458c9e`,
+`cbde52b2`, `a46aebb8`, `a9d18cfa`, `f85e129c`). The rest of the branch had
+two passes and was not reviewed again.
+Build and tests at `f85e129c`: `swift build --build-tests` clean. Full
+`swift test` passed: PhotoCoreTests 2169 tests in 273 suites, 1 known issue
+(#346), 127.4 s; PhotoAppTests 91 tests in 16 suites, 9.1 s; 0 warnings in
+the log. No video suite hung, so #376 did not show.
+
+### Verdict
+
+Ready for QA's recheck of Q1. The fix does what the engineer describes, and
+both of its tests fail with their own step reverted. Two narrow states still
+leave the open photo stale after the import. The more likely one, C6, is
+Should fix: Show Original was on during the import, and the caption stays
+after it is turned off. The other, C5, is a Nit: the image under the crop
+frame keeps the picture without the table until the crop ends. C4 is a Nit
+about a doc comment.
+
+### Q1
+
+**Fixed** for the case QA reported: the photo open in the loupe, below 100%
+or at 100%, the table imported through the sheet or `lutimport`.
+
+How I confirmed it:
+- **By reading.** `LookTableLibraryModel.runImport` (the sheet's Import and
+  `lutimport`) and `PresetLibraryModel.runImport` (the panel, a preset file
+  opened from the Finder, and the debug script's preset commands) call
+  `lookTablesArrived` after the import. `lookTablesArrived` renders when the
+  frame of the values on screen is missing the photo's table. At 100% the
+  stale mark makes the loop render a whole frame, and that frame clears the
+  caption and is handed to `seedPreviewIfRendered`.
+- **By test.** `importingTheTableWhileItsPhotoIsOpenShowsItAtOnce` failed with
+  each step of the fix reverted (Runs below).
+
+I did not launch the bundle; QA's recheck does that.
+
+### Findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C4 | Nit | `Sources/PhotoApp/Model/AdjustmentEditor.swift:1245-1256` | The new doc comment was put between `seedPreviewIfRendered`'s doc comment and its function. The two now read as one comment on `lookTablesArrived`, and `seedPreviewIfRendered` has no doc comment. | Quick Help on `lookTablesArrived` begins "Once the frame on screen shows the saved values, it becomes the cached preview…", which describes the other function. Confirmed by reading. **Fix:** move lines 1245-1248 back above `seedPreviewIfRendered`. | — |
+| C5 | Nit | `AdjustmentEditor.swift:1256-1267`, with `renderCropImage` at `:2068` | `lookTablesArrived` renders the live frame again but not the crop session's image. That image is the whole photo with every adjustment, the table included (`renderWholeImage`). Both imports stay on while a crop is being edited: the Adjust menu's import items need only the key window, and a preset file opened from the Finder imports at any time. | A crop is being edited on a photo whose table is missing, and the table is imported. The live frame renders again and the caption clears. The picture under the crop frame stays without the table until the crop ends or a change is committed (`:824`). Nothing is cached wrong. Confirmed by reading. **Fix:** `if cropSession != nil { renderCropImage() }` in `lookTablesArrived`, as `finishLensFrameQuestion` (`:1095`) and `restoreSaved` (`:1238`) already do. | Q1's expected behavior: "the photo shows the look at once" |
+| C6 | Should fix | `AdjustmentEditor.swift:1257-1260`, with the Show Original handler at `:390-395` | The guard decides whether to render from the frame of `valuesOnScreen`. While Show Original is on, those are the original values, with no table, so that frame is never degraded and the guard returns. Turning Show Original off then renders no frame when `adjustments == committed`: it sets `showsLive = false` and goes back to the cached rendition. `show(_:)` updates the caption only from a photo frame of the photo's own table, so nothing clears it. | 1. Photo open, its table missing; the caption names it. 2. Press `\` (Show Original); the frame of the original values carries no degradation. 3. Import the table. `lookTablesArrived` returns at the guard. 4. Press `\` again. The caption still says the table is missing, and stays until an edit or until the photo is opened again: QA's Q1 symptom. I did not check whether the loupe's picture follows. The loupe asks the service for a rendition again only if it reloads on `showsLive` going false, and I did not read that far. Confirmed by a reasoning trace through `:1257-1260`, `:388-395` and `show(_:)` at `:1044-1048`; no test was written. **Fix, one option:** in the Show Original handler's `adjustments == committed` branch, render a frame instead of going back to the cached rendition when `missingLookTableName != nil`. Alternatively, `lookTablesArrived` can remember the arrival until a photo frame of `adjustments` lands. | Q1's expected behavior |
+
+### Checked and fine
+
+- **The editor's states.** The guard needs `state == .ready`, so the call does nothing while no photo is open (`.idle`), while a photo loads, for a video, an offline photo, or a stack the build can't read.
+  - **While a photo loads.** Every table is already in the store when `lookTablesArrived` runs. A photo still loading asks for its first frame only after `state = .ready` (`:702`, `:724`), so that frame reads the table.
+  - **Mid-gesture.** The extra frame asked for is not interactive, and the drag's next request replaces it. While a sheet is up a gesture can't happen, but the Finder-opened preset path can overlap one.
+  - **A save pending.** `seedPreviewIfRendered` waits for `item.editStackHash` to reach the committed hash, so the frame is handed over in `showSaved` once the write lands.
+  - **Hover preview.** The guard sees the preview's frame and returns. `endPreview` always renders the applied values, so the table shows then.
+  - **Mask overlay.** The frame renders with the overlay. `seedPreviewIfRendered` refuses it (`showsPhoto` is false with an overlay), so `showsLive` stays true. Dropping `regionFrame` is what makes the 100% region render again with the table.
+  - **Sharpening map.** The refiner's map frames carry no degradations, so the guard returns. Hiding the map renders a photo frame.
+  - **Review mode.** It uses the same editor and the same guard.
+  - **Leaving the photo.** `wholeFrameIsStale` lives on `PhotoVisit`, so a new visit starts with it false.
+- **`wholeFrameIsStale` stuck.** A cancelled or failed whole render leaves the mark set. Its only effect is that the next non-interactive render at 100% renders a whole frame even when one of the same values is on screen, and that frame clears the mark. Setting the mark asks for no render, and the loop never re-queues on it, so it can't make a loop. Below 100% the region branch is skipped and the mark is cleared by the first whole frame.
+- **The frame handed to the memory cache.** `seedPreviewIfRendered` still refuses a frame with any degradation, so a lens or spot step still failing keeps the frame out. It requires `frame.adjustments == committed == adjustments` and `item.editStackHash == committed`'s hash, and the request is built from `item`. An edit between the import and the frame therefore makes the frame not match, and nothing is inserted under a wrong key. The region renderer and the live session build the table step on every frame and keep no graph between frames (`LiveRegionRenderer.render`, `:241-242`; the second pass's note on `staged`), so a frame made after the import reads the store again.
+- **Undo.** `lookTablesArrived` calls neither `apply`, `commit` nor `change`; it calls only `requestRender`. `seedPreviewIfRendered` saves nothing. Neither import's model registers an undo step.
+- **Concurrency.** `LookTableLibraryModel` and `PresetLibraryModel` are `@MainActor`. The imports run off the main actor in `LookTableImport.run` and `PresetImport.run`, which are nonisolated async functions, and the call to the editor is made on the main actor after they return. Swift 6 builds it with no warning.
+- **Other ways a table arrives.**
+  - Built-ins: `cube(for:)` writes a built-in's file again when it is missing or unreadable, so a built-in is never reported missing.
+  - `LookTableLibraryModel.isAvailable` installs only built-ins.
+  - `photocli` has no table import (grepped `Commands` and `PhotoCLI`).
+  - `ExportSettingsEditor.importFile` belongs to the watermark store.
+  - Applying a preset doesn't install a table.
+  - The debug script's `lutimport`, `lutwindow importrun` and its preset commands go through the two `runImport`s.
+  - Only the two imports install tables (grepped `install(`, `importFile(` and `installTables`).
+- **The import results.** `LookTableImport.Result.installed` holds every readable candidate the store took, already listed or not, and leaves out failed candidates (`EffectsTests` checks the re-import case). `PresetImport.Result.installedTables` holds the identifiers that were actually installed, by content (`PresetTests`).
+- **Grid and film strip, the known limit.** The engineer's account is right. `PhotoCell.configure` and `FilmStripCell.configure` load again only for a new item, a new edit hash or a cell with no image (the film strip also for a larger size). A table arriving changes none of these, so cells on screen keep the image they hold. That image is the cell's own and not in any cache. A cell configured again (scrolled back, reloaded) asks the service, which caches nothing degraded and now renders with the table. Nothing is cached wrong.
+- **The tests.** I confirmed both of the engineer's statements:
+  - **The opening histogram render.** With the fix removed and the `histogram != nil` wait removed, the below-100% case passed. The opening frame (due 250 ms after opening) landed during the import and stood in for the missing render. With the wait in place it failed. `histogram` is set only by a photo frame, and before the change the opening request is the only one. So once the wait returns, that timer has fired, and this accident can't recur. Nothing else asks for a render later: the region prepare asks only while `showsLive` is true, and the test waits for false first. The prefill asks for none. A stray render would also fail the test's "other table renders nothing" check, not pass it.
+  - **The full-resolution master at 100%.** The test has no loupe viewport, so it prepares the master itself. Without that, the 100% case would take the whole-frame path. With `a46aebb8` reverted, the 100% case failed and the other case passed.
+  - **Not covered: dropping `regionFrame`.** Removing only `regionFrame = nil` passed both cases. In the test no region frame is on screen at the import, and `showsLive` goes false after the whole frame. The line matters with the mask overlay on at 100%, where `showsLive` stays true. It is right by reading.
+  - **Not covered: the preset path's call** (`PresetLibraryModel.runImport`). Only `installedTables` is tested, and the call is the same shape as the tested one.
+  - **The undo check is weak.** The test compares `undoActionName` before and after. A new step named "Look-Up Table" would pass it, but the code registers none.
+
+### Runs
+
+| Command | Result |
+|---|---|
+| `perl -e 'alarm 1500; exec @ARGV' swift build --build-tests` | Build complete |
+| `perl -e 'alarm 1500; exec @ARGV' swift test` | passed: 2169 + 91 tests, 1 known issue (#346), 0 warnings |
+| `--filter "MissingLookTableEditorTests\|LookTableLibraryTests\|PresetFileTests"` at HEAD | 7 + 3 tests passed |
+| The `lookTablesArrived` call removed from `LookTableLibraryModel.runImport`; suite time limit 1 min | both cases failed (8 issues: time limit, the caption wait, `degradations.isEmpty`, memory cache) |
+| `a46aebb8` reverted (`git show a46aebb8 -- Sources \| git apply -R`) | `atFullSize: true` failed (4 issues); `false` passed |
+| Only `regionFrame = nil` removed | both cases passed (the line is not covered) |
+| The call removed and the `histogram != nil` wait removed | `false` passed (the engineer's accident, reproduced); `true` failed (4 issues) |
+| `MissingLookTableEditorTests`, 10 times (`--skip-build`) | 10 of 10 passed |
+
+After each revert I restored the files with `git checkout --`, and
+`git status` showed a clean tree.
+
+**Determinism.**
+- **Structural.** The test waits on observed state (`waitUntil` on
+  observation), not on time. The one timer that could stand in for the
+  import's render (the opening histogram frame) is waited out first, as
+  above.
+- **Measured.** Adding my 10 to the engineer's 10 gives 20 consecutive
+  passes. That bounds a flake rate above about 14% (95%), and nothing finer.
+
+### `/security-review`
+
+Not needed. The change adds no parser, subprocess, network access, or write
+outside the library. The imports' writes are the same as before; they now
+also return identifiers they already had.
+
+### Not filed
+
+- **A preset import racing a photo being opened.** A preset import that runs
+  after its panel closes, or from a file opened in the Finder, doesn't block
+  the window. Suppose the loupe asks for a photo's rendition before the
+  table is installed, and the editor's first frame renders after the install
+  but before `lookTablesArrived`. That window is the import's catalog work.
+  The editor's frame is then complete, so the guard returns, and the loupe
+  keeps the degraded rendition it already has, with no caption. This is the
+  same "a picture on screen is not asked for again" class as the grid cells,
+  and nothing is cached wrong. Reasoning only.
+- **An import that installs tables and then fails in the catalog**
+  (`addLookTables`, `saveAdjustmentPresets`). It throws before
+  `lookTablesArrived`, so the open photo stays as it was until it is opened
+  again. This needs a catalog write to fail after the copy, and the Activity
+  warning already reports the failed import.
+- **At 100%, after the import, the loupe briefly shows the old whole frame,
+  soft and without the table,** between `regionFrame = nil` and the new
+  region frame. It lasts one region render. That is cosmetic and is what any
+  change at 100% shows before its sharp frame.
