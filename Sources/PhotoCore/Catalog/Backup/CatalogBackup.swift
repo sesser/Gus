@@ -154,7 +154,7 @@ extension CatalogBackupFailure.Reason {
 /// The steps of making a copy and of a restore, for tests only.
 enum CatalogBackupStep: String, Sendable, CaseIterable {
     // Checking and copying.
-    case checkCatalog, compareWithNewest, createFile, copyPages, checkCopy, finishCopy
+    case checkCatalog, compareWithEarlier, createFile, copyPages, checkCopy, finishCopy
     // Restoring, in order.
     case stageCopy, checkStaged, keepReplaced, foldInReplaced, clearSideFiles, swap, swapped
 

@@ -113,29 +113,37 @@ public struct CatalogBackups: Sendable {
                   try catalog.read({ try Int.fetchOne($0, sql: "SELECT count(*) FROM sqlite_master") }) != 0 else { return }
             try CatalogBackupStep.checkCatalog.begin()
             if let problem = try CatalogFile.firstProblem(in: catalog) { throw damaged(problem) }
-            if try reliesOnNewestCopy(of: catalog) { return }
+            if try reliesOnEarlierCopy(of: catalog) { return }
             _ = try makeCopy(of: catalog, kind: .beforeUpdate, now: now)
         } catch where CatalogFile.isDamage(error) {
             throw damaged(CatalogFile.problem(error))
         }
     }
 
-    /// Whether the newest copy was made before an update of this very catalog:
-    /// an update that failed is being tried again, and the copy still serves
-    /// (R6). It is checked again. If this can't be told, a new copy is made.
-    private func reliesOnNewestCopy(of catalog: DatabaseQueue) throws -> Bool {
-        guard let newest = try? copies().first, newest.kind == .beforeUpdate else { return false }
-        try CatalogBackupStep.compareWithNewest.begin()
-        do {
-            guard try CatalogFile.holdsTheSame(catalog, as: newest.url) else { return false }
-            let copy = try CatalogFile.openReadOnly(newest.url)
-            defer { try? copy.close() }
-            guard let problem = try CatalogFile.firstProblem(in: copy) else { return true }
-            Self.log.error("The newest copy no longer passes its check: \(problem, privacy: .public)")
-        } catch {
-            Self.log.error("The newest copy can't be compared: \(error.localizedDescription, privacy: .public)")
+    /// Whether a copy made before an update holds this very catalog: an update
+    /// that failed is being tried again, and the copy still serves (R6). It is
+    /// checked again. If this can't be told, a new copy is made.
+    ///
+    /// Not only the newest copy by date is asked: one made while the Mac's
+    /// clock was ahead would hide the right one, and every retry would make a
+    /// copy and push out an older one. A copy of another catalog costs little
+    /// to rule out (its schema or a row count differs, as a rule).
+    private func reliesOnEarlierCopy(of catalog: DatabaseQueue) throws -> Bool {
+        let earlier = ((try? copies()) ?? []).filter { $0.kind == .beforeUpdate }
+        guard !earlier.isEmpty else { return false }
+        try CatalogBackupStep.compareWithEarlier.begin()
+        return earlier.contains { copy in
+            do {
+                guard try CatalogFile.holdsTheSame(catalog, as: copy.url) else { return false }
+                let queue = try CatalogFile.openReadOnly(copy.url)
+                defer { try? queue.close() }
+                guard let problem = try CatalogFile.firstProblem(in: queue) else { return true }
+                Self.log.error("\(copy.name, privacy: .public) no longer passes its check: \(problem, privacy: .public)")
+            } catch {
+                Self.log.error("\(copy.name, privacy: .public) can't be compared: \(error.localizedDescription, privacy: .public)")
+            }
+            return false
         }
-        return false
     }
 
     // MARK: Weekly
@@ -204,7 +212,7 @@ public struct CatalogBackups: Sendable {
                 let url = folder.appending(path: name, directoryHint: .notDirectory)
                 try FileManager.default.moveItem(at: partial, to: url)
                 try? CatalogFile.flush(folder)
-                removeOldCopies()
+                removeOldCopies(keeping: name)
                 return CatalogBackup(name: name, url: url, kind: kind, date: now, size: CatalogFile.size(url) ?? 0)
             } catch {
                 removePartials()
@@ -262,11 +270,14 @@ public struct CatalogBackups: Sendable {
         }
     }
 
-    /// Deletes all but the newest copies, after a new one is complete. Never
-    /// a replaced catalog, nor a file whose name isn't one of ours. One that
-    /// can't be deleted is left for the next time: the new copy counts.
-    private func removeOldCopies() {
-        for old in ((try? copies()) ?? []).dropFirst(Self.keptCopies) {
+    /// Deletes all but the newest copies, after `made` is complete. Never
+    /// `made` itself, whatever the others' dates: with the Mac's clock behind
+    /// them it would be the oldest, and the update that asked for it would run
+    /// with no copy. Never a replaced catalog, nor a file whose name isn't one
+    /// of ours. One that can't be deleted is left for the next time.
+    private func removeOldCopies(keeping made: String) {
+        let others = ((try? copies()) ?? []).filter { $0.name != made }
+        for old in others.dropFirst(Self.keptCopies - 1) {
             do {
                 try FileManager.default.removeItem(at: old.url)
             } catch {

@@ -333,6 +333,57 @@ struct CatalogBackupTests {
         }
     }
 
+    /// Code review C2: the copy a retry relies on isn't hidden by one made
+    /// while the clock was ahead, weekly or of another catalog before an update.
+    @Test("AC8: nor with a copy dated in the future", arguments: [CatalogBackup.Kind.weekly, .beforeUpdate])
+    func failingMigrationWithAFutureCopy(kind: CatalogBackup.Kind) async throws {
+        try await Fixtures.withLibrary { locations in
+            try Fixtures.writeCatalog(at: locations)
+            try Self.makeCopies(locations, ages: [-30, 1, 2, 3, 4].map { $0 * Fixtures.day }) { $0 == 0 ? kind : .weekly }
+            let earlier = try CatalogBackups(locations).copies()
+            let failing = [CatalogSchema.ExtraMigration(identifier: "v999") { _ in throw AlwaysFails() }]
+            for attempt in 0..<10 {
+                CatalogSchema.$extraMigrations.withValue(failing) {
+                    #expect(throws: AlwaysFails.self) {
+                        try Self.open(locations, now: Fixtures.now.addingTimeInterval(Double(attempt) * Fixtures.hour))
+                    }
+                }
+                #expect(Set(Fixtures.backupNames(locations))
+                        == Set(earlier.prefix(4).map(\.name) + [CatalogBackup.name(.beforeUpdate, date: Fixtures.now)]), "attempt \(attempt)")
+            }
+        }
+    }
+
+    /// Code review C1.
+    @Test("With the clock behind the 5 copies' dates, the copy just made stays: before an update, and weekly")
+    func newCopyIsNeverPruned() async throws {
+        for migration in [Fixtures.previous, Fixtures.latest] {
+            try await Fixtures.withLibrary { locations in
+                try Fixtures.writeCatalog(at: locations, upTo: migration, inWAL: ["Late"])
+                try Self.makeCopies(locations, ages: [-1, -2, -3, -4, -5].map { $0 * Fixtures.day })
+                let before = try Fixtures.contents(of: locations.catalogFileURL)
+                let later = try CatalogBackups(locations).copies()
+                let kind: CatalogBackup.Kind
+                if migration == Fixtures.previous {
+                    kind = .beforeUpdate
+                    #expect(try Self.open(locations) == nil)
+                    #expect(try Fixtures.migrations(of: locations.catalogFileURL).contains(Fixtures.latest))
+                } else {
+                    kind = .weekly
+                    guard case .made(let copy) = CatalogBackups(locations).makeWeeklyCopyIfDue(now: Fixtures.now) else {
+                        Issue.record("No copy")
+                        return
+                    }
+                    #expect(copy.size > 0)
+                }
+                let made = try #require(try CatalogBackups(locations).copies().last)
+                #expect(made.name == CatalogBackup.name(kind, date: Fixtures.now))
+                #expect(try Fixtures.contents(of: made.url) == before)
+                #expect(try CatalogBackups(locations).copies() == Array(later.prefix(4)) + [made])
+            }
+        }
+    }
+
     @Test("R6: a retry relies on the copy with a full disk, but not on one that has been damaged since, nor on a weekly one")
     func retryReliesOnASoundCopy() async throws {
         try await Fixtures.withLibrary { locations in
