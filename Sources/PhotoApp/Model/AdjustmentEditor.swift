@@ -579,6 +579,8 @@ final class AdjustmentEditor {
     /// `frame` (the whole-photo one) is a draft of a change under way.
     private var wholeFrameIsInteractive: Bool { get { visit.wholeFrameIsInteractive } set { visit.wholeFrameIsInteractive = newValue } }
     private var wholeFrameIsStale: Bool { get { visit.wholeFrameIsStale } set { visit.wholeFrameIsStale = newValue } }
+    private var regionFrameIsStale: Bool { get { visit.regionFrameIsStale } set { visit.regionFrameIsStale = newValue } }
+    private var tableArrivals: Int { get { visit.tableArrivals } set { visit.tableArrivals = newValue } }
     /// The frame being rendered is a draft.
     private var renderingInteractive: Bool { get { visit.renderingInteractive } set { visit.renderingInteractive = newValue } }
     private var isChanging: Bool { get { visit.isChanging } set { visit.isChanging = newValue } }
@@ -1260,8 +1262,11 @@ final class AdjustmentEditor {
         if cropSession != nil { renderCropImage() }
         guard !(frame?.adjustments == valuesOnScreen && frame?.degradations.missingLookTableName == nil) else { return }
         // At 100% or more the loop renders the region and counts a whole frame of the same values
-        // as current: drop the region's and mark the whole one, so both render again with the table.
-        regionFrame = nil
+        // as current: mark both, so both render again with the table. The ones on screen stay
+        // until then. A render already under way may land later without the table: it can't
+        // clear the marks (`tableArrivals`).
+        tableArrivals += 1
+        regionFrameIsStale = true
         wholeFrameIsStale = true
         showsLive = true
         requestRender(interactive: false)
@@ -1726,6 +1731,7 @@ final class AdjustmentEditor {
         renderTask = Task {
             while let next = pendingRender, !Task.isCancelled {
                 pendingRender = nil
+                let arrivals = tableArrivals
                 renderingInteractive = next.interactive
                 defer { renderingInteractive = false }
                 do {
@@ -1738,7 +1744,7 @@ final class AdjustmentEditor {
                     if let viewport = loupeViewport, canRenderRegion(content: content), let regions = regionRenderer {
                         if await regions.isReady(for: next.values) {
                             // A frame already shows these values and this overlay over this region, for this display.
-                            let current = regionFrameMatches(viewport)
+                            let current = regionFrameMatches(viewport) && !regionFrameIsStale
                                 && LiveFrameRules.isCurrent(frameValues: regionFrame?.adjustments, frameOverlay: regionFrame?.overlayMask,
                                                             frameHeadroom: regionFrame?.requestedHeadroom,
                                                             wanted: next.values, overlay: overlay, headroom: headroom)
@@ -1748,6 +1754,7 @@ final class AdjustmentEditor {
                                                                         cancellation: next.cancellation)
                                 guard !Task.isCancelled, session === self.session else { break }
                                 showRegionFrame(rendered)
+                                if tableArrivals == arrivals { regionFrameIsStale = false }
                             } else if next.values == awaitedMachineLearningValues {
                                 // The frame the wait was for is already on screen: nothing will land to end it.
                                 stopAwaitingMachineLearning()
@@ -1807,7 +1814,7 @@ final class AdjustmentEditor {
                     maskFrameSize = rendered.maskFrameSize
                     lastFrameWasInteractive = next.interactive
                     wholeFrameIsInteractive = next.interactive
-                    wholeFrameIsStale = false
+                    if tableArrivals == arrivals { wholeFrameIsStale = false }
                     // A whole frame that stands in for the region (a map, a raw decode still
                     // on its way) is the newest picture: the tile must not cover it.
                     if !regionShown { regionFrame = nil }

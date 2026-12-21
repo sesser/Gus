@@ -66,10 +66,15 @@ final class PhotoVisit {
     @ObservationIgnored var sharpWaitTask: Task<Void, Never>?
     @ObservationIgnored var lastFrameWasInteractive: Bool = false
     @ObservationIgnored var wholeFrameIsInteractive: Bool = false
-    /// The whole frame on screen no longer shows its values as they render
-    /// now (a missing look-up table arrived): the next render makes a whole
-    /// frame even when the region's is current (issue #397, QA Q1).
+    /// The whole frame and the region's frame on screen no longer show
+    /// their values as they render now (a missing look-up table arrived):
+    /// the next render makes both again even when their values are current
+    /// (issue #397, QA Q1). Only a frame whose render started after the
+    /// last arrival (`tableArrivals`) clears its mark: one already rendering
+    /// when the table arrived may have been made without it.
     @ObservationIgnored var wholeFrameIsStale: Bool = false
+    @ObservationIgnored var regionFrameIsStale: Bool = false
+    @ObservationIgnored var tableArrivals: Int = 0
     @ObservationIgnored var renderingInteractive: Bool = false
 
     // MARK: Hover preview

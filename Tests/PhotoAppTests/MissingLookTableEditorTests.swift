@@ -145,7 +145,9 @@ struct MissingLookTableEditorTests {
 
     /// Code review (third pass): with the mask overlay on at 100% the editor
     /// stays live, and the region's frame of the same values on screen would
-    /// count as current; it renders again with the table.
+    /// count as current; it renders again with the table. A whole frame or a
+    /// region already rendering when the table arrives (the mask's, here) may
+    /// land after it without the table: it must not count as current either.
     @Test func theRegionRendersAgainWithTheOverlayOn() async throws {
         try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
             let editor = library.model.editor
