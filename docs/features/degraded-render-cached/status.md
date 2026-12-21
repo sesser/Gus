@@ -7,9 +7,11 @@ Branch `bug/degraded-render-cached`, cut from `develop` at `91c51e9b`.
 Owner rulings of 2026-12-20 are on the issue and listed under the fix.
 
 **Status: Done.** The first review pass is fixed (code review C1, C2;
-design review DQ1, DQ2, D1 to D3), and QA's Q1 (see the end of Review
-findings). Code review C3 (second pass) was dropped by the owner. Next:
-code-reviewer on the Q1 commits, then qa-tester to recheck Q1.
+design review DQ1, DQ2, D1 to D3), QA's Q1, the code review's third pass
+(C4 to C6) and owner ruling 7 (thumbnails on screen redraw when a missing
+table is imported); see the end of Review findings. Code review C3 (second
+pass) was dropped by the owner. Next: code-reviewer on the commits from
+`b74acb4c` on, then qa-tester to recheck Q1 with the grid and film strip.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -275,7 +277,10 @@ under the Table menu, orange triangle, wrapping at the inspector's narrowest
 width; gone at Intensity 0, with the group turned off, with None or another
 table, and after the table is imported again (also after damaging the copy
 and importing again: D1); still there while the sharpening map is held at
-100% (C2); the Activity line of an export that includes the photo.
+100% (C2); the Activity line of an export that includes the photo. With
+the table imported again while the grid or the loupe with its film strip is
+on screen, the photo's thumbnail turns to the look with no scroll, and no
+thumbnail blinks blank while it does.
 
 ## Design questions
 
@@ -325,14 +330,6 @@ re-rendering a degraded photo each time it is shown is a known limit.
   every decode, so on such a Mac no LibRaw raw would ever be cached. That is
   ruling 2 as given, and the kernels compile on every supported Mac.
 
-- Visible grid and film-strip cells of photos using a table that has just
-  been imported keep the picture without it until they are asked again
-  (scrolled out and back, a reload). Found with QA Q1; nothing is cached
-  wrong. A forced re-request of visible cells after a table import would
-  fix it (proposed issue: "Redraw visible thumbnails when a missing look-up
-  table is imported", Type Bug; small; reason: the loupe updates at once
-  but the strip under it doesn't).
-
 ## Proposed SCOPE text (for the product manager at Ship)
 
 Degraded renders (`docs/features/degraded-render-cached/`, issue #397,
@@ -350,8 +347,9 @@ group says when the photo's table is missing, naming it; importing the same
 table again (or choosing another) brings the look back, a damaged copy in
 the library included. A preview cache file that can't be decoded is deleted
 and made again. A table at intensity 0 or turned off counts as nothing. No
-pipeline bump, no golden moved. Importing the missing table while its
-photo is open shows the look at once. Known (accepted 2026-12-20): such a photo
+pipeline bump, no golden moved. Importing the missing table (through
+the table browser, or in presets) shows the look at once in the open photo
+and in the grid's and film strip's thumbnails on screen. Known (accepted 2026-12-20): such a photo
 is rendered again every time it is shown (grid, film strip, loupe prefetch)
 until the cause is gone; video looks are unchanged (their known limit
 stands).
@@ -493,3 +491,104 @@ scratch library, `--library-root`, never activated, the copy moved out of
   Passed.
 - With step 1 only, the bundle failed L9 (`missingtable` still RedWash).
   Two instrumented builds (since removed) showed the region path.
+
+### Code review, third pass (C4 to C6) and owner ruling 7
+
+`code-review.md` "Third pass" (committed as `b998fba4`), and the owner's
+ruling 7: when a missing table is imported, the grid's and film strip's
+cells on screen for photos that use it are drawn again.
+
+| Finding | Result | Commit | Test (seen failing without the fix) |
+|---|---|---|---|
+| C6 (Should fix): Show Original on during the import, then off: the caption stayed | Fixed. Turning Show Original off went back to the cached picture when nothing was unsaved, rendering no frame. With the photo's table missing there is no cached picture, so it now renders a frame, which clears the caption and becomes the preview. The loupe's picture was already right (it reloads the rendition, which renders fresh because nothing degraded is kept; scripted launch below shows it red), only the caption was wrong. | `b74acb4c` | `showOriginalDuringTheImport`: failed without the fix (4 issues, the caption wait ran to the 1-minute limit) |
+| C5 (Nit): the image under the crop frame | Fixed: `lookTablesArrived` renders it again when a crop session is open | `b74acb4c` | `theCropImageFollows`: failed without the fix (2 issues) |
+| C4 (Nit): misplaced doc comment | Moved back above `seedPreviewIfRendered` | `b74acb4c` | — |
+| Coverage: `regionFrame = nil` (overlay at 100%) | Tested, and the test found a race: see below | `c0061681`, `12af1a61` | `theRegionRendersAgainWithTheOverlayOn` |
+| Coverage: `PresetLibraryModel.runImport`'s call | Tested: the import test runs through a preset file too | `c0061681` | `importingTheTableWhileItsPhotoIsOpenShowsItAtOnce(viaPresets: true)`: failed with that call removed (6 issues, that case only) |
+| Ruling 7: thumbnails on screen | Built | `1fceeaa8` | see below |
+
+**The race the overlay test found** (`12af1a61`). The test failed about one
+run in four in its suite and every run on its own. A frame already
+rendering when the table arrived (here the whole frame for the new mask)
+landed after `lookTablesArrived`, made without the table. It cleared the
+whole frame's stale mark, the region (dropped by `regionFrame = nil`)
+rendered again with the table, the loop then counted the degraded whole
+frame as current, and the caption stayed. A region render under way could
+do the same to the region. Now the visit counts arrivals
+(`PhotoVisit.tableArrivals`) and marks both frames stale
+(`wholeFrameIsStale`, new `regionFrameIsStale`); only a render that
+started after the last arrival clears its mark. The region's frame is no
+longer dropped, so it stays on screen until its new one lands. Seen failing
+3 of 3 runs without the region mark, and 3 of 3 with the marks but without
+the arrival count.
+
+**Ruling 7: thumbnails on screen** (`1fceeaa8`).
+- Both imports now call `LibraryModel.lookTablesArrived(_:)` (empty sets
+  do nothing). It calls the editor's, then a new `LibraryItemsObserver`
+  method, `libraryLookTablesArrived()`.
+- `GridController` and `FilmStripController` configure each visible cell
+  with `asksAgainIfUncached`. A cell whose picture is in the memory cache
+  is set from it as before. Any other cell asks the preview service again,
+  keeping its picture until the new one is ready (a cell blanks only for a
+  new item, as before).
+- **Which cells:** every visible cell is asked, not only those whose photo
+  uses an arrived table. `CatalogItem` carries the edit hash, not the stack,
+  so knowing a photo's table needs its stack read from the catalog per cell.
+  In practice the cost falls on the right cells anyway. Degraded renditions
+  are never in the memory cache, so they render again. A correct thumbnail
+  normally comes back from memory. One that was evicted is read from the
+  disk cache, a decode off the main thread and no render.
+- Same paths as before: no decoding on the main thread; images reach
+  layers through the service's decoded, converted images; pairs are
+  untouched.
+
+**Tests.** The import test (three cases: below 100%, at 100%, through a
+preset file) registers a `LibraryItemsObserver` and expects it told once
+per import (another table, then the photo's). With the notification removed
+it failed in all three cases (6 issues). The cells' redraw has no seam in
+the model tests (no window), so it is checked by scripted launches.
+
+**Scripted launches** (the bundle at `12af1a61`, copied with identifier
+`….degradedtest`, the three-photo scratch library, `--library-root`, never
+activated; before each, the table's copy moved out of `LUTs` and
+`Previews` emptied):
+
+- Grid: `await grid; wait 3; snapshot; lutimport …; wait 3; snapshot`.
+  Before: IMG_00002's cell without the table. After: red, no scroll; the
+  other two cells unchanged.
+- Film strip, another photo open: `focus IMG_00001; loupe; filmstrip on;
+  await loupe; wait 3; snapshot; lutimport …; wait 3; snapshot`. The strip's
+  IMG_00002 cell turned red, no scroll; the loupe still shows IMG_00001.
+- C6: IMG_00002 in the loupe, `expect missingtable RedWash`, `original on`,
+  `lutimport`, `expect missingtable RedWash` (the original is shown);
+  `original off; await render; expect missingtable -; expect preview yes`.
+  Passed; the snapshot after shows the loupe red. A snapshot taken right
+  after the import, with no pause, still showed the strip's cell without
+  the table: it had not finished rendering. With `wait 3` it was red. The
+  `wait`s are for the snapshots only; no check depends on them.
+- The preset path was not launched: there is no debug command that writes
+  a preset file, and the model test covers the call.
+
+Still untested, and why:
+
+- "No flicker" (a cell keeps its picture until the new one): read from the
+  code, not measured. The snapshots catch only the before and after state.
+- The cells' redraw has no automated check: there is no scripted query for
+  a cell's picture, and a new one is more than this change needs.
+
+**Runs at `12af1a61`:**
+
+| Command | Result |
+|---|---|
+| `swift test` | PhotoCoreTests 2169 tests in 273 suites passed, the same 1 known issue, 123.9 s; PhotoAppTests 94 tests in 16 suites passed, 9.2 s; no warnings outside the vendored tree |
+| `DegradedRenderTests\|MissingLookTableEditorTests\|DegradedRenderTextTests`, 15 times (1-minute test limit) | 15 of 15 passed. Before the race fix, at `c0061681`: 8 of 10. The two failures hung in the editor suite until the alarm. Then, with a 1-minute limit, 3 of 12 failed, all in the overlay test |
+| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (17.9 s, incremental), no warnings |
+| `Scripts/build-app.sh` | built (2 min 7 s) |
+
+`docs/USER_GUIDE.md` is unchanged: its Look-up tables paragraph ("import
+the table again … or choose another") is still right.
+
+No video suite hung (#376 did not show). Determinism: the new tests wait
+on observed state (`frameRevision`, `missingLookTableName`, `showsLive`,
+`cropImage`), never on time, and each has its own scratch library.
+
