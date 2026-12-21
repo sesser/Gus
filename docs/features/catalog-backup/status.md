@@ -144,7 +144,7 @@ An ordinary launch, with nothing due, opens either in under 4 ms and checks noth
 ## Runs
 
 - Baseline: `swift build` at `0f1c249f` passed. The suite was not run before the change.
-- `swift test`: exit 0. 2214 tests in 275 suites passed in 131.5 s,
+- `swift test`: exit 0. 2214 tests in 275 suites passed in 130.4 s,
   with the 1 known issue (#346); 100 tests in 17 suites (PhotoAppTests) in 9.9 s. (Before the review: 2210 and 100.)
 - Xcode 26.3: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path
   .build-xcode26.3` exits 0. Its two warnings are in files this branch doesn't touch (`SmartAlbumTests`,
@@ -183,12 +183,8 @@ These need eyes on the app; none was seen by me.
   clock that is *behind* does after the review's C1: the copy made before an update survives that launch, but while the
   clock stays behind the next launch finds a "future" newest copy, makes a weekly one, and prunes the before-update
   copy as the oldest of the others. With the suggested rule it would stay at least a week.
-- **DQ-1 (designer).** Two `photocli` texts §6 doesn't word: a restore that fails for the system's reason (`The copy
-  ‹name› could not be restored (‹reason›). The library still has the catalog it had.`) and one refused because another
-  command is reading (`Another command is reading the library. Nothing was changed. Wait for it to finish, then restore
-  the copy again.`).
-- **DQ-2 (designer).** The Finder section's bullet about a catalog that a `photocli` restore replaced is outside the
-  book, as a paragraph after the steps: `InAppHelpTests` keeps `photocli` out of both books.
+- **DQ-1, DQ-2: answered in the design review.** The "another command is reading" text and leaving the note about
+  replaced catalogs out of the in-app book are approved as built; the failed-restore text is D3 below.
 
 ## Review findings
 
@@ -201,7 +197,17 @@ Code review, first pass (`code-review.md`, `961cb678`). Each fix was undone on i
 | C3 | Fixed | `CatalogFile.copy` clears the locked and append-only flags of what it writes; a leftover staging folder's files are unlocked before it is deleted. The copy in `Backups` stays locked | R "A copy locked in the Finder…" (fails without either half) |
 | C4 | Fixed | The kept folder is deleted only when every side file was put back | R "A -wal that can't be put back…" |
 
-A locked copy also stays when pruning wants it gone, so `Backups` then holds more than 5.
+Design review (`review.md`, `032c0f62`): pass with changes, all made with the designer's text.
+
+| # | State | What changed |
+|---|---|---|
+| D1 | Fixed | Guide: a copy locked in the Finder stays beyond the 5 (**How many**), and a pasted one has to be unlocked (**Step 5**) |
+| D2 | Fixed | Guide, **Step 7**: undoing a restore copies all the files in "Old catalog" back |
+| D3 | Fixed | A failed restore ends "The library is as it was."; the same in the guide's Scripting chapter |
+| D4 | Fixed | The comments of "Can't Open the Library" and "Quit" name the two new refusals, in the catalog and at every use |
+
+**Known exception to R5, approved by the designer:** a copy the person locked in the Finder is never deleted, so `Backups`
+can hold more than 5. The app doesn't override a lock a person set.
 
 ## README
 
