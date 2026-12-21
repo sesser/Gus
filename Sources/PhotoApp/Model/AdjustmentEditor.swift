@@ -576,6 +576,7 @@ final class AdjustmentEditor {
     private var lastFrameWasInteractive: Bool { get { visit.lastFrameWasInteractive } set { visit.lastFrameWasInteractive = newValue } }
     /// `frame` (the whole-photo one) is a draft of a change under way.
     private var wholeFrameIsInteractive: Bool { get { visit.wholeFrameIsInteractive } set { visit.wholeFrameIsInteractive = newValue } }
+    private var wholeFrameIsStale: Bool { get { visit.wholeFrameIsStale } set { visit.wholeFrameIsStale = newValue } }
     /// The frame being rendered is a draft.
     private var renderingInteractive: Bool { get { visit.renderingInteractive } set { visit.renderingInteractive = newValue } }
     private var isChanging: Bool { get { visit.isChanging } set { visit.isChanging = newValue } }
@@ -1257,8 +1258,10 @@ final class AdjustmentEditor {
               identifiers.contains(identifier),
               !(frame?.adjustments == valuesOnScreen && frame?.degradations.missingLookTableName == nil)
         else { return }
-        // A region frame of these values at 100% is current for the loop: drop it, so the region renders again.
+        // At 100% or more the loop renders the region and counts a whole frame of the same values
+        // as current: drop the region's and mark the whole one, so both render again with the table.
         regionFrame = nil
+        wholeFrameIsStale = true
         showsLive = true
         requestRender(interactive: false)
     }
@@ -1768,7 +1771,7 @@ final class AdjustmentEditor {
                     // A whole frame already on screen for these values (a pan with nothing changing). One of
                     // the same values rendered SDR, or for another headroom, is rendered again: it gives the
                     // HDR histogram after View ▸ Show HDR at 100% (review F1, design §19.2).
-                    if regionShown, !wholeFrameIsInteractive, frame?.content == content,
+                    if regionShown, !wholeFrameIsInteractive, !wholeFrameIsStale, frame?.content == content,
                        LiveFrameRules.isCurrent(frameValues: frame?.adjustments, frameOverlay: frame?.overlayMask,
                                                 frameHeadroom: frame?.requestedHeadroom,
                                                 wanted: next.values, overlay: overlay, headroom: headroom) {
@@ -1799,6 +1802,7 @@ final class AdjustmentEditor {
                     maskFrameSize = rendered.maskFrameSize
                     lastFrameWasInteractive = next.interactive
                     wholeFrameIsInteractive = next.interactive
+                    wholeFrameIsStale = false
                     // A whole frame that stands in for the region (a map, a raw decode still
                     // on its way) is the newest picture: the tile must not cover it.
                     if !regionShown { regionFrame = nil }

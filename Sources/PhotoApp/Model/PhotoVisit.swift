@@ -66,6 +66,10 @@ final class PhotoVisit {
     @ObservationIgnored var sharpWaitTask: Task<Void, Never>?
     @ObservationIgnored var lastFrameWasInteractive: Bool = false
     @ObservationIgnored var wholeFrameIsInteractive: Bool = false
+    /// The whole frame on screen no longer shows its values as they render
+    /// now (a missing look-up table arrived): the next render makes a whole
+    /// frame even when the region's is current (issue #397, QA Q1).
+    @ObservationIgnored var wholeFrameIsStale: Bool = false
     @ObservationIgnored var renderingInteractive: Bool = false
 
     // MARK: Hover preview
