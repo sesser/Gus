@@ -345,13 +345,13 @@ struct CatalogRestoreTests {
         try await Fixtures.withLibrary { locations in
             try Self.write(current, at: locations)
             let copy = try Self.makeCopy(locations)
-            try #require(chflags(copy.url.path, UInt32(UF_IMMUTABLE)) == 0)
+            #expect(chflags(copy.url.path, UInt32(UF_IMMUTABLE)) == 0)
             defer { _ = chflags(copy.url.path, 0) }
             let staging = locations.catalogDirectory.appending(path: ".catalog.sqlite-restore")
             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
             let left = staging.appending(path: "catalog.sqlite")
             try Data("left".utf8).write(to: left)
-            try #require(chflags(left.path, UInt32(UF_IMMUTABLE)) == 0)
+            #expect(chflags(left.path, UInt32(UF_IMMUTABLE)) == 0)
             defer { _ = chflags(left.path, 0) }
 
             for _ in 0..<2 {
