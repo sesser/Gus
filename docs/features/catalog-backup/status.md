@@ -52,7 +52,9 @@ folder; nothing readable is lost.
 - A restore killed between 2 and 4 can leave an extra "replaced" folder. It is a true copy of the catalog in place.
 
 **R6** compares contents, not bytes (GRDB makes and drops a table on every open): the same schema and the same rows
-by row id. Only a before-update copy is relied on, and only if it passes its check again.
+by row id. Any before-update copy that holds this catalog and passes its check again is relied on, whatever its date.
+
+**Pruning (R5)** never deletes the copy just made: it stays with the 4 newest others.
 
 **Names, codes, statuses.** `backup.list`, `backup.restore`; codes `damagedCatalog`, `backupFailed`,
 `damagedBackup`, `incompatibleBackup`, `backupNotFound`, and the existing `libraryLocked`, `libraryNotFound`,
@@ -95,7 +97,7 @@ checks that it comes from the build value.
 | AC5 | Done | B "AC5: a copy cut short…" at 3 steps, "AC5: a copy that fails…"; by hand: a `kill -9` 0.3 s into a 1.19 GB copy (Runs) |
 | AC6 | Done | B "AC6: …" (opened alone in a folder that can't be written; brand scan of every name) |
 | AC7 | Done | B "AC7: …" (failed at 5 steps, 6 foreign files and a folder named like a copy) |
-| AC8 | Done | B "AC8: …" (10 opens) |
+| AC8 | Done | B "AC8: a migration that fails…", "AC8: nor with a copy dated in the future" (10 opens each) |
 | AC9 | Done | B "AC9, AC10: …", "AC9: … -wal is unchanged too"; S (exit 66, bytes compared) |
 | AC10 | Done | B "AC9, AC10: …" with the header overwritten |
 | AC11 | Done | W "AC11: what the alerts and warnings say…" |
@@ -142,12 +144,14 @@ An ordinary launch, with nothing due, opens either in under 4 ms and checks noth
 ## Runs
 
 - Baseline: `swift build` at `0f1c249f` passed. The suite was not run before the change.
-- `swift test`: exit 0. 2210 tests in 275 suites passed in 129.0 s, with the 1 known issue (#346); 100 tests in 17 suites (PhotoAppTests) in 9.9 s.
+- `swift test`: exit 0. 2214 tests in 275 suites passed in 131.5 s,
+  with the 1 known issue (#346); 100 tests in 17 suites (PhotoAppTests) in 9.9 s. (Before the review: 2210 and 100.)
 - Xcode 26.3: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path
   .build-xcode26.3` exits 0. Its two warnings are in files this branch doesn't touch (`SmartAlbumTests`,
   `VirtualCopiesTests`).
 - `Scripts/build-app.sh all`: exit 0; 59 topics in the library's book, 3 in the importer's.
-- `Scripts/test-app.sh`: 9 scenarios passed, 0 failed (46 s), `backup` in 7.4 s.
+- `Scripts/test-app.sh`: 9 scenarios passed, 0 failed (46 s), `backup` in 7.4 s. After the review's fixes, with a new
+  bundle: `backup` and `refusal` passed (13 s); the others were not run again.
 - By hand, on a scratch library with its own bundle identifier: a weekly copy made; a photo rated 5 afterward, whose
   change was still in the `-wal` after the app quit; steps 1 to 6 (file operations in the shell, not clicks in the
   Finder): the photo unrated again; step 7's undo: rated 5 again; `backup restore` of the same copy, then `backup list`
@@ -171,17 +175,33 @@ These need eyes on the app; none was seen by me.
 
 ## Open questions
 
-- **OQ1 (owner, from the design).** A missing `catalog.sqlite` with copies present still starts an empty library.
+- **OQ1: ruled by the owner, leave as today.** A missing `catalog.sqlite` with copies present starts an empty library.
 - **RI-1 (product manager).** R2 says a newest copy dated in the future counts as due. After one launch with the
   Mac's clock set ahead, every later launch finds a "future" newest copy and makes another, and the future one is never
   the oldest, so within 5 launches the other good copies are gone and only today's remain. Built as written.
-  Suggested rule: due when no copy is dated within the past 7 days.
+  Suggested rule: due when no copy is dated within the past 7 days. It is with the owner. The same rule decides what a
+  clock that is *behind* does after the review's C1: the copy made before an update survives that launch, but while the
+  clock stays behind the next launch finds a "future" newest copy, makes a weekly one, and prunes the before-update
+  copy as the oldest of the others. With the suggested rule it would stay at least a week.
 - **DQ-1 (designer).** Two `photocli` texts §6 doesn't word: a restore that fails for the system's reason (`The copy
   ‹name› could not be restored (‹reason›). The library still has the catalog it had.`) and one refused because another
   command is reading (`Another command is reading the library. Nothing was changed. Wait for it to finish, then restore
   the copy again.`).
 - **DQ-2 (designer).** The Finder section's bullet about a catalog that a `photocli` restore replaced is outside the
   book, as a paragraph after the steps: `InAppHelpTests` keeps `photocli` out of both books.
+
+## Review findings
+
+Code review, first pass (`code-review.md`, `961cb678`). Each fix was undone on its own and its test then failed.
+
+| # | State | What changed | Test |
+|---|---|---|---|
+| C1 | Fixed | `removeOldCopies(keeping:)`: the copy just made is never pruned; the 4 newest others stay | B "With the clock behind the 5 copies' dates…" (before an update, and weekly) |
+| C2 | Fixed | `reliesOnEarlierCopy`: every before-update copy is asked, not only the newest copy by date | B "AC8: nor with a copy dated in the future" (the future one weekly, and before-update) |
+| C3 | Fixed | `CatalogFile.copy` clears the locked and append-only flags of what it writes; a leftover staging folder's files are unlocked before it is deleted. The copy in `Backups` stays locked | R "A copy locked in the Finder…" (fails without either half) |
+| C4 | Fixed | The kept folder is deleted only when every side file was put back | R "A -wal that can't be put back…" |
+
+A locked copy also stays when pruning wants it gone, so `Backups` then holds more than 5.
 
 ## README
 
