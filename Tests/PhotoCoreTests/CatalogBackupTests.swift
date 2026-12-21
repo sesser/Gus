@@ -51,7 +51,8 @@ struct CatalogBackupTests {
         try await Fixtures.withLibrary { locations in
             try Fixtures.writeCatalog(at: locations, upTo: Fixtures.previous, folded: ["One"], inWAL: ["Two", "Three"])
             // The rows really are only in the -wal: the file alone lacks them.
-            try #require((CatalogFile.size(CatalogFile.side("-wal", of: locations.catalogFileURL)) ?? 0) > 0)
+            let walSize = CatalogFile.size(CatalogFile.side("-wal", of: locations.catalogFileURL)) ?? 0
+            #expect(walSize > 0)
             let before = try Fixtures.contents(of: locations.catalogFileURL)
 
             #expect(try Self.open(locations) == nil)
