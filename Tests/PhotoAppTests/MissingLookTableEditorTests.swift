@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 @testable import PhotoApp
 import PhotoCore
@@ -59,7 +60,12 @@ struct MissingLookTableEditorTests {
     /// edit after it. The photo renders with it at once, the caption goes,
     /// and the frame becomes the preview. An import of another table renders
     /// nothing again.
-    @Test func importingTheTableWhileItsPhotoIsOpenShowsItAtOnce() async throws {
+    ///
+    /// `atFullSize`: the loupe at 100% or more (a photo smaller than the
+    /// window shows whole at 100%), where frames of the visible region are
+    /// rendered and a whole frame of the same values counts as current.
+    @Test(arguments: [false, true])
+    func importingTheTableWhileItsPhotoIsOpenShowsItAtOnce(atFullSize: Bool) async throws {
         try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
             let model = library.model
             let editor = model.editor
@@ -67,10 +73,18 @@ struct MissingLookTableEditorTests {
             // Opening renders a frame for the histogram after a pause: had in hand first, so no
             // render other than the import's can land after it (it would hide a missing re-render).
             await waitUntil { editor.histogram != nil }
+            if atFullSize { editor.setLoupeViewport(CGRect(x: 0, y: 0, width: 1, height: 1)) }
             let table = LookTable(identifier: Digest.sha256Hex(Self.redTable), name: Self.tableName)
             library.inEvent { editor.change("Look-Up Table", phase: .committed) { $0.lookTable = table } }
             await library.settle()
             await waitUntil { !editor.showsLive && editor.missingLookTableName != nil }
+            if atFullSize {
+                // The full-resolution master ready for these values: from now on the loop renders the
+                // region, and the whole frame of the same values counts as current.
+                let regions = try #require(editor.visit.regionRenderer)
+                try await regions.prepare(editor.savedAdjustments, cancellation: RenderCancellation())
+                #expect(await regions.isReady(for: editor.savedAdjustments))
+            }
             let request = try #require(model.previewRequest(for: try library.item("A.JPG"), tier: .preview))
             #expect(model.previews.memoryCachedImage(for: request) == nil)
 
