@@ -159,3 +159,143 @@ open -n $QA/App.app --args --library-root $QA/lib2
 
 - Q1: not yet reported.
 - P1 to P8: not yet reported.
+
+## Second pass
+
+Owner: qa-tester (a fresh tester). Date: 2026-12-20. Step 4 of `docs/WORKFLOW.md`, recheck after the fixes for Q1, C4 to C6 and owner ruling 7.
+Tested: `bug/degraded-render-cached` at `3278c766`, on a Mac with an Apple M4 Pro, macOS 27.3 (build 26C62), bundle built here with `Scripts/build-app.sh` (exit 0) and linked against SDK 27.3. `xcodebuild` is denied, so the Xcode 26.3 build was not rerun (the engineer and the code reviewer recorded it clean).
+
+### Verdict
+
+**Ready for the owner's sign-off.** Q1 is fixed: importing the missing table again while its photo is open shows the look and clears the caption within about 0.2 s, below 100% and at 100%, through the table browser's Import and through a preset file. C6 and C5 hold. Ruling 7 is verified in the bundle: the grid's and film strip's cells for photos that use the table turn to the look within about 0.3 s of the import with no scroll, and every other cell is byte-identical. No new findings. What is left is the list P1 to P7 below, which replaces the first pass's P1 to P8.
+
+Owner's library: no instance of the app was running afterwards (`pgrep -x Gus` found none), nothing under `~/Library/Application Support/Gus` is newer than my start mark, and every launch carried `--library-root` on a scratch library. None was activated (no `open`). The scratch folder, the copy's saved window state and its preferences are removed.
+
+### Q1 and ruling 7
+
+| Check | How | Result |
+|---|---|---|
+| **Q1**, table browser's Import path (L-A1): the missing-table photo open in the loupe, `lutimport` | Script, snapshots | Pass. `missingtable` read RedWash right after the import returned and `-` at the next poll (0.1 s later plus command time, so about 0.1 to 0.2 s); `preview yes`. Before: picture without the table; after: solid red, caption badge shown on the toolbar |
+| **Q1**, the sheet's path, **at 100%** (L-A2): `zoom`, `viewport` shows magnification 1.000 and `region frame 1200x800`; `lutwindow open; lutwindow importmenu; lutwindow importrun` | Script, snapshot | Pass. `missingtable -` at the first poll, `preview yes`, histogram changed (b827a9 to 900636), snapshot red at 1:1 |
+| **Q1**, through a preset file that carries the table (L-A3): `preset save` and `preset export` made `qa.guspreset` with the table present; then, table copy gone, `preset import` | Script, snapshot | Pass. "Presets imported: 1"; `missingtable` RedWash then `-` at the next poll; snapshot red. (The file needs the `.guspreset` extension: a `.preset` file reads "No Presets Imported", which is the debug command's extension rule, not a product fault.) |
+| **C6** (L-C6): `original on`, `lutimport`, `original off` | Script | Pass. While the original was shown `missingtable` stayed RedWash; after `original off; await render` it is `-`, `preview yes`, snapshot red |
+| **C5**, the crop case (L-CROP): `adjust crop begin` on the missing-table photo, `lutimport` | Script, snapshot | Pass. The image under the crop frame went from the picture without the table to red; `missingtable -` |
+| **Ruling 7, grid** (L-G1, L-G2): grid of six photos, IMG_00002 and IMG_00004 use the missing table | Script, snapshots, `compare` of each cell | Pass. The snapshot 0.12 s after the import returned still showed the old cells; the next, 0.25 s later, showed both red. Cells IMG_00001, 3, 5 and 6 have RMSE 0 against the "before" in every snapshot. Cell colour at 150 ms steps (L-BL): old, old, red, red…: no blank or intermediate sample at that resolution |
+| **Ruling 7, film strip with another photo open** (L-F1): IMG_00001 open, strip on, `lutimport` | Script, snapshots | Pass. Strip cells of IMG_00002 and IMG_00004 turned red by 0.22 s; the other four cells RMSE 0; the loupe still shows IMG_00001 unchanged; `missingtable -`, undo `-`/`-` before and after |
+| **Ruling 7, 60-photo grid** (L-M1): 20 photos use the missing table | Script, snapshot | Pass. After the import exactly the cells of those photos are red, the others look as before; total CPU time of the run 2.2 s, `%CPU` 0.0 at rest between the actions (one 13 % sample right after the import, the cells rendering) |
+| **Ruling 7, pair cells** (L-PR): a RAW+JPEG pair's DNG uses the missing table | Script, snapshot | Pass. Only PAIR_00003's cell turns red; the JPEG partner (a separate file) and PAIR_00004 do not; the loupe of PAIR_00003 reads `missingtable -` |
+| **Grid hidden behind the loupe** (L-H1): IMG_00001 open (grid hidden), `lutimport`, `grid` | Script, snapshot | Pass. The first snapshot that shows the grid has IMG_00002's and IMG_00004's cells red |
+
+**How long it takes** (snapshots cost about 0.12 to 0.15 s each, so these are bounds): the caption and the loupe picture, about 0.1 to 0.2 s after the import returns; a grid or film-strip cell, between 0.16 s and 0.30 s after. A snapshot taken at once after the import still shows the old cell, as the engineer found. Consecutive `snapshot` commands with no `wait` between them never show the change at all, because the script runner doesn't yield to the main actor between them; use `wait 0.01` or longer.
+
+### Regressions from this change
+
+| Check | How | Result |
+|---|---|---|
+| Nothing degraded is cached, before and after (L-K0, L-K1, `print previews`) | Script, cache folder | Pass. With IMG_00002 and IMG_00004 (stack hash `2300af11d5ab`) shown in the grid and loupe with the table missing: 0 files in `Previews` carry that hash, 8 files for other photos. After the import and a visit: 4 files carry it (thumbnail and preview of both photos). `print previews` read `disk thumbnail false`, `disk preview false`, `memory preview false` while missing and `true` after |
+| An import that brings nothing a visible photo uses causes no lingering work (L-U1): the missing-table photo open with the film strip on, `lutimport` of a different table (`Other`) | Script, `ps` every 2 s | Pass. `missingtable` still RedWash (right: that table did not come); CPU time went 1.23 s to 1.39 s at the import (the import itself) and stayed there; `%CPU` 0.0 at every later sample for 12 s |
+| Importing while a different photo is open (L-F1) | Script | Pass: see the film-strip row; the open photo's caption and picture are unchanged |
+| The import adds no undo step | Script | Pass. `print undo` is `-`/`-` before and after the import in L-F1, L-C6 and L-U1 |
+| First pass, damaged cache files replaced (L15 again) | Script | Pass. A preview cut to 1000 bytes and a thumbnail of text are back at 48616 and 15368 bytes and decode as JPEG |
+| L2, L3, L29 again: caption on, `preview no`, intensity 0, `lut none`, undo, group off and on | Script | Pass, exit 0, every `expect` ok |
+| L6 again: export of three photos, one with the table missing | Script | Pass. 2 written, no `.partial`, the failure line of AC 9, "Exported 2 of 3 photos. 1 could not be written." |
+| L7 again: publish to the fake Photos library | Script | Pass. "Published 2 photos. 1 failed."; the fake received IMG_00001 and IMG_00003 only; the result line for IMG_00002 names the table |
+| L13, L14 again: a damaged copy is replaced and a readable one is kept | Script, `cmp`, `shasum -c` | Pass. After `lutimport` the damaged copy equals the source (`cmp`); a different valid copy keeps its checksum |
+| L16 again: paste and preset bring a table the library lacks | Script | Pass, exit 0 |
+| L27, L28 again: failed lens kernel, shown not cached; export fails that photo | Script | Pass. (On a fresh library the lens step has to be saved first, in a launch of its own; with it, `IMG_00005.JPG: lens correction could not be set up on this Mac…`, 3 files written, none for IMG_00005.) |
+| `photocli` again (render by version with the table missing, render of a table-free version, export) | Script | Pass. Render of version 2: exit 1 `notRenderedAsEdited`, no file; version 1: exit 0; export: exit 0, `failures` has IMG_00002 with `missingLookTable(name: "RedWash")`, 2 written |
+
+Relied on tests, not rerun in the bundle: the bare-file render without `--library-root` (AC 13), the demosaic fallback (AC 3), publishing with a failed kernel, removing a table deleting no file (AC 17, by reading; the diff since `79a0331d` adds no `removeItem`).
+
+Acceptance criteria table, rechecked: rows 1 to 17 and 19 to 23 hold as in the first pass (rows 1, 2, 4, 5 state, 7 to 10, 12, 14 to 16, 18, 22, 23 rerun or covered above; the rest by the tests below). Row 18 is now a clean Pass: the photo already open follows the import. The look of row 5 stays with the owner (P1).
+
+### Tests
+
+- `perl -e 'alarm 1500; exec @ARGV' swift test`: exit 0. PhotoCoreTests 2169 tests in 273 suites passed after 132.4 s with the one known issue (#346, "A small negative Exposure or Highlights does not brighten a raw"); PhotoAppTests 94 tests in 16 suites passed after 9.0 s. No warnings in the log. No video export test hung (#376 did not show). No golden failed; I did not run `UPDATE_GOLDENS`.
+- `swift test --skip-build --filter "DegradedRenderTests|MissingLookTableEditorTests|DegradedRenderTextTests"` eight times: each time 12 core tests and 9 app tests passed, exit 0 (8 of 8). With the code reviewer's 60 of 60 and the engineer's 15 of 15 that is 83 of 83 since the race fix.
+- `Scripts/build-app.sh`: exit 0. `Scripts/test-app.sh --bundle build/Gus.app`: it did not skip; 8 passed, 0 failed, 37 s.
+- Not run: the Xcode 26.3 build (`xcodebuild` is denied), the opt-in camera-file suites, the fix-reverted failures (I read the tests; the engineer and code reviewer recorded them).
+
+### Findings
+
+None. Q1 is **Fixed**.
+
+Known and accepted, not reported: C7 (a re-requested cell can rarely join a thumbnail render that began before the table arrived) and the side-by-side comparison's panes not redrawing after the import (the owner is being asked). I did not try to provoke C7.
+
+### Scripts
+
+`S` is a scratch folder in the session scratchpad (removed). `App.app` is a copy of `build/Gus.app` with `plutil -replace CFBundleIdentifier -string me.sesser.gus.debugtest` and `codesign --force --deep --sign -`. `lib` is six 1200x800 JPEGs made by `photobench generate` and `photobench import --imageio`; `luts/RedWash.cube` is `TITLE "RedWash"`, `LUT_3D_SIZE 2`, eight lines `1 0 0` (sha `e38971cd…`); the template library had RedWash applied to IMG_00002 and IMG_00004, then `Previews` emptied. Before each launch a fresh copy of the template had `Library/LUTs/e38971cd….cube` deleted. Every launch: `timeout 170 $S/App.app/Contents/MacOS/Gus -ApplePersistenceIgnoreState YES --library-root $S/work --debug-script "<script>"`. `$poll` is `print missingtable; wait 0.1;` twenty-five times.
+
+- **L-A1**: `await grid; focus IMG_00002; loupe; await loupe; await render; expect missingtable RedWash; expect preview no; snapshot $S/a1-before.png; lutimport $S/luts QAReds; $poll expect missingtable -; expect preview yes; snapshot $S/a1-after.png; quit`. Exit 0: RedWash once, then `-` 24 times. Snapshots: picture without the table; solid red, and the film strip's IMG_00002 and IMG_00004 cells red, the other cells RMSE 0.
+- **L-A2** (100%, sheet): `await grid; await keyboard; focus IMG_00002; loupe; await loupe; await render; expect missingtable RedWash; zoom; wait 1.5; await render; print viewport; snapshot …; lutwindow open; lutwindow importmenu $S/luts; lutwindow importrun; $poll lutwindow close; expect missingtable -; expect preview yes; wait 1; print viewport; snapshot …; quit`. Exit 0; magnification 1.000 both times; `-` at every poll.
+- **L-A3** (preset file): first `…; focus IMG_00002; loupe; await loupe; await render; preset save QAPreset; preset export $S/qa.guspreset QAPreset; quit` with the table present; then, on a fresh copy with the table copy deleted: `await grid; focus IMG_00002; loupe; await loupe; await render; expect missingtable RedWash; expect preview no; snapshot …; preset import $S/qa.guspreset; $poll expect missingtable -; expect preview yes; wait 1; snapshot …; quit`. Exit 0.
+- **L-C6**: `await grid; focus IMG_00002; loupe; await loupe; await render; expect missingtable RedWash; await writes; print undo; original on; wait 0.5; lutimport $S/luts QAReds; wait 1; print missingtable; snapshot …; original off; await render; wait 0.5; expect missingtable -; expect preview yes; await writes; print undo; snapshot …; quit`. Exit 0.
+- **L-CROP**: `… expect missingtable RedWash; adjust crop begin; wait 1.5; adjust crop show; snapshot …; lutimport $S/luts QAReds; wait 1.5; print missingtable; adjust crop show; snapshot …; adjust crop cancel; await render; print missingtable; print undo; quit`. Exit 0; the image under the frame red after. (`print undo` shows `''` after `crop begin`, with or without the import: not from this branch, see Not filed.)
+- **L-G1, L-G2, L-BL** (grid): `await grid; wait 3; snapshot $S/g-0.png; lutimport $S/luts QAReds;` then eight to sixteen of `snapshot $S/g-N.png; wait 0.1;` (L-BL `wait 0.01`, cell colour read with `magick … -scale 1x1`), `quit`. Cells compared with `compare -metric RMSE -extract`. Snapshot file times give the intervals above.
+- **L-F1** (film strip): `await grid; await keyboard; focus IMG_00001; loupe; filmstrip on; await loupe; await render; wait 3; print missingtable; print undo; snapshot …; lutimport $S/luts QAReds; snapshot …; wait 0.1;` ×4, `wait 2; snapshot …; print missingtable; print undo; await writes; quit`. Exit 0.
+- **L-H1**: `await grid; focus IMG_00001; loupe; await loupe; await render; wait 2; lutimport $S/luts QAReds; wait 1; grid; await grid; snapshot …; wait 0.3; snapshot …; quit`. Exit 0. (The first snapshot after `grid` still showed the loupe: the switch had not drawn; the second showed the grid with red cells.)
+- **L-K0, L-K1, `print previews`**: `await grid; wait 2; focus IMG_00002; print previews; …` and the file counts above.
+- **L-U1** (unrelated table, CPU): `await grid; focus IMG_00002; loupe; await loupe; await render; filmstrip on; wait 4; print missingtable; lutimport $S/luts2 Others; print missingtable; wait 14; print missingtable; print undo; snapshot …; quit` started in the background (`$S/luts2/Other.cube`, eight lines `0 0 1`), `ps -o %cpu=,cputime= -p <pid>` every 2 s, the pid from `pgrep -n -x Gus`. Exit 0.
+- **L-M1** (60 photos): `lib2` is 60 JPEGs at 1600x1200; RedWash applied to IMG_00003, 6, … 60 by `lutimport` and a `focus …; loupe; await loupe; await render; lut RedWash; await render; await writes` run per photo. Then `await grid; await keyboard; focus 0; wait 4; key end; wait 3; key home; wait 4; snapshot …; lutimport $S/luts QAReds; wait 3; snapshot …; wait 12; quit` with `ps` every 2 s.
+- **L-PR**: a library of two JPEGs and two RAW+JPEG pairs (`photobench generate --jpeg 2 --pairs 2`); RedWash applied to PAIR_00003, copy deleted; `await grid; wait 3; snapshot …; focus PAIR_00003; loupe; await loupe; await render; expect missingtable RedWash; expect preview no; grid; await grid; wait 1; lutimport $S/luts QAReds; wait 1; snapshot …; focus PAIR_00003; loupe; await loupe; await render; expect missingtable -; quit`. Exit 0.
+- The first-pass scripts L2, L3, L6, L7, L13, L14, L15, L16, L27, L28, L29 and the `photocli` runs, as written above under "Scripts", on the new bundle, with the fixture changes noted in the regression table.
+
+## For a person
+
+Each takes about a minute. None needs VoiceOver, macOS 15 or 26, or an HDR display. Every launch below runs a scratch copy on a scratch library, always with `--library-root`; nothing opens your own library. This list replaces P1 to P8 of the first pass (P3, the import check, is now scripted; P5, the Immich publish line's wrap, is dropped: it needs a server and the text is verified).
+
+Set up once (zsh). The first line goes to the worktree; the bundle there is at `3278c766` (run `Scripts/build-app.sh` first only if the branch has moved):
+
+```
+cd /Users/randy/Projects/Gus/.claude/worktrees/agent-a1ece0c661183030f
+export QA=$HOME/qa-397
+rm -rf $QA
+mkdir -p $QA/luts
+printf 'TITLE "RedWash"\nLUT_3D_SIZE 2\n1 0 0\n1 0 0\n1 0 0\n1 0 0\n1 0 0\n1 0 0\n1 0 0\n1 0 0\n' > $QA/luts/RedWash.cube
+cp -R build/Gus.app $QA/App.app
+plutil -replace CFBundleIdentifier -string me.sesser.gus.debugtest $QA/App.app/Contents/Info.plist
+codesign --force --deep --sign - $QA/App.app
+swift run -c release photobench generate --output $QA/photos --jpeg 60 --dng 0 --heic 0 --jpeg-size 1600x1200
+swift run -c release photobench import --library-root $QA/lib --source $QA/photos --imageio
+sc="await grid; lutimport $QA/luts QAReds;"
+for i in $(seq 3 3 30); do sc="$sc focus IMG_$(printf %05d $i); loupe; await loupe; await render; lut RedWash; await render; await writes;"; done
+$QA/App.app/Contents/MacOS/Gus -ApplePersistenceIgnoreState YES --library-root $QA/lib --debug-script "$sc quit"
+```
+
+That library has 60 photos; IMG_00003, 6, 9 … 30 use the table RedWash. To make the table missing and open the app (do this before P1 and again before each of P2, P3 and P5 that says so):
+
+```
+rm -f $QA/lib/Library/LUTs/$(shasum -a 256 $QA/luts/RedWash.cube | cut -d' ' -f1).cube
+rm -rf $QA/lib/Previews
+open -n $QA/App.app --args --library-root $QA/lib
+```
+
+- **P1 (covers M1). The caption, two widths, Light and Dark.** Missing-table state, app open. Double-click IMG_00003, open the Adjust tab and its Effects heading. Under the Table menu: an orange triangle and “RedWash” is missing from the library, so this photo is shown without it. Import it again, or choose another table. Drag the inspector to its narrowest and its widest. Look for: two or three lines, no clipping, the Browse button above the caption when it moves under the menu. Then switch System Settings to the other appearance and look again.
+- **P2 (covers M2, M3). The caption doesn't blink.** On IMG_00003 set Intensity to 0 and back, choose None and undo, hover several entries in the Table menu, drag Intensity. Then, with the photo still open, Adjust ▸ Import Look-Up Tables…, choose `~/qa-397/luts`, Import. Look for: the caption appearing, going and returning without a flash or a jump in the layout around it, and going once, cleanly, at the import (the picture turns red at the same moment).
+- **P3 (new, covers ruling 7; nobody has watched this). Grid and film-strip cells don't blink at the import.** Make the table missing (the three lines above), then in the grid scroll so IMG_00003, 6, 9 and 12 are in view without opening a photo. Adjust ▸ Import Look-Up Tables…, `~/qa-397/luts`, Import. Look for: each of those cells goes straight from its picture to red, with no white, black or empty frame between, and the cells of the other photos don't flicker. Then quit, make the table missing again, open IMG_00001 (a photo that doesn't use it), show the film strip, import again, and watch the strip's cells for IMG_00003 and its neighbours the same way.
+- **P4 (covers M5). The export Activity line.** Make the table missing, select IMG_00001 to IMG_00003 (click IMG_00001, shift-click IMG_00003), File ▸ Export to a new folder (`~/qa-397/out`). Open Activity: the line for IMG_00003 should wrap cleanly in the popover. The two other files are in the folder and no `.partial` file is.
+- **P5 (covers M7). Effects collapsed.** Make the table missing, open IMG_00003, collapse the Effects heading: nothing signals the fault there. Do you accept that under the "inspector only" ruling?
+- **P6 (covers M8). Grid scroll feel.** Make the table missing, then scroll the 60-photo grid from top to bottom and back with the trackpad. I measured no CPU use at rest and no spinning; whether it feels smooth, with ten photos re-rendered each time they come into view, is yours to say.
+- **P7 (covers M9). The Table menu's title.** Make the table missing, open IMG_00003: the Table menu still shows RedWash's name and no entry has a check mark. Does that read as "chosen but missing" next to the caption?
+
+To clean up afterwards: quit the app, then:
+
+```
+rm -rf $QA
+defaults delete me.sesser.gus.debugtest
+```
+
+## Not filed (second pass)
+
+- `adjust crop begin` registers an undo step with an empty name (`print undo` gives `''`) with or without an import; the branch doesn't touch crop begin or undo, so I take it to be older behaviour, not checked on `develop`. Not part of #397.
+- The debug `preset import` reads only files with the product's preset extension (`.guspreset`); a `.preset` file reports "No Presets Imported". A script limit.
+- Consecutive `snapshot` commands without a `wait` between them never see async changes (the runner doesn't yield). Worth knowing when writing scripts; not a product fault.
+- The Immich publish line's wrap (first pass P5, M6) is dropped from the person's list: it needs a server, and the text is verified by script on the fake Photos library.
+
+## Follow-up (second pass)
+
+(Confirmations of fixes, not issues.)
+
+- Q1: **Fixed** (see "Q1 and ruling 7").
+- Ruling 7: **Verified** in the bundle for grid cells, film-strip cells, pair cells and a hidden grid; the blink question is P3.
+- P1 to P7: not yet reported.
