@@ -8,7 +8,7 @@
 #   Scripts/test-app.sh --bundle PATH   runs against that bundle, builds nothing
 #   Scripts/test-app.sh --keep          keeps the temporary folder (logs, libraries) and says where
 #   Scripts/test-app.sh NAME …          runs only those scenarios, in that order
-#                                       (launch checks culling editor refusal export failedsave addfolder)
+#                                       (launch checks culling editor refusal export failedsave addfolder backup)
 #
 # Every launch runs a copy of the bundle with its own bundle identifier (its
 # preferences are deleted before and after) on a library made by photobench in
@@ -52,8 +52,9 @@ described=(
   export "one photo exported to a folder"
   failedsave "a rating whose save fails goes back to the saved one, undo emptied, one warning"
   addfolder "a folder added without copying becomes a project, its files untouched, kept after a relaunch"
+  backup "a copy before an update and one a week; a damaged catalog exits 66, a copy that can't be made 74"
 )
-scenarios=(launch checks culling editor refusal export failedsave addfolder)
+scenarios=(launch checks culling editor refusal export failedsave addfolder backup)
 for name in $only; do
   (( ${scenarios[(Ie)$name]} )) || { echo "test-app: no scenario $name (there are: $scenarios)" >&2; exit 64 }
 done
@@ -320,6 +321,86 @@ scenario_addfolder() {
     note "Activity doesn't say the folder's 3 photos were imported"
   [[ "$(folder_files "$folder[1]")" == "$before" ]] || note "the added folder's files changed"
   launch addfolder-relaunch "$work/addfolder" 0 "await grid; expect projects 2; expect library 9; quit"
+}
+
+# early <name>: a library at $work/<name> as the app's first version made it,
+# so every later migration is pending.
+early() {
+  rm -rf "$work/$1"
+  mkdir -p "$work/$1/Library" &&
+    sqlite3 "$work/$1/Library/catalog.sqlite" < "$root/Scripts/test-app-v1-catalog.sql" &&
+    [[ $(sqlite3 "$work/$1/Library/catalog.sqlite" 'PRAGMA journal_mode = WAL') == wal ]] ||
+    { note "couldn't make the first version's library for $1"; return 1 }
+}
+
+# damage <catalog> <table>: overwrites the page the table begins on.
+damage() {
+  local size=$(sqlite3 "$1" "PRAGMA page_size")
+  local page=$(sqlite3 "$1" "SELECT rootpage FROM sqlite_master WHERE name = '$2'")
+  [[ -n "$page" && ! -s "$1-wal" ]] || { note "couldn't find the page of $2 to damage"; return 1 }
+  tr '\0' '\245' < /dev/zero | dd of="$1" bs=$size seek=$(( page - 1 )) count=1 iflag=fullblock conv=notrunc 2>/dev/null
+}
+
+# up_until <what> <command …>: with a launch waiting for $work/<its log>-release,
+# waits until the command succeeds, then lets the launch quit.
+up_until() {
+  local log=$1 what=$2 began=$EPOCHREALTIME
+  shift 2
+  until "$@"; do
+    if ! kill -0 $pid 2>/dev/null || (( EPOCHREALTIME - began > 60 )); then note "$log: $what"; break; fi
+    zselect -t 5
+  done
+  : > "$work/$log-release"
+  finish "$log" 0
+}
+
+# (h) Backup copies of the catalog (issue #395): one before an update, holding
+# the catalog as it was; a weekly one while the library is open; none of a
+# damaged catalog, which is refused with an update pending (66, EX_NOINPUT) and
+# opens with a warning otherwise; and no update without a copy (74, EX_IOERR).
+scenario_backup() {
+  local copies catalog before
+  early early || return
+  catalog="$work/early/Library/catalog.sqlite"
+  launch backup-update "$work/early" 0 "await grid; expect projects 1; expect items 0; quit"
+  copies=("$work"/early/Library/Backups/*(DN))
+  [[ ${#copies} == 1 && ${copies[1]} == *-before-update.sqlite ]] || note "Backups holds ${copies:t} (want one copy, before-update)"
+  [[ $(sqlite3 "$copies[1]" "PRAGMA integrity_check; SELECT group_concat(identifier) FROM grdb_migrations; SELECT name FROM project") == $'ok\nv1\nEarly' ]] ||
+    note "the copy isn't the catalog as it was before the update"
+  (( $(sqlite3 "$catalog" "SELECT count(*) FROM grdb_migrations") > 1 )) || note "the catalog wasn't updated"
+
+  fresh weekly || return
+  start backup-weekly "$work/weekly" "await grid; expect items 6; await file $work/backup-weekly-release 90; quit"
+  has_copy() { copies=("$work"/weekly/Library/Backups/*-weekly.sqlite(N)); (( ${#copies} == 1 )) }
+  up_until backup-weekly "no weekly copy was made" has_copy
+  [[ $(sqlite3 "$copies[1]" "PRAGMA integrity_check; SELECT count(*) FROM image") == $'ok\n6' ]] || note "the weekly copy isn't the library's catalog"
+
+  # Damaged, and a week old copy: it opens, and says so without an alert.
+  damage "$work/weekly/Library/catalog.sqlite" maskRaster || return
+  touch -t 202001010000 "$copies[1]" && mv "$copies[1]" "${copies[1]:h}/catalog-2020-01-01-000000-weekly.sqlite" || return
+  start backup-damaged "$work/weekly" "await grid; await file $work/backup-damaged-release 90; print messages; quit"
+  up_until backup-damaged "nothing on standard error about the damage" grep -q "^Library check: the catalog at .* is damaged (" "$work/backup-damaged.err"
+  grep -qF "message [Library Backup] warning The library's catalog is damaged, so no backup copy was made." "$work/backup-damaged.out" ||
+    note "Activity doesn't warn of the damaged catalog"
+  copies=("$work"/weekly/Library/Backups/*(DN))
+  [[ ${copies:t} == catalog-2020-01-01-000000-weekly.sqlite ]] || note "the copies of a damaged catalog changed: ${copies:t}"
+
+  early damaged || return
+  catalog="$work/damaged/Library/catalog.sqlite"
+  damage "$catalog" keyword || return
+  before=$(shasum < "$catalog")
+  launch backup-refused "$work/damaged" 66 "quit"
+  grep -q "^Refusing to open the library at .*: its catalog is damaged (.*); 0 backup copies in .*Backups. Nothing was changed; quitting.$" "$work/backup-refused.err" ||
+    note "the refusal doesn't say the catalog is damaged"
+  [[ "$(shasum < "$catalog")" == "$before" && ! -e "$work/damaged/Library/Backups" ]] || note "the damaged library was changed"
+
+  early nocopy || return
+  mkdir "$work/nocopy/Library/Backups" && chmod 555 "$work/nocopy/Library/Backups"
+  launch backup-nocopy "$work/nocopy" 74 "quit"
+  chmod 755 "$work/nocopy/Library/Backups"
+  grep -q "a backup copy could not be made before updating its catalog (Permission denied). Nothing was changed; quitting.$" "$work/backup-nocopy.err" ||
+    note "the refusal doesn't say why there is no copy"
+  [[ $(sqlite3 "$work/nocopy/Library/catalog.sqlite" "SELECT count(*) FROM grdb_migrations") == 1 ]] || note "the catalog was updated without a copy"
 }
 
 began=$EPOCHREALTIME
