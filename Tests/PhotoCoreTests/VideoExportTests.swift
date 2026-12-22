@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
+import OSLog
 import PhotoFixtures
-import os
 import Testing
 @testable import PhotoCore
 
@@ -484,8 +484,9 @@ struct VideoExportTests {
     /// exports waited in `cancelReading` for good and held every thread of
     /// Swift's cooperative pool. That happens inside Core Media and could not
     /// be brought about here, so the cancel is replaced by one that waits
-    /// until the Stop is over, and the time allowed for it cut short. The Stop is sent from the picture's own pump,
-    /// so it lands at the same frame however busy the machine is.
+    /// until the Stop is over, and the time allowed for it cut short. The Stop
+    /// is sent from the picture's own pump, so it lands within the clip, with
+    /// both readers still reading. That they were left behind is logged.
     @Test func aStopEndsThoughTheReadersDoNot() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let source = root.appending(path: "long.mov")
@@ -503,6 +504,7 @@ struct VideoExportTests {
             // One for each reader, whatever fails, so none is left waiting.
             let release = { @Sendable in for _ in 0..<2 { stopIsOver.signal() } }
 
+            let started = Date()
             let running = OSAllocatedUnfairLock<Task<Void, any Error>?>(initialState: nil)
             let task = Task { [exporter] in
                 try await exporter.export(source: source, edits: .none, values: SidecarValues(),
@@ -534,7 +536,24 @@ struct VideoExportTests {
                 return labels
             }
             #expect(queues == [ReaderTeardown.queueLabel, ReaderTeardown.queueLabel])
+
+            // The limit in the line is this test's own, so no other export's matches.
+            try await Deadline.run("reading the log line about the readers left behind") {
+                while try !Self.logged("had not stopped 0.1 s after it was cancelled", since: started) {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+            }
         }
+    }
+
+    /// Whether this process logged `text` under "video". The log daemon may
+    /// take a while to have a new line, so the caller asks again.
+    private static func logged(_ text: String, since date: Date) throws -> Bool {
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        return try store.getEntries(at: store.position(date: date),
+                                    matching: NSPredicate(format: "subsystem == %@ AND category == %@",
+                                                          AppBranding.bundleIdentifier, "video"))
+            .contains { $0.composedMessage.contains(text) }
     }
 
     /// AC12 (R17, owner ruling 2026-12-08): with no remembered choice the

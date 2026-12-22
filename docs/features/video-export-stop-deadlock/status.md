@@ -39,12 +39,13 @@ return, the export hangs and its thread is lost to every other task.
 sample (`evidence/sample-1-13810-swiftpm-testing-helper.txt`; a second one 20 s
 later was identical, 0% CPU):
 
-- **Shown: it is the sound's reader.** The frame is `Transcode.run + 112` at
-  an address ending in `1dc`. This commit built here with Xcode 26.3 has
-  the second of the two `cancelReading` calls at that offset (`…17cd1dc`,
-  return address `…17cd1e0`). So the picture's reader had been cancelled; none
-  of its threads (`videomentor`, `videomediaconverter`) is in the sample,
-  and they are in a sample of a running export.
+- **Shown: it is the sound's reader.** The frame is `Transcode.run + 112`,
+  `VideoExporter.swift:311`, the second of the two `cancelReading` calls.
+  `sample` prints return addresses: in `06ace366` built here with Xcode 26.3,
+  the picture's cancel (line 310) returns at `+100` and the sound's at `+112`.
+  So the picture's reader had been cancelled; none of its threads
+  (`videomentor`, `videomediaconverter`) is in the sample, and they are in a
+  sample of a running export.
 - **Shown: the wait.** `cancelReading` waits for a mutex in
   `FigMediaProcessorWaitUntilCompletelyStopped`. One thread per stuck reader,
   on `com.apple.coremedia.boss.makedataready.shared`, waits in
@@ -64,7 +65,8 @@ later was identical, 0% CPU):
 
 **Not reproduced.** None of 1,248 Stops of the unfixed exporter hung on this
 Mac (macOS 27.3, 14 cores); see Runs. So the fix is not shown to prevent the
-Core Media stall. It makes a Stop independent of it.
+Core Media stall. It lets a Stop end when the stall is in `cancelReading`. A
+Stop of an export already stuck in a read still never ends (**Limits**).
 
 **Fix.** An export that ends early, by Stop or by a failure, is taken apart by
 `ReaderTeardown` (`Sources/PhotoCore/Video/ReaderTeardown.swift`) on a Dispatch
@@ -72,14 +74,23 @@ queue of its own, never the cooperative pool:
 
 1. `writer.cancelWriting()`, waited for in full: it stops the writer and
    removes its file;
-2. the readers' `cancelReading()`, waited for at most 5 seconds;
+2. the readers' `cancelReading()`, waited for at most 5 seconds; if that runs
+   out, an error is logged (category `video`), the only trace of it;
 3. the export then removes what is left (R24) and ends, as before.
 
 A normal Stop is as before: the readers stop in milliseconds, and the source is
 no longer being read when the export ends. If one never stops, the Stop ends
-after 5 seconds, still with no file. The cost is then one thread and that
-export's readers and writer in memory until the app quits.
-`AudioFileStore`'s check of an added file uses the same helper.
+after 5 seconds, still with no file. The cost, until that reader stops or the
+app quits:
+
+- one thread, and that export's readers and writer in memory;
+- the source video stays open. Shown in code review with a cancel that blocks:
+  `lsof` listed the source after the Stop had ended, and no longer did once the
+  cancel returned. So macOS may refuse to eject an external disk that holds it
+  (inferred, not tried).
+
+All this starts only once both pumps have returned, and that wait has no limit
+(**Limits**). `AudioFileStore`'s check of an added file uses the same helper.
 
 Failures now take the same path. Before, a failed export could leave a reader
 still reading to be torn down by its `dealloc`, on the cooperative pool.
@@ -89,18 +100,31 @@ Exports that complete are untouched: no pipeline version or golden change.
 `VideoExportTests/aStopEndsThoughTheReadersDoNot`. It replaces the readers'
 cancel (`VideoExporter.readerTeardown`, internal) with one that waits until the
 Stop is over, allows it 0.1 s instead of 5, and expects the Stop to end with
-`CancellationError` and no file, and both readers then to be cancelled on
-`reader.teardown`. With the old order
-put back in a scratch copy it failed 3 of 3, by name: "stopping an export whose
-readers don't stop did not finish within 240 s".
+`CancellationError` and no file, both readers then to be cancelled on
+`reader.teardown`, and the error to be in the log. With the old order put back
+in a scratch copy it failed 3 of 3, by name: "stopping an export whose readers
+don't stop did not finish within 240 s". With only the log line taken out it
+failed 1 of 1 at the log check (its wait cut to 15 s for that run).
 
 **Determinism.** Structural: the block is a semaphore the test holds, not Core
-Media's race, and the Stop is sent from the picture's own pump, so it lands at
-a set frame on any machine. The test shows that a Stop does not depend on
-`cancelReading`; it does not show that Core Media's stall is gone.
+Media's race. The Stop is sent from the picture's own pump and offered again at
+every frame, so it lands within the clip, with both readers still reading,
+though not at a set frame. The log line names the test's own 0.1 s, so no other
+export's matches; it is written before the Stop ends, and the test asks for it
+again until the log daemon has it, for up to 240 s, as two older tests do for
+theirs. The test shows that a Stop does not depend on `cancelReading`; it does
+not show that Core Media's stall is gone.
 
 ## Limits
 
+- **A Stop still waits, without limit, for both pumps to return.** A pump sees
+  the Stop only before its next read. So stopping an export that is already
+  stuck in `copyNextSampleBuffer` (the open hang, below) never ends: `tearDown`
+  is not reached and the 5 seconds don't apply. If the inference above is right
+  (one read scheduler per disk), that is likeliest beside or after a stalled
+  export. The writer can't be cancelled while an append may follow, so this
+  belongs to the open part of #376. Cancelling `AudioFileStore`'s check
+  waits for its read in the same way.
 - After such a stall, other reads of the same disk in the app may be stuck too
   (one scheduler per device, above). Not known: no stalled process was
   available to try.
@@ -138,6 +162,14 @@ printed a count, and are left out.
 | Video suites, 28 busy processes | 6 of 6 (201 to 310 s each) |
 | Full `swift test` (limit 25 minutes) | 3 of 3, 140 to 151 s: 2,230 tests in 277 suites with 1 known issue (#346), and 100 tests in 17 suites |
 
+After the review fixes (the log line and its check):
+
+| Run | Result |
+|---|---|
+| `aStopEndsThoughTheReadersDoNot`, idle | 20 of 20 |
+| Video suites, 142 tests in 19 suites | 1 of 1, 15 s |
+| Full `swift test` (limit 25 minutes) | 1 of 1, 148 s: the same counts and known issue |
+
 A first version of the fix did not wait for the readers at all. 1,480 Stops of
 it left no file and none hung, but one of 15 idle runs of the video suites
 failed: an export that was never stopped (`burst.mov` in
@@ -168,7 +200,8 @@ included in the fix.
 - `swift build --build-tests` (Xcode 27 toolchain): "Build complete!".
 - CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
   swift build --build-tests --scratch-path .build-xcode26.3` (a symlink to
-  `/Applications/Xcode-26.3.0.app`): "Build complete! (59.46s)", exit 0.
+  `/Applications/Xcode-26.3.0.app`): "Build complete! (59.46s)", exit 0. After
+  the review fixes, incremental: "Build complete! (18.92s)", exit 0.
 - No new warnings in either. The two there are pre-existing
   (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`).
 - Not run: `Scripts/build-app.sh`, `Scripts/test-app.sh`, and a Stop in the
@@ -180,8 +213,23 @@ included in the fix.
   Stop has to end, and `cancelReading` can't be relied on to, so a limit is the
   only way found to give both. 5 seconds is a choice: whole Stops took up to
   1.2 s here, and 4.8 s with sixteen at once under 100 busy processes. A
-  reader that is only slow finishes by itself after the limit. The alternative is no limit: the
-  rest of the app would keep running, but a stuck export would never end.
+  reader that is only slow finishes by itself after the limit. One that never
+  stops also keeps the source video open, so an external disk may not eject
+  until the app quits (**Fix**). The alternative is no limit: the rest of the
+  app would keep running, but the same things would be held and the stuck
+  export would never end.
+
+## Review findings
+
+First pass (`code-review.md`), all fixed; for the reviewer to confirm.
+
+| # | What was done |
+|---|---|
+| C1 | Fix and Limits say that a Stop of an export stuck in a read never ends. No code change. |
+| C2 | `ReaderTeardown` logs an error when the limit ends the wait, with no file name; `aStopEndsThoughTheReadersDoNot` checks for it. |
+| C3 | The open source file is in Fix, in the owner's question and in the doc comment. |
+| C4 | Determinism and the test's comment say where the Stop lands. |
+| C5 | Return addresses checked again in a build of `06ace366`: `+100` and `+112`, as the reviewer found. |
 
 ## UI and wording
 
