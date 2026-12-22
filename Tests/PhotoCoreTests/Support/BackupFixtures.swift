@@ -70,11 +70,11 @@ enum BackupFixtures {
 
     // MARK: Damage
 
-    /// Overwrites the page the `project` table starts on, in the catalog's file.
-    static func damagePage(of url: URL) throws {
+    /// Overwrites the page a table or index starts on, in the catalog's file.
+    static func damagePage(of url: URL, name: String = "project") throws {
         let queue = try DatabaseQueue(path: url.path)
         let (page, size) = try queue.write { db in
-            (try Int.fetchOne(db, sql: "SELECT rootpage FROM sqlite_master WHERE name = 'project'")!,
+            (try Int.fetchOne(db, sql: "SELECT rootpage FROM sqlite_master WHERE name = ?", arguments: [name])!,
              try Int.fetchOne(db, sql: "PRAGMA page_size")!)
         }
         try queue.writeWithoutTransaction { db in _ = try Row.fetchAll(db, sql: "PRAGMA wal_checkpoint(TRUNCATE)") }

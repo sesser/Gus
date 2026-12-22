@@ -43,12 +43,13 @@ public struct CatalogBackups: Sendable {
     // MARK: Listing
 
     /// Everything here that is ours, newest first: copies, and the catalogs
-    /// restores replaced. Reads the folder only; none without a folder.
+    /// restores replaced. Reads the folder only; none without a folder. The
+    /// folder may be a link, which this listing doesn't follow by itself.
     public func all() throws -> [CatalogBackup] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .contentModificationDateKey]
         let contents: [URL]
         do {
-            contents = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)
+            contents = try FileManager.default.contentsOfDirectory(at: folder.resolvingSymlinksInPath(), includingPropertiesForKeys: keys)
         } catch CocoaError.fileReadNoSuchFile {
             return []
         }
@@ -113,7 +114,7 @@ public struct CatalogBackups: Sendable {
                   try catalog.read({ try Int.fetchOne($0, sql: "SELECT count(*) FROM sqlite_master") }) != 0 else { return }
             try CatalogBackupStep.checkCatalog.begin()
             if let problem = try CatalogFile.firstProblem(in: catalog) { throw damaged(problem) }
-            if try reliesOnEarlierCopy(of: catalog) { return }
+            if try reliesOnEarlierCopy(of: catalog, now: now) { return }
             _ = try makeCopy(of: catalog, kind: .beforeUpdate, now: now)
         } catch where CatalogFile.isDamage(error) {
             throw damaged(CatalogFile.problem(error))
@@ -124,12 +125,17 @@ public struct CatalogBackups: Sendable {
     /// that failed is being tried again, and the copy still serves (R6). It is
     /// checked again. If this can't be told, a new copy is made.
     ///
-    /// Not only the newest copy by date is asked: one made while the Mac's
-    /// clock was ahead would hide the right one, and every retry would make a
-    /// copy and push out an older one. A copy of another catalog costs little
-    /// to rule out (its schema or a row count differs, as a rule).
-    private func reliesOnEarlierCopy(of catalog: DatabaseQueue) throws -> Bool {
-        let earlier = ((try? copies()) ?? []).filter { $0.kind == .beforeUpdate }
+    /// Only the newest copy is asked, and the newest not dated in the future:
+    /// one made while the Mac's clock was ahead would otherwise hide the right
+    /// one, and every retry would push out an older copy. Never one with newer
+    /// copies in front of it, though it may hold this catalog (it was just
+    /// restored, say): the next weekly copy could delete it, and with it the
+    /// last copy from before the update.
+    private func reliesOnEarlierCopy(of catalog: DatabaseQueue, now: Date) throws -> Bool {
+        let copies = (try? copies()) ?? []
+        var earlier = copies.prefix(1)
+        if let current = copies.first(where: { $0.date <= now }), current != earlier.first { earlier.append(current) }
+        earlier.removeAll { $0.kind != .beforeUpdate }
         guard !earlier.isEmpty else { return false }
         try CatalogBackupStep.compareWithEarlier.begin()
         return earlier.contains { copy in

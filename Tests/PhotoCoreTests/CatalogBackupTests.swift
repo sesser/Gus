@@ -408,6 +408,48 @@ struct CatalogBackupTests {
             try FileManager.default.setAttributes([.modificationDate: copy.date], ofItemAtPath: copy.url.path)
             attempt(Fixtures.now.addingTimeInterval(2))
             #expect(try CatalogBackups(locations).copies().map(\.kind) == [.beforeUpdate, .beforeUpdate, .weekly])
+
+            // Damage the comparison doesn't meet, in an index: only the check finds it (code review C7).
+            let second = try #require(try CatalogBackups(locations).copies().first)
+            try Fixtures.damagePage(of: second.url, name: "image_on_sortDate")
+            try FileManager.default.setAttributes([.modificationDate: second.date], ofItemAtPath: second.url.path)
+            let catalog = try CatalogFile.openReadOnly(locations.catalogFileURL)
+            #expect(try CatalogFile.holdsTheSame(catalog, as: second.url))
+            try catalog.close()
+            attempt(Fixtures.now.addingTimeInterval(3))
+            #expect(try CatalogBackups(locations).copies().map(\.kind) == [.beforeUpdate, .beforeUpdate, .beforeUpdate, .weekly])
+        }
+    }
+
+    /// Code review C6: copies on another disk, by a link in place of the folder.
+    @Test("Backups may be a link to a folder: copies are listed, counted, pruned and restored through it")
+    func linkedFolder() async throws {
+        try await Fixtures.withLibrary { locations in
+            try Fixtures.writeCatalog(at: locations, upTo: Fixtures.previous, folded: ["Before"])
+            let elsewhere = locations.catalogDirectory.deletingLastPathComponent().appending(path: "Elsewhere")
+            try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+            let backups = CatalogBackups(locations)
+            try FileManager.default.createSymbolicLink(atPath: backups.folder.path, withDestinationPath: "../Elsewhere")
+            try Self.makeCopies(locations, ages: [8, 9, 10, 11, 12].map { $0 * Fixtures.day })
+            let earlier = try backups.copies()
+            #expect(earlier.count == 5)
+
+            #expect(try Self.open(locations) == nil)
+            #expect(backups.makeWeeklyCopyIfDue(now: Fixtures.now) == .notDue)
+            let own = CatalogBackup.name(.beforeUpdate, date: Fixtures.now)
+            #expect(try backups.copies().map(\.name) == [own] + earlier.prefix(4).map(\.name))
+            #expect(try FileManager.default.contentsOfDirectory(atPath: elsewhere.path).count == 5)
+
+            #expect(await Self.run(["backup", "list"], locations).json["backups"]?.arrayValue?.count == 5)
+            let restore = await Self.run(["backup", "restore", own], locations)
+            #expect(restore.output.exitCode == 0, "\(restore.output.standardError)")
+            #expect(try Fixtures.projects(of: locations.catalogFileURL) == ["Before"])
+            #expect(try backups.all().map(\.kind).filter { $0 == .replaced }.count == 1)
+            #expect(try FileManager.default.destinationOfSymbolicLink(atPath: backups.folder.path) == "../Elsewhere")
+
+            try Fixtures.damageHeader(of: locations.catalogFileURL)
+            guard case .damagedCatalog(let damage)? = try Self.open(locations) else { Issue.record("Not refused"); return }
+            #expect(damage.copyCount == 5)
         }
     }
 

@@ -245,6 +245,33 @@ struct CatalogRestoreTests {
         }
     }
 
+    /// Code review C5: the update could rely on the old copy, which the same
+    /// launch's weekly copy would then delete as the oldest.
+    @Test("An old copy restored and opened by a newer version is copied again, so one from before the update stays",
+          arguments: [2, 8])
+    func restoredOldCopyIsCopiedAgain(newestAge: Int) async throws {
+        try await Fixtures.withLibrary { locations in
+            try Self.write(.withWAL, at: locations)
+            try CatalogBackupTests.makeCopies(locations, ages: [0, 7, 14, 21].map { Double(newestAge + $0) * Fixtures.day }) { _ in .weekly }
+            let old = try Self.makeCopy(locations, upTo: Fixtures.previous, age: 36 * Fixtures.day)
+            let wanted = try Fixtures.contents(of: old.url)
+            let restore = await Self.restore(old.name, locations)
+            #expect(restore.output.exitCode == 0, "\(restore.output.standardError)")
+
+            // A launch: the update, then the weekly check; and the weekly copies of the four weeks after it.
+            #expect(try CatalogBackupTests.open(locations) == nil)
+            #expect(try Fixtures.migrations(of: locations.catalogFileURL).contains(Fixtures.latest))
+            let backups = CatalogBackups(locations)
+            for week in 0...4 {
+                _ = backups.makeWeeklyCopyIfDue(now: Fixtures.now.addingTimeInterval(Double(week) * 7 * Fixtures.day + Double(week)))
+                let before = try #require(try backups.copies().first { $0.kind == .beforeUpdate }, "week \(week)")
+                #expect(before.name == CatalogBackup.name(.beforeUpdate, date: Fixtures.now))
+                #expect(try Fixtures.contents(of: before.url) == wanted)
+                #expect(try !Fixtures.migrations(of: before.url).contains(Fixtures.latest))
+            }
+        }
+    }
+
     // MARK: AC18
 
     static let restoreSteps: [CatalogBackupStep] = [.stageCopy, .checkStaged, .keepReplaced, .foldInReplaced, .clearSideFiles, .swap, .swapped]
