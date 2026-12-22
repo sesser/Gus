@@ -122,6 +122,8 @@ public final class CardImportModel {
     /// Shots the person left out of this source, kept across its scans
     /// (`ImportSelection`). Cleared when the source changes.
     @ObservationIgnored private var leftOut: Set<URL> = []
+    /// Paths of this source already said to be unreadable (`reportUnreadable`).
+    @ObservationIgnored private var reportedUnreadable: Set<String> = []
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored var lastClicked: URL?
 
@@ -328,6 +330,7 @@ public final class CardImportModel {
     public func rescan(keepingPicks: Bool) {
         // While a scan is still running no shots are shown, so the shots
         // remembered as left out carry over unchanged.
+        if !keepingPicks { reportedUnreadable = [] }
         leftOut = keepingPicks ? ImportSelection.leftOut(remembered: leftOut, shown: shots, selection: selection) : []
         let keptOut = leftOut
         scanTask?.cancel()
@@ -342,12 +345,14 @@ public final class CardImportModel {
         isScanning = true
         scanTask = Task {
             do {
-                let found = try await SourceScanner.scan(source.scanRoot, reader: reader, includingVideos: videos)
+                let scan = try await SourceScanner.scanSource(source.scanRoot, reader: reader, includingVideos: videos)
+                let found = scan.shots
                 let marked = if let catalog { try await SourceScanner.markDuplicates(in: found, catalog: catalog) } else { found }
                 guard !Task.isCancelled else { return }
                 shots = marked
                 camera = CameraSummary(newestOf: marked)
                 selection = ImportSelection.selection(for: marked, leftOut: keptOut)
+                reportUnreadable(scan.unreadable, of: source)
             } catch is CancellationError {
             } catch {
                 readError = error.localizedDescription
@@ -356,6 +361,24 @@ public final class CardImportModel {
             }
             isScanning = false
         }
+    }
+
+    /// Says once per source which folders of it can't be read (issue #401):
+    /// before the import, so a card isn't taken for fully copied and erased.
+    /// Scans of the same source again name only what is new.
+    private func reportUnreadable(_ unreadable: [ImportFailure], of source: ImportSource) {
+        let new = unreadable.filter { reportedUnreadable.insert($0.path).inserted }
+        guard !new.isEmpty else { return }
+        let root = source.url.resolvingSymlinksInPath().path + "/"
+        var lines = [String(localized: "Some of “\(source.name)” can't be read, so photos in it are left out:",
+                            comment: "Import window alert and Activity: folders or files on the card that can't be read; their paths follow, one per line")]
+        lines += new.prefix(ExportActivityReport.failureListLimit).map {
+            $0.path.hasPrefix(root) ? String($0.path.dropFirst(root.count)) : $0.path
+        }
+        if new.count > ExportActivityReport.failureListLimit {
+            lines.append(String(localized: "And \(new.count - ExportActivityReport.failureListLimit) more."))
+        }
+        alert(lines.joined(separator: "\n"), source: source, warning: true)
     }
 
     // MARK: Selection

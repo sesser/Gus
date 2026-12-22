@@ -6220,6 +6220,17 @@
         }
       }
     },
+    "Some of “%@” can't be read, so photos in it are left out:" : {
+      "comment" : "Import window alert and Activity: folders or files on the card that can't be read; their paths follow, one per line",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of “%@” can't be read, so photos in it are left out:"
+          }
+        }
+      }
+    },
     "Spots were not pasted onto %lld photos: their size, or the size of the photo they were copied from, could not be read." : {
       "comment" : "Activity, after Paste Adjustments with Spots: photos whose original, or the original of the photo the spots were copied from, could not be read kept their own spots",
       "localizations" : {

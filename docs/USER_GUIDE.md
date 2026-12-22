@@ -40,6 +40,9 @@ shutter count.
 The pop-up also lists the Immich servers you added (see [Importing from an Immich server](#importing-from-an-immich-server),
 where nothing is checked until you check it).
 <!-- /book -->
+If a folder on the card can't be read, an alert names it before you import:
+its photos are not in the grid and are not copied, so don't erase the card
+until you have looked at that folder.
 Each shot has a check box: click a
 tile, or Space on the focused one, to include or leave it out; shift-click
 sets a range; ⌘A and ⇧⌘A (or the toolbar's Selection menu) pick all or none,
@@ -223,7 +226,8 @@ subfolders (CR3, CR2, NEF, ARW, DNG, RAF, ORF, RW2, HEIC, JPEG, TIFF, PNG) and
 videos (MOV, MP4, M4V) are
 added to a new project named after the folder. Files already in the library
 (same content anywhere in it) are skipped, and so are files already imported
-from the same place. Originals are never moved, copied or modified.
+from the same place. Originals are never moved, copied or modified. A subfolder
+that can't be read is left out and counted under "Could not import" in Activity.
 
 You can also drag one or more folders from Finder onto the browser (grid or
 loupe) or the sidebar's Projects list. Each folder is imported the same way, in

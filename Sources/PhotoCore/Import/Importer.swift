@@ -96,7 +96,8 @@ public final class Importer: Sendable {
         report(progress)
 
         let scanStart = clock.now
-        let files = try FileScanner.scan(folder)
+        let scan = try FileScanner.scan(folder)
+        let files = scan.files
         timings.scan = clock.now - scanStart
         progress.phase = .importing
         progress.filesFound = files.count
@@ -104,6 +105,11 @@ public final class Importer: Sendable {
 
         let projectName = options.projectName ?? Self.defaultProjectName(for: folder)
         var run = Run(projectName: projectName, sourcePath: folder.path)
+        for failure in scan.unreadable {
+            Self.log.error("Left out \(failure.path, privacy: .public): \(failure.reason, privacy: .public)")
+        }
+        run.failures = scan.unreadable
+        progress.failed = scan.unreadable.count
 
         // Files are grouped by volume so each chunk maps onto one volume row.
         let byVolume = Dictionary(grouping: files, by: \.volumeURL)
