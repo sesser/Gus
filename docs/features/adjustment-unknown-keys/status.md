@@ -140,7 +140,9 @@ From the reviewer's comparison of 40,000 random cases with `develop`:
   (`EditStack.unlessOnlyReordered`): a change whose result holds the same
   operations in another order keeps the stored stack, ids included.
   `photocli develop` then says `changed` and `written` false, also for a `--set`
-  that changes nothing; it used to say true. Test: "A reset with nothing to
+  that changes nothing; it used to say true (from reading the command, which
+  compares the two stacks; setting Color Alignment builds its stack again and
+  still says true). Test: "A reset with nothing to
   reset leaves the stored stack as it is…", for `photocli` and the grid.
 
 ## Tests
