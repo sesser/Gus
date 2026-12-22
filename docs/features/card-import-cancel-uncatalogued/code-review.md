@@ -414,3 +414,72 @@ All images are detached.
   themselves in between.
 - In the library app, with the import window closed, nothing says that a
   question is waiting. As before.
+
+## Fifth pass
+
+Owner: code-reviewer (a fresh one). Date: 2026-12-22.
+Reviewed: `7d092583`..`f427ce97` (`91e4206c` code and tests, `f427ce97` status).
+
+**Verdict: ready for QA.** No new findings, so C11 is not used.
+
+### Earlier findings
+
+| # | State |
+| --- | --- |
+| C9 | Fixed (`91e4206c`), test only |
+| C10 | Fixed: the sentence is true in every case, and Known limits names it |
+| D11, D12, D13 | In the code, the catalog and the guide as `status.md` says |
+
+### The questions asked
+
+- **The new exit only skips.** It comes before `deleteSources`, which is
+  unchanged and is still the only way to a source. A card swapped after the
+  volume check still meets the check of each file.
+- **Nothing is left behind.** The question is cleared before the check, so a
+  second press does nothing, also with the first card back. The files were held
+  only in the question; after it, `finish` uses the result for its counts, the
+  project and the eject. A later import scans again and asks again.
+- **Two unknown volumes are equal,** and the files are then checked one by one.
+  Without a volume a file has no facts: unknown at Delete, it "could not be
+  deleted"; unknown at the import, it is kept as changed. Nothing is deleted on
+  a guess.
+- **A folder still there** is on the same volume, so its files are checked one
+  by one. One replaced by a folder of the same name on that volume keeps its
+  files.
+- **Eject:** another card stays mounted, and the same card put back is ejected.
+- **Strictness:** the only change in `VerifiedSource.swift` is that `identity`
+  went from private to internal. The comparison of size, date and volume is
+  as it was.
+- **The seam is honest.** `volumeOf` defaults to `SourceVolume.of`, and no
+  source file sets it. It is internal to PhotoUI, so neither app can. PhotoUI
+  can't make a `SourceVolume` either, since its initializer is internal to
+  PhotoCore. If it did lie, the check of each file does not use it.
+- **Strings:** compiled, both plural forms are right. The old sentence is gone
+  from the sources, the catalog and the guide. The new one has its entry.
+- **The guide** matches what the app does.
+- **C9's test can't flake, by structure.** The progress callback runs inside
+  the copy loop, after the photo's only chunk was read (chunks are 4 MB) and
+  before its copy is in place. The replacement has the same size and a later
+  date. There is no sleep. Ten more runs passed; they are a check, not the
+  evidence.
+
+### What I ran
+
+Probes and changed code ran in a scratch copy.
+
+| Check | Result |
+| --- | --- |
+| `CopyImportTests`, `CardImportModelTests`, `LocalizationTests` and the Help Book tests, in this worktree | 63 and 9 tests, passed; no retry. The two-image test ran, not skipped |
+| The two changed tests, 10 more times | Passed every time |
+| Facts read after the copy | `aSourceReplacedWhileItIsCopiedIsNotDeleted` fails: the replaced photo is deleted |
+| The volume check at Delete taken out | `deleteAfterTheSourceWentAway` fails in its four cases, both variants (8 issues), as `status.md` says |
+| The model with the real volume function on FAT32 images, both variants: no card, another card with the same or other names, the same card back | D11's sentence and nothing deleted for the first three; the last emptied and ejected, no alert |
+| After the refused Delete, the first card back: Delete again, then import again | Nothing deleted. The importer asks a new question; the library app has the photos and offers none |
+| The volume unknown both times; files the same, or replaced | Deleted; kept with D12's sentence |
+
+All images are detached (`hdiutil info`).
+
+### Not verified
+
+- A full `swift test`: the engineer's run on `91e4206c` is in `status.md`.
+- The apps on screen, `Scripts/test-app.sh`, and a real card: qa-tester, and M6.
