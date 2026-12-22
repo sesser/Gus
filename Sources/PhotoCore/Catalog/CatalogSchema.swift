@@ -23,8 +23,21 @@ enum CatalogSchema {
         migrator.registerMigration("v16", migrate: addRemoteServices)
         migrator.registerMigration("v17", migrate: addHDRChoice)
         migrator.registerMigration("v18", migrate: addPublishing)
+        for migration in extraMigrations {
+            migrator.registerMigration(migration.identifier, migrate: migration.run)
+        }
         return migrator
     }
+
+    /// A migration only a test registers.
+    struct ExtraMigration: Sendable {
+        var identifier: String
+        var run: @Sendable (Database) throws -> Void
+    }
+
+    /// For tests only: migrations after the last real one, in this task (one
+    /// that always fails, say; issue #395). Always empty in the app.
+    @TaskLocal static var extraMigrations: [ExtraMigration] = []
 
     private static func createInitialSchema(_ db: Database) throws {
         try db.create(table: "volume") { t in

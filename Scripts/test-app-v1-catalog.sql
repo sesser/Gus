@@ -1,0 +1,30 @@
+-- A catalog as the app's first version made it (migration v1), with one project: what the
+-- backup scenario of test-app.sh updates. Migrations are never edited, so this stays right.
+PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY);
+INSERT INTO grdb_migrations VALUES('v1');
+CREATE TABLE IF NOT EXISTS "volume" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "identity" TEXT NOT NULL UNIQUE, "name" TEXT NOT NULL, "mountPath" TEXT NOT NULL, "isRemovable" BOOLEAN NOT NULL DEFAULT 0, "isNetwork" BOOLEAN NOT NULL DEFAULT 0, "lastSeenAt" DATETIME);
+CREATE TABLE IF NOT EXISTS "project" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "uuid" TEXT NOT NULL UNIQUE, "name" TEXT NOT NULL, "sourcePath" TEXT, "createdAt" DATETIME NOT NULL);
+INSERT INTO project VALUES(1,'00000000-0000-4000-8000-000000000001','Early',NULL,'2026-12-21 12:00:00.000');
+CREATE TABLE IF NOT EXISTS "image" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "volumeId" INTEGER NOT NULL REFERENCES "volume"("id") ON DELETE RESTRICT, "projectId" INTEGER NOT NULL REFERENCES "project"("id") ON DELETE CASCADE, "relativePath" TEXT NOT NULL, "fileName" TEXT NOT NULL, "fileSize" INTEGER NOT NULL, "modifiedAt" DATETIME NOT NULL, "contentHash" TEXT NOT NULL UNIQUE, "format" TEXT NOT NULL, "captureDate" DATETIME, "captureOffsetSeconds" INTEGER, "sortDate" DATETIME NOT NULL, "pixelWidth" INTEGER, "pixelHeight" INTEGER, "orientation" INTEGER NOT NULL CHECK (orientation BETWEEN 1 AND 8) DEFAULT 1, "cameraMake" TEXT, "cameraModel" TEXT, "lensModel" TEXT, "iso" INTEGER, "exposureTime" DOUBLE, "fNumber" DOUBLE, "focalLength" DOUBLE, "importedAt" DATETIME NOT NULL, UNIQUE ("volumeId", "relativePath"));
+CREATE TABLE IF NOT EXISTS "version" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "uuid" TEXT NOT NULL UNIQUE, "imageId" INTEGER NOT NULL REFERENCES "image"("id") ON DELETE CASCADE, "versionNumber" INTEGER NOT NULL, "name" TEXT, "isDefault" BOOLEAN NOT NULL DEFAULT 0, "rating" INTEGER NOT NULL CHECK (rating BETWEEN 0 AND 5) DEFAULT 0, "flag" INTEGER NOT NULL CHECK (flag IN (-1, 0, 1)) DEFAULT 0, "colorLabel" INTEGER NOT NULL CHECK (colorLabel BETWEEN 0 AND 7) DEFAULT 0, "editStack" TEXT NOT NULL, "editStackHash" TEXT NOT NULL, "createdAt" DATETIME NOT NULL, "modifiedAt" DATETIME NOT NULL, UNIQUE ("imageId", "versionNumber"));
+CREATE TABLE IF NOT EXISTS "album" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "uuid" TEXT NOT NULL UNIQUE, "name" TEXT NOT NULL, "projectId" INTEGER REFERENCES "project"("id") ON DELETE CASCADE, "createdAt" DATETIME NOT NULL);
+CREATE TABLE IF NOT EXISTS "albumMember" ("albumId" INTEGER NOT NULL REFERENCES "album"("id") ON DELETE CASCADE, "versionId" INTEGER NOT NULL REFERENCES "version"("id") ON DELETE CASCADE, "position" INTEGER NOT NULL, PRIMARY KEY ("albumId", "versionId"));
+CREATE TABLE IF NOT EXISTS "stack" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "uuid" TEXT NOT NULL UNIQUE, "pickVersionId" INTEGER REFERENCES "version"("id") ON DELETE SET NULL, "createdAt" DATETIME NOT NULL);
+CREATE TABLE IF NOT EXISTS "stackMember" ("stackId" INTEGER NOT NULL REFERENCES "stack"("id") ON DELETE CASCADE, "versionId" INTEGER NOT NULL UNIQUE REFERENCES "version"("id") ON DELETE CASCADE, "position" INTEGER NOT NULL, PRIMARY KEY ("stackId", "versionId"));
+CREATE TABLE IF NOT EXISTS "keyword" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "name" TEXT NOT NULL, "parentId" INTEGER REFERENCES "keyword"("id") ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS "versionKeyword" ("versionId" INTEGER NOT NULL REFERENCES "version"("id") ON DELETE CASCADE, "keywordId" INTEGER NOT NULL REFERENCES "keyword"("id") ON DELETE CASCADE, PRIMARY KEY ("versionId", "keywordId"));
+CREATE INDEX "image_on_volumeId" ON "image"("volumeId");
+CREATE INDEX "image_on_projectId" ON "image"("projectId");
+CREATE INDEX "image_on_sortDate" ON "image"("sortDate");
+CREATE UNIQUE INDEX version_one_default_per_image ON version(imageId) WHERE isDefault;
+CREATE INDEX "version_on_rating" ON "version"("rating");
+CREATE INDEX "version_on_flag" ON "version"("flag");
+CREATE INDEX "album_on_projectId" ON "album"("projectId");
+CREATE INDEX "albumMember_on_versionId" ON "albumMember"("versionId");
+CREATE INDEX "stackMember_on_stackId" ON "stackMember"("stackId");
+CREATE INDEX "keyword_on_parentId" ON "keyword"("parentId");
+CREATE UNIQUE INDEX keyword_unique_name ON keyword(ifnull(parentId, 0), name COLLATE NOCASE);
+CREATE INDEX "versionKeyword_on_keywordId" ON "versionKeyword"("keywordId");
+COMMIT;

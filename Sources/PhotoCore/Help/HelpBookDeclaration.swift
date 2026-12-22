@@ -8,6 +8,15 @@ public enum HelpBookDeclaration {
     public static let folderKey = "CFBundleHelpBookFolder"
     public static let nameKey = "CFBundleHelpBookName"
 
+    /// The page of the library app's book with the steps for a damaged
+    /// library: the guide's Data locations topic (`InAppHelpTests` checks it is there).
+    public static let dataLocationsPage = "data-locations.html"
+
+    /// The identifier of the bundle's book; nil when it declares none.
+    public static func name(in bundle: Bundle = .main) -> String? {
+        isDeclared(in: bundle) ? bundle.object(forInfoDictionaryKey: nameKey) as? String : nil
+    }
+
     public static func isDeclared(in bundle: Bundle = .main) -> Bool {
         isDeclared(info: bundle.infoDictionary ?? [:])
     }

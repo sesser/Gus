@@ -17,7 +17,7 @@ import PhotoCore
 /// (issue #326) also waits for them, by reading the window's attached sheet
 /// (`publishResultsMustWait`).
 enum LibraryModal: CaseIterable {
-    case export, lookTables, sidebarSheet, sidebarDeletion, removal, importSummary, merge, copyAdjustments, publish, publishServer, publishResults
+    case export, lookTables, sidebarSheet, sidebarDeletion, removal, importSummary, merge, copyAdjustments, publish, publishServer, publishResults, catalogDamage
 
     enum Kind {
         /// Calls `modalDidClose()` from its `onDismiss`, once it has gone.
@@ -29,7 +29,7 @@ enum LibraryModal: CaseIterable {
     var kind: Kind {
         switch self {
         case .export, .lookTables, .sidebarSheet, .merge, .copyAdjustments, .publish, .publishServer, .publishResults: .sheet
-        case .sidebarDeletion, .removal, .importSummary: .dialog
+        case .sidebarDeletion, .removal, .importSummary, .catalogDamage: .dialog
         }
     }
 }
@@ -48,6 +48,7 @@ extension LibraryModel {
         case .publish: showsPublishSheet
         case .publishServer: publish.serverSheet != nil
         case .publishResults: showsPublishResults
+        case .catalogDamage: catalogDamage != nil
         }
     }
 
@@ -77,7 +78,7 @@ extension LibraryModel {
             presetLibrary.managerPage = .report
             showsPresetSheet = true
         }
-        // After the report, when both wait: it is up now, so the results wait for its close.
+        // After the report, when both wait: it is up now, so the others wait for its close.
         openWaitingPublishResults()
     }
 
@@ -115,8 +116,10 @@ extension LibraryModel {
         }
     }
 
-    /// A sheet, popover or panel that blocked the results has closed.
+    /// A sheet, popover or panel that blocked the results has closed. The alert
+    /// about a damaged catalog waits for the same things and goes first (issue #395).
     func openWaitingPublishResults() {
+        if openWaitingDamageAlert() { return }
         if let id = publishResultsRequest.released(windowIsOpen: hasLibraryWindow, mustWait: publishResultsMustWait) {
             publish.showResults(id)
         }

@@ -2312,6 +2312,7 @@ same window under its own name.
 
 - Catalog: `~/Library/Application Support/<app folder>/Library/catalog.sqlite`
 - Previews: `~/Library/Caches/<bundle id>/Previews/` (safe to delete; regenerated on demand)
+- Backup copies of the catalog: `~/Library/Application Support/<app folder>/Library/Backups/`
 
 After an update that changes how photos are drawn, every preview and
 thumbnail in the library is made again once, as you browse: the grid and the
@@ -2326,6 +2327,103 @@ the other one or wait for it to finish, then open the app again. It also says
 so and quits, changing nothing, when it can't mark the library as in use (for
 example because its folder is read-only), and when a newer version of the app
 has updated the library: update the app, then open the library again.
+
+#### Backup copies
+
+The app keeps copies of the library's catalog, the one file that holds your
+projects, albums, ratings, keywords, edits, copies, history, masks, presets
+and publish records.
+
+- **When:** before an update of the app changes the catalog, and when you open
+  the app and the newest copy is more than a week old. The weekly copy is made
+  in the background while you work. An app left running for weeks makes none
+  until you open it again.
+- **Where:** in `Backups`, in the library folder beside the catalog. Each name
+  has the date and time and says why the copy was made, such as
+  `catalog-2026-12-21-143005-weekly.sqlite` or
+  `catalog-2026-12-21-143005-before-update.sqlite`.
+- **How many:** the newest 5, of both kinds together. Older ones are deleted
+  once a new one is complete, except one you locked in the Finder: it stays
+  until you unlock it. Other files in `Backups` are left alone.
+- **Room:** up to five times the catalog's size.
+
+Each copy is checked when it is made: one that doesn't pass isn't kept.
+
+#### What the copies don't cover
+
+- Your photos and videos, their sidecars, look-up table files, previews (the
+  app makes them again), settings and server keys.
+- The loss of the disk: the copies are on the same one as the library. Keep a
+  Time Machine or other backup of your Mac as well.
+
+#### When the library is damaged
+
+- **When an update has to change the catalog,** the app checks it first. If it
+  is damaged, the app says so, changes nothing and quits. It also quits,
+  changing nothing, when it can't make the backup copy first: free some space
+  or make the folder writable, then open the app again.
+- **When the weekly copy is due,** the app checks the catalog too. If it is
+  damaged, the library stays open and the app warns you, each time you open it
+  until the check passes. Restore a copy soon: what you do meanwhile may be
+  lost.
+- **When a weekly copy can't be made,** a warning in Activity says why. The app
+  tries again the next time you open it.
+- **When there is no copy to restore,** restore the whole library folder from
+  another backup. If you have none, moving the catalog's files away (step 3
+  under Restoring a copy in the Finder) starts an empty library. You can add
+  your photos to it again, with the ratings and keywords in their sidecars but
+  without their edits.
+
+#### What a restore loses
+
+- **The library goes back to the day of the copy.** Edits, imports and albums
+  made since are gone from it. The photo files stay where they are, and you can
+  add them again.
+- Sidecars written since are newer than the library, and may show under
+  **Changed on Disk**.
+- Photos published since are no longer known as published. Publishing them
+  again can make duplicates.
+
+#### Restoring a copy in the Finder
+
+- **Step 1.** Quit the app, and don't open it again before step 6: without a
+  catalog it would start an empty library.
+- **Step 2.** In the Finder choose **Go ▸ Go to Folder…** (⇧⌘G) and enter
+  `~/Library/Application Support/‹app name›/Library`. (The Finder doesn't show
+  the Library folder in your home folder otherwise.)
+- **Step 3.** Make a new folder there, such as "Old catalog". Move
+  `catalog.sqlite` into it, **and `catalog.sqlite-wal` and `catalog.sqlite-shm`
+  if they are there**. They belong to the old catalog: left behind, they can
+  damage the restored one. Leave everything else where it is.
+- **Step 4.** Open `Backups` and select the copy you want. Choose **Edit ▸
+  Copy**, go back to the library folder and choose **Edit ▸ Paste**. Don't drag
+  it: that takes the copy out of `Backups`.
+- **Step 5.** Rename the pasted file to exactly `catalog.sqlite`. If you had
+  locked the copy in the Finder, first select the pasted file, choose **File ▸
+  Get Info** and turn off **Locked**: the app has to write to it.
+- **Step 6.** Open the app. To go back to an earlier version of the app,
+  install that version first: the newer one would update the catalog again.
+- **Step 7.** Check your library. The app never deletes "Old catalog": delete
+  it when you no longer need it. To undo the restore, quit the app, move the
+  catalog's files into another new folder as in step 3, then copy **all** the
+  files in "Old catalog" back to the library folder and open the app.
+
+<!-- book: not-in-book -->
+A catalog that a `photocli` restore replaced is a folder in `Backups`: in step
+4, paste all the files in it, and leave out step 5.
+
+#### Restoring a copy with `photocli`
+
+Quit the app, list the copies, then restore one by its name:
+
+```bash
+swift run photocli backup list
+swift run photocli backup restore catalog-2026-12-21-143005-weekly.sqlite
+```
+
+It checks the copy first, and keeps the catalog it replaces in `Backups`, where
+the app never deletes it. See [Scripting](#scripting).
+<!-- /book -->
 
 <!-- /book -->
 
@@ -2353,11 +2451,23 @@ alert that says so; a scripted launch ends at once, without one. The
 bundle identifier only separates preferences, so without this a test copy
 would open your library.
 
-A launch that finds its library in use, can't lock it, or finds it updated
-by a newer version (see [Data locations](#data-locations)) writes the reason
-to standard error and quits with status 75, 73 or 65, without opening the
-catalog. A scripted launch (`--debug-script`, `--benchmark-scroll`) shows no
-alert first.
+A launch that can't open its library (see [Data locations](#data-locations))
+writes the reason to standard error and quits, changing nothing:
+
+| status | the library |
+|---|---|
+| 75 | is in use |
+| 73 | can't be locked |
+| 65 | was updated by a newer version |
+| 66 | has a damaged catalog |
+| 74 | has to be updated, and a backup copy of its catalog couldn't be made first |
+
+A scripted launch (`--debug-script`, `--benchmark-scroll`) shows no alert
+first. When the weekly check finds the catalog damaged, or the weekly copy
+can't be made, a scripted launch goes on: it writes a line to standard error
+and the warning to Activity, shows no alert, and its status is the script's
+own. `--benchmark-scroll` runs neither the check nor the copy, so that they
+aren't in its figures.
 
 The debug script is in the bundle you build yourself, not in the released
 apps. A release build (`RELEASE_BUNDLE=1 Scripts/build-app.sh all`, which the
@@ -2459,4 +2569,32 @@ commands that change a library update one made by an earlier version, as the
 app does, and refuse one a newer version updated, with the same code. Changes made from
 the terminal cannot be undone in the app, but `develop`, `mask add`, `mask set`
 and `mask remove` add an entry to the photo's History, which can be reverted to there.
+
+Before one of those commands updates a library made by an earlier version, it
+checks the catalog and makes a backup copy, as the app does. It stops with the
+code `damagedCatalog` when the catalog is damaged, or `backupFailed` when the
+copy can't be made, and changes nothing. `photocli` makes no weekly copies.
+
+`backup list` lists the copies, newest first, and works while the app is open
+and when the catalog is damaged or missing. It gives the `folder` and, for each
+of the `backups`, its `name`, `date`, `size` in bytes, `kind` (`weekly`,
+`before-update`, or `replaced` for a catalog that a restore replaced), `schema`
+(`current`, `older`, `newer`, or `unreadable`) and `usable`: whether this
+`photocli` can restore a copy of that `schema`; damage is found only when it is
+restored.
+
+`backup restore <name>` puts a copy in the catalog's place, and works when the
+catalog is damaged or missing. It checks the copy first, and keeps the replaced
+catalog, with its latest changes, in `Backups`; `replaced` in its answer says
+where. A copy made by an earlier version is restored as it is, so that version
+can open it. What a restore loses is under [Data locations](#data-locations).
+When it stops with one of these codes, the library is as it was:
+
+| code | reason |
+|---|---|
+| `libraryLocked` | the app or another command is using the library |
+| `backupNotFound` | there is no copy of that name |
+| `damagedBackup` | the copy is damaged |
+| `incompatibleBackup` | the copy was made by a newer version |
+| `writeFailed` | the disk is full, or the library folder can't be written |
 <!-- /book -->

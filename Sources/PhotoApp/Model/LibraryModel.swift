@@ -258,6 +258,11 @@ final class LibraryModel {
     /// The results of a run that made a share link, waiting for the window to
     /// be free (issue #326; `LibraryModal.swift`).
     var publishResultsRequest = PublishResultsRequest()
+    /// The weekly check found the catalog damaged: the alert is up
+    /// (`LibraryModal.catalogDamage`, issue #395; `WeeklyBackup.swift`).
+    var catalogDamage: DamagedCatalog?
+    /// The same, waiting for the window to be free.
+    @ObservationIgnored var waitingDamage: DamagedCatalog?
     /// The Merge to HDR sheet is up (`LibraryModal.merge`).
     var showsMergeSheet = false {
         didSet { if !showsMergeSheet { merge.sheetClosed() } }
@@ -833,6 +838,12 @@ final class LibraryModel {
         await sidecarSync.refreshDiskChanges()
         // Changes other apps made while this one was not running.
         sidecarSync.checkForDiskChanges(delay: .seconds(5))
+        // Last, once the library shows. Not in a scroll benchmark, which
+        // quits when it ends: reading the whole catalog would be in its figures.
+        let options = LaunchOptions.current
+        if !options.benchmarkScroll {
+            Task(priority: .utility) { await makeWeeklyBackup(showsAlert: options.debugScript == nil) }
+        }
     }
 
     // MARK: Loading
