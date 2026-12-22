@@ -109,4 +109,87 @@ the evidence; no run count is claimed.
 
 ## Follow-up
 
-None yet.
+See **Second pass**.
+
+## Second pass
+
+Owner: code-reviewer (a fresh one). Date: 2026-12-22.
+Reviewed: `cc8f4fcd`..`691602aa`, with the whole branch for context.
+
+**Verdict: back to the engineer, for C5.** C1 is fixed wherever the two paths
+are on one volume. It still deletes the only copy when the same file is
+reached through two mounts. Everything else holds.
+
+### First-pass findings
+
+| # | State |
+| --- | --- |
+| C1 | Fixed (`067fb691`), except across two mounts: C5 |
+| C2 | Fixed (`bb4958e9`) |
+| C3 | Withdrawn; agreed to drop. The row may be for that very file, so removing it risks a master. Keeping it loses nothing |
+| C4 | Fixed (`bb4958e9`) |
+
+### New findings
+
+| # | Severity | Where | Finding | Failure |
+| --- | --- | --- | --- | --- |
+| C5 | Must (already on `develop`; the rest of C1) | `Sources/PhotoCore/CardImport/CopyImporter.swift:291`, `Sources/PhotoCore/Import/SameFile.swift` | The file identifier includes the mount. One file seen through two mounts compares as "different", so it is offered for deletion. | Source: a folder on a network mount. Destination: the same folder by its local path, or through a second share. "Delete originals" on. Run with a folder served over WebDAV and mounted: 2 files found in place, both offered, and deleting them left the folder empty. The likely real case is a NAS whose folder is reachable through two shares, or a Mac's own shared folder. |
+| C6 | Nit | `Sources/PhotoUI/Import/CardImportModel.swift:467` | A pulled card doesn't end the import early: each unreadable file counts as failed, and the import finishes. So the importer's counter goes on, and C2's doubling is still there by this route. As on `develop`; nothing is lost. | Importer, `{counter:3}`, 4 photos, the last 2 unreadable: `001`, `002`. Card back, import again: `005` to `008`, so the first 2 are there twice. |
+
+**C5, suggested direction.** Where a file is found in place, also treat it as
+the source when the two are on different volumes and either volume is not local
+(`volumeIsLocalKey`; it was false for the mount in my run). The price: when a
+stopped import from a card to a NAS is run again, the files already in place
+are kept on the card instead of offered. The status table and the SCOPE text
+should say so. Put the volume facts behind a small function, so the rule can be
+tested without a mount.
+
+**C6** may be dropped. Leaving the counter alone after any failure would give
+`001-1` names when the originals that did copy have been deleted.
+
+### The questions asked
+
+- **Is that the only place?** Yes. `verifiedSources` is appended to in one
+  line, and `deleteSources` is called from one place, for both apps. An
+  interrupted import never offers anything. Sidecars are neither copied nor
+  deleted. A new copy is moved to a name that must be free, so it is another
+  file.
+- **Which way can the identifier fail?** Two mounts give a false "different",
+  which is the unsafe way (C5). Reuse of an identifier gives a false "same",
+  which only keeps a file.
+- **`photocli render --out`:** unchanged. The helper's body is the same and
+  "can't compare" still means "different".
+- **No alert after Stop and Quit:** right. In the library app it only skips a
+  message and an Activity row in an app that is about to quit; the catalog and
+  the counter are already saved.
+- **Counts:** the summary and the question match the disk and the catalog. The
+  alerts for an early end give no numbers.
+- **The proposed sentence for files already in the destination:** worth
+  adding, not required for safety in the app. Without it, someone who asked
+  for the originals to be deleted reads "Imported 3 files", sees them still
+  there, and may delete them by hand; they are the only copies. The case where
+  no question appears matters most.
+
+### What I ran
+
+In a scratch copy; this worktree's sources and tests were not changed.
+
+| Check | Result |
+| --- | --- |
+| 2,000 random folder trees, two imports each, deleting everything offered: source inside destination and the reverse, linked folders and files, hard links, names differing in case, pairs, equal content, with and without a catalog, about half of them stopped at a random point (what an interrupted import had verified was deleted too) | 5,390 files deleted; no content lost, no row without its file, no `.partial` |
+| The same with C1's check taken out (300 trees) | 23 losses, so the check above does find them |
+| C1's tests with its check taken out; "can't compare" answered "different" | All 7 fail; `aSourceThatCannotBeComparedIsNotDeletable` fails |
+| File identity on FAT32, exFAT, HFS+ and APFS images | Same for another case and through a link; different for another file. On APFS also same through `/private` and `/System/Volumes/Data` and for a hard link, different for a clone |
+| A real Stop in the model after 1, 3 and 5 files, then import again; 8 files with 2 pairs; `{counter:3}` and `{seq:3}`; both apps | 8 distinct files every time. The importer's counter stayed at 1; the library app's went on |
+| C2's fix taken out | `theImporterFindsWhatAnEndedImportCopied` and my Stop check fail |
+| "Can't compare" answered "same" in `RenderCommands` | Render tests fail |
+| Full `swift test` in the copy | 2,247 tests in 277 suites and 105 in 18; 1 known issue (#346) and 1 failure that comes from the copy: a Help Book test asks git what is ignored, and the copy has no repository. That suite passes in this worktree (26 tests). No hang |
+
+### Not verified
+
+- C5 on a real SMB or NFS share; it was shown with WebDAV.
+- The apps on screen, `Scripts/test-app.sh` and a real pulled card: left to
+  qa-tester.
+- Stop and Quit during the very last file with "Delete originals" on: by
+  reading, the import then ends normally, and the deletion question may come up
+  while the app is quitting. Nothing is deleted without an answer.
