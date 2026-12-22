@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -93,3 +94,4 @@ public enum TemplateFieldProbe {
             + (field.toolTip.map { " tooltip \($0.replacingOccurrences(of: "\n", with: "; "))" } ?? "")
     }
 }
+#endif

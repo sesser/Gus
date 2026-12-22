@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import AVKit
 import PhotoCore
@@ -389,3 +390,4 @@ enum DebugVideoCommands {
         return nil
     }
 }
+#endif

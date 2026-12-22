@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -235,3 +236,4 @@ enum DebugLensCommands {
               + " caption '\(LensText.alignmentCaption(LensText.alignmentState(of: editor)))'")
     }
 }
+#endif

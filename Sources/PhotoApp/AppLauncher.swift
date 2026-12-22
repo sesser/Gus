@@ -14,6 +14,8 @@ enum AppLauncher {
 
     @MainActor static func main() {
         let options = LaunchOptions.current
+        // Before anything else: nothing is opened or shown (issue #402).
+        DebugScriptAvailability.refuseLaunchIfNeeded(options: options)
         if case .refused(let reason, let showsAlert) = LibraryLaunchGuard.current(options: options) {
             refuse(reason, showsAlert: showsAlert)
         }

@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -62,3 +63,4 @@ enum DebugHistoryCommands {
         return nil
     }
 }
+#endif

@@ -713,9 +713,11 @@ final class LibraryModel {
     /// Waits for an undo group opened outside grouping by event to close
     /// before emptying undo and redo (`clearUndoHistory`).
     @ObservationIgnored private var undoClearObserver: (any NSObjectProtocol)?
+#if DEBUG_SCRIPT
     /// The debug script's `failwrites`: the catalog's writes fail as on a
     /// full disk. Nil, and never made, outside a scripted launch.
     @ObservationIgnored var debugWriteFailures: SimulatedWriteFailures?
+#endif
     /// Tests only, nil in the app: runs when the restore has read the list
     /// (and the total) and before it puts them in place, so a test can
     /// change the source or start a reload in between (code review C2, C4,

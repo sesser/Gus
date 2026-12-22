@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import Foundation
 
 /// The checking half of `--debug-script` (issue #403): splitting a script
@@ -184,3 +185,4 @@ public enum DebugScriptCheck {
         return value == value.rounded() ? String(Int(value)) : String(format: "%.1f", value)
     }
 }
+#endif

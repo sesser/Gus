@@ -146,7 +146,9 @@ jobs:
       github.event.pull_request.head.repo.full_name != github.repository
     # Beside the tests, not after them: the bundles took 286 to 437 s of each
     # job. A required check like the jobs above, so it reports on
-    # documentation-only changes the same way.
+    # documentation-only changes the same way. The release compile below adds
+    # about as much as the other job's Build step (315 to 354 s); the bundles
+    # step was 478 to 486 s when it was added, so about 14 of the 20 minutes.
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -172,3 +174,19 @@ jobs:
       - name: Build app bundles
         if: steps.changes.outputs.code == 'true'
         run: Scripts/build-app.sh all
+
+      - name: Compile the release variant
+        # Every other build here has the debug script in; only the Release
+        # workflow, on a pushed tag, leaves it out (RELEASE_BUNDLE=1, issue
+        # #402). This finds app code that needs something behind
+        # `#if DEBUG_SCRIPT` before that. Compile only: no bundle, no
+        # packaging. A debug build is enough, since no code depends on the
+        # configuration, and takes less time than the release one. Its own
+        # scratch path, so no PhotoFixtures module from the build above is
+        # there for an unguarded import to find.
+        if: steps.changes.outputs.code == 'true'
+        env:
+          RELEASE_BUNDLE: "1"
+        run: |
+          swift build --scratch-path .build-release --product PhotoApp
+          swift build --scratch-path .build-release --product PhotoImporter

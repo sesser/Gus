@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -161,3 +162,4 @@ enum DebugLensCorrectionCommands {
         }
     }
 }
+#endif

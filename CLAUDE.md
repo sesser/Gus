@@ -27,6 +27,7 @@ swift test --filter BrandingTests
 swift test --filter PhotoAppTests
 Scripts/build-app.sh
 Scripts/build-app.sh importer
+RELEASE_BUNDLE=1 Scripts/build-app.sh all
 Scripts/test-app.sh
 swift run -c release photobench help
 swift run -c release photobench scenes --output DIR
@@ -36,6 +37,13 @@ swift run photocli help
 `UPDATE_GOLDENS=1 swift test --filter GoldenTests` rewrites goldens (see
 Checking image code). The opt-in tests that need large renders or real camera
 files, and their environment variables, are in `.claude/rules/testing.md`.
+
+A plain `Scripts/build-app.sh` makes the development bundle, with
+`--debug-script`, the fake Immich server and the fake Photos library.
+`RELEASE_BUNDLE=1` makes the released one, without them (`DEBUG_SCRIPT` unset,
+built in `.build-release`; a script-only file is wrapped whole in
+`#if DEBUG_SCRIPT`). A release bundle given `--debug-script` exits 64, and
+`Scripts/package-release.sh` packages only release bundles.
 
 The build does not depend on Xcode: everything goes through SwiftPM, and tests
 use Swift Testing (not XCTest). `Scripts/build-app.sh` assembles the `.app`
@@ -58,7 +66,7 @@ Build) gives clang only `--sysroot`, so a plain `swift build` executable
 records its minimum (15.0) as its SDK version (`vtool -show-build`). Use the
 bundle, not `swift run`, to look at the UI.
 
-UI checks run the bundle's executable with `--library-root <folder>
+UI checks run the development bundle's executable with `--library-root <folder>
 --debug-script "…"`, never without `--library-root` (that opens the real
 library). The how-to and its pitfalls are in `.claude/rules/ui-checks.md`; read
 it before any scripted launch. Scripts wait with `await <condition>` and check
@@ -185,8 +193,9 @@ compatible and never put `#` comment lines inside pasted command snippets.
   (PhotoCore only, no AppKit or SwiftUI).
 - `Sources/PhotoFixtures` — synthetic JPEG/HEIC and Bayer DNG writers, the
   `TestScene`s for goldens and references (tests, benchmarks), and
-  `FakeImmichServer` and `FakePhotoLibrary`; PhotoApp links it too so the
-  debug script can start the fake server and publish to the fake library.
+  `FakeImmichServer` and `FakePhotoLibrary`; PhotoApp links it too, except in
+  release bundles (`RELEASE_BUNDLE=1`), so the debug script can start the fake
+  server and publish to the fake library.
 - `Sources/PhotoBench` — synthetic library generator and headless profiling.
 - `Sources/StringCatalogCompiler` — `.xcstrings` to `.strings`/`.stringsdict`.
 - `Sources/HelpBook` and `Sources/HelpBookCompiler` — `docs/USER_GUIDE.md` to

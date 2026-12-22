@@ -3,12 +3,13 @@
 # Every brand-dependent value comes from Branding.xcconfig and the version from
 # Support/Version.xcconfig, so this script never names the product.
 #
-#   Scripts/package-release.sh          zips whatever Scripts/build-app.sh all built
+#   Scripts/package-release.sh          zips what RELEASE_BUNDLE=1 Scripts/build-app.sh all built
 #   Scripts/package-release.sh 0.1.0    the same, failing unless the tag is the
 #                                       marketing version exactly (X.Y.Z, no "v")
 #
-# It does not build: run `Scripts/build-app.sh all` first (the release workflow
-# does). It fails if a bundle is missing, is not the version in
+# It does not build: run `RELEASE_BUNDLE=1 Scripts/build-app.sh all` first (the
+# release workflow does). It fails if a bundle is missing, is a development
+# bundle (one with the debug script or the fake server), is not the version in
 # Version.xcconfig, is not Apple silicon only (which the notes state), or holds
 # a file or folder its owner cannot write (the notes tell people to run xattr
 # on the app without sudo, which fails on such a file).
@@ -67,15 +68,36 @@ mkdir -p "$OUT/staging"
 MINIMUM_OS=
 ARCHS=
 
+# What tells a release executable (issue #402): none of the development code. Read
+# from the executable itself, so no marker file can say otherwise. Running it to see
+# would start a development bundle's app, under the release identifier, to find out
+# that it is one. A search that finds nothing proves nothing by itself, so the line
+# the app refuses --debug-script with (DebugScriptAvailability.refusalMessage in
+# PhotoCore, compiled into every build) has to be found first.
+REFUSAL='This build has no debug script (--debug-script). Nothing was opened; quitting.'
+REBUILD="rebuild with RELEASE_BUNDLE=1 Scripts/build-app.sh all"
+
+# check_release_executable NAME FILE: the refusal is there, the script and the fakes
+# are not.
+check_release_executable() {
+    LC_ALL=C grep -a -q -F -e "$REFUSAL" "$2" ||
+        fail "$1.app's executable does not have the --debug-script refusal, so it can't be checked; $REBUILD"
+    for marker in 'debug-script: ' DebugScriptChecks FakeImmichServer FakePhotoLibrary PhotoFixtures; do
+        if LC_ALL=C grep -a -q -F -e "$marker" "$2"; then
+            fail "$1.app still has development code ('$marker' is in its executable); $REBUILD"
+        fi
+    done
+}
+
 # package_app NAME ZIP_BASE: checks build/NAME.app and zips it with the license files.
 package_app() {
     app="$ROOT/build/$1.app"
-    [ -d "$app" ] || fail "$app is missing: run Scripts/build-app.sh all first"
+    [ -d "$app" ] || fail "$app is missing: run RELEASE_BUNDLE=1 Scripts/build-app.sh all first"
     plist="$app/Contents/Info.plist"
 
     bundle_version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
     [ "$bundle_version" = "$VERSION" ] ||
-        fail "$1.app is version $bundle_version, not $VERSION: rebuild with Scripts/build-app.sh all"
+        fail "$1.app is version $bundle_version, not $VERSION: $REBUILD"
 
     # SwiftPM checkouts are read-only and cp -R keeps that mode, so a resource
     # copied from one can make the downloaded app impossible to xattr.
@@ -86,6 +108,7 @@ package_app() {
 $unwritable"
 
     executable=$(plutil -extract CFBundleExecutable raw -o - "$plist")
+    check_release_executable "$1" "$app/Contents/MacOS/$executable"
     archs=$(lipo -archs "$app/Contents/MacOS/$executable")
     [ "$archs" = arm64 ] || fail "$1.app's executable is '$archs', the notes say Apple silicon only (arm64)"
     ARCHS=$archs

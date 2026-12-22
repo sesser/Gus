@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import CryptoKit
 import PhotoCore
@@ -414,3 +415,4 @@ public enum AboutDebugCommands {
         print(line)
     }
 }
+#endif

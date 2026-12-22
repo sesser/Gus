@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import Foundation
 import PhotoCore
 
@@ -157,3 +158,4 @@ public struct DebugScriptChecks {
         },
     ]
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import PhotoCore
 
 /// The debug script's Black & White commands (bw-module design §16), under
@@ -61,3 +62,4 @@ enum DebugBlackAndWhiteCommands {
         print("debug-script: unknown black and white command \(arguments.joined(separator: " "))")
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 import SwiftUI
@@ -38,3 +39,4 @@ enum ActivityBadgeSheet {
         }
     }
 }
+#endif

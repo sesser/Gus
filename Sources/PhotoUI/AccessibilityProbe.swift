@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 
 /// Reads a window's accessibility elements from inside the app, for debug
@@ -91,3 +92,4 @@ public enum AccessibilityProbe {
         }
     }
 }
+#endif

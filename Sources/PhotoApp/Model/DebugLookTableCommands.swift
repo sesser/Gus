@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 import PhotoUI
@@ -150,3 +151,4 @@ enum DebugLookTableCommands {
         return nil
     }
 }
+#endif

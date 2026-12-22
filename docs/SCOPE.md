@@ -197,6 +197,32 @@ bundle, `--debug-script` or `--benchmark-scroll`) also never reads the real
 app's Keychain item: `RemoteKeyStores.forLaunch` gives it an in-memory key
 store, so a scripted copy cannot reach the owner's saved server keys.
 
+Development and release bundles (`docs/features/debug-code-out-of-release/`,
+issue #402, branch `feature/debug-code-out-of-release`): there are two kinds of
+bundle, and the debug script belongs to one. A plain `Scripts/build-app.sh` (any
+target) makes the development bundle, with `--debug-script` and its commands,
+the fake Immich server and the fake Photos library. `RELEASE_BUNDLE=1` makes the
+released bundles without them (built in `.build-release`; PhotoApp does not link
+`PhotoFixtures`); any other value than `1`, `0` or unset stops the build.
+Wherever this file says "Debug script:" or describes a scripted launch, it means
+a development bundle (or `swift build`). A release bundle of either app given
+`--debug-script` writes one line on standard error and exits 64, before it opens
+a library or shows a window; this comes before the launch guard above.
+`Scripts/package-release.sh` refuses a bundle that still has the commands, the
+Release workflow sets the variable, and CI compiles the release variant (on
+pushes to `develop` and `master` and other people's pull requests). The library
+app's executable was 3.1 MB (7.7%) smaller, the importer's 0.4 MB (1.6%). Left
+in release builds on purpose: small debug accessors inside app types, which only
+the script sets, and `--benchmark-scroll`. No user-facing feature changed, no
+migration, no pipeline bump, no new package. The 0.2.0 release was built before
+this. Code: `Package.swift` (`DEBUG_SCRIPT`), PhotoCore
+`Launch/DebugScriptAvailability.swift`, `Scripts/build-app.sh`,
+`package-release.sh`; tests `DebugScriptAvailabilityTests`,
+`ReleaseBundleBoundaryTests`. Shipped, checks pending; the owner signed off
+2026-12-22. Open: P1, the Release workflow on the next tag (the run succeeds and
+the draft release has both zips; `docs/features/debug-code-out-of-release/qa.md`,
+on #82).
+
 Library lock and catalog opening (`docs/features/library-lock-fail-open/`,
 bug fix, #392, which closes #234): the app takes the library lock
 (`Library/library.lock`, 2 s wait) before it opens the catalog, and refuses
@@ -1155,7 +1181,8 @@ Code: PhotoCore `Remote/` (`ServerAddress`, `RemoteKeyStore`, `RemoteTrust`,
 `Import/ServerSource.swift`, `ServerSheet.swift`, `ServerText.swift` and the
 Import window's server states; PhotoApp `DebugServerCommands.swift`;
 `Sources/PhotoFixtures/FakeImmichServer.swift` (an Immich in the test
-process). The library app's `Support/Info.plist` has `NSAppTransportSecurity`
+process; since #402 neither it nor the script commands are in a release
+bundle). The library app's `Support/Info.plist` has `NSAppTransportSecurity`
 ▸ `NSAllowsLocalNetworking` and `NSLocalNetworkUsageDescription`; the
 standalone importer has neither and no path to the server code, which it still
 links (R24; AC16 reads "no path to the connection code", RI-E3; #273). A test launch (`--debug-script`, another bundle
@@ -1189,8 +1216,9 @@ confirmation; per-certificate trust with no off switch; no Immich in the
 standalone importer), RI-E1 to RI-E3, the designer's DQ-1 to DQ-14 (design.md
 §14 and §15), and the held decisions the owner ruled on 2026-11-24: Tailscale's
 100.64.0.0/10 and MagicDNS names stay non-local (plain http to them is refused,
-use https), the fake test server stays linked into the app (C10; the release
-binary carries it and only a scripted launch starts it, on 127.0.0.1), and the
+use https), the fake test server stays linked into the app (C10; superseded by
+#402 on 2026-12-22: only the development bundle links it, where only a scripted
+launch starts it, on 127.0.0.1, and the release bundle has none), and the
 Info.plist permission text stays plain English outside the String Catalog (the
 catalog compiler writes only `Localizable.strings`). Known and left: downloads
 are one at a time; the check runs in the sheet and again when the saved server

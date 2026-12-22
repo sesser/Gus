@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import Foundation
 import PhotoCore
@@ -460,3 +461,4 @@ enum DebugServerCommands {
         try? await Task.sleep(for: .milliseconds(300))
     }
 }
+#endif

@@ -374,9 +374,14 @@ Scripts/build-app.sh
 open build/*.app
 ```
 
-`Scripts/build-app.sh` builds a release `.app` in `build/` and signs it ad
+`Scripts/build-app.sh` builds an optimized `.app` in `build/` and signs it ad
 hoc. `Scripts/build-app.sh importer` builds the standalone importer, `all`
-builds both, and `CONFIGURATION=debug` gives a debug build. To sign with a
+builds both, and `CONFIGURATION=debug` gives a debug build. This is the
+development bundle, with the `--debug-script` checks. The released apps are
+built with `RELEASE_BUNDLE=1 Scripts/build-app.sh all`, which leaves out the
+debug script, the fake Immich server and the fake Photos library (a release
+bundle given `--debug-script` says so and quits);
+`Scripts/package-release.sh` packages only those. To sign with a
 code-signing identity from your keychain instead, set `SIGNING_IDENTITY` to its
 name (`SIGNING_IDENTITY="<name>" Scripts/build-app.sh`); the build fails if that
 identity isn't there. An ad hoc rebuild can lose the permission macOS gave the
@@ -406,15 +411,16 @@ with a message when there is no window server session, such as an SSH login),
 and stops the push if Xcode 26.3 isn't at `/Applications/Xcode_26.3.app`
 (`PRE_PUSH_XCODE26` names another place; `git push --no-verify` skips the
 hook). The app checks add about 2 to 3 minutes to a push, most of it the
-release build. CI builds and tests every push to `develop` and `master` and pull
-requests from other people. It skips my own pull requests, which the hook has
-already tested.
+optimized build. CI builds and tests every push to `develop` and `master` and
+pull requests from other people, and compiles the release variant there too. It
+skips my own pull requests, which the hook has already tested.
 
 `Scripts/test-app.sh` runs the app checks on their own: nine scripted scenarios
 (launch, checks, culling, editor, refusal, export, failedsave, addfolder, backup) against a scratch
 copy of the bundle and scratch libraries, in about half a minute. It never opens your
-library. `--bundle PATH` checks a bundle you already built, `--keep` keeps the
-scratch files, and scenario names run just those, in the order given.
+library. `--bundle PATH` checks a development bundle you already built (a release
+bundle has no debug script), `--keep` keeps the scratch files, and scenario names
+run just those, in the order given.
 
 The build also turns `docs/USER_GUIDE.md` into each bundle's Help Book
 (`Help.help` in `Contents/Resources`) and needs `/usr/bin/hiutil`, which macOS
@@ -450,7 +456,7 @@ macOS raw decoder can't.
 | `Sources/PhotoImporter` | The standalone importer |
 | `Sources/PhotoCLI` | `photocli` |
 | `Sources/CLibRaw` | LibRaw's source, vendored and built by `Package.swift`; never edited |
-| `Sources/PhotoFixtures` | Synthetic JPEG, HEIC and DNG files and a fake Immich server and a fake Photos library, for tests and benchmarks (the library app also links it, so its debug script can start the fakes) |
+| `Sources/PhotoFixtures` | Synthetic JPEG, HEIC and DNG files and a fake Immich server and a fake Photos library, for tests and benchmarks (the library app also links it in development builds, so its debug script can start the fakes) |
 | `Sources/PhotoBench` | Synthetic library generator (`--brackets` makes HDR merge series), test scene files and profiling, `photobench merge` and `photobench mattes` (synthetic Portrait photos with camera mattes) included (`photobench`) |
 | `Sources/StringCatalogCompiler` | Compiles the String Catalog for the build script |
 | `Sources/HelpBook`, `Sources/HelpBookCompiler` | Turn `docs/USER_GUIDE.md` into the two Help Books (`help-book`, run by the build script) |

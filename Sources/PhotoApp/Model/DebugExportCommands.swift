@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 import PhotoUI
@@ -260,3 +261,4 @@ enum DebugExportCommands {
         export.settings = settings
     }
 }
+#endif
