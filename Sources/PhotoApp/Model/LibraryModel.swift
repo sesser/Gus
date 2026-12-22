@@ -1181,25 +1181,22 @@ final class LibraryModel {
     }
 
     /// Reads metadata again for masters a previous version of the reader
-    /// handled, on whatever volumes are mounted. Runs quietly in the background.
+    /// handled, on whatever volumes are mounted. Runs quietly in the
+    /// background; what can't be read now is tried again by the next run (a
+    /// launch, or a volume that comes or goes).
     func refreshStaleMetadata() {
         guard metadataTask == nil else { return }
-        let catalog = self.catalog
-        let reader = importer.metadataReader
+        let refresh = StaleMetadataRefresh(catalog: catalog, reader: importer.metadataReader)
         let online = onlineVolumeIDs
         metadataTask = Task {
-            while !Task.isCancelled {
-                guard let stale = try? await catalog.staleMetadata(onVolumes: online), !stale.isEmpty else { break }
-                let byURL = Dictionary(stale.map { ($0.url, $0.imageID) }, uniquingKeysWith: { first, _ in first })
-                let read = (try? await reader.metadata(for: stale.map(\.url))) ?? [:]
-                let byImage = Dictionary(read.compactMap { url, metadata in byURL[url].map { ($0, metadata) } },
-                                         uniquingKeysWith: { first, _ in first })
-                do {
-                    try await catalog.refreshMetadata(byImage, checked: stale.map(\.imageID))
-                } catch {
-                    Self.log.error("Refreshing metadata failed: \(error.localizedDescription, privacy: .public)")
-                    break
+            do {
+                let report = try await refresh.run(onVolumes: online)
+                if report.leftDue > 0 {
+                    Self.log.error("Metadata of \(report.leftDue) photos could not be read again; they are tried on the next run")
                 }
+            } catch is CancellationError {
+            } catch {
+                Self.log.error("Refreshing metadata failed: \(error.localizedDescription, privacy: .public)")
             }
             metadataTask = nil
         }

@@ -561,17 +561,18 @@ public struct StaleMetadata: Hashable, Sendable {
 
 extension Catalog {
     /// Up to `limit` masters on the given (mounted) volumes whose metadata was
-    /// read by an older `ImageMetadata.revision`.
-    public func staleMetadata(onVolumes volumeIDs: Set<Int64>, limit: Int = 64) async throws -> [StaleMetadata] {
+    /// read by an older `ImageMetadata.revision`, in id order, after `lastID`.
+    public func staleMetadata(onVolumes volumeIDs: Set<Int64>, after lastID: Int64 = 0,
+                              limit: Int = 64) async throws -> [StaleMetadata] {
         guard !volumeIDs.isEmpty else { return [] }
         return try await database.read { db in
             let volumes = try VolumeRecord.fetchAll(db, keys: Array(volumeIDs))
             let mountPaths = Dictionary(uniqueKeysWithValues: volumes.compactMap { volume in volume.id.map { ($0, volume) } })
             let rows = try Row.fetchAll(db, sql: """
                 SELECT id, volumeId, relativePath FROM image
-                WHERE metadataRevision < ? AND volumeId IN (\(databaseQuestionMarks(count: volumeIDs.count)))
+                WHERE metadataRevision < ? AND id > ? AND volumeId IN (\(databaseQuestionMarks(count: volumeIDs.count)))
                 ORDER BY id LIMIT ?
-                """, arguments: StatementArguments([ImageMetadata.revision as (any DatabaseValueConvertible)?]
+                """, arguments: StatementArguments([ImageMetadata.revision as (any DatabaseValueConvertible)?, lastID]
                                                     + volumeIDs.map { $0 } + [limit]))
             return rows.compactMap { row in
                 guard let volume = mountPaths[row["volumeId"]] else { return nil }
@@ -581,7 +582,8 @@ extension Catalog {
     }
 
     /// Stores freshly read metadata columns. Masters missing from `metadata`
-    /// (unreadable) are marked as read too, so they are not retried forever.
+    /// (unreadable) are marked as read too, so they are not retried forever;
+    /// `imageIDs` must leave out those whose read failed (`StaleMetadataRefresh`).
     public func refreshMetadata(_ metadata: [Int64: ImageMetadata], checked imageIDs: [Int64]) async throws {
         try await database.write { db in
             for imageID in imageIDs {
