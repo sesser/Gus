@@ -53,7 +53,8 @@ public struct CopyImportProgress: Sendable, Equatable {
 public struct CopyImportResult: Sendable {
     public var project: ProjectRecord?
     /// Source files whose copies were read back and matched by hash; only these
-    /// may be deleted from the source.
+    /// may be deleted from the source. Never a file that is its own copy: one
+    /// already lying where the import would put it.
     public var verifiedSources: [URL] = []
     public var failures: [ImportFailure] = []
     public var insertedVersionIDs: [Int64] = []
@@ -283,7 +284,13 @@ public final class CopyImporter: Sendable {
             state.result.nextCounter = options.firstCounter + numbered
             for item in landed {
                 if item.isNew { state.result.copied += 1 } else { state.result.alreadyAtDestination += 1 }
-                state.result.verifiedSources.append(item.file.url)
+                // A file found at the destination may be the source itself:
+                // deleting it would remove the only copy. One that can't be
+                // compared is taken for the source, so it is kept. A new copy
+                // got a name that was free, so it is another file.
+                if item.isNew || !SameFile.check(item.file.url, item.url, ifUnknown: true) {
+                    state.result.verifiedSources.append(item.file.url)
+                }
             }
             state.progress.filesImported = state.result.imported
             report(state.progress)

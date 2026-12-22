@@ -420,6 +420,128 @@ struct CopyImportTests {
         }
     }
 
+    // MARK: Sources that are their own destination (code review C1)
+
+    /// A folder whose photos already lie where the import would put them,
+    /// also reached through a link: imported, and none may be deleted.
+    @Test(arguments: [false, true], [false, true])
+    func aSourceThatIsItsOwnDestinationIsNeverDeletable(cataloged: Bool, linked: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = root.appending(path: "Photos")
+            try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: try makeCard(root).appending(path: "DCIM/100TEST"), to: library.appending(path: "in"))
+            let link = root.appending(path: "Link")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: library)
+            let source = (linked ? link : library).appending(path: "in")
+            let catalog = cataloged ? try Catalog.makeInMemory() : nil
+            let result = try await CopyImporter(catalog: catalog).run(
+                shots: try await SourceScanner.scan(source, reader: ImageIOMetadataReader()), sourceRoot: source,
+                options: CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{name}")))
+            #expect(result.imported == 4 && result.alreadyAtDestination == 4 && result.failures.isEmpty)
+            #expect(result.verifiedSources.isEmpty)
+            if let catalog { #expect(try await catalog.allImages().count == 4) }
+        }
+    }
+
+    /// The RAW's name at the destination is a hard link to the one on the
+    /// card: one file, so its card name is kept; its JPEG got a real copy.
+    @Test func aHardLinkedHalfOfAPairIsNotDeletable() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let library = root.appending(path: "Photos")
+            let folder = library.appending(path: "in")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.linkItem(at: card.appending(path: "DCIM/100TEST/b.DNG"), to: folder.appending(path: "b.DNG"))
+            let catalog = try Catalog.makeInMemory()
+            let result = try await CopyImporter(catalog: catalog).run(
+                shots: try await scan(card, catalog), sourceRoot: card,
+                options: CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{name}")))
+            #expect(result.imported == 4)
+            #expect(CopyImporter.deleteSources(result.verifiedSources).isEmpty)
+            #expect(files(in: card) == ["b.DNG"])
+            #expect(files(in: library) == ["a.JPG", "b.DNG", "b.JPG", "c.HEIC"])
+        }
+    }
+
+    /// The template's name is another photo's, and the next free one is the source.
+    @Test func aSourceFoundUnderAClashSuffixIsNotDeletable() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let folder = root.appending(path: "Photos/in")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try SyntheticImages.writeJPEG(to: folder.appending(path: "a.JPG"), width: 64, height: 48, seed: 1)
+            try SyntheticImages.writeJPEG(to: folder.appending(path: "a-1.JPG"), width: 64, height: 48, seed: 2)
+            let shots = try await SourceScanner.scan(folder, reader: ImageIOMetadataReader()).filter { $0.primary.name == "a-1.JPG" }
+            let result = try await CopyImporter(catalog: nil).run(
+                shots: shots, sourceRoot: folder,
+                options: CopyImportOptions(destination: root.appending(path: "Photos"),
+                                           template: ImportTemplate(folder: "in", fileName: "a")))
+            #expect(result.alreadyAtDestination == 1 && result.verifiedSources.isEmpty)
+            #expect(files(in: folder) == ["a-1.JPG", "a.JPG"])
+        }
+    }
+
+    private static let ignoresCase = (try? FileManager.default.temporaryDirectory
+        .resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) == false
+
+    @Test(.enabled(if: ignoresCase, "the temporary folder's volume tells case apart"))
+    func aSourceWhoseNameDiffersOnlyInCaseIsNotDeletable() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let folder = root.appending(path: "Photos/in")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try SyntheticImages.writeJPEG(to: folder.appending(path: "PHOTO.JPG"), width: 64, height: 48, seed: 1)
+            let result = try await CopyImporter(catalog: nil).run(
+                shots: try await SourceScanner.scan(folder, reader: ImageIOMetadataReader()), sourceRoot: folder,
+                options: CopyImportOptions(destination: root.appending(path: "Photos"),
+                                           template: ImportTemplate(folder: "IN", fileName: "photo")))
+            #expect(result.alreadyAtDestination == 1 && result.verifiedSources.isEmpty)
+        }
+    }
+
+    /// The source's folder can't be read any more when the two are compared:
+    /// not known to be two files, so not deletable.
+    @Test func aSourceThatCannotBeComparedIsNotDeletable() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let source = card.appending(path: "DCIM/100TEST")
+            let folder = root.appending(path: "Photos/in")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: source.appending(path: "a.JPG"), to: folder.appending(path: "a.JPG"))
+            let shots = try await SourceScanner.scan(card, reader: ImageIOMetadataReader()).filter { $0.primary.name == "a.JPG" }
+            let options = CopyImportOptions(destination: root.appending(path: "Photos"),
+                                            template: ImportTemplate(folder: "in", fileName: "{name}"))
+            // As long as it can be compared, it is another file.
+            let known = try await CopyImporter(catalog: nil).run(shots: shots, sourceRoot: card, options: options)
+            #expect(known.alreadyAtDestination == 1 && known.verifiedSources == shots.map(\.id))
+
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: source.path) }
+            let unknown = try await CopyImporter(catalog: nil).run(shots: shots, sourceRoot: card, options: options) {
+                guard $0.currentName == "a.JPG" else { return }
+                try? FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: source.path)
+            }
+            #expect(unknown.alreadyAtDestination == 1 && unknown.verifiedSources.isEmpty)
+        }
+    }
+
+    /// One source lies at the destination and another has the same content:
+    /// whichever comes first, the one at the destination stays.
+    @Test(arguments: ["A-first", "Z-last"]) func theFileAtTheDestinationOutlivesItsTwin(other: String) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let twin = root.appending(path: other)
+            let folder = root.appending(path: "Photos/in")
+            for new in [twin, folder] { try FileManager.default.createDirectory(at: new, withIntermediateDirectories: true) }
+            try SyntheticImages.writeJPEG(to: twin.appending(path: "a.JPG"), width: 64, height: 48, seed: 1)
+            try FileManager.default.copyItem(at: twin.appending(path: "a.JPG"), to: folder.appending(path: "a.JPG"))
+            let catalog = try Catalog.makeInMemory()
+            let result = try await CopyImporter(catalog: catalog).run(
+                shots: try await scan(root, catalog), sourceRoot: root,
+                options: CopyImportOptions(destination: root.appending(path: "Photos"),
+                                           template: ImportTemplate(folder: "in", fileName: "{name}")))
+            #expect(result.imported == 1 && result.duplicates == 1)
+            #expect(CopyImporter.deleteSources(result.verifiedSources).isEmpty)
+            #expect(files(in: folder) == ["a.JPG"])
+        }
+    }
+
     @Test func contentThatCameIntoTheLibrarySinceTheScanIsNotCopied() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let card = try makeCard(root)

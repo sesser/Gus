@@ -66,6 +66,39 @@ struct CardImportModelTests {
         }
     }
 
+    /// Code review C1's example: the importer fills a dated folder, then the
+    /// library app imports that folder with the same destination and
+    /// templates. The files are their own destination, so nothing is offered.
+    @Test func importingTheImportersFolderInPlaceOffersNothingForDeletion() async throws {
+        try await ScratchLibrary.with([]) { library in
+            let card = library.root.appending(path: "Card", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+            for (index, name) in ["a.JPG", "b.JPG", "c.JPG"].enumerated() {
+                try SyntheticImages.writeJPEG(to: card.appending(path: name), width: 64, height: 48, seed: UInt64(index + 1),
+                                              exif: .init(dateTimeOriginal: "2024:05:01 10:00:00"))
+            }
+            let importer = await makeModel(library, card: card, copiesOnly: true)
+            importer.folderTemplate = "{capture:yyyy}/{capture:yyyy-MM-dd}"
+            importer.fileTemplate = "{name}"
+            importer.startImport()
+            await waitUntil { importer.doneText != nil }
+            let dated = importer.destination.appending(path: "2024/2024-05-01", directoryHint: .isDirectory)
+            let copied = try FileManager.default.contentsOfDirectory(atPath: dated.path).sorted()
+            #expect(copied == ["a.JPG", "b.JPG", "c.JPG"])
+
+            let model = await makeModel(library, card: dated)
+            model.folderTemplate = importer.folderTemplate
+            model.fileTemplate = importer.fileTemplate
+            model.deletesOriginals = true
+            model.startImport()
+            await waitUntil { model.doneText != nil || model.pendingDeletion != nil }
+            #expect(model.pendingDeletion == nil)
+            #expect(model.doneText == "Imported 3 files")
+            #expect(try FileManager.default.contentsOfDirectory(atPath: dated.path).sorted() == copied)
+            #expect(try await library.catalog.allImages().count == 3)
+        }
+    }
+
     /// Without a catalog, the next import recognizes what this one copied by
     /// getting the same names again (code review C2). The import ends at
     /// b.JPG: something of its size has its name, and it can't be read to compare.
