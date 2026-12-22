@@ -1332,7 +1332,8 @@ final class PublishModel: ServerSheetHost {
         laterReads += 1
         let read = laterReads
         Task {
-            // A catalog that can't be read leaves nothing out, as the job does.
+            // A catalog that can't be read leaves Retry Failed offered; the job
+            // reads it again and sends nothing while it can't (issue #400).
             let later = (try? await catalog.laterPublications(of: run)) ?? []
             // Only the newest read lands, so an older one never shows less.
             guard read == laterReads else { return }
@@ -1418,11 +1419,19 @@ final class PublishModel: ServerSheetHost {
         }
     }
 
-    /// The retry's job, with the server's folder map as saved now.
+    /// The retry's job, with the server's folder map as saved now. Nil when
+    /// the map can't be read: without it originals would be reported as not
+    /// found, so the retry is called off, as when its check can't read the
+    /// catalog (issue #400).
     private func retryJob(service: RemoteServiceRecord, client: ImmichClient, info: PublishServerInfo) async -> PublishJob? {
         guard let library else { return nil }
-        let map = (try? await library.catalog.publishSettings(serviceID: service.id ?? -1))?.folderMap ?? []
-        return job(client: client, accountID: info.ownerID, folderMap: map)
+        do {
+            let map = try await library.catalog.publishSettings(serviceID: service.id ?? -1).folderMap
+            return job(client: client, accountID: info.ownerID, folderMap: map)
+        } catch {
+            Self.log.error("The folder map couldn't be read; the retry was called off: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     // MARK: Share links in the results (issue #297, design §6, §7)

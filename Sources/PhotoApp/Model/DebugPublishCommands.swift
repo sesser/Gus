@@ -638,6 +638,7 @@ enum DebugPublishCommands {
             if let left = item.left { notes.append(PublishText.notFinished(left, album: album, already: item.isDuplicate)) }
             if case .noOriginal(let reason)? = item.stacking { notes.append(PublishText.reason(reason)) }
             if let reason = item.alreadyThere { notes.append(PublishText.alreadyThereReason(reason)) }
+            if let kept = item.kept { notes.append(PublishText.kept(kept, now: run.choices.settings.metadata)) }
             if item.stacking == .stacked { notes.append("stacked") }
             let upload = switch item.upload {
             case .pending: "not uploaded"

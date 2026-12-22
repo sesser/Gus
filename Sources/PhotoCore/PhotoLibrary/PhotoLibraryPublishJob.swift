@@ -95,21 +95,15 @@ public struct PhotoLibraryPublishJob: Sendable {
     private func perform(_ run: PublishRun, retrying: Bool,
                          progress: @escaping @Sendable (PublishProgress) -> Void) async -> (run: PublishRun, calledOff: Bool) {
         var run = run
-        var versionIDs = run.items.map(\.versionID)
-        if retrying {
-            // A photo not added that a later run published is left out (R11,
-            // publishing R23); a catalog that can't be read leaves nothing out.
-            let later = (try? await catalog.laterPublications(of: run)) ?? []
-            versionIDs = run.retryVersionIDs(laterPublished: later)
-        }
+        // Every photo as saved when the run starts (R2); on a retry, less
+        // those a later run published (R11, publishing R23).
+        let reads = await PublishCatalogReads(run: run, retrying: retrying,
+                                              exportJob: ExportJob(catalog: catalog, renderer: renderer, copyNaming: copyNaming))
+        let versionIDs = reads.versionIDs
         let folder = temporaryRoot.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
 
-        // Every photo as saved when the run starts (R2).
-        let exportJob = ExportJob(catalog: catalog, renderer: renderer, copyNaming: copyNaming)
-        let exportItems = Dictionary(((try? await exportJob.items(for: versionIDs)) ?? []).map { ($0.versionID, $0) },
-                                     uniquingKeysWith: { first, _ in first })
         let state = RunState(run: run)
         let counter = ProgressCounter(total: versionIDs.count, report: progress)
         let ending = RemoteUploadEnding(bound: endingBound, onFullySent: nil,
@@ -128,7 +122,7 @@ public struct PhotoLibraryPublishJob: Sendable {
         }
         let context = PhotoLibraryItemContext(job: self, state: state, ending: ending, turns: turns, folder: folder,
                                               counter: counter, runDate: run.startedAt, settings: run.choices.settings,
-                                              description: run.description)
+                                              description: run.description, readFailure: reads.failure)
         var stop: PublishStop?
         var sequence = 0
         await withTaskCancellationHandler {
@@ -139,7 +133,7 @@ public struct PhotoLibraryPublishJob: Sendable {
                     guard stop == nil, !Task.isCancelled, let next = pending.next() else { return false }
                     sequence += 1
                     let item = (order: next.order, id: next.id, sequence: sequence)
-                    let exportItem = exportItems[next.id]
+                    let exportItem = reads.exportItems[next.id]
                     group.addTask {
                         await context.publish(order: item.order, versionID: item.id, sequence: item.sequence,
                                               exportItem: exportItem)
@@ -266,6 +260,8 @@ struct PhotoLibraryItemContext: Sendable {
     let runDate: Date
     let settings: ExportSettings
     let description: String?
+    /// Why the catalog couldn't be read as the run started, if it couldn't.
+    let readFailure: String?
 
     /// How a hand-over came out.
     enum HandOver: Sendable {
@@ -301,17 +297,15 @@ struct PhotoLibraryItemContext: Sendable {
             }
             return nil
         }
-        // The catalog refuses a read from a cancelled task: a photo the run's
-        // end reaches here is not reached, never "removed from the library".
-        if Task.isCancelled { return nil }
-        let inLibrary = (try? await job.catalog.version(id: versionID)) != nil
-        if Task.isCancelled { return nil }
-        guard let exportItem, inLibrary else {
-            await state.update(order) { $0.upload = .failed(.removedFromLibrary) }
+        let photo: ExportItem
+        switch await PublishCatalogReads.photo(versionID, exportItem: exportItem, failure: readFailure,
+                                               catalog: job.catalog) {
+        case .ready(let ready):
+            photo = ready
+        case .failed(let failure):
+            await state.update(order) { $0.upload = .failed(failure) }
             return nil
-        }
-        guard exportItem.isOnline else {
-            await state.update(order) { $0.upload = .failed(.offline(volumeName: exportItem.details.volume.name)) }
+        case .cancelled:
             return nil
         }
         counter.step(.rendering, current: sequence)
@@ -319,7 +313,7 @@ struct PhotoLibraryItemContext: Sendable {
         try? FileManager.default.createDirectory(at: itemFolder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: itemFolder) }
         let rendered: PublishRendering.Rendered
-        switch PublishRendering.render(exportItem, settings: settings, description: description, sequence: sequence,
+        switch PublishRendering.render(photo, settings: settings, description: description, sequence: sequence,
                                        runDate: runDate, renderer: job.renderer, in: itemFolder) {
         case .rendered(let result):
             rendered = result
@@ -329,7 +323,7 @@ struct PhotoLibraryItemContext: Sendable {
         case .cancelled:
             return nil
         }
-        let image = exportItem.details.image
+        let image = photo.details.image
         let creationDate = PhotoLibraryPublishing.creationDate(captureDate: image.captureDate,
                                                                 offsetSeconds: image.captureOffsetSeconds,
                                                                 level: settings.metadata)
@@ -354,15 +348,15 @@ struct PhotoLibraryItemContext: Sendable {
             let identifier = given.flatMap { $0.isEmpty ? nil : $0 } ?? PhotoLibraryPublishing.unidentifiedRemoteID()
             let record = RemotePublicationRecord(
                 provider: .applePhotos, address: PhotoLibraryPublishing.address, remoteId: identifier,
-                versionId: exportItem.versionID, serviceId: nil, answer: .created,
-                pictureDigest: PublishJob.pictureDigest(exportItem, settings: settings),
+                versionId: photo.versionID, serviceId: nil, answer: .created,
+                pictureDigest: PublishJob.pictureDigest(photo, settings: settings),
                 metadataDigest: PhotoLibraryPublishJob.metadataDigest(values: rendered.values, settings: settings,
                                                                       fileName: rendered.fileName,
                                                                       creationDate: creationDate),
                 fileDigest: fileDigest)
             // Recorded even when the run is ending (R10): outside its task.
             let recordError = await ItemContext.record(record, in: job.catalog)
-            if recordError == nil { job.onRecorded?(exportItem.versionID) }
+            if recordError == nil { job.onRecorded?(photo.versionID) }
             await state.update(order) { item in
                 item.upload = .accepted(.created(identifier))
                 if let recordError {

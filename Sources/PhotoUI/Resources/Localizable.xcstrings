@@ -21559,6 +21559,29 @@
         }
       }
     },
+    "%lld already there was left as it was sent; any change since then wasn't applied." : {
+      "comment" : "Publish results (issue #400)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld already there was left as it was sent; any change since then wasn't applied."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld already there were left as they were sent; any changes since then weren't applied."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "in the server's trash." : {
       "comment" : "Publishing (issue #28)",
       "localizations" : {
@@ -21691,6 +21714,50 @@
         }
       }
     },
+    "not published: the library's catalog couldn't be read." : {
+      "comment" : "Publish results (issue #400): the system's reason follows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the library's catalog couldn't be read."
+          }
+        }
+      }
+    },
+    "not published: the library's catalog couldn't be written to, so nothing was sent." : {
+      "comment" : "Publish results (issue #400): the system's reason follows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the library's catalog couldn't be written to, so nothing was sent."
+          }
+        }
+      }
+    },
+    "not published: the app couldn't tell whether the server already has it, so nothing was sent." : {
+      "comment" : "Publish results (issue #400): the cause follows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the app couldn't tell whether the server already has it, so nothing was sent."
+          }
+        }
+      }
+    },
+    "not published: the server has too many photos from around this one's date to tell whether it already has it. Retry Failed can't get past this. Look for the photo in Immich, and if it isn't there, export it and upload it there." : {
+      "comment" : "Publish results (issue #400)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the server has too many photos from around this one's date to tell whether it already has it. Retry Failed can't get past this. Look for the photo in Immich, and if it isn't there, export it and upload it there."
+          }
+        }
+      }
+    },
     "not published: the upload didn't finish." : {
       "comment" : "Publishing (issue #28)",
       "localizations" : {
@@ -21709,6 +21776,61 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "it was removed from the library before it was published."
+          }
+        }
+      }
+    },
+    "sent earlier with Metadata set to “%@”, so any location it had is still on the server. This publish's “%@” wasn't applied." : {
+      "comment" : "Publish results (issue #400): All metadata, then another choice of the Metadata pop-up",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sent earlier with Metadata set to “%1$@”, so any location it had is still on the server. This publish's “%2$@” wasn't applied."
+          }
+        }
+      }
+    },
+    "sent earlier with Metadata set to “%@”, and left that way. This publish's “%@” wasn't applied." : {
+      "comment" : "Publish results (issue #400): two choices of the Metadata pop-up",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sent earlier with Metadata set to “%1$@”, and left that way. This publish's “%2$@” wasn't applied."
+          }
+        }
+      }
+    },
+    "sent earlier and left that way. Any change since to its title, caption, keywords or other metadata, or to Timeline or Archive, wasn't applied." : {
+      "comment" : "Publish results (issue #400)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sent earlier and left that way. Any change since to its title, caption, keywords or other metadata, or to Timeline or Archive, wasn't applied."
+          }
+        }
+      }
+    },
+    "If it was sent with “%@”, any location it had is still on the server." : {
+      "comment" : "Publish results (issue #400): follows the line before; All metadata",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If it was sent with “%@”, any location it had is still on the server."
+          }
+        }
+      }
+    },
+    "This app never changes or deletes a photo on the server. To replace one of these, delete it in Immich, then publish it again and choose New Copy." : {
+      "comment" : "Publish results (issue #400): under Already There, Left as Sent",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app never changes or deletes a photo on the server. To replace one of these, delete it in Immich, then publish it again and choose New Copy."
           }
         }
       }
@@ -22061,6 +22183,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not Stacked"
+          }
+        }
+      }
+    },
+    "Left as sent" : {
+      "comment" : "Publish results (issue #400): count row",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left as sent"
+          }
+        }
+      }
+    },
+    "Already There, Left as Sent" : {
+      "comment" : "Publish results (issue #400): section",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already There, Left as Sent"
           }
         }
       }
