@@ -312,3 +312,14 @@ When done, remove the server in the app's Server sheet (that deletes the scratch
 - No follow-up issues proposed.
 
 ## Follow-up
+
+## Owner sign-off (2026-12-22)
+
+The owner signed off on #400 after being given the hand check P1 (Publish Results on screen: M1 to M3). Recorded as the
+owner's word that it passed, without a result per item.
+
+Not reported as run, and added to #82: P2 (the lookup on a real Immich server) and P3 (M4: delete a kept copy, publish
+again with New Copy and a stricter Metadata setting, and confirm the new copy has no location).
+
+Accepted with the sign-off: a key without `user.read` publishes normally but holds a photo with an interrupted upload; a
+stricter Metadata setting is not applied to a copy already on the server; each upload costs about 5 ms more.
