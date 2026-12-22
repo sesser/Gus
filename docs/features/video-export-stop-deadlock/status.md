@@ -115,6 +115,32 @@ again until the log daemon has it, for up to 240 s, as two older tests do for
 theirs. The test shows that a Stop does not depend on `cancelReading`; it does
 not show that Core Media's stall is gone.
 
+**The failure path (QA Q1).** Two more tests in `VideoExportTests` run an
+export that fails inside `Transcode.run`. No source change was needed.
+
+| Test | How it fails | Catches | Doesn't catch |
+|---|---|---|---|
+| `aSourceThatFailsPartWayLeavesNothing` | The clip's middle fifth is overwritten: its sound stops decoding after the export has started writing | A failure that is not reported, never ends (240 s), crashes in the teardown or leaves a file | A missing teardown: both readers have ended by then, and `export` removes its hidden file itself |
+| `aFailureCancelsTheReaderStillReading` | The sound is in a format with no decoder: its reader refuses to start when the picture's already has | A missing teardown, or a cancel on the cooperative pool | A missing `cancelWriting`, for the same reason. It fails at the start, not part-way |
+
+QA expected that a failure with a reader still reading needs a full disk; the
+second clip gives one without. Checked by changing a scratch copy: with
+`tearDown` not called, and with the cancel done in place instead of on
+`reader.teardown`, the second test failed (1 of 1 each) and the first passed.
+With only `cancelWriting` taken out both passed. A writer that fails while both
+readers read (QA's full disk, S5) still has no automated test.
+
+*Determinism.* Structural: neither test depends on timing. The damage is at
+fixed places in the file's media, clear of its index, and the test waits for
+the export's own end. The second fails before anything is read, so the
+picture's reader can't have ended. `Failure.failed`, which both expect, is
+thrown only inside `Transcode`, so neither can pass without reaching the
+branch. A temporary print in that branch (scratch copy, not committed) showed
+it in every one of 120 runs, with the same states each time: sound failed;
+picture ended in the first test, still reading in the second. What the tests
+do rest on is how AVFoundation answers these two clips. That was seen on macOS
+27.3 only; CI's macOS 26 has not run them yet.
+
 ## Limits
 
 - **A Stop still waits, without limit, for both pumps to return.** A pump sees
@@ -170,6 +196,16 @@ After the review fixes (the log line and its check):
 | Video suites, 142 tests in 19 suites | 1 of 1, 15 s |
 | Full `swift test` (limit 25 minutes) | 1 of 1, 148 s: the same counts and known issue |
 
+After QA (the two failure tests; no source change):
+
+| Run | Result |
+|---|---|
+| The two tests, no load added | 100 of 100, failure branch reached 100 times by each |
+| The two tests, 28 busy processes | 20 of 20, branch reached 20 times by each |
+| The two tests, built with Xcode 26.3, run here | 1 of 1 |
+| Video suites (144 tests in 19 suites, and 1 in 1), partly beside those 28 processes | 3 of 3, 19 to 203 s |
+| Full `swift test` (limit 25 minutes) | 1 of 1, 143 s: 2,232 tests in 277 suites with 1 known issue (#346), and 100 tests in 17 suites |
+
 A first version of the fix did not wait for the readers at all. 1,480 Stops of
 it left no file and none hung, but one of 15 idle runs of the video suites
 failed: an export that was never stopped (`burst.mov` in
@@ -201,7 +237,8 @@ included in the fix.
 - CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
   swift build --build-tests --scratch-path .build-xcode26.3` (a symlink to
   `/Applications/Xcode-26.3.0.app`): "Build complete! (59.46s)", exit 0. After
-  the review fixes, incremental: "Build complete! (18.92s)", exit 0.
+  the review fixes, incremental: "Build complete! (18.92s)", exit 0. With
+  the two failure tests, incremental: "Build complete! (31.03s)", exit 0.
 - No new warnings in either. The two there are pre-existing
   (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`).
 - Not run: `Scripts/build-app.sh`, `Scripts/test-app.sh`, and a Stop in the
@@ -231,6 +268,12 @@ First pass (`code-review.md`), all fixed; for the reviewer to confirm.
 | C4 | Determinism and the test's comment say where the Stop lands. |
 | C5 | Return addresses checked again in a build of `06ace366`: `+100` and `+112`, as the reviewer found. |
 
+QA (`qa.md`):
+
+| # | What was done |
+|---|---|
+| Q1 | Two tests added: a clip damaged part-way, and a failure with a reader still reading. See **The failure path** in Fix. |
+
 ## UI and wording
 
 None. `docs/USER_GUIDE.md` unchanged.
@@ -239,6 +282,19 @@ None. `docs/USER_GUIDE.md` unchanged.
 
 "A video export can crash or hang while the Mac is busy (#376)" stays true: the
 unstopped hang is open. No change to requirements, build commands or layout.
+
+## Proposed issue
+
+For the owner to pick at sign-off. Found while writing Q1's test; not caused by
+this branch, and not changed by it.
+
+- **A video with a damaged picture exports with frames missing and no error**
+  (Bug). AVFoundation leaves out the frames it can't decode and its reader still
+  ends `completed`, so the export counts as done. On `develop` (`06ace366`), a
+  silent 4 s clip with its middle fifth overwritten exported "successfully" with
+  81 of 120 frames. With sound it is reported, but only because the sound fails
+  too. Clears the bar as wrong export output: nothing tells the person the copy
+  is incomplete. The original is not touched.
 
 ## Not filed
 

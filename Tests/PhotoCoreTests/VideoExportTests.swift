@@ -546,6 +546,92 @@ struct VideoExportTests {
         }
     }
 
+    /// Issue #376 (QA Q1): an export whose source can't be read part-way
+    /// throws, ends and leaves no file. The clip's middle fifth is
+    /// overwritten, so its sound stops decoding there, after the readers and
+    /// the writer have started. `Failure.failed` comes only from `Transcode`,
+    /// whose `run` takes the export apart for anything thrown inside it, so
+    /// expecting it shows that path was taken.
+    ///
+    /// Not caught: a missing teardown. `export` removes its hidden file
+    /// itself, and the readers have both ended by then (the picture's reads on
+    /// to the end of the clip). The next test is for that.
+    @Test func aSourceThatFailsPartWayLeavesNothing() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "damaged.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 4,
+                                                                      framesPerSecond: 30, toneFrequency: 300))
+            // The media is there; the index, at the end of the file, stays whole.
+            // Without sound this would not fail: AVFoundation leaves out the
+            // frames it can't decode and says nothing.
+            var bytes = try Data(contentsOf: source)
+            let middle = (bytes.count * 2 / 5)..<(bytes.count * 3 / 5)
+            bytes.replaceSubrange(middle, with: Data(repeating: 0xFF, count: middle.count))
+            try bytes.write(to: source)
+
+            // Whether the hidden file was there while frames were written.
+            let wrote = OSAllocatedUnfairLock(initialState: false)
+            let failure = try await Deadline.run("exporting a clip damaged part-way") {
+                await #expect(throws: VideoExporter.Failure.self) {
+                    try await Self.exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                                   settings: .init(size: .original), metadata: .none,
+                                                   to: root.appending(path: "out.mov"), replacing: false) { _ in
+                        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+                        if names.contains(where: { $0.hasPrefix(".out.mov.") }) { wrote.withLock { $0 = true } }
+                    }
+                }
+            }
+            #expect(Self.isReadOrWriteFailure(failure), "\(String(describing: failure))")
+            #expect(wrote.withLock { $0 }, "it failed after it had started writing")
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["damaged.mov"])
+        }
+    }
+
+    /// Issue #376 (QA Q1): an export that fails with a reader still reading
+    /// has that reader cancelled, off the cooperative pool, before it ends,
+    /// and leaves no file. The clip's sound is in a format no decoder exists
+    /// for, so the sound's reader refuses to start when the picture's already
+    /// has, and nothing has read from that one yet, so it can't have ended.
+    /// Without the teardown no reader is cancelled and this fails.
+    ///
+    /// Not caught: a missing `cancelWriting`, since `export` removes the
+    /// hidden file itself. Nor does it fail part-way through the clip; that
+    /// is the test above.
+    @Test func aFailureCancelsTheReaderStillReading() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "undecodable.mov")
+            let noSuchFormat: AudioFormatID = 0x7A7A_7A7A   // 'zzzz'
+            try await SyntheticVideo.write(to: source, options: .init(seconds: 1, passthroughAudio: [noSuchFormat]))
+            struct Cancel: Equatable {
+                var isPicture: Bool
+                var queue: String
+            }
+            let cancels = OSAllocatedUnfairLock<[Cancel]>(initialState: [])
+            var exporter = VideoExporter()
+            exporter.readerTeardown.cancelReading = { reader in
+                reader.cancelReading()
+                let cancel = Cancel(isPicture: reader.outputs.first is AVAssetReaderVideoCompositionOutput,
+                                    queue: String(cString: __dispatch_queue_get_label(nil)))
+                cancels.withLock { $0.append(cancel) }
+            }
+            let failure = try await Deadline.run("exporting a clip whose sound can't be decoded") { [exporter] in
+                await #expect(throws: VideoExporter.Failure.self) {
+                    try await exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                              settings: .init(size: .original), metadata: .none,
+                                              to: root.appending(path: "out.mov"), replacing: false)
+                }
+            }
+            #expect(Self.isReadOrWriteFailure(failure), "\(String(describing: failure))")
+            #expect(cancels.withLock { $0 } == [Cancel(isPicture: true, queue: ReaderTeardown.queueLabel)])
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["undecodable.mov"])
+        }
+    }
+
+    /// `Failure.failed`, whatever AVFoundation's words for it.
+    private static func isReadOrWriteFailure(_ failure: VideoExporter.Failure?) -> Bool {
+        if case .failed = failure { true } else { false }
+    }
+
     /// Whether this process logged `text` under "video". The log daemon may
     /// take a while to have a new line, so the caller asks again.
     private static func logged(_ text: String, since date: Date) throws -> Bool {
