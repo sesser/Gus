@@ -405,6 +405,9 @@ final class PublishModel: ServerSheetHost {
         albums = []
         albumsState = .notLoaded
         resetOriginals()
+        // After the changes still on their way: a folder map just kept, the
+        // last run's choices and album.
+        await library.writes.settled()
         let saved = (try? await library.catalog.publishSettings(serviceID: id)) ?? RemotePublishSettings()
         guard session == opened, serviceID == id else { return }
         savedChoices = saved.choices
@@ -717,11 +720,48 @@ final class PublishModel: ServerSheetHost {
     /// review F6).
     func closeFolderMapPage(saving: Bool) {
         defer { page = .main }
-        guard saving, folderMapCanSave, let library, let id = serviceID else { return }
+        guard saving, folderMapCanSave, let id = serviceID else { return }
         let map = editingMap.map(\.kept)
         if map != folderMap { resetOriginals() }
         folderMap = map
-        Task { try? await library.catalog.saveFolderMap(map, serviceID: id) }
+        saveForServer(id) { try await $0.saveFolderMap(map, serviceID: id) }
+    }
+
+    /// Saves what is remembered for a server in its turn among the window's
+    /// writes. A failure is said as every failed save is
+    /// (`LibraryModel.persist`, issue #399), and what this model holds of the
+    /// server then goes back to what is saved.
+    private func saveForServer(_ id: Int64, _ write: @escaping @Sendable (Catalog) async throws -> Void) {
+        guard let library else { return }
+        let catalog = library.catalog
+        library.persist { [weak self] in
+            do {
+                try await write(catalog)
+            } catch {
+                Task { await self?.showSavedSettings(of: id) }
+                throw error
+            }
+        }
+    }
+
+    /// Puts the folder map and the remembered choices back to what the
+    /// catalog holds, once no write is left. The form is the person's and
+    /// stays as it is.
+    private func showSavedSettings(of id: Int64) async {
+        guard let library else { return }
+        let catalog = library.catalog
+        do {
+            try await library.writes.read { try await catalog.publishSettings(serviceID: id) } apply: { saved in
+                guard serviceID == id else { return }
+                savedChoices = saved.choices
+                guard folderMap != saved.folderMap else { return }
+                resetOriginals()
+                folderMap = saved.folderMap
+            }
+        } catch is CancellationError {
+        } catch {
+            Self.log.error("Reading a server's saved settings failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Add Folder… / Choose…: a folder on this Mac, by its volume (R12).
@@ -787,8 +827,21 @@ final class PublishModel: ServerSheetHost {
     }
 
     // MARK: Presets (the export presets, design §3.6)
+    //
+    // Saved and deleted in their turn among the window's writes; a failure is
+    // said as every failed save is (`LibraryModel.persist`), and the list and
+    // the selection, which change only once a write has landed, stay.
 
+    /// Lists the export presets as saved, once no write is left.
     func refreshPresets() async {
+        guard let library else { return }
+        await library.writes.settled()
+        await listPresets()
+    }
+
+    /// The list as saved now. Unlike `refreshPresets` it doesn't wait for the
+    /// write chain: the writes on it end with this.
+    private func listPresets() async {
         guard let library else { return }
         presets = (try? await library.catalog.exportPresets()) ?? []
         if let presetID, !presets.contains(where: { $0.id == presetID }) { self.presetID = nil }
@@ -808,25 +861,28 @@ final class PublishModel: ServerSheetHost {
     func savePreset(named name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let library, !trimmed.isEmpty else { return }
-        let existing = presets.first { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }
-        var preset = existing ?? ExportPreset(name: trimmed, settings: editor.settings)
-        preset.settings = editor.settings
+        let settings = editor.settings
         let catalog = library.catalog
-        Task {
-            if let saved = try? await catalog.saveExportPreset(preset) {
-                await refreshPresets()
-                presetID = saved.id
-                await library.export.refreshPresets()
-            }
+        library.persist { [weak self] in
+            // Looked up in its turn: a save just before may have made it.
+            let existing = try await catalog.exportPresets()
+                .first { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }
+            var preset = existing ?? ExportPreset(name: trimmed, settings: settings)
+            preset.settings = settings
+            let saved = try await catalog.saveExportPreset(preset)
+            await self?.listPresets()
+            self?.presetID = saved.id
+            await library.export.refreshPresets()
         }
     }
 
     func deleteSelectedPreset() {
         guard let library, let id = presetID else { return }
-        Task {
-            try? await library.catalog.deleteExportPreset(id: id)
-            presetID = nil
-            await refreshPresets()
+        let catalog = library.catalog
+        library.persist { [weak self] in
+            try await catalog.deleteExportPreset(id: id)
+            // Not listed any more, so not selected either.
+            await self?.listPresets()
             await library.export.refreshPresets()
         }
     }
@@ -1096,7 +1152,7 @@ final class PublishModel: ServerSheetHost {
     /// publish holds the slot (R21).
     private func start(items: [PublishItem], skipped: Int, service: RemoteServiceRecord, client: ImmichClient,
                        info: PublishServerInfo) -> Bool {
-        guard let library else { return false }
+        guard library != nil else { return false }
         let choices = PublishChoices(settings: editor.settings, presetID: presetID, album: albumChoiceForRun,
                                      visibility: visibility, stacking: stacking)
         let run = PublishRun(service: service, choices: choices, description: description, items: items,
@@ -1114,7 +1170,7 @@ final class PublishModel: ServerSheetHost {
             var remembered = shareLink.remembering(into: choices, previously: savedChoices)
             if case .new = remembered.album { remembered.album = .none }
             savedChoices = remembered
-            Task { try? await library.catalog.savePublishChoices(remembered, serviceID: id) }
+            saveForServer(id) { [remembered] in try await $0.savePublishChoices(remembered, serviceID: id) }
         }
         // Off once a run starts (R1).
         shareLink.reset()
@@ -1246,7 +1302,7 @@ final class PublishModel: ServerSheetHost {
         // (review F18).
         if case .ready(let id, let name, true) = run.album, let library, let serviceID = run.service.id,
            run.mayRememberItsAlbum(among: runs) {
-            Task { try? await library.catalog.rememberMadeAlbum(id: id, name: name, serviceID: serviceID) }
+            saveForServer(serviceID) { try await $0.rememberMadeAlbum(id: id, name: name, serviceID: serviceID) }
             if self.serviceID == serviceID, !library.showsPublishSheet || album.name == name {
                 album = .existing(id: id, name: name)
             }
@@ -1425,6 +1481,8 @@ final class PublishModel: ServerSheetHost {
     /// catalog (issue #400).
     private func retryJob(service: RemoteServiceRecord, client: ImmichClient, info: PublishServerInfo) async -> PublishJob? {
         guard let library else { return nil }
+        // A map just kept may still be on its way.
+        await library.writes.settled()
         do {
             let map = try await library.catalog.publishSettings(serviceID: service.id ?? -1).folderMap
             return job(client: client, accountID: info.ownerID, folderMap: map)
