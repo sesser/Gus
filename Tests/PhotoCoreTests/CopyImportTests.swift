@@ -656,7 +656,9 @@ struct CopyImportTests {
                 defer { try? pull() }
 
                 let names = ["DSC_0001.JPG", "DSC_0002.JPG"]
-                let folder = card.appending(path: "DCIM/100TEST")
+                // Not in DCIM: a volume with that folder opens the import
+                // window of an app that is running on this Mac.
+                let folder = card.appending(path: "100TEST")
                 for (image, byte) in [("a.dmg", UInt8(1)), ("b.dmg", 2)] {
                     try hdiutil("create", "-size", "64m", "-fs", "MS-DOS FAT32", "-volname", "CAMERA", root.appending(path: image).path)
                     try insert(image)
