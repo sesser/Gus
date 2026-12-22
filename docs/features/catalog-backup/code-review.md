@@ -292,3 +292,49 @@ damaged header is `unreadable` and a newer copy `newer`, both `usable: false`. T
   as `unreadable`. The guide names that value in the same sentence, so nobody is misled.
 - **Determinism** of the new tests, by structure: each has its own folder, the names' dates are fixed, nothing sleeps or races.
   The backup, restore, warning and in-app help suites also passed 10 of 10 runs, which alone rules out only a flake of about 3 in 10.
+
+## Fifth pass
+
+Date: 2026-12-22. Reviewed: `7927fc1d..13b54da0` (the `damage` helper in `Scripts/test-app.sh`, the scenario count in
+`CLAUDE.md`, the sign-off and Ship docs). All four commits show a good signature. No `swift build`, `swift test` or script
+run by me: a `git push` was running them in this worktree. The main session reports `backup` and `refusal` passing 2 of 2
+with `trap '' PIPE`.
+
+### Verdict
+
+Cleared. The fix is right and complete, and nothing in the docs was found to say what the code doesn't do. No new findings
+(nothing from C13 on; Must 0, Should 0, Nit 0). C11 and C12, both Nits, are as the fourth pass left them.
+
+### The fix
+
+The two pipelines, run on scratch files at page sizes 4096 and 16384, under the `C` and `en_US.UTF-8` locales:
+
+| Pipeline | SIGPIPE default | SIGPIPE ignored |
+|---|---|---|
+| Old (`tr < /dev/zero \| dd`) | Ends (`tr` exits 141) | `tr` still running after 8 s; its process group killed by me |
+| New (`head -c \| tr \| dd`) | Ends, 0 0 0 | Ends, 0 0 0 |
+
+- **Ends by construction.** `head -c $size` is finite, so `tr` reaches end of input with or without the signal. That is
+  also the determinism argument: nothing depends on timing or on a signal's disposition.
+- **Same bytes as before.** The files the new pipeline wrote are identical to the old one's: exactly one page changed, at
+  the page's offset, the rest and the file's length untouched.
+- **Still fails the check.** On a library made from `test-app-v1-catalog.sql`, `integrity_check` is `ok` before and, after
+  the new pipeline on `keyword`'s root page, "btreeInitPage() returns error code 11" under both locales. `maskRaster` was
+  not tried (it needs a migrated catalog); its page gets the same bytes.
+- **Nothing else like it.** No other endless producer feeds a consumer in `Scripts/test-app.sh`, `Scripts/hooks/pre-push`,
+  `Scripts/ci-test-watchdog.sh` or the other scripts: the other early-exit pipelines (`build-app.sh`'s `grep -q` and
+  `awk … exit`, `package-release.sh`'s `head -n 5`) all have producers that finish on their own.
+
+### Checked and fine
+
+- `CLAUDE.md`: "nine" matches `scenarios=(…)`; `README.md`'s nine names match it too.
+- `README.md`, `docs/SCOPE.md` and the inventory row, read against `status.md` and `qa.md`: no claim found that the code
+  doesn't bear out.
+- What the page is filled with depends on the locale, in the old pipeline as in the new: `\245` is one byte 0xA5 under `C`
+  and the two bytes 0xC2 0xA5, repeated, under a UTF-8 locale. Neither first byte is a b-tree page type, so both damage it.
+
+### Not filed
+
+- The helper's comment says SIGPIPE is ignored in "the pre-push hook"; the hook inherits that from what runs `git push` and
+  doesn't set it. The commit message says it correctly.
+- `README.md` says the nine scenarios take "about half a minute"; `status.md` and `qa.md` record 45 to 46 s.
