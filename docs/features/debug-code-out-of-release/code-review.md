@@ -93,3 +93,60 @@ None for the designer or product manager. C1's placement is for the owner.
 ## Follow-up
 
 (After the engineer's fixes.)
+
+### Second pass (2026-12-22): `e9599b35..ef196900`
+
+Verdict: C1 and C2 are fixed, nothing new to fix, ready for qa-tester.
+
+| # | State | Commit |
+|---|---|---|
+| C1 | Fixed, in the form the owner ruled: a compile-only step in `build.yml`'s bundles job. | `ef196900` |
+| C2 | Fixed. | `7e4e9f6e` |
+
+Build and tests on `ef196900`: `swift build` clean; `swift test` 2179 tests in
+275 suites (1 known issue) and 94 in 16 passed.
+
+**C1, what was run.** On a `git archive` copy of the tree, Xcode 26.3, the
+step's script read out of the YAML and run with `bash -e` after a plain
+`swift build` (so `.build` held `PhotoFixtures`, as after the job's bundle
+step):
+
+| Code in the copy | Result |
+|---|---|
+| As committed | exit 0, 56 s from empty; `.build-release` has no `PhotoFixtures` module |
+| `import PhotoFixtures` unguarded in `AppLauncher.swift` | exit 1, `no such module 'PhotoFixtures'` |
+| `InspectorSegmentedWidth` named in unguarded app code | exit 1, `cannot find 'InspectorSegmentedWidth' in scope` |
+
+**C1, read from the workflow.**
+
+- Runs on pushes to `develop` and `master`, outside pull requests and manual
+  runs; the job's `if` leaves out only the owner's own pull requests.
+- A documentation-only change skips the step like the others, and the job still
+  reports.
+- A failed earlier step skips it (and the job is already red); in the script,
+  `bash -e` stops at the first failing build.
+- It runs after "Select Xcode 26.3", which holds for the rest of the job.
+- A debug compile is enough for a missing guard: the only compilation condition
+  in the Swift sources is `DEBUG_SCRIPT` (no `#if DEBUG`, no `canImport`), and
+  the manifest's per-configuration settings are optimizer flags. Both
+  configurations see the same declarations and dependencies.
+- Time: in the last 58 successful bundles jobs, adding the same run's `Build`
+  step (the upper bound for this compile) gives at most about 18 of the 20
+  minutes; typical is about 14.
+- The YAML parses and the step's keys are ordinary ones. `actionlint` was not
+  run, and GitHub has not run the step yet.
+
+**C2.** In the copy, the library app's call moved below `prepareLibrary` fails
+`entryPointsRefuse` with 2 issues, and the importer's moved below
+`ImporterApplication.main()` fails it with 1; unchanged, the two suites pass (10
+tests). Deterministic by structure: it reads two source files, with no timing,
+shared state or order.
+
+**Not filed (second pass).**
+
+- The 20-minute limit has about 2 minutes to spare on the slowest runners seen:
+  an estimate, and no run would have gone over; raise it if a run comes close.
+- `develop`'s branch rules require only "Build and test (macos-26)", so on an
+  outside pull request into `develop` a failed release compile shows but does
+  not block the merge (`master` requires both jobs): a repository setting, not
+  this diff, for the owner if wanted.
