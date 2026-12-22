@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import Foundation
 import GRDB
 import Synchronization
@@ -76,3 +77,4 @@ public final class SimulatedWriteFailures: Sendable {
         }
     }
 }
+#endif

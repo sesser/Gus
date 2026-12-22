@@ -3,11 +3,20 @@ import PhotoCore
 import PhotoUI
 import SwiftUI
 
+/// The importer's entry point: a release bundle refuses `--debug-script`
+/// before the SwiftUI app exists (issue #402), so no window is shown.
+@main
+enum ImporterLauncher {
+    @MainActor static func main() {
+        DebugScriptAvailability.refuseLaunchIfNeeded()
+        ImporterApplication.main()
+    }
+}
+
 /// The import window as an app of its own: copies from cards and folders into
 /// folders, with no library. The library app can import the copies later.
 /// The window, its model and the copying are the library app's, from PhotoUI
 /// and PhotoCore, so the two cannot drift apart.
-@main
 struct ImporterApplication: App {
     @NSApplicationDelegateAdaptor(ImporterDelegate.self) private var appDelegate
     @State private var model = ImporterApplication.makeModel()
@@ -18,7 +27,9 @@ struct ImporterApplication: App {
                 .onAppear {
                     ImporterDelegate.model = model
                     model.followCards()
+#if DEBUG_SCRIPT
                     ImporterDebugScript.startIfRequested(model: model)
+#endif
                 }
         }
         .defaultSize(width: 1200, height: 780)
@@ -70,6 +81,7 @@ final class ImporterDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+#if DEBUG_SCRIPT
 /// `--debug-script "<commands>"` for the importer, separated by ";":
 ///
 ///     wait <seconds>    snapshot <file.png>    helpmenu (the Help menu and its items)    quit
@@ -137,3 +149,4 @@ enum ImporterDebugScript {
         }
     }
 }
+#endif

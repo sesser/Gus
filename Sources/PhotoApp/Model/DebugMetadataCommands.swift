@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import Foundation
 import PhotoCore
 
@@ -34,3 +35,4 @@ enum DebugMetadataCommands {
         print("debug-script: metadata \(fields.joined(separator: " | "))")
     }
 }
+#endif

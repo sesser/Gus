@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -154,3 +155,4 @@ enum DebugSpotCommands {
     private static func format(_ value: Double) -> String { String(format: "%.4f", value) }
     private static func format(_ value: CGFloat) -> String { String(format: "%.4f", Double(value)) }
 }
+#endif

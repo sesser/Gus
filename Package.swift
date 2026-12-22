@@ -26,6 +26,17 @@ let optimizedInDebug: [SwiftSetting] = [
     .unsafeFlags(["-O", "-assert-config", "Debug"], .when(configuration: .debug)),
 ]
 
+// `RELEASE_BUNDLE=1` in the environment, which `Scripts/build-app.sh` passes
+// through, builds the apps that are released (issue #402): without
+// `DEBUG_SCRIPT`, so `--debug-script` and its commands are compiled out, and
+// with no `PhotoFixtures` (the fake Immich server and Photos library) in
+// PhotoApp. Every other build, plain `swift build` and `swift test` among
+// them, has both. The build configuration can't be the switch: the
+// development bundle is built `-c release` too.
+let releaseBundle = Context.environment["RELEASE_BUNDLE"] == "1"
+let debugScript: [SwiftSetting] = releaseBundle ? [] : [.define("DEBUG_SCRIPT")]
+let debugScriptFixtures: [Target.Dependency] = releaseBundle ? [] : ["PhotoFixtures"]
+
 let package = Package(
     name: "PhotoWorkspace",
     defaultLocalization: "en",
@@ -74,7 +85,7 @@ let package = Package(
         .target(
             name: "PhotoCore",
             dependencies: [.product(name: "GRDB", package: "GRDB.swift"), "CLibRaw"],
-            swiftSettings: optimizedInDebug
+            swiftSettings: optimizedInDebug + debugScript
         ),
         // UI shared by the library app and the standalone importer: the import
         // window and its model, colors and the String Catalog.
@@ -84,17 +95,21 @@ let package = Package(
             // The String Catalog is compiled into each app bundle by Scripts/build-app.sh.
             // Processing it here would put the strings in Bundle.module, where SwiftUI
             // and String(localized:) do not look by default (they use Bundle.main).
-            exclude: ["Resources/Localizable.xcstrings"]
+            exclude: ["Resources/Localizable.xcstrings"],
+            swiftSettings: debugScript
         ),
         // PhotoFixtures for the debug script's fake Immich server (issue #271,
-        // R25: `import server fake …`), started only by a scripted launch.
+        // R25: `import server fake …`) and fake Photos library, started only by
+        // a scripted launch, and not linked into a release bundle.
         .executableTarget(
             name: "PhotoApp",
-            dependencies: ["PhotoCore", "PhotoUI", "PhotoFixtures"]
+            dependencies: ["PhotoCore", "PhotoUI"] + debugScriptFixtures,
+            swiftSettings: debugScript
         ),
         .executableTarget(
             name: "PhotoImporter",
-            dependencies: ["PhotoCore", "PhotoUI"]
+            dependencies: ["PhotoCore", "PhotoUI"],
+            swiftSettings: debugScript
         ),
         .executableTarget(
             name: "PhotoBench",

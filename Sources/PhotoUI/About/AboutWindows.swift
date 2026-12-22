@@ -138,9 +138,13 @@ enum AboutLinks {
     /// True when the system should open the page; under a debug script,
     /// false after printing where the link goes.
     static func opensInBrowser(_ url: URL) -> Bool {
-        guard reportsOnly else { return true }
-        print("debug-script: about link would open \(url.absoluteString)")
-        return false
+#if DEBUG_SCRIPT
+        if reportsOnly {
+            print("debug-script: about link would open \(url.absoluteString)")
+            return false
+        }
+#endif
+        return true
     }
 
     /// The About window's `openURL`: what its links run.

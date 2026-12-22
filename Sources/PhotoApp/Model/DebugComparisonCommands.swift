@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 import PhotoUI
@@ -308,3 +309,4 @@ enum DebugComparisonCommands {
         return result == KERN_SUCCESS ? Int64(info.phys_footprint) : 0
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import Foundation
 import PhotoCore
@@ -952,3 +953,4 @@ enum DebugPublishCommands {
         }
     }
 }
+#endif

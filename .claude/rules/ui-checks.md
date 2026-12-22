@@ -12,6 +12,13 @@ paths:
 
 # Scripted UI checks
 
+The script is in development bundles, which is what `Scripts/build-app.sh`
+makes. A release bundle (`RELEASE_BUNDLE=1`, what the release workflow
+builds) has no commands or fakes and refuses `--debug-script` with status 64.
+A new file that exists for the script is wrapped whole in `#if DEBUG_SCRIPT`,
+as `DebugScript.swift` is (`ReleaseBundleBoundaryTests` fails on an unguarded
+`Debug*`, `*DebugCommands` or `*Probe` file).
+
 To check UI changes without screen recording permission, run the bundle's
 executable with `--library-root <folder> --debug-script "await grid; snapshot /tmp/a.png; quit"`
 (see `Sources/PhotoApp/Model/DebugScript.swift` for every command: keywords,

@@ -2339,7 +2339,7 @@ document to open, which keeps the main window from appearing).
 |---|---|
 | `--library-root <folder>` | use a self-contained catalog and cache in `<folder>` |
 | `--benchmark-scroll <report.json>` | run the grid scroll benchmark, write the report, quit |
-| `--debug-script "<commands>"` | drive the UI and take window snapshots (see `DebugScript.swift`) |
+| `--debug-script "<commands>"` | drive the UI and take window snapshots (see `DebugScript.swift`); not in release builds (below) |
 | `--demosaic libraw` | decode raws macOS can't decode with LibRaw's own demosaic, as before the app's (for comparing; `RAW_DEMOSAIC=libraw` in the environment does the same for `photocli` and the tests, and `photocli render --demosaic libraw` for one render) |
 
 A test launch must name its library with `--library-root`: a copy of the app
@@ -2358,6 +2358,14 @@ by a newer version (see [Data locations](#data-locations)) writes the reason
 to standard error and quits with status 75, 73 or 65, without opening the
 catalog. A scripted launch (`--debug-script`, `--benchmark-scroll`) shows no
 alert first.
+
+The debug script is in the bundle you build yourself, not in the released
+apps. A release build (`RELEASE_BUNDLE=1 Scripts/build-app.sh all`, which the
+release workflow runs) leaves out the script's commands, the fake Immich
+server and the fake Photos library, and a copy of either app started with
+`--debug-script` writes to standard error that this build has no debug script
+and quits with status 64, without opening a library or showing a window.
+`Scripts/package-release.sh` packages release builds only.
 
 A debug script can check what it drives. `await <condition> [<seconds>]`
 waits until the condition holds (the grid lists the library, the grid or

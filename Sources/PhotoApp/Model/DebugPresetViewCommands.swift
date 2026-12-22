@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -282,3 +283,4 @@ enum DebugPresetViewCommands {
         return nil
     }
 }
+#endif

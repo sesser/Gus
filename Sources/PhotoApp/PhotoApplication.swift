@@ -16,7 +16,9 @@ struct PhotoApplication: App {
                     MainView(model: model)
                         .onAppear {
                             ScrollBenchmark.startIfRequested(model: model)
+#if DEBUG_SCRIPT
                             DebugScript.startIfRequested(model: model)
+#endif
                         }
                 case .failed(let message):
                     LibraryErrorView(message: message)

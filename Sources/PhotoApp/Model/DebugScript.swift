@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 import PhotoUI
@@ -1821,3 +1822,4 @@ private final class Backdrop: NSView {
         dirtyRect.fill()
     }
 }
+#endif

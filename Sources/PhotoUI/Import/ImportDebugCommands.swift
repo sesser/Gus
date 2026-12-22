@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -181,3 +182,4 @@ public enum ImportDebugCommands {
         print("debug-script: " + parts.joined(separator: " "))
     }
 }
+#endif

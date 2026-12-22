@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -140,3 +141,4 @@ enum DebugMachineLearningCommands {
         return nil
     }
 }
+#endif
