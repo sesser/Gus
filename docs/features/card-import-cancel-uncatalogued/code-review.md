@@ -193,3 +193,117 @@ In a scratch copy; this worktree's sources and tests were not changed.
 - Stop and Quit during the very last file with "Delete originals" on: by
   reading, the import then ends normally, and the deletion question may come up
   while the app is quitting. Nothing is deleted without an answer.
+
+## Third pass
+
+Owner: code-reviewer (a fresh one). Date: 2026-12-22.
+Reviewed: `81289c31`..`9ce0c6c7`, with the whole branch for context.
+
+**Verdict: ready for QA.** C5 and C6 are fixed. One new data loss, C7, is
+already on `develop`, in the deletion question's own code, which this branch
+does not change. The owner should hear of it now and say whether it is fixed
+here (then: engineer, a short second pass, QA) or in an issue of its own.
+
+### Earlier findings
+
+| # | State |
+| --- | --- |
+| C5 | Fixed (`6c9d4bfc`) |
+| C6 | Fixed (`6c9d4bfc`), for a pulled card. No name can be reused over a file: a name is taken only if free or if the same content is there, and the move refuses an existing file |
+
+### New findings
+
+| # | Severity | Where | Finding | Failure |
+| --- | --- | --- | --- | --- |
+| C7 | Must (already on `develop`; the owner decides where) | `Sources/PhotoUI/Import/CardImportModel.swift:523`, `Sources/PhotoCore/CardImport/CopyImporter.swift:391` | The deletion question holds paths only. It stays when the card is pulled, and **Delete** then removes whatever has those paths. | Card A is imported with "Delete originals" on and the question is left up. A is pulled and card B, with the same volume name and file names, goes in. The question now names card B. Delete removed all 3 of B's photos, never copied, with no message. Run in the model with two FAT32 images, calling what the mount notifications call. Two cards from one camera model have one volume name, and file numbers repeat. |
+| C8 | Nit | `docs/USER_GUIDE.md:85` | The new guide sentence is right for a card and a network drive, but too wide in two places. (1) With source and destination on the *same* network drive, files are compared and can be deleted. (2) In the library app, importing again after **Stop** never offers the earlier files, on a local drive either: they are in the library. | A library app reader concludes that with a local destination a second import deletes the rest from the card. It offered 2 of 4; the importer offered 4 of 4. |
+
+**C7, suggested direction.** Just before removing a file, compare its size and
+modification date with what was imported (`SourceFile` has both). One that
+differs is kept and counted in "could not be deleted". Dropping the question
+when its source unmounts is a good addition, not a replacement. Test: replace
+the files while the question is pending, then confirm.
+
+**C8** could be: "When only one of the two is on a network drive, or they are
+on two different ones, …", with the example in the importer's variant only.
+The words are the designer's.
+
+### The questions asked
+
+- **Every way to `verifiedSources`:** still one line. The rule covers every
+  file found in place. A file copied in this run doesn't go through it.
+- **Two network mounts, one share mounted twice, a link into a mount:** kept,
+  on real mounts. Volume facts are read from the resolved path.
+- **A destination that doesn't exist yet:** it is then a new copy.
+- **A volume that goes away mid-import:** if facts or identifiers can't be
+  read, the file is kept. Facts are read after the content was compared. A
+  different share mounted at the same path in between is not covered; I see no
+  realistic way to it.
+- **What counts as local:** seen here: APFS, a FAT32 image and iCloud Drive's
+  folder are local, WebDAV is not. By their documented mount flag, SMB, NFS and
+  AFP are not; not checked. USB disks, real cards, Time Machine and other cloud
+  folders: not checked.
+- **A file system that calls itself local but shows another folder:** an
+  acceptable limit. It takes a FUSE mount with a "local" option, and the
+  original's own folder as destination. The paths macOS itself doubles
+  (`/System/Volumes/Data`) are handled. I know no cheap test for the rest.
+- **The cost:** confirmed, on real mounts. Card to network drive, second run:
+  2 found in place and kept, 2 copied and offered. Card to local disk: all 4
+  offered. The cost is the importer's; in the library app the earlier files
+  are in the library and stay on the card whatever the drive.
+- **The narrower rules rejected:** agreed, all four.
+- **D6 counts:** right. In every import run, offered plus kept equals
+  imported.
+- **D8:** right, and nothing `develop` showed is lost. There, the importer quit
+  without waiting, and the library app raised the alert as it quit. A copy that
+  failed is never offered for deletion, so its original stays. In the importer
+  an error in that moment is not shown anywhere; single failed files are in the
+  system log.
+
+### What I ran
+
+Probes and changed code ran in a scratch copy.
+
+| Check | Result |
+| --- | --- |
+| A folder served over WebDAV and mounted twice through two addresses. 1,410 random imports from and to: the local path, both mounts, a link into one, and (1,250 of them) `/System/Volumes/Data`. Everything offered was deleted | 2,095 files deleted, 328 of 346 found in place kept, no content lost |
+| 250 of the same with C5's rule replaced by C1's check | 29 contents lost, so the check above does find them |
+| Import 2 of 4, then all 4: FAT32 image and local folder, to local disk and both mounts | As under "The cost" |
+| C7's swap | Card B emptied |
+| C5, C6, D6 and D8 taken out together | `twoMountsMayShowOneFileUnlessBothAreLocal` fails (15 issues), and the C6, D6 and D8 model tests fail (1 each) |
+| Full `swift test` in this worktree | 2,249 tests in 277 suites and 108 in 18, passed; 1 known issue (#346); no hang, no retry |
+
+Determinism of the new tests: by structure. Mounts are passed in, the card is
+removed before the import starts, and the one shared flag (`allowsQuit`) is set
+only in a serialized suite, the only one that makes this model run.
+
+All mounts, images and the web server were removed.
+
+### Not verified
+
+- A real SMB, NFS or AFP server.
+- C7 on screen: that the alert is still up after the swap is by reading (its
+  state is). With the library app's import window closed during the copy, the
+  question should first appear when the next card opens the window, which would
+  make C7 likelier; also by reading.
+- The apps on screen and `Scripts/test-app.sh`: left to qa-tester.
+
+### Not filed
+
+- If the app doesn't quit after Stop and Quit (AppKit refuses while a sheet is
+  up, and one could be opened during the 10 s wait), `allowsQuit` stays set and
+  this window's alerts and deletion question stay off until it is restarted.
+  Nothing is deleted. By reading, and remote.
+- The pulled-card check asks the file system on the main thread, so a stalled
+  network source could hold the window for a moment, only after failures.
+- A server import's failure alert isn't held back on Stop and Quit. As before.
+
+### Proposed issue, if C7 is not fixed here
+
+- **Title:** Delete originals can delete another card's photos after a card swap
+- **Type:** Bug
+- **Body:** Import a card with "Delete originals" on and leave the question up.
+  Pull the card and insert another with the same volume name and file names.
+  Delete removes the second card's files, which were never copied. Expected:
+  only files that are still the ones imported are deleted.
+- **Why:** lost originals, on `develop` today.
