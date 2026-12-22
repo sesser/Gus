@@ -5,8 +5,9 @@ Issue: #396 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/adjustment-unknown-keys`, from
 `origin/develop` at `06ace366`.
 
-**Status: Done.** Next: code-reviewer, then qa-tester. No UI was changed, so
-there is no design review. Three questions for the owner below; none blocks.
+**Status: Done** (code review pass 1's C1 to C3 fixed; see Review findings).
+Next: code-reviewer's second pass, then qa-tester. No UI was changed, so there
+is no design review. Three questions for the owner below; none blocks.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -86,15 +87,44 @@ dropped whole operations of a newer build. It now leaves what Reset All
 Adjustments leaves. For a stack this build understands the result is the same
 as before (empty), videos included.
 
+**`--reset all` on a video:**
+
+| The video has | What is left |
+|---|---|
+| Only edits this build knows | Nothing, as before |
+| This build's look, with unknown parameters in its modules | Nothing: a look goes whole |
+| A later build's look (`videoLook` of a newer `kindVersion`) | The look and every adjustment in the stack, unchanged. This build can't tell which belong to the look, and part of a look is no look (C1). This build's trim and sound go |
+| Another operation this build doesn't know | That operation |
+
+A video left with something this build doesn't know stays uneditable here, as
+it was before the command. The old result, the empty stack, made it editable
+by deleting the later build's edits. Naming an adjustment (`--reset tone`)
+still resets it, in a later build's look too: that is what was asked for.
+
+## Review findings
+
+`code-review.md` (`17f36740`).
+
+| # | State |
+|---|---|
+| C1 (Should): `--reset all` kept a later build's video look without its modules | Fixed: the look stays whole (`EditStack.unknownContent`). Test: "photocli develop --reset all keeps a later build's look whole…", through `EditStack.applying`. |
+| C2 (Nit): `--reset all --set` could store a value turned off and report success | Fixed: after a reset of a module or of everything, a value set is compared with the reset module, not with the photo before. This also fixes `--reset tone --set …`, which did the same on `develop` without unknown parameters. Test: "After a reset, setting the value a turned-off module had turns it on…". Not covered, by design: after `--reset all` on a video with a later build's look, whose modules are not reset, setting the value a turned-off one already has still changes nothing. |
+| C3 (Nit): the rule test missed a parameter read only as a fallback | Fixed: each module is also read with no parameters. |
+
+With the tests in place and the sources of `17f36740`, both new tests failed
+(4 issues, 18 tests run). With the reviewer's example in `Grain` (`size` falling
+back to `scale`), the rule test now fails; the review records that it passed
+before.
+
 ## Tests
 
-`Tests/PhotoCoreTests/UnknownParameterTests.swift` (12), one in
+`Tests/PhotoCoreTests/UnknownParameterTests.swift` (14; 12 before review), one in
 `Tests/PhotoAppTests/AdjustmentEditorTests.swift`, and
 `Tests/PhotoCoreTests/UnknownParameterRuleTests.swift` (4), which enforces the
 rule from now on.
 
 **Fail without the fix.** `Sources/` put back to `06ace366`, the rule tests
-moved aside (they use the new code): 11 of the 12 and the app test failed
+moved aside (they use the new code), before review: 11 of the 12 and the app test failed
 (331 and 6 issues). The one that passed, "They render nothing", guards
 against a change in rendering and should pass on both.
 
@@ -121,15 +151,17 @@ Baseline on the untouched branch: `swift build --build-tests` clean.
 
 | Command | Result (2026-12-22) |
 |---|---|
-| `swift test` | 2245 tests in 279 suites passed, 1 known issue (#346); then 101 tests in 17 suites passed. Goldens and the edit stack corpus included |
-| Affected suites on the committed code (two comments and guide wording changed after the full run) | 76 tests in 8 suites, and 1 test, passed |
-| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Clean; its warnings are in test files this branch doesn't touch |
+| `swift test`, after the review fixes | 2247 tests in 279 suites passed, 1 known issue (#346); then 101 tests in 17 suites passed. Goldens and the edit stack corpus included |
+| `swift test`, before review | 2245 tests in 279 suites passed, 1 known issue (#346); then 101 tests in 17 suites passed |
+| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Clean, run again after the review fixes |
 
 An earlier run stopped at my own new app test, which waited on a property that
 is not observed. The wait was wrong, not the code, and is fixed.
 
 Not run: the app bundle and `Scripts/test-app.sh`, and a real older build
-against a real newer one (the newer build is simulated by its stacks).
+against a real newer one (the newer build is simulated by its stacks). The
+review fixes were tested through `EditStack.applying`, the call `develop`
+makes, not through the `photocli` executable.
 
 ## Open questions for the owner
 

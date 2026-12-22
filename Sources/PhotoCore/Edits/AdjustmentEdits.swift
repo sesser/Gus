@@ -118,6 +118,10 @@ extension EditStack {
     /// crop without the others).
     public func applying(_ edits: [AdjustmentEdit]) throws(AdjustmentEdit.Failure) -> EditStack {
         var stack = self
+        // What a value set counts as a change from: this stack, with the
+        // modules reset as a whole at their defaults. A value set after such
+        // a reset turns its module on, also the value it had before.
+        var baseline = self
         // The last edit of each parameter decides what it should be at the end.
         var expected: [String: (kind: EditOperationKind, name: String, value: EditParameter?)] = [:]
         // The on state of a module that has one (Black & White, Distortion,
@@ -131,6 +135,7 @@ extension EditStack {
             switch edit {
             case .resetAll:
                 stack = stack.unknownContent
+                baseline = stack
                 expected = [:]
                 explicitOn = [:]
                 setsValue = []
@@ -144,9 +149,8 @@ extension EditStack {
                     expected["\(kind.rawValue).\(name)"] = nil
                     if Self.switchedKinds.keys.contains(kind), name == "on" { explicitOn[kind] = false }
                 } else {
-                    stack.changeOperation(kind) { parameters in
-                        parameters = Adjustments.unknownParameters(in: EditOperation(kind: kind, parameters: parameters))
-                    }
+                    stack.resetOperation(kind)
+                    baseline.resetOperation(kind)
                     expected = expected.filter { $0.value.kind != kind }
                     explicitOn[kind] = nil
                     setsValue.remove(kind)
@@ -177,7 +181,7 @@ extension EditStack {
         }
         var after = Adjustments(stack: stack)
         let storedOn = Self.switchedKinds.mapValues { after.isSwitchedOn($0) }
-        after.enableModules(changedFrom: Adjustments(stack: self))
+        after.enableModules(changedFrom: Adjustments(stack: baseline))
         for (kind, group) in Self.switchedKinds {
             if let on = explicitOn[kind] {
                 // `on=true` is the group's Turn On: it also turns a turned-off group back on.
@@ -194,21 +198,27 @@ extension EditStack {
 
     /// What a reset of everything leaves: operations this build does not
     /// understand, and inside the modules it does, the parameters it does not
-    /// know (`Adjustments.resettingAll`). A video's own operations go, and
-    /// its look goes whole: a module of a look is never stored without it.
+    /// know (`Adjustments.resettingAll`).
+    ///
+    /// On a video, the trim, sound and look this build knows go. A look and
+    /// its modules are one edit, never stored one without the other, so this
+    /// build's look goes with its modules, and a later build's look (a newer
+    /// `videoLook`) stays with every module there is: which of them belong to
+    /// it is that build's to say.
     var unknownContent: EditStack {
         let videoKinds: [EditOperationKind: Int] = [VideoTrim.kind: VideoTrim.kindVersion,
                                                     VideoLook.kind: VideoLook.kindVersion,
                                                     VideoAudio.kind: VideoAudio.kindVersion]
-        let hasLook = operations.contains { $0.kind == VideoLook.kind && $0.kindVersion == VideoLook.kindVersion }
+        let looks = operations.filter { $0.kind == VideoLook.kind }
+        let hasLaterLook = looks.contains { $0.kindVersion != VideoLook.kindVersion }
         return EditStack(operations: operations.compactMap { operation in
             if videoKinds[operation.kind] == operation.kindVersion { return nil }
-            guard operation.kindVersion == 1 else { return operation }
+            guard operation.kindVersion == 1, !hasLaterLook else { return operation }
             if Adjustments.kindsReadWhole.contains(operation.kind) { return nil }
             guard Adjustments.knownParameterNames[operation.kind] != nil else { return operation }
             var rest = operation
             rest.parameters = Adjustments.unknownParameters(in: operation)
-            return hasLook || rest.parameters.isEmpty ? nil : rest
+            return !looks.isEmpty || rest.parameters.isEmpty ? nil : rest
         })
     }
 
@@ -216,6 +226,13 @@ extension EditStack {
     static let switchedKinds: [EditOperationKind: Adjustments.Group] = [
         BlackAndWhite.kind: .blackAndWhite, LensDistortion.kind: .distortion, LensVignetting.kind: .lensVignetting,
     ]
+
+    /// Puts a module back at its defaults; a later build's parameters stay.
+    private mutating func resetOperation(_ kind: EditOperationKind) {
+        changeOperation(kind) { parameters in
+            parameters = Adjustments.unknownParameters(in: EditOperation(kind: kind, parameters: parameters))
+        }
+    }
 
     /// Changes the parameters of the module's operation, adding one when the stack has none.
     private mutating func changeOperation(_ kind: EditOperationKind, _ change: (inout [String: EditParameter]) -> Void) {

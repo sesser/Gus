@@ -279,6 +279,38 @@ struct UnknownParameterTests {
         #expect(try stack.applying([.reset(kind: "tone", parameter: "contrast")]).operations.count == 2)
     }
 
+    @Test("photocli develop --reset all keeps a later build's look whole, its modules included, and resets the rest")
+    func laterVideoLooks() throws {
+        let look = EditOperation(kind: "videoLook", kindVersion: 2, parameters: ["mix": .number(0.5)])
+        let modules = [EditOperation(kind: "exposure", parameters: ["ev": .number(1)]),
+                       Self.operation("tone", ["contrast": .number(20)]),
+                       EditOperation(kind: "blackAndWhite", isEnabled: false, parameters: ["on": .bool(true)]),
+                       // Not part of any look this build makes.
+                       EditOperation(kind: "vignette", parameters: ["amount": .number(-20)])]
+        let trim = EditOperation(kind: "videoTrim", parameters: ["timescale": .number(600), "start": .number(60)])
+        let sound = VideoAudio(keepsOriginal: false).operation
+        let stack = try EditStack.decode(from: EditStack(operations: [trim, look] + modules + [sound]).jsonString())
+        let reset = try stack.applying([.resetAll])
+        // The modules come first, as in every stack `Adjustments` writes.
+        #expect(reset.hasSameContent(as: EditStack(operations: modules + [look])))
+    }
+
+    // MARK: Turning on by a value
+
+    @Test("After a reset, setting the value a turned-off module had turns it on, as setting any other does",
+          arguments: [AdjustmentEdit.resetAll, .reset(kind: "tone", parameter: nil)])
+    func settingTheSameValueAfterAReset(reset: AdjustmentEdit) throws {
+        let set = AdjustmentEdit.set(kind: "tone", parameter: "contrast", value: "20")
+        for off in [Self.operation("tone", ["contrast": .number(20)], isEnabled: false),
+                    EditOperation(kind: "tone", isEnabled: false, parameters: ["contrast": .number(20)])] {
+            let stack = try Self.stored(off)
+            let after = try stack.applying([reset, set])
+            #expect(after.operations.map(\.isEnabled) == [true] && after.operations.first?.parameters == off.parameters)
+            // A reset alone turns nothing on.
+            #expect(try stack.applying([reset]).operations.allSatisfy { !$0.isEnabled })
+        }
+    }
+
     // MARK: Rendering
 
     @Test("They render nothing: alone, the picture is the original; beside a value, that value's")

@@ -80,11 +80,12 @@ struct UnknownParameterRuleTests {
     @Test("Every parameter a module reads is one it is known to have, and the other way round")
     func everyParameterReadIsKnown() throws {
         for (kind, read) in Self.readers {
-            // With every parameter there, so none is skipped for want of another.
+            // With every parameter there, so none is skipped for want of another, then with none,
+            // so a name read only when another is missing is seen too.
             var values = try UnknownParameterTests.known(kind)
             if kind == RawDecode.kind { values[RawDecode.storedLookParameter] = .string("flat") }
             var asked = Set<String>()
-            read(ParameterValues(values) { asked.insert($0) })
+            for stored in [values, [:]] { read(ParameterValues(stored) { asked.insert($0) }) }
             #expect(asked == Adjustments.knownParameterNames[kind], "\(kind.rawValue)")
         }
     }
