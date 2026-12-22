@@ -37,14 +37,14 @@ enum RemotePartialFiles {
         return SupportedFormats.photoExtensions.contains(ending.dropFirst().lowercased())
     }
 
-    /// Whether the file at `path` is one of ours that nothing has touched for
+    /// Whether `name` in the open `directory` is one of ours that nothing has touched for
     /// `staleAge`: a plain file (never a link or a folder), this user's, with
     /// one name, whose content, attributes and creation are all that old. The
     /// change date counts too because a finished download is given the photo's
     /// own, older modification date just before it is moved into place.
-    static func isStale(_ path: String, now: Date) -> Bool {
+    static func isStale(_ name: String, in directory: Int32, now: Date) -> Bool {
         var info = stat()
-        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == geteuid(), info.st_nlink == 1 else {
+        guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == geteuid(), info.st_nlink == 1 else {
             return false
         }
         let newest = [info.st_mtimespec, info.st_ctimespec, info.st_birthtimespec].map(\.tv_sec).max() ?? .max
@@ -52,16 +52,20 @@ enum RemotePartialFiles {
     }
 
     /// Removes the stale downloads directly in `folder` (not in its
-    /// subfolders: a download is never put in one). Returns how many.
+    /// subfolders: a download is never put in one). Returns how many. The
+    /// check and the removal go through the folder held open, so both are
+    /// about the same folder even when its path comes to lead elsewhere.
     @discardableResult
     static func sweep(_ folder: URL, now: Date = Date()) -> Int {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return 0 }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path).filter(isName),
+              !names.isEmpty else { return 0 }
+        let directory = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard directory >= 0 else { return 0 }
+        defer { close(directory) }
         var removed = 0
-        for name in names where isName(name) {
-            let path = folder.appending(path: name, directoryHint: .notDirectory).path
-            guard isStale(path, now: now) else { continue }
-            // `unlink` removes this one name: never a folder, never what a link leads to.
-            if unlink(path) == 0 {
+        for name in names where isStale(name, in: directory, now: now) {
+            // `unlinkat` without flags removes this one name: never a folder, never what a link leads to.
+            if unlinkat(directory, name, 0) == 0 {
                 removed += 1
             } else {
                 log.error("Could not remove a left-over download: \(String(cString: strerror(errno)), privacy: .public)")
