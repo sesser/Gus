@@ -181,8 +181,8 @@ Bundles (copies with their own identifiers, scratch libraries, 60 files of
 | Importer, 3 photos and a copy of one | 3 | none |
 | Importer, Stop and Quit | 43 | none |
 
-After the review fixes, the same way: the importer stopped and run again has
-60 files, 60 distinct; its deletion question reads "Every one of them was
+After the review fixes, the same way: the importer had
+14 files after a Stop, and 60, all distinct, after importing again; its deletion question reads "Every one of them was
 copied and checked. 1 duplicate was not copied and is not deleted."; Stop and
 Quit ends the importer 3.5 s and the library app 4.1 s after its launch, with
 no alert in the way. The library app's deletion question was not opened in
