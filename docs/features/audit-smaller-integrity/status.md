@@ -6,9 +6,9 @@ Bug fix, branch `bug/audit-smaller-integrity`, cut from `develop` at `06ace366`.
 One signed commit per part.
 
 **Status: Done**; the findings of the first three review passes
-are fixed, and the fourth passed it for QA (below). One
-remainder is not this branch's: the writes in `PublishModel.swift` (part 5; #400
-has the file).
+are fixed, and the fourth passed it for QA (below). Part 5's writes in
+`PublishModel.swift`, which waited for #400, were added after that review
+(`0c06eb00`) and have not been reviewed yet.
 
 | Part | Commits | State |
 |---|---|---|
@@ -16,7 +16,7 @@ has the file).
 | 2 Metadata refresh marks a failed batch as done | `6fdd7a2f`, `a12491ef`, `b54c66e6`, `88007a22`, `ec5454eb`, `77b73067` | Done |
 | 3 Left-over `.download-…` files | `561055e9`, `4311b45d` | Done |
 | 4 429, 500 and 408 during a server import | `038c3258`, `0d6ffb98`, `20455eff` | Done |
-| 5 Preset writes beside the write chain | `ec500659`, `787c15d7`, `c9cfdc68` | Done for presets; `PublishModel.swift` remains |
+| 5 Preset writes beside the write chain | `ec500659`, `787c15d7`, `c9cfdc68`, `0c06eb00` | Done |
 | 6 Unreadable folders left out in silence | `bfe71995`, `013f5b2d`, `c3385dce` | Done |
 | 7 Preset file limits and ranges | `e6e6cc89` | Done, for preset files only, by ruling Q2 |
 
@@ -213,6 +213,41 @@ test with how it was shown to fail without the fix.
   unfixed code (84 issues; the four failure cases ended at the time
   limit because no warning came).
 
+**The Publish sheet (`PublishModel.swift`), after #400 was merged.**
+
+- **Reproduce:** keep two folder maps in a row, or save two presets under one new
+  name in a row; or do any of the five while the catalog refuses writes.
+- **Expected / actual:** the later one is saved, one preset, a warning / in the
+  tests the older folder map landed last, there were two presets of one name, and
+  nothing was said.
+- **Built:** all five writes go through `LibraryModel.persist`, as the preset
+  manager's do: it is the one place that has the window's order and #399's warning
+  (existing text). A preset is looked up by name in its turn. The sheet, the
+  preset list and a retry read what is saved only when no write is left, so a map
+  just kept is not replaced by the one before it. #400's runs, records, lookup and
+  results text are unchanged.
+- **When a save fails:** one warning in Activity ("The change couldn't be saved.
+  …" with the reason), as for every failed save, so Undo is cleared too. Nothing in
+  the sheet itself: Activity is behind it until it closes. Then:
+
+  | Write | What the app holds afterwards |
+  |---|---|
+  | Folder map (**Done**) | Goes back to the saved map; Check Originals starts again if it changed |
+  | Choices remembered when a run starts | Go back to the saved ones. The run goes on with what was chosen; the next opening shows the saved choices |
+  | Album a run made | The open form keeps it, since it is on the server. The next opening shows the album remembered before |
+  | Save an export preset | Not listed, not selected; the form keeps its settings |
+  | Delete an export preset | Still listed and selected (before, the selection went) |
+
+- **Tests:** `PublishWriteTests` (9), the sheet on a `FakeImmichServer`: order for
+  each write behind a held one, and a failure of each, made by a database trigger
+  on that table only, so a run's own records are saved meanwhile. All 9 failed on
+  the unfixed model (38 issues; the five failure cases at the time limit, because
+  no warning came). The album's order was checked by putting that write alone back
+  beside the chain: the album was not remembered.
+- **The merge of `develop` didn't build** (`7767fbeb`): #400's log switch in
+  `ImmichPublishing.swift` lacked this branch's `RemoteError.busy`. Fixed first,
+  `9fcfed15`; publishing never gets that answer, only downloads do.
+
 ### 6. Unreadable folders were left out in silence
 
 - **Reproduce:** import a folder or card with a subfolder you may not open.
@@ -280,6 +315,11 @@ test with how it was shown to fail without the fix.
 | Third pass, `77b73067`, CI toolchain | as above | Build complete, 58.52 s; no warning in a source file this pass changes |
 | Third pass, `77b73067` | `Scripts/build-app.sh all` | Both bundles built, both Help Books accepted |
 | Third pass, `77b73067` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 45 s |
+| `develop` merged, `7767fbeb` | `swift test --filter …` | **Didn't build** (part 5). With `9fcfed15`: the publish, preset, remote, failed-save and refresh suites, 423 tests passed |
+| Publish sheet writes, `0c06eb00` | `swift test` | 2424 tests passed (2300 in 283 suites, 133.2 s; 124 in 22 suites, 11.4 s), 0 failed, 1 known issue (#346) |
+| Publish sheet writes, `0c06eb00`, CI toolchain | as above | Build complete, 99.47 s; no warning in a file this step changes |
+| Publish sheet writes, `0c06eb00` | `Scripts/build-app.sh all` | Both bundles built |
+| Publish sheet writes, `0c06eb00` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 50 s. None covers a failed save from the Publish sheet |
 
 The new alerts have not been looked at.
 
@@ -289,7 +329,7 @@ each has its own temporary folder or library. The one exception is
 `aChangeWaitsForTheWritesMadeBeforeIt`: with the fix it can't fail, because the
 chain is held; without it, it relies on the stray write landing within 20 reads,
 which it did for all four changes. The same
-holds for C5's two tests: with the fix the order is fixed by the held chain;
+holds for C5's two tests and the order tests of `PublishWriteTests`: with the fix the order is fixed by the held chain;
 without it, they rely on the write beside the chain landing within their reads.
 
 ## Manual checks
@@ -338,6 +378,8 @@ warning, "too large".
   such as removing the location.
 - Each ended ExifTool session leaves one file descriptor open (C12), as on
   `develop`.
+- The Publish sheet waits for the window's pending saves before it shows a
+  server's choices and the presets.
 - A photo that kills ExifTool costs about 4 s at each of those runs (once in its
   batch, once alone), in the background.
 - What an earlier version already emptied for a file it couldn't open or read (C6, C10) is not
@@ -347,7 +389,9 @@ warning, "too large".
 
 ## Open questions
 
-None. Q1 and Q2 are ruled (**Owner's rulings**).
+Q1 and Q2 are ruled (**Owner's rulings**). One for the designer, not blocking: a
+failed save from the Publish sheet is said in Activity only, which the sheet
+covers, and its text speaks of photos and Undo. No new text was added.
 
 ## Other callers of the metadata reader
 
@@ -392,16 +436,17 @@ catalog for good, in silence, or a card that can't be imported.
 
 ## Remains
 
-- `PublishModel.swift`, after #400: `saveFolderMap`, `savePublishChoices` and
-  `rememberMadeAlbum` are `Task { try? await … }`; saving and deleting an export
-  preset there also drop their errors.
+Nothing to build. When #398 merges, one line conflicts, in the debug script's
+`ImportDebugCommands.swift`: keep #398's `pendingDeletion?.files.count` and this
+branch's `alertText ?? serverAlert?.title`. Build after that merge: a clean one
+has already hidden a build failure once.
 
 ## Not filed
 
 - `temporaryFoldersPerLaunch` and `fallbackOnFailure` failed once, in one of
   three full runs, under load (**Runs**). Below the bar unless they fail again. A guess for
   the first: a process started at that moment shares the lock for an instant.
-- `ExportModel` (deleting an export preset), `KeywordSuggestionModel` (storing
+- `ExportModel` (deleting an export preset; saving one is said, but is not ordered), `KeywordSuggestionModel` (storing
   suggestions) and `CardImportModel` (saving and deleting a metadata preset)
   also drop write errors. Not named in the issue.
 - `docs/features/immich-import/status.md`, **Retries and timeouts**, says other
@@ -433,6 +478,9 @@ For the product manager at Ship; `docs/SCOPE.md` is not edited here.
 - **Import**: "Folders that can't be read are counted as failures in a folder
   import and named in Activity, and named by the import window in an alert before
   the import (#401)."
+- **Publish**: "What the sheet remembers (folder map, choices, a made album) and
+  its export presets are saved in order with the window's other changes, and a
+  failed save is said in Activity (#401)."
 - **Presets**: "A preset file may hold 1 GiB decompressed, on export too; its
   out-of-range values are clamped. Stacks in the catalog are left as they are
   (owner's ruling, #401)."
