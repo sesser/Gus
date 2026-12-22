@@ -5,18 +5,18 @@ Issue: #401 · Complexity: Hard
 Bug fix, branch `bug/audit-smaller-integrity`, cut from `develop` at `06ace366`.
 One signed commit per part.
 
-**Status: Done**; the first review pass's findings are fixed (below). One
+**Status: Done**; the findings of both review passes are fixed (below). One
 remainder is not this branch's: the writes in `PublishModel.swift` (part 5; #400
 has the file).
 
 | Part | Commits | State |
 |---|---|---|
 | 1 Sidecar overwritten after a failed re-read | `8e4290c5` | Done |
-| 2 Metadata refresh marks a failed batch as done | `6fdd7a2f`, `a12491ef` | Done |
+| 2 Metadata refresh marks a failed batch as done | `6fdd7a2f`, `a12491ef`, `b54c66e6`, `88007a22` | Done |
 | 3 Left-over `.download-…` files | `561055e9`, `4311b45d` | Done |
-| 4 429, 500 and 408 during a server import | `038c3258`, `0d6ffb98` | Done |
-| 5 Preset writes beside the write chain | `ec500659`, `787c15d7` | Done for presets; `PublishModel.swift` remains |
-| 6 Unreadable folders left out in silence | `bfe71995`, `013f5b2d` | Done |
+| 4 429, 500 and 408 during a server import | `038c3258`, `0d6ffb98`, `20455eff` | Done |
+| 5 Preset writes beside the write chain | `ec500659`, `787c15d7`, `c9cfdc68` | Done for presets; `PublishModel.swift` remains |
+| 6 Unreadable folders left out in silence | `bfe71995`, `013f5b2d`, `c3385dce` | Done |
 | 7 Preset file limits and ranges | `e6e6cc89` | Done, for preset files only, by ruling Q2 |
 
 No migration, no pipeline version bump, no golden change, nothing added to the
@@ -46,6 +46,18 @@ network allowlist, no dependency (part 7 uses Apple's Compression framework).
 | D5, D6, D7 | Fixed, `013f5b2d` and `7c5361fc`, as written |
 | Hardening: sweep by path | Done, `4311b45d`: one directory descriptor, `fstatat` without following links, `unlinkat`. No new test: the existing four cover the behavior, and the race it closes can't be staged |
 | Hardening: xz decoder memory | Nothing to set: the Compression framework has no memory limit. Measured on macOS 27.3 with files whose header claims a dictionary of up to 4 GiB: that only reserves address space (68-byte file: 1 MB used). What it really uses grows with the decompressed bytes (904 MB for 900 MB), which the 1 GiB limit bounds. So reading the largest allowed file takes about 2 GB at worst |
+
+## Review findings, second pass
+
+| # | Outcome |
+|---|---|
+| C5 | Fixed, `c9cfdc68`: saving and importing presets wait for the write chain first. Tests: `anImportAfterARemovalIsKept`, `aSaveAfterADeletionIsKept`; on the unfixed code both failed, the new preset gone. The other preset writes (change, delete, rename and delete a collection) already go through the chain; there is no further one |
+| C6 | Fixed, `b54c66e6`; the rule is in part 2. Tests, with the app's ExifTool reader and with ImageIO: `unopenedFileKeepsItsValues`, `lockedFolderStaysDue`; also `accessLostDuringTheRead` and `unopenedVideoStaysDue`. All four failed on the unfixed code (16 issues). The existing `unreadableIsDoneWith` (a deleted file on a mounted volume) and `unpluggedStaysDue` still pass. Found on the way: with a locked file in the batch, a broken reader no longer ended the run; `aBrokenReaderEndsTheRunPastALockedFile` failed before that was fixed |
+| C7 | Fixed, `c9cfdc68`: a group turned on is listed once it is saved, with its values; until then the preset shows it off. Every other change still shows at once. Test: `aGroupTurnedOnIsShownWithItsValues`, failed on the unfixed code (2 issues); `changesMadeWhileAWriteRunsAreAllSaved` now expects this |
+| C8 | Done, **Known limits** |
+| D8 | Fixed, `20455eff`, as written; one key with plural forms. Test: `twoPhotosInARowAreSaid`, failed on the unfixed code; it also checks that 408 and 429 keep their message |
+| D9 | Fixed, `20455eff`, as written |
+| D10, D11 | Fixed, `c3385dce`, as written |
 
 ## Bug
 
@@ -77,14 +89,24 @@ test with how it was shown to fail without the fix.
 - **Cause:** the read's error was swallowed and the whole batch stamped.
 - **Built:** `StaleMetadataRefresh`. A failed batch is read again file by file;
   what reads is saved, and only the files that fail alone stay due.
+- **When a photo is done (C3, C6).** Each file is opened and its first byte read,
+  before and after the reader runs:
+  - it opens both times and the reader didn't fail: read, its answer is stored;
+  - "no such file" with the volume mounted: deleted, done, nothing stored;
+  - anything else (no permission, an I/O error, a share that dropped, the volume
+    gone): still due, its answer is dropped and the stored values stay.
+- **What the readers say about a file they can't open.** ExifTool gives an entry
+  holding only the name, which emptied latitude, longitude, camera serial and
+  35 mm focal length when stored (on `develop` too). ImageIO gives no answer.
+  AVFoundation, for videos, gives none either (tested).
 - **Chosen, so it can't loop:** one run walks the ids once and never goes back.
-  A batch in which every file fails ends the run (the reader is broken, not the
-  files). What is still due is tried at the next run: a launch, or a volume
-  change. A file whose volume went away stays due, one deleted from a mounted
-  disk does not (C3); a cancelled run marks
+  When the reader fails on every file of a batch that opens, and that is more
+  than one, the run ends (the reader is broken, not the files). What is still due
+  is tried at the next run: a launch, or a volume change. A cancelled run marks
   nothing.
-- **Tests:** `StaleMetadataRefreshTests` (5; C3's above). With the old logic put back in the
-  new type (the error swallowed) the first 4 failed (12 issues).
+- **Tests:** `StaleMetadataRefreshTests` (10; C3's and C6's above). With the old
+  logic put back in the new type (the error swallowed) the first 4 failed (12
+  issues).
 
 ### 3. Crashed server imports left hidden files
 
@@ -133,7 +155,7 @@ test with how it was shown to fail without the fix.
   test sleeps. Retries send the same allowlisted request.
 - 502 to 504 and an unreachable server keep 1, 2 and 4 s. Publishing is
   unchanged.
-- **Tests:** `RemoteBusyTests` (11), `ServerImportTextTests` (1). With no status
+- **Tests:** `RemoteBusyTests` (11), `ServerImportTextTests` (2; the second is D8's). With no status
   counted as busy (the old behavior) 4 of the first 6 failed (42 issues); the
   other two test the header's parsing and the waits' arithmetic. Of the five
   for the revised 500 rule, four failed on the code before it (14 issues); the
@@ -150,7 +172,7 @@ test with how it was shown to fail without the fix.
   through `LibraryModel.persist`, with #399's failed-save warning (existing
   text). The list is read when no write is left. After a failed rename the name
   field in the preset manager returns to the saved name.
-- **Tests:** `PresetWriteTests` (3; C1's above). The first two, each on all four
+- **Tests:** `PresetWriteTests` (6; those of C1, C5 and C7 above). The first two, each on all four
   changes, both failed against the
   unfixed code (84 issues; the four failure cases ended at the time
   limit because no warning came).
@@ -208,11 +230,16 @@ test with how it was shown to fail without the fix.
 | Baseline, `06ace366` | `swift build --build-tests` | Complete, 93.58 s. No full test run was made before the change |
 | All parts, before the review | `swift test` | 2360 tests passed (2256 in 282 suites, 170.8 s; 104 in 20 suites, 14.7 s), 0 failed, 1 known issue (#346). An earlier full run exited 0 but its log was lost (another session shares the scratch folder), so it is not counted |
 | All parts, before the review, CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, 125.15 s; no warning in a file this branch changes |
-
 | Review fixes | `swift test` | 2368 tests passed (2262 in 282 suites, 154.8 s; 106 in 20 suites, 10.7 s), 0 failed, 1 known issue (#346) |
 | Review fixes, CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, 68.54 s |
 | Review fixes | `Scripts/build-app.sh all` | Both bundles built, both Help Books accepted |
 | Review fixes | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 47 s. None covers the new alerts |
+| Second pass, `c3385dce` | `swift test` | **Failed:** 2 tests of 2377 (5 issues), both in code this branch doesn't touch: `temporaryFoldersPerLaunch` (publishing's launch folders, #400's area) and `fallbackOnFailure` (a log line not readable within 60 s). The Mac was under heavy load (load average 70 to 90) |
+| Second pass, `88007a22` | `swift test` | 2377 tests passed (2267 in 282 suites, 285.4 s; 110 in 20 suites, 10.5 s), 0 failed, 1 known issue (#346) |
+| Second pass, `88007a22` | `swift test --filter "temporaryFoldersPerLaunch\|fallbackOnFailure\|StaleMetadataRefresh"`, 10 times | 10 of 10 passed, on a quieter Mac. The cause of the two failures is not established |
+| Second pass, CI toolchain | as above | Failed at `c3385dce` (a test's list needed its type written out); at `88007a22` Build complete, 17.84 s (incremental) |
+| Second pass, `c3385dce` | `Scripts/build-app.sh all` | Both bundles built, both Help Books accepted. `Sources/` is the same at `88007a22` |
+| Second pass, `c3385dce` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 48 s |
 
 The new alerts have not been looked at.
 
@@ -221,33 +248,31 @@ sweep's date are injected, the app-model tests wait on observed changes, and
 each has its own temporary folder or library. The one exception is
 `aChangeWaitsForTheWritesMadeBeforeIt`: with the fix it can't fail, because the
 chain is held; without it, it relies on the stray write landing within 20 reads,
-which it did for all four changes.
+which it did for all four changes. The same
+holds for C5's two tests: with the fix the order is fixed by the held chain;
+without it, they rely on the write beside the chain landing within their reads.
 
 ## Manual checks
 
-The designer's M1 to M4 in `review.md`. For M1, `chmod 000 <folder>/<sub>` locks a
-subfolder; `chmod 755` opens it again. Also, for C2:
+All open; none has been done. M1 to M4 are described in `review.md`.
 
-- **M5.** **File ▸ Add Folder Without Copying…** on the same folder: the Activity
-  row ends with the counts, then the sentence and the subfolder on lines of
-  their own.
+- **M1.** The unreadable-folders alert, for a folder with a locked subfolder.
+  `chmod 000 <folder>/<sub>` locks it; `chmod 755` opens it again.
+- **M2.** The same with more than 10 locked subfolders.
+- **M3.** The busy-server alert, if a server or proxy can be made to answer 429;
+  and, after D8, two 500s in a row.
+- **M4.** The preset manager. With C7, a group turned on may show a moment later
+  when another save is still running.
+- **M5.** **File ▸ Add Folder Without Copying…** on the folder of M1: the Activity
+  row shows the counts, the sentence and each path on lines of their own, none
+  cut off.
 
 ## New wording
 
-From the designer, as written: the unreadable alert's title and message, the
-Activity row, the busy alert's last sentence, and the guide's texts D5 to D7.
-Passed as written before: the busy alert's title, the export warning, "too large".
-
-Not from the designer, to be checked:
-
-6. Guide, server import, after the sentence on the three more tries: "If it still
-   fails with 429 or 408, the import stops there too, names the photo and asks for
-   none of the rest. A 500 can be about one photo, so that photo is listed as not
-   imported and the import goes on; it stops only when the next photo ends in 500
-   too. If the same photo stops the import again, deselect it and import the
-   others."
-7. Guide, Adding photos without copying: "A subfolder that can't be read is left
-   out: Activity counts it under "Could not import" and names it."
+All of it is the designer's, as written: the unreadable alert's title and
+message, the Activity row, both busy alerts' messages, and the guide's texts D6,
+D7 and D9 to D11. Passed as written before: the busy alert's title, the export
+warning, "too large".
 
 ## Known limits
 
@@ -258,12 +283,42 @@ Not from the designer, to be checked:
   times, and then the import stops.
 - A server with many broken photos that are never next to each other: each costs
   its waits (42 s), and the import goes on.
+- Reading the largest allowed preset file (1 GiB decompressed) can take about
+  2 GB of memory. The Compression framework has no memory limit to set.
+- A photo that never opens stays due for good. It is tried at each launch and
+  volume change, which costs opening the file. The log counts such photos;
+  nothing is shown.
+- What an earlier version already emptied for a file it couldn't open (C6) is not
+  brought back: those photos are marked as read until the next reader revision.
 - An unreadable folder is named in an alert, but the import can still be
   started and the card ejected.
 
 ## Open questions
 
 None. Q1 and Q2 are ruled (**Owner's rulings**).
+
+## Other callers of the metadata reader
+
+Checked for C6's fault, by reading only; nothing changed. Every insert marks the
+photo as read, whatever the reader said.
+
+| Caller | Result |
+|---|---|
+| `Importer` (folder import) | A file that can't be opened fails while it is hashed, is counted as a failure and never reaches the reader. Only one that stops opening between the two is stored without metadata |
+| `RemoteImporter` (Immich) | The file is the app's own download, so it opens. But a reader's failure is dropped (`try?`): if ExifTool crashes on it, the photo is imported without metadata, named from what the server says, and never read again |
+| `SourceScanner`, then `CopyImporter` (card) | An unreadable file scans without metadata, and its copy fails later. One that is unreadable during the scan only is copied, named by its file date, and stored without metadata |
+| `SidecarSync` (a changed original) | The file was hashed just before. If it stops opening in between, empty values are flagged for review; nothing is overwritten |
+| `HDRMergeJob` | Reads the file it has just written |
+
+## Proposed issue
+
+**Photos imported without a metadata answer are marked as read** (Type `Bug`). An
+import from Immich drops a reader's error, and a card import keeps the empty
+answer of a file that couldn't be read during the scan. Both store the photo
+without date, camera and location, marked as read, so no later run repairs it.
+Expected: such a photo stays due, and the refresh also fills the fields it leaves
+out today (capture date, camera, size). *Reason:* metadata is missing from the
+catalog for good, in silence. It needs an ExifTool crash or a passing read error.
 
 ## Remains
 
@@ -273,6 +328,9 @@ None. Q1 and Q2 are ruled (**Owner's rulings**).
 
 ## Not filed
 
+- `temporaryFoldersPerLaunch` and `fallbackOnFailure` failed once in two full
+  runs, under load (**Runs**). Below the bar unless they fail again. A guess for
+  the first: a process started at that moment shares the lock for an instant.
 - `ExportModel` (deleting an export preset), `KeywordSuggestionModel` (storing
   suggestions) and `CardImportModel` (saving and deleting a metadata preset)
   also drop write errors. Not named in the issue.
@@ -295,8 +353,8 @@ For the product manager at Ship; `docs/SCOPE.md` is not edited here.
 - **XMP sidecars**: "A sidecar that exists but can't be read is never replaced;
   the write is reported and stays queued (#401)."
 - **Metadata**: "A failed refresh batch is read again file by file; files that
-  still fail, or whose volume went away, stay due for the next launch or volume
-  change (#401)."
+  still fail, that can't be opened, or whose volume went away keep their stored
+  values and stay due for the next launch or volume change (#401)."
 - **Import**: "Folders that can't be read are counted as failures in a folder
   import and named in Activity, and named by the import window in an alert before
   the import (#401)."
