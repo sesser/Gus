@@ -5,22 +5,47 @@ Issue: #401 · Complexity: Hard
 Bug fix, branch `bug/audit-smaller-integrity`, cut from `develop` at `06ace366`.
 One signed commit per part.
 
-**Status: Done**, with two remainders that are not this branch's to decide or
-touch: the writes in `PublishModel.swift` (part 5, #400 has the file) and range
-checks on stored stacks (part 7, question Q2).
+**Status: Done**; the first review pass's findings are fixed (below). One
+remainder is not this branch's: the writes in `PublishModel.swift` (part 5; #400
+has the file).
 
-| Part | Commit | State |
+| Part | Commits | State |
 |---|---|---|
 | 1 Sidecar overwritten after a failed re-read | `8e4290c5` | Done |
-| 2 Metadata refresh marks a failed batch as done | `6fdd7a2f` | Done |
-| 3 Left-over `.download-…` files | `561055e9` | Done |
-| 4 429, 500 and 408 during a server import | `038c3258` | Done |
-| 5 Preset writes beside the write chain | `ec500659` | Done for presets; `PublishModel.swift` remains |
-| 6 Unreadable folders left out in silence | `bfe71995` | Done |
-| 7 Preset file limits and ranges | `e6e6cc89` | Done for preset files; stored stacks stopped, Q2 |
+| 2 Metadata refresh marks a failed batch as done | `6fdd7a2f`, `a12491ef` | Done |
+| 3 Left-over `.download-…` files | `561055e9`, `4311b45d` | Done |
+| 4 429, 500 and 408 during a server import | `038c3258`, `0d6ffb98` | Done |
+| 5 Preset writes beside the write chain | `ec500659`, `787c15d7` | Done for presets; `PublishModel.swift` remains |
+| 6 Unreadable folders left out in silence | `bfe71995`, `013f5b2d` | Done |
+| 7 Preset file limits and ranges | `e6e6cc89` | Done, for preset files only, by ruling Q2 |
 
 No migration, no pipeline version bump, no golden change, nothing added to the
 network allowlist, no dependency (part 7 uses Apple's Compression framework).
+
+## Owner's rulings, 2026-12-22
+
+- **Part 4:** back off, then stop.
+- **Q1, revises part 4 for 500 only:** after the retries a 500 is that photo's
+  failure and the import goes on. It stops only when the next photo ends in 500
+  too. 429 and 408 stop as before.
+- **Q2, item 7:** values already stored in the catalog are left alone. Only
+  preset files are clamped. Item 7 is done to that extent.
+
+## Review findings, first pass
+
+| # | Outcome |
+|---|---|
+| C1 | Fixed, `787c15d7`. A write states only what changed (`AdjustmentPresetChange`: name, collection or one group) and is applied to the row as the catalog holds it when its turn comes (`Catalog.changeAdjustmentPreset`). A preset deleted meanwhile stays deleted. The list also shows each change at once, also while the chain is busy. Turning a group off and on again now keeps its values. Test: `changesMadeWhileAWriteRunsAreAllSaved` (five changes from one old copy, then a collection rename); a version of it with four changes failed on the unfixed code (2 issues) |
+| C2 | Fixed, `013f5b2d`. A folder import's Activity row names what the scan couldn't read after the counts, up to 10 paths for each folder, in D2's wording (`ImportSummary.unreadable`). Test: `aFolderImportNamesItInActivity`, failed on the unfixed code |
+| C3 | Fixed, `a12491ef`. A master the reader had nothing for is done with when its volume is still mounted; it stays due only when the volume went away. Tests: `unreadableIsDoneWith`, failed on the unfixed code; `unpluggedStaysDue` keeps the other half |
+| C4 | Fixed, `a12491ef`. The protocol's comment says that a reader's own failure is thrown and that nothing is then known about the batch |
+| D1 | Fixed, `013f5b2d`. Title and message with one **OK**, through `serverAlert`; its type keeps its name. Test: `theFolderIsNamedOnceBeforeTheImport`, failed on the unfixed code |
+| D2 | Fixed, `013f5b2d`, as written |
+| D3 | Fixed, `0d6ffb98`, as written. It still reads right: the alert appears for 429 and 408, and for a second 500 in a row, and names the photo the import stopped at |
+| D4 | Fixed, `0d6ffb98`: the designer's first sentence; the rest is new, for ruling Q1 (**New wording**, 6) |
+| D5, D6, D7 | Fixed, `013f5b2d` and `7c5361fc`, as written |
+| Hardening: sweep by path | Done, `4311b45d`: one directory descriptor, `fstatat` without following links, `unlinkat`. No new test: the existing four cover the behavior, and the race it closes can't be staged |
+| Hardening: xz decoder memory | Nothing to set: the Compression framework has no memory limit. Measured on macOS 27.3 with files whose header claims a dictionary of up to 4 GiB: that only reserves address space (68-byte file: 1 MB used). What it really uses grows with the decompressed bytes (904 MB for 900 MB), which the 1 GiB limit bounds. So reading the largest allowed file takes about 2 GB at worst |
 
 ## Bug
 
@@ -55,10 +80,11 @@ test with how it was shown to fail without the fix.
 - **Chosen, so it can't loop:** one run walks the ids once and never goes back.
   A batch in which every file fails ends the run (the reader is broken, not the
   files). What is still due is tried at the next run: a launch, or a volume
-  change. A file whose disk was disconnected stays due; a cancelled run marks
+  change. A file whose volume went away stays due, one deleted from a mounted
+  disk does not (C3); a cancelled run marks
   nothing.
-- **Tests:** `StaleMetadataRefreshTests` (4). With the old logic put back in the
-  new type (the error swallowed) all 4 failed (12 issues).
+- **Tests:** `StaleMetadataRefreshTests` (5; C3's above). With the old logic put back in the
+  new type (the error swallowed) the first 4 failed (12 issues).
 
 ### 3. Crashed server imports left hidden files
 
@@ -82,21 +108,36 @@ test with how it was shown to fail without the fix.
 - **Reproduce:** a server or proxy that answers downloads with 429.
 - **Expected / actual:** the import eases off / every remaining download was
   tried at once and counted as that photo's failure.
-- **Owner's ruling (2026-12-22):** back off, then stop.
+- **Owner's rulings (2026-12-22):** back off, then stop; for 500, only when two
+  photos in a row end in it.
 - **Numbers:** 408, 429 and 500 on a download: up to 3 more tries for the same
   photo, after 2, 10 and 30 s. `Retry-After` (seconds or an HTTP date) makes a
   wait longer, never shorter, and at most 60 s; so one photo waits 3 minutes at
   most. A header that is negative, past, over 64 bytes or unreadable is
-  ignored. If the photo still fails the run stops, the photo is counted as
-  failed, and the rest are never asked for.
+  ignored. If the photo still fails with 429 or 408 the run stops, the photo is
+  counted as failed, and the rest are never asked for.
+- **500.** The photo is counted as failed with the existing text ("‹photo›: the
+  server could not provide the original (500).") and the import goes on. The
+  end is that of any import with failures: "Imported ‹N› photos. 1 could not be
+  imported." The edges:
+  - "The next photo" is the next download attempted. A photo skipped because it
+    is in the library already, or because the destination can't be written, is
+    not one, and doesn't reset the count.
+  - A download that ends any other way resets it: one that arrives (even if its
+    check then fails), a 404, another counted status, a local write error.
+  - The last answer decides: 500, 500, 500, then 429 is a 429 and stops at once.
+  - When two in a row stop the run, both are listed as failures and the alert
+    names the second.
 - Stop during a wait ends it at once. The window shows the existing "Waiting
   for …" line meanwhile. The wait is injected (`RemoteImporter(wait:)`), so no
   test sleeps. Retries send the same allowlisted request.
 - 502 to 504 and an unreachable server keep 1, 2 and 4 s. Publishing is
   unchanged.
-- **Tests:** `RemoteBusyTests` (6), `ServerImportTextTests` (1). With no status
-  counted as busy (the old behavior) 4 of the 6 failed (42 issues); the other
-  two test the header's parsing and the waits' arithmetic.
+- **Tests:** `RemoteBusyTests` (11), `ServerImportTextTests` (1). With no status
+  counted as busy (the old behavior) 4 of the first 6 failed (42 issues); the
+  other two test the header's parsing and the waits' arithmetic. Of the five
+  for the revised 500 rule, four failed on the code before it (14 issues); the
+  fifth, `theLastAnswerDecides`, keeps what already held.
 
 ### 5. Preset changes bypassed the write chain
 
@@ -105,12 +146,13 @@ test with how it was shown to fail without the fix.
   was said. A change could also overtake writes made before it.
 - **Cause:** `Task { try? await … }` in the four changes. Since #404 they live in
   `PresetLibraryModel.swift`, not `PresetActions.swift`.
-- **Built:** `update`, `delete`, `renameCollection` and `deleteCollection` go
+- **Built:** `change`, `delete`, `renameCollection` and `deleteCollection` go
   through `LibraryModel.persist`, with #399's failed-save warning (existing
   text). The list is read when no write is left. After a failed rename the name
   field in the preset manager returns to the saved name.
-- **Tests:** `PresetWriteTests` (2, each on all four changes). Against the
-  unfixed code both failed (84 issues; the four failure cases ended at the time
+- **Tests:** `PresetWriteTests` (3; C1's above). The first two, each on all four
+  changes, both failed against the
+  unfixed code (84 issues; the four failure cases ended at the time
   limit because no warning came).
 
 ### 6. Unreadable folders were left out in silence
@@ -119,7 +161,8 @@ test with how it was shown to fail without the fix.
 - **Expected / actual:** it is named / the import looked complete.
 - **Cause:** `FileScanner`'s error handler returned "go on" and dropped the error.
 - **Built:** `FileScanner.scan` returns the files and what could not be read. A
-  folder import adds those to its failures ("Could not import: N"). The import
+  folder import adds those to its failures ("Could not import: N") and names
+  them (C2). The import
   window shows an alert and a warning in Activity naming up to 10 paths, when
   the source is scanned: before the import, so a card is not erased as fully
   copied. It says each path once per source. A source that can't be read at all
@@ -128,13 +171,13 @@ test with how it was shown to fail without the fix.
   - `SourceScanner.swift`: the `scan` function and a new `SourceScan` above it.
     #398 changed the sort at the end of `shots(from:)`.
   - `CardImportModel.swift`: one property after `leftOut`, one line in
-    `rescan`, three lines in its scan task, and `reportUnreadable` before
+    `rescan`, three lines in its scan task, a comment, and `reportUnreadable` before
     "MARK: Selection". #398 changed `startImport`, the quit check and `finish`.
   - `docs/USER_GUIDE.md` and `Localizable.xcstrings`: added text.
   - `CopyImporter.swift` is not touched.
-- **Tests:** `UnreadableFolderTests` (4), `UnreadableSourceTests` (1, library
-  app and importer). With the handler dropping errors again, and the check of the
-  source itself removed, all 5 failed (10 issues).
+- **Tests:** `UnreadableFolderTests` (4), `UnreadableSourceTests` (2; the first in
+  library app and importer, the second is C2's). With the handler dropping errors again, and the check of the
+  source itself removed, the first 5 failed (10 issues).
 
 ### 7. Preset files: no output limit, no range check
 
@@ -153,7 +196,7 @@ test with how it was shown to fail without the fix.
   parameters stay as they are, so this does not work against #396.
   `Adjustments.swift` is not touched.
 - **Stopped:** stacks and presets already in the catalog are not range checked.
-  See Q2. `storedStacksAreUntouched` pins that they load and hash as before.
+  Ruling Q2. `storedStacksAreUntouched` pins that they load and hash as before.
 - **Tests:** `PresetFileLimitTests` (7). With both limits and the clamp removed
   the 3 tests of the fix failed (7 issues); the other 4 check that valid files,
   values and stored stacks are unchanged.
@@ -163,11 +206,15 @@ test with how it was shown to fail without the fix.
 | When | Command | Result |
 |---|---|---|
 | Baseline, `06ace366` | `swift build --build-tests` | Complete, 93.58 s. No full test run was made before the change |
-| All parts | `swift test` | 2360 tests passed (2256 in 282 suites, 170.8 s; 104 in 20 suites, 14.7 s), 0 failed, 1 known issue (#346). An earlier full run exited 0 but its log was lost (another session shares the scratch folder), so it is not counted |
-| All parts, CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, 125.15 s; no warning in a file this branch changes |
+| All parts, before the review | `swift test` | 2360 tests passed (2256 in 282 suites, 170.8 s; 104 in 20 suites, 14.7 s), 0 failed, 1 known issue (#346). An earlier full run exited 0 but its log was lost (another session shares the scratch folder), so it is not counted |
+| All parts, before the review, CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, 125.15 s; no warning in a file this branch changes |
 
-No scripted app check was run, `Scripts/build-app.sh` was not run, and the new
-alerts have not been looked at.
+| Review fixes | `swift test` | 2368 tests passed (2262 in 282 suites, 154.8 s; 106 in 20 suites, 10.7 s), 0 failed, 1 known issue (#346) |
+| Review fixes, CI toolchain | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete, 68.54 s |
+| Review fixes | `Scripts/build-app.sh all` | Both bundles built, both Help Books accepted |
+| Review fixes | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 47 s. None covers the new alerts |
+
+The new alerts have not been looked at.
 
 **Determinism.** The new tests share no state and use no clock: waits and the
 sweep's date are injected, the app-model tests wait on observed changes, and
@@ -178,29 +225,29 @@ which it did for all four changes.
 
 ## Manual checks
 
-- **M1.** Import window, a folder with a locked subfolder
-  (`chmod 000 <folder>/<sub>`): the alert names the subfolder, and its title and
-  list read well.
-- **M2.** Preset manager: rename, move and delete still show at once.
-- The busy-server alert is not easy to reach on a real server; its wording is
-  under **New wording**.
+The designer's M1 to M4 in `review.md`. For M1, `chmod 000 <folder>/<sub>` locks a
+subfolder; `chmod 755` opens it again. Also, for C2:
 
-## New wording (for the designer)
+- **M5.** **File ▸ Add Folder Without Copying…** on the same folder: the Activity
+  row ends with the counts, then the sentence and the subfolder on lines of
+  their own.
 
-1. Server import, alert title: "“‹server›” kept answering with an error (429)".
-2. Its message: "‹N› photos were imported before the import stopped. The server
-   could not send ‹photo› after several tries. Photos already imported are
-   marked, so importing again later takes only the rest. If the same photo fails
-   again, leave it out."
-3. Import window, alert and Activity: "Some of “‹source›” can't be read, so
-   photos in it are left out:", then the paths, one per line, and the existing
-   "And ‹N› more."
-4. Activity: "Could not export the presets: their look-up tables make the file
-   too large. Export fewer presets at a time."
-5. Preset import, a refused file's reason: "too large" (in English in code, as
-   the other reasons are).
+## New wording
 
-`docs/USER_GUIDE.md` has a sentence or two for parts 4, 6 and 7.
+From the designer, as written: the unreadable alert's title and message, the
+Activity row, the busy alert's last sentence, and the guide's texts D5 to D7.
+Passed as written before: the busy alert's title, the export warning, "too large".
+
+Not from the designer, to be checked:
+
+6. Guide, server import, after the sentence on the three more tries: "If it still
+   fails with 429 or 408, the import stops there too, names the photo and asks for
+   none of the rest. A 500 can be about one photo, so that photo is listed as not
+   imported and the import goes on; it stops only when the next photo ends in 500
+   too. If the same photo stops the import again, deselect it and import the
+   others."
+7. Guide, Adding photos without copying: "A subfolder that can't be read is left
+   out: Activity counts it under "Could not import" and names it."
 
 ## Known limits
 
@@ -209,21 +256,14 @@ which it did for all four changes.
   photo but answers in the end makes a long import, with Stop working at once.
 - A server asking for more than a minute is asked again after a minute, three
   times, and then the import stops.
+- A server with many broken photos that are never next to each other: each costs
+  its waits (42 s), and the import goes on.
 - An unreadable folder is named in an alert, but the import can still be
   started and the card ejected.
 
 ## Open questions
 
-- **Q1 (owner).** 500 is on the ruling's list, and some servers answer it for
-  one broken photo every time. Such a photo now stops every import that includes
-  it until it is left out; the alert names it. Is that right for 500?
-  Recommendation: keep it, as ruled.
-- **Q2 (owner).** A stored stack with an out-of-range value (a hand edit, an
-  older preset file) loads and renders with that value. Clamping it on reading
-  would change the picture and its render hash; refusing it would turn editing
-  off for the photo. Recommendation: leave stored stacks alone. New
-  out-of-range values can no longer come in through a preset file, and
-  `photocli` already checks its ranges.
+None. Q1 and Q2 are ruled (**Owner's rulings**).
 
 ## Remains
 
@@ -246,16 +286,20 @@ For the product manager at Ship; `docs/SCOPE.md` is not edited here.
 
 - **Immich import**, after "stops it after bounded retries and says which,
   keeping what verified": "A download answered with 408, 429 or 500 is asked for
-  again after 2, 10 and 30 s (or the server's `Retry-After`, at most 60 s), then
-  the import stops and names the photo (#401). A download a crash left behind
+  again after 2, 10 and 30 s (or the server's `Retry-After`, at most 60 s). Then
+  429 and 408 stop the import and name the photo; a 500 is that photo's failure,
+  and stops the import only when the next download ends in 500 too (owner's
+  ruling, #401). A download a crash left behind
   (`.download-<UUID>.<ext>`, the user's own, over a day old) is removed by the
   next server import into that folder."
 - **XMP sidecars**: "A sidecar that exists but can't be read is never replaced;
   the write is reported and stays queued (#401)."
 - **Metadata**: "A failed refresh batch is read again file by file; files that
-  still fail stay due for the next launch or volume change (#401)."
+  still fail, or whose volume went away, stay due for the next launch or volume
+  change (#401)."
 - **Import**: "Folders that can't be read are counted as failures in a folder
-  import and named by the import window before the import (#401)."
+  import and named in Activity, and named by the import window in an alert before
+  the import (#401)."
 - **Presets**: "A preset file may hold 1 GiB decompressed, on export too; its
-  out-of-range values are clamped. Stacks in the catalog are not range checked
-  (#401)."
+  out-of-range values are clamped. Stacks in the catalog are left as they are
+  (owner's ruling, #401)."
