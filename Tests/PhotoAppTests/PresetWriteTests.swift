@@ -35,7 +35,7 @@ struct PresetWriteTests {
 
     /// The library with one preset, "Bright" in "Pack", listed.
     private func withPreset(_ body: (ScratchLibrary, AdjustmentPreset) async throws -> Void) async throws {
-        try await ScratchLibrary.with([.jpeg("A")]) { library throws in
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
             var values = Adjustments()
             values.exposure.ev = 1
             let preset = try await library.catalog.saveAdjustmentPreset(
@@ -80,9 +80,10 @@ struct PresetWriteTests {
                            .includes(.light, false), .includes(.light, true)] as [AdjustmentPresetChange] {
                 presets.change(preset, change)
             }
-            // Shown at once, before anything is saved.
+            // Shown at once, before anything is saved; a group turned on is
+            // shown with its values, once they are read (C7).
             #expect(Self.names(presets.presets) == ["Other/Renamed"])
-            #expect(presets.presets.first?.groups == [.light, .presence, .grain])
+            #expect(presets.presets.first?.groups == [])
             // Then one of a collection it was just moved to.
             presets.renameCollection("Other", to: "Third")
             #expect(Self.names(try await library.catalog.adjustmentPresets()) == ["Pack/Bright"])
@@ -93,6 +94,83 @@ struct PresetWriteTests {
             #expect(saved.groups == [.light, .presence, .grain])
             // Its values, those of the group turned off and on too, and identity are as they were.
             #expect(saved.adjustments == preset.adjustments && saved.uuid == preset.uuid)
+        }
+    }
+
+    /// A group turned back on while a write runs never applies or exports
+    /// with default values: the list has none for a group that was off (C7).
+    @Test func aGroupTurnedOnIsShownWithItsValues() async throws {
+        try await withPreset { library, preset throws in
+            let presets = library.model.presetLibrary
+            presets.change(preset, .includes(.light, false))
+            await library.settle()
+            await presets.refresh()
+            #expect(presets.presets.first?.groups == [])
+            let gate = Gate()
+            defer { gate.open() }
+            library.model.persist { await gate.wait() }
+            let listed = try #require(presets.presets.first)
+            presets.change(listed, .includes(.light, true))
+            #expect(presets.presets.first?.groups == [] || presets.presets.first?.adjustments.exposure.ev == 1)
+            gate.open()
+            await waitUntil { presets.presets.first?.groups == [.light] }
+            #expect(presets.presets.first?.adjustments.exposure.ev == 1)
+        }
+    }
+
+    /// A preset imported after its collection was removed is a new one: the
+    /// removal, still waiting for its turn, doesn't take it along (C5).
+    @Test func anImportAfterARemovalIsKept() async throws {
+        try await withPreset { library, preset throws in
+            let model = library.model
+            let presets = model.presetLibrary
+            let file = library.root.appending(path: "Pack.\(PresetFile.fileExtension)")
+            try presets.write([preset], to: file)
+            let gate = Gate()
+            defer { gate.open() }
+            model.persist { await gate.wait() }
+            presets.deleteCollection("Pack")
+            let done = Signal()
+            let importing = Task {
+                let result = await presets.importPresets([file], showsSummary: false)
+                done.isSet = true
+                return result
+            }
+            // Turns enough for an import beside the chain to be over.
+            for _ in 0..<200 where !done.isSet {
+                _ = try await library.catalog.adjustmentPresets()
+                await Task.yield()
+            }
+            gate.open()
+            #expect(await importing.value?.imported.count == 1)
+            await library.settle()
+            #expect(Self.names(try await library.catalog.adjustmentPresets()) == ["Pack/Bright"])
+            await waitUntil { Self.names(presets.presets) == ["Pack/Bright"] }
+        }
+    }
+
+    /// The same for the open photo's adjustments saved under the name of a
+    /// preset just deleted (C5).
+    @Test func aSaveAfterADeletionIsKept() async throws {
+        try await withPreset { library, preset throws in
+            let model = library.model
+            let presets = model.presetLibrary
+            _ = try await library.open("A.JPG")
+            let gate = Gate()
+            defer { gate.open() }
+            model.persist { await gate.wait() }
+            presets.delete(preset)
+            presets.save(named: "Bright", collection: "Pack", groups: [.light])
+            for _ in 0..<50 {
+                _ = try await library.catalog.adjustmentPresets()
+                await Task.yield()
+            }
+            gate.open()
+            await library.settle()
+            await waitUntil { Self.names(presets.presets) == ["Pack/Bright"] }
+            // A new row, not the deleted one.
+            let saved = try await library.catalog.adjustmentPresets()
+            #expect(Self.names(saved) == ["Pack/Bright"] && saved.first?.uuid != preset.uuid)
         }
     }
 

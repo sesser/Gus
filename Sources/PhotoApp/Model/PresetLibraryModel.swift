@@ -73,6 +73,9 @@ final class PresetLibraryModel {
             guard let values = await library.focusedAdjustments() else { return }
             let preset = AdjustmentPreset(name: name, collection: collection, groups: groups ?? values.modifiedGroups,
                                           adjustments: values)
+            // After the changes made before it: a deletion still waiting would
+            // take the new preset along with the row it replaces.
+            await library.writes.settled()
             do {
                 _ = try await catalog.saveAdjustmentPreset(preset)
             } catch {
@@ -112,11 +115,14 @@ final class PresetLibraryModel {
         Task { await refresh() }
     }
 
-    /// Changes a preset's name, collection or one of its groups.
+    /// Changes a preset's name, collection or one of its groups. A group
+    /// turned on is listed only once saved: a listed preset holds no values
+    /// for a group that was off, and would apply and export its defaults.
     func change(_ preset: AdjustmentPreset, _ change: AdjustmentPresetChange) {
         guard let id = preset.id else { return }
         if case .name(let name) = change, name.trimmingCharacters(in: .whitespaces).isEmpty { return }
         self.change { presets in
+            if case .includes(_, true) = change { return }
             for index in presets.indices where presets[index].id == id { change.apply(to: &presets[index]) }
         } saving: { try await $0.changeAdjustmentPreset(id: id, change) }
     }
@@ -183,6 +189,8 @@ final class PresetLibraryModel {
         guard let library else { return nil }
         let language = PresetImport.systemLanguage
         let scan = await Task.detached(priority: .userInitiated) { PresetImport.scan(urls, language: language) }.value
+        // As in `save`: a collection removed before the import goes first.
+        await library.writes.settled()
         let result: PresetImport.Result
         do {
             result = try await PresetImport.run(scan, catalog: library.catalog, store: library.lookTables)
