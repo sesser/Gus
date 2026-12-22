@@ -158,3 +158,74 @@ Of the two rules, only the suggested one keeps C1's fix useful in the app.
 ### Not filed
 
 - A reader that starts during a restore can get "disk I/O error" from `query`: harmless, and running it again works.
+
+## Third pass
+
+Fresh reviewer, 2026-12-21. Reviewed: `dc4c15b3..0c5cfb42` (`659a1fa2`, `0c5cfb42`). `swift test` exit 0: 2216 tests in 275
+suites with the 1 known issue (#346), and 100 in 17 suites. Xcode 26.3 `swift build --build-tests` exit 0 (incremental). The app
+was not launched. Code was broken only in a copy of the tree.
+
+### Verdict
+
+Ready for QA. C5 to C8 are fixed, and the new rule for relying on a copy held up. Two Nits, which may both be dropped.
+
+### C5 to C8
+
+Each fix was undone on its own and `CatalogBackupTests` and `CatalogRestoreTests` run; with the code as it is, all pass.
+
+| # | State | Commit | Without the fix |
+|---|---|---|---|
+| C5 | Fixed | `659a1fa2` | "An old copy restored and opened by a newer version…" fails, for both ages |
+| C6 | Fixed | `659a1fa2` | "Backups may be a link to a folder…" fails |
+| C7 | Fixed | `659a1fa2` | "R6: a retry relies on the copy…" fails at the new index damage |
+| C8 | Fixed | `0c5cfb42` | RI-1's text now says what the code does |
+
+C1 to C4 are not weakened: their tests are unchanged. C1's and C2's fixes, undone again, still fail theirs; the code of C3 and
+C4 is not in the diff.
+
+### The new rule (C5) against R1 and R6
+
+A copy relied on has no other copy dated between it and now, or is the newest of all. So it has the place in the order
+that a new copy would get, and pruning treats both alike. Checked by running:
+
+- **R1:** 682 cases: 1 to 5 copies dated from 30 days ahead to 20 days ago, one dated exactly now, the matching copy in every
+  place among weekly copies or other before-update ones. Each ran the update, that launch's weekly check and five more a
+  week apart. No update ran without a sound copy. The copy was gone after its own launch only where a new one would be too:
+  4 copies dated ahead, which is RI-1. With none dated ahead it outlasted at least the first 4 weekly checks, its own launch's
+  included. Relying on a copy instead of making one costs at most one weekly copy of that time.
+- **R6:** 180 random sets of 5 copies, 12 failing launches each. With no copy's date passing between the retries, one earlier
+  copy goes, as AC8 says. Setting the clock back 3 hours between retries makes no new copy. See Not filed for the exception.
+- Replaced catalogs, files with other names and a "… copy.sqlite" are neither relied on, counted nor deleted. A locked old copy
+  is not relied on; a locked newest one is, and stays.
+
+### A linked `Backups` (C6)
+
+| `Backups` links to | Result |
+|---|---|
+| A folder, also on another volume (exFAT image, `photocli`) | Update, retry, list, restore and pruning work. Other files, subfolders and hidden files there stay |
+| Nothing (an unplugged disk), or itself | An update is refused, the weekly copy fails with a warning, `backup list` and `restore` fail. Nothing is made where the link points; the catalog is unchanged |
+| A file | The same; the file is unchanged |
+
+The only things deleted outside the library are files with the app's own names for copies and unfinished copies, in the folder
+linked to. The link itself stays.
+
+### New findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C9 | Nit | `CatalogBackups.swift:53` (`all`), `:83` (`damaged`) | A link that leads nowhere reads as an error ("Not a directory"), which most callers take for "no copies". | `Backups` linked to a disk that isn't plugged in, and a damaged catalog: `damaged` counts 0 copies, so the launch alert says there is no backup copy, though they are on that disk. `backup list` prints a raw Cocoa error. Nothing is lost. A second disk is a non-goal of the PRD and the guide doesn't suggest a link, so dropping this is fine. Fix, if wanted: when `folder` is a link whose target is missing, say so in `backup list`. | R7, R13 |
+| C10 | Nit | `CatalogBackups.swift:136` (`copies.prefix(1)`) | The "newest of all" half of the rule has no test: without it every test passes. | No wrong result today. If it were lost, a retry with the clock set back would make a second copy and push out an older one. Fix: in AC8's test, one more attempt dated 3 hours earlier, expecting the same files (tried: it passes); or drop. | R6 |
+
+### Not verified
+
+- The app itself: the scripted checks (`Scripts/test-app.sh`) were not run on these two commits, by the engineer or by me.
+- The launch alert's Help button (M1) and the alerts on screen.
+
+### Not filed
+
+- A copy dated ahead whose date passes between two failing launches costs one more earlier copy, once for each such copy: it
+  is then the newest and not a match. It needs a clock that was ahead and an update that fails for days.
+- Two libraries whose `Backups` link to one folder would share the 5 copies and prune each other's: the app has one library,
+  and a link is not a documented setup.
+- **Determinism** of the new tests, by structure: dates are parameters, each test has its own folder, nothing sleeps or
+  races. The three backup suites also passed 10 of 10 runs, which alone rules out only a flake of about 3 in 10.
