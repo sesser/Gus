@@ -161,3 +161,113 @@ in them." add, if wanted:
   grid once the alert is dismissed; Activity keeps the reason.
 - "too large" appears in the pack import report beside full sentences ("Too large
   to read."), as the other preset file reasons already do.
+
+## Second pass
+
+**Verdict: pass with changes.** D1 to D7 are in as written. The one change worth
+making in the app is the alert for two 500s in a row, which does not say that
+two photos failed. The rest is user guide wording.
+
+By reading only, as before: the app was not launched or built, and with no shell
+there was no `git diff e641ae96..HEAD`. The sources, the catalog, `status.md`
+and the guide were read.
+
+### D1 to D7
+
+| # | State |
+|---|---|
+| D1 | Done. Short title, paths in the message, one **OK** |
+| D2 | Done, as written |
+| D3 | Done, as written. It reads right for 408 and 429; for 500 see D8 |
+| D4 | Done: the first sentence as written. The text added after it is D9 |
+| D5 | Done, as written. One claim in it was mine and too wide: D11 |
+| D6 | Done, as written, in a paragraph of its own |
+| D7 | Done, as written |
+
+### Findings
+
+#### D8 (Should): after two 500s the alert does not say why it stopped
+
+For 429 and 408 the present text is right: one photo was tried, tried again, and
+the run stopped. For 500 the run stops only on the second photo in a row, but the
+message names that one alone ("could not send ‹photo› after several tries"). A
+person cannot tell that another photo failed just before it, or why one bad photo
+stopped this run when another run listed one and went on. An alert should say
+what happened (HIG, Alerts).
+
+**Fix.** For status 500 only, use this message (title unchanged, plural on N as
+now). The status is already at hand in `ServerText.alert`; no new data is needed:
+
+`‹N› photos were imported before the import stopped. The server could not send two photos in a row, even after several tries; the last was ‹photo›. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others.`
+
+429 and 408 keep the present message. It does not say both are listed in
+Activity on purpose: past 10 failures the last ones are only counted.
+
+The advice holds with two broken photos side by side: with the named one
+deselected, the other fails alone, the next one downloads, and the import
+finishes.
+
+#### D9 (Should): user guide, server import, bare status numbers
+
+"If it still fails with 429 or 408" and "A 500 can be about one photo" read as
+quantities to someone who does not know HTTP. The numbers are worth keeping once,
+because the alert title and Activity show them; after that, use words. Replace
+from "A server that answers a download…" to "…deselect it and import the
+others." with:
+
+> A server that answers a download with an error that may pass is asked for that
+> photo three more times, after 2, 10 and 30 seconds (longer, up to a minute, if
+> the server asks for it). These errors are too many requests (429), a timeout
+> (408) and an internal error (500). If the server still says there are too many
+> requests, or the request still times out, the import stops there too, names the
+> photo and asks for none of the rest. An internal error can be about one photo,
+> so that photo is listed as not imported and the import goes on; it stops only
+> if the next photo it asks for ends in an internal error too. If the same photo
+> stops the import again, deselect it and import the others.
+
+#### D10 (Nit): user guide, adding without copying
+
+Counting an unreadable folder as 1 under "Could not import" is acceptable. The
+number of photos in it can't be known, and the path is named in the same Activity
+row, so the row's text stays as it is. The guide should say what the 1 is, and
+how to get the photos in afterwards. Replace "A subfolder that can't be read is
+left out: …names it." with:
+
+> A subfolder that can't be read is left out. Activity names it and counts it as
+> one under "Could not import", however many photos it holds. To include them,
+> give yourself access to it in the Finder and add the folder again; files
+> already in the library are skipped.
+
+#### D11 (Nit): user guide, "a folder or file"
+
+The alert comes from the scan, which finds folders it can't open and files it
+can't even look at. A file that is listed but may not be opened is not found
+then; it fails during the import. So the D5 text, which was mine, promises too
+much for files. Replace with:
+
+> If a folder in the source can't be opened, an alert names it before you import.
+> Its photos are not in the grid and are not copied, so don't erase the originals
+> until you have copied them. If you can give yourself access to the folder in
+> the Finder, rescan (⌘R) to include them.
+
+### Checked and left as written
+
+- A lone 500: the failure line "‹photo›: the server could not provide the
+  original (500)." and the title "Imported ‹N› photos. 1 could not be imported."
+  say what happened without anything new.
+- The alert title `“‹name›” kept answering with an error (‹status›)` is right
+  for all three.
+- "If the same photo fails again, deselect it…" after 429 is unlikely to matter,
+  and is conditional.
+- The folder import's Activity text is D2's, with paths from the chosen folder.
+
+### Manual checks still open
+
+M1 to M5 are all open.
+
+- **M1**, **M2**: as above (unreadable-folders alert).
+- **M3**: as above; after D8, two 500s in a row if a server or proxy can be made
+  to answer them.
+- **M4**: as above (preset manager).
+- **M5** (engineer's, `status.md`): the folder import's Activity row shows the
+  counts, the sentence and each path on lines of their own, none cut off.
