@@ -152,9 +152,7 @@ private struct PresetRow: View {
                 TextField("Preset name", text: $name)
                     .textFieldStyle(.plain)
                     .onSubmit {
-                        var renamed = preset
-                        renamed.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        model.presetLibrary.update(renamed)
+                        model.presetLibrary.change(preset, .name(name.trimmingCharacters(in: .whitespacesAndNewlines)))
                     }
                 Text(PresetText.groups(preset))
                     .font(.caption)
@@ -167,11 +165,7 @@ private struct PresetRow: View {
                     ForEach(Adjustments.Group.presetGroups, id: \.self) { group in
                         Toggle(AdjustText.title(group), isOn: Binding(
                             get: { preset.groups.contains(group) },
-                            set: { isOn in
-                                var changed = preset
-                                if isOn { changed.groups.insert(group) } else { changed.groups.remove(group) }
-                                model.presetLibrary.update(changed)
-                            }))
+                            set: { model.presetLibrary.change(preset, .includes(group, $0)) }))
                     }
                 }
                 Menu("Move To") {
@@ -204,9 +198,7 @@ private struct PresetRow: View {
     }
 
     private func move(to collection: String) {
-        var moved = preset
-        moved.collection = collection
-        model.presetLibrary.update(moved)
+        model.presetLibrary.change(preset, .collection(collection))
     }
 
     @MainActor

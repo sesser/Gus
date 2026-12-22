@@ -54,6 +54,23 @@ public struct AdjustmentPreset: Hashable, Sendable, Identifiable {
     }
 }
 
+/// One change to a saved preset, leaving everything else about it as it is.
+public enum AdjustmentPresetChange: Hashable, Sendable {
+    case name(String)
+    case collection(String)
+    /// Whether applying it replaces this group.
+    case includes(Adjustments.Group, Bool)
+
+    public func apply(to preset: inout AdjustmentPreset) {
+        switch self {
+        case .name(let name): preset.name = name
+        case .collection(let collection): preset.collection = collection
+        case .includes(let group, true): preset.groups.insert(group)
+        case .includes(let group, false): preset.groups.remove(group)
+        }
+    }
+}
+
 /// Presets listed by collection, for menus.
 public struct AdjustmentPresetCollection: Hashable, Sendable, Identifiable {
     /// Empty for presets in no collection.
@@ -147,6 +164,22 @@ extension Catalog {
                 saved.uuid = record.uuid
                 return saved
             }
+        }
+    }
+
+    /// Changes one preset as the catalog holds it when the write runs, so a
+    /// change made from an older copy keeps the ones before it (issue #401).
+    /// A preset deleted meanwhile stays deleted.
+    public func changeAdjustmentPreset(id: Int64, _ change: AdjustmentPresetChange) async throws {
+        try await database.write { db in
+            guard var record = try AdjustmentPresetRecord.fetchOne(db, key: id) else { return }
+            var preset = AdjustmentPreset(name: record.name, collection: record.collection,
+                                          groups: AdjustmentPreset.decodeGroups(record.groups), adjustments: .none)
+            change.apply(to: &preset)
+            record.name = preset.name
+            record.collection = preset.collection
+            if case .includes = change { record.groups = AdjustmentPreset.encodeGroups(preset.groups) }
+            try record.update(db)
         }
     }
 

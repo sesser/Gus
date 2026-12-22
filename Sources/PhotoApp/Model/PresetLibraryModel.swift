@@ -96,36 +96,46 @@ final class PresetLibraryModel {
 
     // MARK: Managing
 
-    /// Saves a change to the presets in its turn among the window's writes,
-    /// then lists them again. A failure is said as every failed save is
-    /// (`LibraryModel.persist`, issue #399), and the list then shows what is
-    /// saved.
-    private func change(_ write: @escaping @Sendable (Catalog) async throws -> Void) {
+    /// Shows a change to the presets at once and saves it in its turn among
+    /// the window's writes, then lists them as saved. A failure is said as
+    /// every failed save is (`LibraryModel.persist`, issue #399), and the list
+    /// then shows what is saved.
+    ///
+    /// The write states only what changed, never a row copied from the list:
+    /// the list can be older than writes still on their way.
+    private func change(_ show: (inout [AdjustmentPreset]) -> Void,
+                        saving write: @escaping @Sendable (Catalog) async throws -> Void) {
         guard let library else { return }
         let catalog = library.catalog
+        show(&presets)
         library.persist { try await write(catalog) }
         Task { await refresh() }
     }
 
-    /// Writes a changed preset (name, collection or groups) in place.
-    func update(_ preset: AdjustmentPreset) {
-        guard preset.id != nil, !preset.name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        change { _ = try await $0.saveAdjustmentPresets([preset]) }
+    /// Changes a preset's name, collection or one of its groups.
+    func change(_ preset: AdjustmentPreset, _ change: AdjustmentPresetChange) {
+        guard let id = preset.id else { return }
+        if case .name(let name) = change, name.trimmingCharacters(in: .whitespaces).isEmpty { return }
+        self.change { presets in
+            for index in presets.indices where presets[index].id == id { change.apply(to: &presets[index]) }
+        } saving: { try await $0.changeAdjustmentPreset(id: id, change) }
     }
 
     func delete(_ preset: AdjustmentPreset) {
         guard let id = preset.id else { return }
-        change { try await $0.deleteAdjustmentPreset(id: id) }
+        change { $0.removeAll { $0.id == id } } saving: { try await $0.deleteAdjustmentPreset(id: id) }
     }
 
     func renameCollection(_ collection: String, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard name != collection else { return }
-        change { try await $0.renameAdjustmentPresetCollection(collection, to: name) }
+        change { presets in
+            for index in presets.indices where presets[index].collection == collection { presets[index].collection = name }
+        } saving: { try await $0.renameAdjustmentPresetCollection(collection, to: name) }
     }
 
     func deleteCollection(_ collection: String) {
-        change { try await $0.deleteAdjustmentPresets(inCollection: collection) }
+        change { $0.removeAll { $0.collection == collection } } saving: { try await $0.deleteAdjustmentPresets(inCollection: collection) }
     }
 
     // MARK: Importing

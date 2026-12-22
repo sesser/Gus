@@ -14,9 +14,7 @@ struct PresetWriteTests {
         func make(_ presets: PresetLibraryModel, _ preset: AdjustmentPreset) {
             switch self {
             case .update:
-                var renamed = preset
-                renamed.name = "Renamed"
-                presets.update(renamed)
+                presets.change(preset, .name("Renamed"))
             case .delete: presets.delete(preset)
             case .renameCollection: presets.renameCollection("Pack", to: "Other")
             case .deleteCollection: presets.deleteCollection("Pack")
@@ -68,6 +66,36 @@ struct PresetWriteTests {
         }
     }
 
+    /// Two different changes to one preset while an earlier write runs: the
+    /// second keeps the first (code review C1).
+    @Test func changesMadeWhileAWriteRunsAreAllSaved() async throws {
+        try await withPreset { library, preset throws in
+            let model = library.model
+            let presets = model.presetLibrary
+            let gate = Gate()
+            defer { gate.open() }
+            model.persist { await gate.wait() }
+            // Each from the same old copy.
+            for change in [.name("Renamed"), .collection("Other"), .includes(.presence, true), .includes(.grain, true),
+                           .includes(.light, false), .includes(.light, true)] as [AdjustmentPresetChange] {
+                presets.change(preset, change)
+            }
+            // Shown at once, before anything is saved.
+            #expect(Self.names(presets.presets) == ["Other/Renamed"])
+            #expect(presets.presets.first?.groups == [.light, .presence, .grain])
+            // Then one of a collection it was just moved to.
+            presets.renameCollection("Other", to: "Third")
+            #expect(Self.names(try await library.catalog.adjustmentPresets()) == ["Pack/Bright"])
+            gate.open()
+            await library.settle()
+            let saved = try #require(try await library.catalog.adjustmentPresets().first)
+            #expect(Self.names([saved]) == ["Third/Renamed"])
+            #expect(saved.groups == [.light, .presence, .grain])
+            // Its values, those of the group turned off and on too, and identity are as they were.
+            #expect(saved.adjustments == preset.adjustments && saved.uuid == preset.uuid)
+        }
+    }
+
     @Test(arguments: Change.allCases)
     func aFailedChangeIsReportedAndTheListShowsWhatIsSaved(_ change: Change) async throws {
         try await withPreset { library, preset throws in
@@ -81,8 +109,8 @@ struct PresetWriteTests {
             let warning = try #require(model.activity.messages.last)
             #expect(warning.isWarning && warning.title == ActivityTitle.saveChanges)
             #expect(warning.text.hasPrefix(SaveFailureText.notSaved(count: 1) + "\n"))
-            await model.presetLibrary.refresh()
-            #expect(Self.names(model.presetLibrary.presets) == ["Pack/Bright"])
+            // Shown at once, and taken back without being asked to.
+            await waitUntil { Self.names(model.presetLibrary.presets) == ["Pack/Bright"] }
         }
     }
 }
