@@ -207,7 +207,9 @@ another process holds the lock (naming its process ID), 73 when the lock file
 can't be created (a read-only `Library` folder), 65 when a newer build has
 migrated the catalog (`Catalog.IncompatibleSchema.newer`). Nothing is created
 or changed on a refusal. An older catalog is still migrated by the app and by
-`photocli` write commands. `photocli` read commands (`query`, `mask list`,
+`photocli` write commands, since #395 only after it is checked and copied, with
+two more refusals (66 damaged, 74 no copy: see Catalog backups).
+`photocli` read commands (`query`, `mask list`,
 `render`, `export`, and `develop` or `mask add|set|remove` with `--dry-run`)
 open the catalog read-only and never migrate it; they refuse a catalog not at
 this build's migrations with the code `incompatibleCatalog`, and still need no
@@ -1966,6 +1968,78 @@ back to the unrefined mask when its kernels fail, and is cached. The cells'
 redraw has no automated check (scripted launches only). Shipped; the owner
 signed off 2026-12-21 (`docs/features/degraded-render-cached/qa.md`).
 
+Catalog backups (`docs/features/catalog-backup/`, issue #395, branch
+`feature/catalog-backup`; PRD in the issue): the app keeps copies of the catalog
+in `Library/Backups`, beside it, each one self-contained file that passed
+SQLite's full integrity check, with generic names that give the date, time and
+kind (`before-update`, `weekly`). One is made before any pending migration on an
+existing catalog, and one at launch, in the background, when there is none or the
+newest is more than 7 days old. The newest 5 of both kinds are kept, the one
+just made always among them; files the app didn't make are left alone.
+`Catalog.open` makes the pre-update copy, so `photocli` write commands (and
+`photobench`, which takes no lock) make it too; `photocli` makes no weekly copy,
+and its read commands and `--dry-run` make none. A retry of a migration that
+fails at every launch relies on the earlier copy instead of using up the others.
+The full check also runs on the catalog before a migration and before a weekly
+copy; an ordinary launch checks nothing. Two new launch refusals, each leaving
+the catalog and its copies unchanged: a damaged catalog (a migration pending, or
+one SQLite can't open or read; a zero-byte catalog with copies present counts)
+exits 66, `damagedCatalog`, with an alert that says how to restore and has a
+Help button; a migration whose copy can't be made exits 74, `backupFailed`, with
+the system's reason. Two warnings, with the library open: damage found by the
+weekly check is an alert on the library window and an Activity warning, at each
+launch until it passes, and no copy is made or deleted; a weekly copy that fails
+is an Activity warning, tried again at the next launch. A scripted launch writes
+them to standard error instead of an alert; `--benchmark-scroll` runs neither
+the weekly check nor the copy. `photocli backup list` (name, date, size, kind
+and whether this build can use the copy; works while the app is open and with the
+catalog damaged or missing) and `photocli backup restore <name>` (refuses with
+`libraryLocked` while another process holds the library; refuses a damaged copy
+or one from a newer build; restores an older one without migrating it). The
+catalog a restore replaces is kept in `Backups`, `-wal` changes included, listed
+as replaced, not counted in the 5, never deleted by the app, and can itself be
+restored; a restore that fails or is stopped leaves the old catalog or the new
+one. There is no restore in the app; the user guide's Data locations topic has
+the steps for the Finder, since `photocli` isn't in the download. Code: PhotoCore
+`Catalog/Backup/` (`CatalogBackups`, `CatalogBackup`, `CatalogRestore`,
+`CatalogFile`), `Commands/BackupCommands.swift`; PhotoApp
+`Model/WeeklyBackup.swift`, `CatalogBackupText.swift`; PhotoUI
+`Help/LibraryHelp.swift`; `Scripts/test-app.sh` has a ninth scenario, `backup`.
+No migration, no `PreviewCacheKey.currentPipelineVersion` bump, no golden moved,
+no new package.
+
+Owner rulings and known limits:
+- A missing `catalog.sqlite` with copies present still opens an empty library
+  (ruled: leave as today).
+- The weekly rule stays as built (ruled 2026-12-22): a newest copy dated in the
+  future counts as due. On a Mac whose clock is behind the copies' dates, the
+  copy made before an update is pruned by the weekly run of the same launch
+  (after a `photocli` update, of the app's next launch), so no copy from before
+  the update is left. After a launch with the clock set ahead, each later launch
+  makes another copy while that date is still in the future, and within about
+  five the older good copies are gone.
+- A copy locked in the Finder is never deleted, so `Backups` can hold more
+  than 5.
+- Copies are on the same disk as the library and don't replace Time Machine or
+  another backup. They hold the catalog only: not originals, sidecars, look-up
+  table files (`Library/LUTs`), previews, preferences or server keys.
+- A restore goes back in time: later edits, imports and albums are gone from the
+  library, newer sidecars are expected to show as outside changes, and photos
+  published since are no longer known as published, so publishing them again can
+  make duplicates.
+- Before an update the app waits, with no window yet, for the check and copy:
+  about 1.2 s for 100,000 photos (126 MB), 4 to 7 s for a 1.19 GB catalog
+  (accepted by the owner 2026-12-22).
+- An app left running makes no weekly copy until the next launch, and damage can
+  go unnoticed until a weekly copy is due.
+
+Shipped, checks pending: not verified by anyone are opening a restored copy in an
+actual older release, a real power cut, and a library on a network volume. The
+owner signed off 2026-12-22 after being given the hand checks P1 to P4 (the
+alerts and their Help button, the guide's steps in the Finder) and reported no
+problem, with no result for each check
+(`docs/features/catalog-backup/qa.md`).
+
 ## Not yet
 
 Not yet: HDR or 10-bit video output, video
@@ -2016,4 +2090,8 @@ keywords, PTP cameras, a second backup destination. Writing metadata into
 originals was dropped (2026-11-04, `docs/roadmap.md`): originals are never
 written. MKV and AV1 export through ffmpeg, and videos in `photocli export`,
 were dropped (2026-12-10, #371; the owner has no use for them now and would
-revive it if someone else wants it).
+revive it if someone else wants it). For catalog backups (#395): browsing,
+restoring or settings for copies in the app, a chosen folder, second disk, cloud
+or compression for them, a scheduled or background backup job, repairing a
+damaged catalog or merging a copy with newer work, and copies of look-up tables,
+sidecars or originals.

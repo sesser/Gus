@@ -90,6 +90,11 @@ the download.
   Finder (⇧⌘R), and remove photos or a whole project from the library
   (⌘⌫ and Remove Project from Library). Removing changes the catalog only:
   your files and sidecars are never touched, and a removal can't be undone
+- Gus keeps the newest five copies of your library's catalog, checked, made
+  before an update changes it and about weekly when you open the app, and warns
+  you if it finds the catalog damaged. The user guide says how to restore one in
+  the Finder. They are on the same disk and don't hold your photos, so they
+  don't replace Time Machine or another backup
 - Built-in help in both apps: Help ▸ Gus Help (Help ▸ Gus Importer Help in the
   importer) opens the user guide in Help Viewer, one page per topic, and Help ▸
   Search finds its topics. It works offline and is English only
@@ -285,7 +290,8 @@ the download.
 adjustments, ratings, flags and labels, adds masks (including Subject, People
 and Background, and the camera's Portrait Subject, Skin, Hair, Teeth and
 Glasses), exports photos (not videos) and merges brackets to HDR (`merge`, with
-`--reference`, `--no-align` and `--no-deghost`). Every command
+`--reference`, `--no-align` and `--no-deghost`), and lists and restores catalog
+backups (`backup list`, `backup restore`). Every command
 prints JSON. It can read a library at any time, but only writes to one the
 app doesn't have open.
 
@@ -404,8 +410,8 @@ release build. CI builds and tests every push to `develop` and `master` and pull
 requests from other people. It skips my own pull requests, which the hook has
 already tested.
 
-`Scripts/test-app.sh` runs the app checks on their own: eight scripted scenarios
-(launch, checks, culling, editor, refusal, export, failedsave, addfolder) against a scratch
+`Scripts/test-app.sh` runs the app checks on their own: nine scripted scenarios
+(launch, checks, culling, editor, refusal, export, failedsave, addfolder, backup) against a scratch
 copy of the bundle and scratch libraries, in about half a minute. It never opens your
 library. `--bundle PATH` checks a bundle you already built, `--keep` keeps the
 scratch files, and scenario names run just those, in the order given.
