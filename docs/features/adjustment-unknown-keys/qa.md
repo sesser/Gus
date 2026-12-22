@@ -447,3 +447,15 @@ Both `laterAmount` values are still there; a later build would apply them.
 ## Follow-up
 
 None yet.
+
+## Owner sign-off (2026-12-22)
+
+The owner signed off on #396 at `7183fccd` (QA's pass; no hand check was required, and the optional P1 was not reported
+as run).
+
+Accepted with the sign-off: Reset All keeps a newer build's setting, with nothing on screen saying so; Remove Look on a
+video drops a newer build's look parameters; an edit that changes nothing leaves the stored stack alone (`photocli
+develop` then reports `changed` and `written` false).
+
+The two proposed follow-up issues (a newer build's preset saved in an older one; previews an older build made) were put
+to the owner twice and not picked. Neither is filed.
