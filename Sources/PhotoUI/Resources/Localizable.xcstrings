@@ -666,8 +666,31 @@
         }
       }
     },
+    "%lld duplicates were not copied and are not deleted." : {
+      "comment" : "Delete-from-card confirmation: files left out because another file has the same content",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld duplicate was not copied and is not deleted."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld duplicates were not copied and are not deleted."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld duplicates were not copied." : {
-      "comment" : "Importer: files with the same content as another file of the same import",
+      "comment" : "Card or folder import report: files left out because another file has the same content",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -1974,7 +1997,7 @@
       }
     },
     "%lld were already in the library." : {
-      "comment" : "Import report (a card, a folder or a server)",
+      "comment" : "Server import report",
       "localizations" : {
         "en" : {
           "variations" : {

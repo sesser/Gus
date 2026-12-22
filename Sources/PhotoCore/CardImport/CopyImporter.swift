@@ -37,6 +37,9 @@ public struct CopyImportOptions: Sendable {
 public struct CopyImportProgress: Sendable, Equatable {
     public var filesDone = 0
     public var filesTotal = 0
+    /// Files a card or folder import has in place and verified: `filesDone`
+    /// without the failed ones and the duplicates left out.
+    public var filesImported = 0
     public var bytesDone: Int64 = 0
     public var bytesTotal: Int64 = 0
     public var currentName = ""
@@ -282,6 +285,8 @@ public final class CopyImporter: Sendable {
                 if item.isNew { state.result.copied += 1 } else { state.result.alreadyAtDestination += 1 }
                 state.result.verifiedSources.append(item.file.url)
             }
+            state.progress.filesImported = state.result.imported
+            report(state.progress)
             if state.target == nil, let preset = options.metadata, let item = landed.first {
                 var metadata = item.file.metadata
                 Self.apply(preset, to: &metadata, context: context(item.file))
@@ -324,7 +329,8 @@ public final class CopyImporter: Sendable {
         return landed.filter { item in
             if inserted.duplicateHashes.contains(item.hash) {
                 // Another import cataloged this content since `isKnown` asked.
-                // The file stays: it may be that import's master.
+                // The file stays even if that leaves it without a row: it may
+                // be that import's master, under this path or another.
                 state.result.duplicates += 1
                 return false
             }

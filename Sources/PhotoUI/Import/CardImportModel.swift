@@ -474,11 +474,16 @@ public final class CardImportModel {
                     await finish(result, source: source)
                 }
             } catch {
-                // The next import's names go on from the photos this one copied.
-                counter = error.result.nextCounter
+                // The next import's names go on from the photos this one
+                // cataloged. Without a catalog the counter stays: the next
+                // import finds those photos in place by getting their names
+                // again, and would copy them a second time under new ones.
+                if !copiesOnly { counter = error.result.nextCounter }
                 importTask = nil
                 progress = nil
-                if !error.isStop {
+                if error.isStop, QuitGuard.allowsQuit {
+                    // Stop and Quit: nothing more is said.
+                } else if !error.isStop {
                     alert(String(localized: "Import failed: \(error.reason.localizedDescription)"), source: source, warning: true)
                 } else if copiesOnly {
                     alert(String(localized: "Import cancelled. Photos copied so far are in the destination folder."), source: source)
@@ -502,13 +507,13 @@ public final class CardImportModel {
               let confirmation = QuitConfirmation.needed(app: copiesOnly ? .importer : .library, trigger: trigger,
                                                          isCopying: isImporting)
         else { return true }
-        let text = QuitGuard.text(for: confirmation, source: sourceName ?? "", copied: progress?.filesDone ?? 0,
+        let text = QuitGuard.text(for: confirmation, source: sourceName ?? "", copied: progress?.filesImported ?? 0,
                                   total: progress?.filesTotal ?? 0)
         guard await QuitGuard.ask(text, in: window) else { return false }
-        // Nothing more is said: the app quits before the copy reports.
         cancelImport()
-        // It finishes the shot it was putting in place, or removes its hidden
-        // partial file, before the app goes (as in the library app's quit).
+        // The copy finishes the shot it was putting in place, or removes its
+        // hidden partial file, before the app goes (as in the library app's
+        // quit), and says nothing more.
         await waitUntilDone(timeout: .seconds(10))
         return true
     }
@@ -553,10 +558,21 @@ public final class CardImportModel {
                       comment: "Import window and Activity: files copied, then bytes")
     }
 
-    /// What an import that reached its last shot did: "Imported 3 files. 1 was
-    /// already in the library." The importer knows no library, so it names the
-    /// duplicates instead.
-    static func summary(_ result: CopyImportResult, copiesOnly: Bool) -> String {
+    /// The deletion question's message.
+    var deletionMessage: String {
+        var sentences = [copiesOnly
+            ? String(localized: "Every one of them was copied and checked.")
+            : String(localized: "Every one of them was copied and checked. Photos that were already in the library are not deleted.")]
+        if let duplicates = lastResult?.duplicates, duplicates > 0 {
+            sentences.append(String(localized: "\(duplicates) duplicates were not copied and are not deleted.",
+                                    comment: "Delete-from-card confirmation: files left out because another file has the same content"))
+        }
+        return sentences.joined(separator: " ")
+    }
+
+    /// What an import that reached its last shot did: "Imported 3 files. 1
+    /// duplicate was not copied."
+    static func summary(_ result: CopyImportResult) -> String {
         let imported = result.imported
         let failures = result.failures.count
         let duplicates = result.duplicates
@@ -564,10 +580,8 @@ public final class CardImportModel {
             ? String(localized: "Imported \(imported) files. \(failures) could not be copied.")
             : String(localized: "Imported \(imported) files.")]
         if duplicates > 0 {
-            sentences.append(copiesOnly
-                ? String(localized: "\(duplicates) duplicates were not copied.",
-                         comment: "Importer: files with the same content as another file of the same import")
-                : String(localized: "\(duplicates) were already in the library.", comment: "Import report (a card, a folder or a server)"))
+            sentences.append(String(localized: "\(duplicates) duplicates were not copied.",
+                                    comment: "Card or folder import report: files left out because another file has the same content"))
         }
         return sentences.joined(separator: " ")
     }
@@ -580,7 +594,7 @@ public final class CardImportModel {
 
     private func finish(_ result: CopyImportResult, source: ImportSource) async {
         if alertText == nil {
-            let summary = Self.summary(result, copiesOnly: copiesOnly)
+            let summary = Self.summary(result)
             if result.failures.isEmpty {
                 report(summary, source: source)
                 // The importer has no Activity item, so the window says it all.

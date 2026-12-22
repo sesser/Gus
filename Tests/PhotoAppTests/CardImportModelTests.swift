@@ -41,10 +41,59 @@ struct CardImportModelTests {
             await waitUntil { model.doneText != nil }
             #expect(model.alertText == nil)
             // The catalog's keys: a test process has no compiled plurals ("1 duplicate was not copied." in the app).
-            #expect(model.doneText == (copiesOnly ? "Imported 2 files. 1 duplicates were not copied."
-                                       : "Imported 2 files. 1 were already in the library."))
+            #expect(model.doneText == "Imported 2 files. 1 duplicates were not copied.")
             #expect(model.counter == 3)
             if !copiesOnly { #expect(try await library.catalog.allImages().count == 2) }
+        }
+    }
+
+    /// The deletion question accounts for the files it leaves out.
+    @Test(arguments: [false, true], [false, true])
+    func theDeletionQuestionNamesTheDuplicates(copiesOnly: Bool, duplicate: Bool) async throws {
+        try await ScratchLibrary.with([]) { library in
+            let card = try makeCard(in: library.root, [("a.JPG", 1), ("b.JPG", duplicate ? 1 : 2)])
+            let model = await makeModel(library, card: card, copiesOnly: copiesOnly)
+            model.deletesOriginals = true
+            model.startImport()
+            await waitUntil { model.pendingDeletion != nil }
+            #expect(model.pendingDeletion?.count == (duplicate ? 1 : 2))
+            #expect(model.deletionMessage == "Every one of them was copied and checked."
+                    + (copiesOnly ? "" : " Photos that were already in the library are not deleted.")
+                    + (duplicate ? " 1 duplicates were not copied and are not deleted." : ""))
+            model.confirmDeletion(false)
+            await waitUntil { model.doneText != nil }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: card.path).count == 2)
+        }
+    }
+
+    /// Without a catalog, the next import recognizes what this one copied by
+    /// getting the same names again (code review C2). The import ends at
+    /// b.JPG: something of its size has its name, and it can't be read to compare.
+    @Test(arguments: ["{counter:3}", "{seq:3}"])
+    func theImporterFindsWhatAnEndedImportCopied(template: String) async throws {
+        try await ScratchLibrary.with([]) { library in
+            let card = try makeCard(in: library.root, [("a.JPG", 1), ("b.JPG", 2), ("c.JPG", 3)])
+            let model = await makeModel(library, card: card, copiesOnly: true)
+            model.fileTemplate = template
+            let second = card.appending(path: "b.JPG")
+            let inTheWay = model.destination.appending(path: "002.JPG")
+            try FileManager.default.createDirectory(at: model.destination, withIntermediateDirectories: true)
+            try Data(count: Data(contentsOf: second).count).write(to: inTheWay)
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: second.path)
+            model.startImport()
+            await waitUntil { model.alertText != nil }
+            #expect(model.alertText?.hasPrefix("Import failed") == true)
+            #expect(model.counter == 1)
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: second.path)
+            try FileManager.default.removeItem(at: inTheWay)
+            model.rescan(keepingPicks: true)
+            await waitUntil { model.shots.count == 3 }
+            model.startImport()
+            await waitUntil { model.doneText != nil }
+            #expect(model.doneText == "Imported 3 files")
+            #expect(try FileManager.default.contentsOfDirectory(atPath: model.destination.path).sorted()
+                    == ["001.JPG", "002.JPG", "003.JPG"])
         }
     }
 

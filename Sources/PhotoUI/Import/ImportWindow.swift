@@ -45,11 +45,7 @@ public struct ImportWindow: View {
                 Button("Delete", role: .destructive) { model.confirmDeletion(true) }
                 Button("Keep Them", role: .cancel) { model.confirmDeletion(false) }
             } message: {
-                if model.copiesOnly {
-                    Text("Every one of them was copied and checked.")
-                } else {
-                    Text("Every one of them was copied and checked. Photos that were already in the library are not deleted.")
-                }
+                Text(model.deletionMessage)
             }
             .alert(model.alertText ?? "", isPresented: Binding(get: { model.alertText != nil },
                                                                set: { if !$0 { model.alertText = nil } })) {

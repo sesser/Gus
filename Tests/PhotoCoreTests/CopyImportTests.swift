@@ -1,5 +1,6 @@
 import Foundation
 import PhotoFixtures
+import Synchronization
 import Testing
 @testable import PhotoCore
 
@@ -246,6 +247,29 @@ struct CopyImportTests {
         }
     }
 
+    /// `isDuplicate` is asked between the reading and the check: a Stop there
+    /// ends a check that may be interrupted, and lets the other finish.
+    @Test(arguments: [true, false]) func aStopWhileACopyIsCheckedLeavesNothingOfIt(stoppable: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = try makeCard(root).appending(path: "DCIM/100TEST/a.JPG")
+            let folder = root.appending(path: "Photos")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let copy = Task {
+                try await CopyImporter.copyVerified(source, to: folder.appending(path: "a.JPG"), modifiedAt: Date(),
+                                                    checksCancellation: stoppable) { _ in
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return false
+                } progress: { _ in }
+            }
+            if stoppable {
+                await #expect(throws: CancellationError.self) { _ = try await copy.value }
+            } else {
+                #expect(try await copy.value == CopyImporter.hash(of: source, uncached: false))
+            }
+            #expect(files(in: folder) == (stoppable ? [] : ["a.JPG"]))
+        }
+    }
+
     @Test func aStopStillWritesThePresetsSidecars() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let card = try makeCard(root)
@@ -321,10 +345,16 @@ struct CopyImportTests {
             try FileManager.default.copyItem(at: source.appending(path: "a.JPG"), to: other.appending(path: "a.JPG"))
             let library = root.appending(path: "Photos")
             let catalog = try Catalog.makeInMemory()
+            let last = Mutex(CopyImportProgress())
             let result = try await CopyImporter(catalog: catalog).run(
                 shots: try await scan(card, catalog), sourceRoot: card,
-                options: CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{seq:3}")))
+                options: CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{seq:3}"))) { update in
+                last.withLock { $0 = update }
+            }
             #expect(result.duplicates == 2 && result.failures.isEmpty)
+            // The importer's quit question says how many are copied and checked.
+            let progress = last.withLock { $0 }
+            #expect(progress.filesDone == 6 && progress.filesTotal == 6 && progress.filesImported == 4)
             // No gap in the numbers, and what counts is what the catalog has.
             #expect(files(in: library) == ["001.JPG", "002.DNG", "002.JPG", "003.HEIC"])
             #expect(result.imported == 4 && result.nextCounter == 4)
