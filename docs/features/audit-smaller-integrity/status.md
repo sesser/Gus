@@ -5,7 +5,8 @@ Issue: #401 · Complexity: Hard
 Bug fix, branch `bug/audit-smaller-integrity`, cut from `develop` at `06ace366`.
 One signed commit per part.
 
-**Status: Done**; the findings of all three review passes are fixed (below). One
+**Status: Done**; the findings of the first three review passes
+are fixed, and the fourth passed it for QA (below). One
 remainder is not this branch's: the writes in `PublishModel.swift` (part 5; #400
 has the file).
 
@@ -77,6 +78,19 @@ network allowlist, no dependency (part 7 uses Apple's Compression framework).
 
 Cloud-only files were judged by reading only, by the reviewer: opening one may
 start its download, off the main thread, as the readers did before.
+
+## Review findings, fourth pass
+
+Ready for QA; two Nits.
+
+| # | Outcome |
+|---|---|
+| C12 | Dropped on this branch. Each ended ExifTool session leaves one file descriptor open (the read end of its output pipe), the same as on `develop`; it takes about 100 crashes in one session of the app to matter. The fix is in the proposed issue |
+| C13 | Done: the limit on partial answers is under **Known limits** and in the proposed SCOPE text |
+
+**For the owner.** With C9 fixed, an Immich import during which ExifTool dies now
+stores that photo without metadata, in silence and marked as read, where
+`develop` was killed before storing it. The proposed issue covers it.
 
 ## Bug
 
@@ -314,6 +328,16 @@ warning, "too large".
 - A photo that never opens, or that is damaged where the catalog has values,
   stays due for good. It is tried at each launch and volume change. The log
   counts such photos; nothing is shown.
+- Stored values are safe from a file that can't be read or gives an empty answer,
+  not from a partly empty one. If a file opens and its answer holds anything, even
+  only the pixel size, the answer replaces the location, camera serial, 35 mm focal
+  length, flash, exposure and flash compensation, white balance, exposure program
+  and metering mode, also with nothing where it has none. The lens and the
+  descriptive fields are kept; the refresh never touches capture date, camera or
+  size. As on `develop`: it can't be told from a deliberate edit outside the app,
+  such as removing the location.
+- Each ended ExifTool session leaves one file descriptor open (C12), as on
+  `develop`.
 - A photo that kills ExifTool costs about 4 s at each of those runs (once in its
   batch, once alone), in the background.
 - What an earlier version already emptied for a file it couldn't open or read (C6, C10) is not
@@ -352,10 +376,18 @@ import** (Type `Bug`). Until C9's fix these ended the app.
   message that names no file ("ExifToolMetadataReader.Failure error 0").
 - From a card, also without a crash: a file that can't be read during the scan but
   can when it is copied is stored without metadata, marked as read.
+- Another photo can pay for it: all of the app's reads share one reader, so a call
+  waiting on the same ExifTool process fails too when another call's file kills
+  it. A metadata refresh can so cost an innocent photo its metadata during a
+  server import, or fail a card's scan.
+- Each ended ExifTool session leaves one file descriptor open: the read end of its
+  output pipe is never closed (`ExifToolMetadataReader.Session`, `deinit`). About
+  100 crashes in one session of the app reach the usual limit of 256.
+  `try? output.close()` there, tried by the reviewer, fixes it (C12).
 
 Expected: the other photos are imported with their metadata; one without an answer
 is imported, said, and stays due; and the refresh also fills the fields it leaves
-out today (capture date, camera, size). *Reason:* metadata missing from the
+out today (capture date, camera, size); no descriptor is left open. *Reason:* metadata missing from the
 catalog for good, in silence, or a card that can't be imported.
 
 ## Remains
@@ -393,7 +425,11 @@ For the product manager at Ship; `docs/SCOPE.md` is not edited here.
 - **Metadata**: "A failed refresh batch is read again file by file; files that
   still fail, that can't be opened, that hold nothing where the catalog has
   values, or whose volume went away keep their stored values and stay due for the
-  next launch or volume change. ExifTool dying doesn't end the app (#401)."
+  next launch or volume change. ExifTool dying doesn't end the app. A
+  partly empty answer still replaces the location, camera serial, 35 mm focal
+  length, flash, exposure and flash compensation, white balance, exposure program
+  and metering mode: it can't be told from a deliberate edit outside the app
+  (#401)."
 - **Import**: "Folders that can't be read are counted as failures in a folder
   import and named in Activity, and named by the import window in an alert before
   the import (#401)."
