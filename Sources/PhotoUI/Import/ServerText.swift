@@ -297,7 +297,7 @@ public enum ServerText {
                            comment: "Server import alert: certificate changed"))
         case .serverBusy(let status, let photo)?:
             return (stopTitle(.serverBusy(status: status, photo: photo), name: name),
-                    String(localized: "\(done) photos were imported before the import stopped. The server could not send \(photo) after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, leave it out.",
+                    String(localized: "\(done) photos were imported before the import stopped. The server could not send \(photo) after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others.",
                            comment: "Server import alert: the server is too busy or keeps failing; the photo's file name"))
         case .stopped?, nil:
             let title = done == 0

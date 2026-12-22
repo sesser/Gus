@@ -68,8 +68,9 @@ public enum RemoteImportStop: Hashable, Sendable {
     case keyRejected
     case missingPermission(String)
     case certificateChanged
-    /// The server kept answering this photo's download with 408, 429 or 500
-    /// (issue #401). The photo is among the failures too.
+    /// The server kept answering this photo's download with 408 or 429, or
+    /// with 500 as it did the one before (issue #401). The photo is among the
+    /// failures too.
     case serverBusy(status: Int, photo: String)
 }
 
@@ -167,8 +168,9 @@ public final class RemoteImporter: Sendable {
     /// Imports `assets` in order. Never throws for one photo: failures are
     /// counted, and a failure of the server, the key or the certificate ends
     /// the run with what finished kept (`stop`), so does a server still busy
-    /// after the retries, with the rest never asked for. A cancelled task ends it as
-    /// `.stopped`.
+    /// after the retries, with the rest never asked for. A 500 can be about
+    /// one photo, so it is that photo's failure unless the next download ends
+    /// in 500 too. A cancelled task ends it as `.stopped`.
     public func run(_ assets: [RemoteAsset], options: RemoteImportOptions,
                     progress report: @escaping @Sendable (CopyImportProgress) -> Void = { _ in }) async
         -> RemoteImportResult {
@@ -185,6 +187,8 @@ public final class RemoteImporter: Sendable {
         var target: Target?
         var forcedSidecars: [Int64] = []
         var linked: Set<String> = []
+        /// The last download attempted ended in 500; photos never asked for in between don't count.
+        var lastDownloadEndedIn500 = false
         do {
             linked = try await catalog.linkedRemoteIDs(provider: options.link.provider, address: options.link.address,
                                                        among: assets.map(\.id))
@@ -238,6 +242,8 @@ public final class RemoteImporter: Sendable {
                         continue
                     }
                     tally.waiting(false)
+                    let previousEndedIn500 = lastDownloadEndedIn500
+                    lastDownloadEndedIn500 = false
                     switch error {
                     case .status(404):
                         result.failures.append(RemoteImportFailure(name: asset.fileName, kind: .deletedOnServer))
@@ -249,6 +255,10 @@ public final class RemoteImporter: Sendable {
                         break assets
                     case .busy(let status, _):
                         result.failures.append(RemoteImportFailure(name: asset.fileName, kind: .serverError(status)))
+                        if status == RemoteBusy.internalError, !previousEndedIn500 {
+                            lastDownloadEndedIn500 = true
+                            break
+                        }
                         result.stop = .serverBusy(status: status, photo: asset.fileName)
                         break assets
                     case .status(let code) where !error.isTransient:
@@ -270,6 +280,7 @@ public final class RemoteImporter: Sendable {
                 }
             }
             tally.waiting(false)
+            lastDownloadEndedIn500 = false
             guard let download else { continue }
             // Check the bytes (R13); a photo that fails leaves no file.
             if let failure = Self.verify(download, partial: partial, asset: asset) {

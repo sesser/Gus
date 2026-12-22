@@ -1433,7 +1433,7 @@
         }
       }
     },
-    "%lld photos were imported before the import stopped. The server could not send %@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, leave it out." : {
+    "%lld photos were imported before the import stopped. The server could not send %@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others." : {
       "comment" : "Server import alert: the server is too busy or keeps failing; the photo's file name",
       "localizations" : {
         "en" : {
@@ -1442,13 +1442,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%1$lld photo was imported before the import stopped. The server could not send %2$@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, leave it out."
+                  "value" : "%1$lld photo was imported before the import stopped. The server could not send %2$@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%1$lld photos were imported before the import stopped. The server could not send %2$@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, leave it out."
+                  "value" : "%1$lld photos were imported before the import stopped. The server could not send %2$@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others."
                 }
               }
             }

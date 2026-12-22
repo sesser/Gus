@@ -12,7 +12,7 @@ struct ServerImportTextTests {
         result.stop = .serverBusy(status: 429, photo: "IMG_7.JPG")
         let alert = try #require(ServerText.alert(result, name: "Home"))
         #expect(alert.title.contains("Home") && alert.title.contains("429"))
-        #expect(alert.message.contains("IMG_7.JPG"))
+        #expect(alert.message.contains("IMG_7.JPG") && alert.message.hasSuffix("deselect it and import the others."))
         let lines = ServerText.activityLines(RemoteImportReport(result), name: "Home").split(separator: "\n")
         #expect(lines.count == 4)
         #expect(lines[1] == alert.title && lines[3].hasPrefix("IMG_7.JPG: "))

@@ -3,10 +3,13 @@ import Foundation
 /// A server that answers a download by asking for less, or that failed in a
 /// way that may pass: the import waits and asks for that photo again, and
 /// stops if it still fails, instead of sending every remaining request to a
-/// server that is struggling (issue #401; the owner's ruling of 2026-12-22).
+/// server that is struggling. A 500 stops it only when two photos in a row end
+/// in one (issue #401; the owner's rulings of 2026-12-22).
 enum RemoteBusy {
     /// 408 Request Timeout, 429 Too Many Requests, 500 Internal Server Error.
-    static let statuses: Set<Int> = [408, 429, 500]
+    static let statuses: Set<Int> = [408, 429, internalError]
+    /// Can be about the photo (its file is missing on the server) as well as the server.
+    static let internalError = 500
 
     /// How long a `Retry-After` header asks to wait: whole seconds, or an
     /// HTTP date (RFC 9110, §10.2.3; its obsolete date forms are not read).

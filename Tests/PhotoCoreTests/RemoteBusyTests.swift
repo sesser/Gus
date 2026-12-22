@@ -4,8 +4,9 @@ import Synchronization
 import Testing
 @testable import PhotoCore
 
-/// Issue #401, part 4 (owner's ruling, 2026-12-22): when the server answers a
-/// download with 429, 500 or 408 the import backs off, then stops.
+/// Issue #401, part 4 (owner's rulings, 2026-12-22): when the server answers a
+/// download with 429, 500 or 408 the import backs off, then stops; after a 500
+/// only when the next photo ends in one too.
 @Suite("Server import on a busy server", .timeLimit(.minutes(2)))
 struct RemoteBusyTests {
     /// Records the waits instead of making them.
@@ -42,7 +43,7 @@ struct RemoteBusyTests {
         }
     }
 
-    @Test("A server that stays busy stops the import: the rest is never asked for", arguments: [429, 500, 408])
+    @Test("A server that stays busy stops the import: the rest is never asked for", arguments: [429, 408])
     func stops(status: Int) async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let setup = try await RemoteImportTests.setup(assets: try FakeImmichServer.jpegAssets(count: 4))
@@ -63,6 +64,83 @@ struct RemoteBusyTests {
             #expect(report.isWarning && report.needsAlert)
             #expect(report.lines == [.imported(1), .stopCause(.serverBusy(status: status, photo: listed[1].fileName)),
                                      .couldNotImport(1), .failure(result.failures[0])])
+        }
+    }
+
+    /// What a run of `count` photos does when the ones at `failing` always
+    /// answer with that status; `imported` ones are in the library already.
+    private static func run(_ count: Int, failing: [Int: Int], imported: Set<Int> = []) async throws
+        -> (result: RemoteImportResult, asked: [Int], waits: [Duration], names: [String]) {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let setup = try await RemoteImportTests.setup(assets: try FakeImmichServer.jpegAssets(count: count))
+            let listed = try await RemoteImportTests.listed(setup)
+            let options = RemoteImportTests.options(root, setup)
+            if !imported.isEmpty {
+                let first = await importer(setup, wait: Waits().wait).run(imported.sorted().map { listed[$0] }, options: options)
+                #expect(first.imported == imported.count)
+            }
+            for (index, status) in failing {
+                setup.server.add(.answer(method: "GET", path: path(listed[index]), status: status, times: 1000))
+            }
+            let before = originals(setup).count
+            let waits = Waits()
+            let result = await importer(setup, wait: waits.wait).run(listed, options: options)
+            let paths = listed.map { "/api" + path($0) }
+            return (result, originals(setup).dropFirst(before).compactMap(paths.firstIndex(of:)), waits.all, listed.map(\.fileName))
+        }
+    }
+
+    @Test("A photo that always ends in 500 is counted as failed, and the import goes on")
+    func aLone500IsThatPhotosFailure() async throws {
+        let run = try await Self.run(4, failing: [1: 500])
+        #expect(run.result.stop == nil && run.result.imported == 3)
+        #expect(run.result.failures == [RemoteImportFailure(name: run.names[1], kind: .serverError(500))])
+        #expect(run.asked == [0, 1, 1, 1, 1, 2, 3])
+        #expect(run.waits == [.seconds(2), .seconds(10), .seconds(30)])
+        #expect(RemoteImportReport(run.result).lines == [.imported(3), .couldNotImport(1), .failure(run.result.failures[0])])
+    }
+
+    @Test("Two photos in a row that end in 500 stop the import, naming the second")
+    func two500sInARowStop() async throws {
+        let run = try await Self.run(4, failing: [1: 500, 2: 500])
+        #expect(run.result.stop == .serverBusy(status: 500, photo: run.names[2]))
+        #expect(run.result.imported == 1)
+        #expect(run.result.failures == [1, 2].map { RemoteImportFailure(name: run.names[$0], kind: .serverError(500)) })
+        #expect(run.asked == [0, 1, 1, 1, 1, 2, 2, 2, 2])
+    }
+
+    @Test("A download that ends any other way in between starts the count again", arguments: [nil, 404] as [Int?])
+    func anotherAnswerResetsTheCount(between: Int?) async throws {
+        let run = try await Self.run(5, failing: between.map { [1: 500, 2: $0, 3: 500] } ?? [1: 500, 3: 500])
+        #expect(run.result.stop == nil)
+        #expect(run.result.imported == (between == nil ? 3 : 2))
+        #expect(run.asked.last == 4)
+    }
+
+    @Test("A photo already in the library is not a download: the count goes on past it")
+    func aSkippedPhotoDoesNotReset() async throws {
+        let run = try await Self.run(5, failing: [1: 500, 3: 500], imported: [2])
+        #expect(run.result.stop == .serverBusy(status: 500, photo: run.names[3]))
+        #expect(run.asked == [0, 1, 1, 1, 1, 3, 3, 3, 3])
+    }
+
+    @Test("The last answer decides: 500s that end in 429 stop at once")
+    func theLastAnswerDecides() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let setup = try await RemoteImportTests.setup(assets: try FakeImmichServer.jpegAssets(count: 2))
+            let listed = try await RemoteImportTests.listed(setup)
+            let failing = FakeImmichServer.Fault.answer(method: "GET", path: Self.path(listed[0]), status: 500, times: 1000)
+            setup.server.add(failing)
+            let waits = Waits()
+            let importer = Self.importer(setup) { duration in
+                try await waits.wait(duration)
+                guard waits.all.count == 3 else { return }
+                setup.server.remove(failing)
+                setup.server.add(.answer(method: "GET", path: Self.path(listed[0]), status: 429, times: 1000))
+            }
+            let result = await importer.run(listed, options: RemoteImportTests.options(root, setup))
+            #expect(result.stop == .serverBusy(status: 429, photo: listed[0].fileName))
+            #expect(Self.originals(setup).count == 4)
         }
     }
 
