@@ -186,3 +186,133 @@ structure.
   or their order changed: it compares ids. Same on `develop`.
 - The rule test can't see a parameter read only for one value of another (I
   tried one: it passes). No module does this today.
+
+## Third pass
+
+Date: 2026-12-22. Reviewed: `cb81a891` and `185ae993`
+(`git diff 27acafa3..HEAD`), with the whole branch for context.
+
+### Verdict
+
+Ready for QA. C4 and C5 are fixed. The wider change ("only reordered" keeps
+the stored stack) is correct where it is applied. It misses one path of
+`photocli develop` (C6, a Nit). The owner should see the wider change at
+sign-off, because it goes beyond the issue.
+
+### C4 and C5
+
+| # | State | Notes |
+|---|---|---|
+| C4 | Fixed in `cb81a891` | 37,498 random video stacks that follow the look rule: `--reset all` never split a look from its adjustments and lost no unknown operation. All 10,330 that this build could edit before, it can edit after |
+| C5 | Fixed in `cb81a891` | With an old machine learning decoder choice, `--reset noiseReduction --set noiseReduction.machineLearning=true` stores it on |
+
+- **C4's two limits are acceptable.** A stack with an adjustment and no look
+  was already uneditable in both builds, and no build writes one. An unrelated
+  unknown operation that keeps the look loses nothing, and the command then
+  reports `changed` false if nothing else went.
+- **C5, the engineer's reasoning holds.** Resetting `rawDecode` on such a
+  photo turned Noise Reduction on in `develop` and leaves it off here.
+- **A `--set` without a reset of that adjustment** gives the same result as
+  `develop`, except when `rawDecode` is reset in the same command. Then
+  `--set noiseReduction.machineLearning=true` turns Noise Reduction on; on
+  `develop` it stayed off.
+
+### New finding
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C6 | Nit | `Sources/PhotoCore/Commands/LibraryCommands.swift:180` (`alignColors`) | Setting any `colorAlignment` parameter builds the stack again after `applying`, so the new rule is lost. | Stored: an unknown operation, then `tone`. `photocli develop --set colorAlignment.automatic=false`, with no alignment there to remove, writes them in the other order, changes the render hash, adds a History entry and reports `changed` true. On an ordinary photo, setting `colorAlignment.red=1` twice reports `written` true the second time. | `status.md`: a change that changes nothing keeps the stored stack |
+
+C6 behaves as on `develop`, so it is not a regression. The fix is one line:
+apply `unlessOnlyReordered(from: before)` to what `alignColors` returns. It
+does not hold up QA.
+
+### The wider change
+
+- **How it decides.** Same number of operations, and for each kind the same
+  operations with the same version, on/off state and parameters, in the same
+  order. It agreed with a simple reference in 200,000 random cases.
+- **Masks and spots.** Each is one operation holding a list, so their order is
+  inside the parameters. Swapping two masks or two spots counts as a change
+  (tested).
+- **Render hash.** The hash does depend on operation order. Keeping the stored
+  stack keeps its hash and previews. The picture is the same, because this
+  build renders in a fixed order.
+- **The loupe.** Not affected: `AdjustmentEditor` doesn't use it. A gesture
+  that ends where it began is still not saved and leaves no undo step.
+- **Grid batches.** Undo is as on `develop`: one step for the batch, even when
+  nothing changed. Photos that don't change are still written (same stack, new
+  `modifiedAt`, which nothing reads) and still counted. They no longer get a
+  new hash or a History entry for a new order.
+- **Sidecars, presets, paste.** Edits are not in sidecars and no trigger
+  watches the stack. Stored presets don't use the new code.
+
+**`photocli` output**, from the built executables on scratch libraries. "Yes"
+means `changed` and `written` both true; with `--dry-run`, `written` is always
+false and `changed` follows the same rule.
+
+| Command | `develop` | Branch |
+|---|---|---|
+| `--reset tone` on an unedited photo | No | No |
+| `--set tone.contrast=20`, first time | Yes | Yes |
+| The same again | Yes | No |
+| `--reset grain` with no grain set | Yes | No |
+| `--reset tone --set tone.contrast=20`, already 20 | Yes | No |
+| `--set colorAlignment.red=1`, again | Yes | Yes (C6) |
+| `mask set` to the value it has | Yes | Yes |
+
+The only place that documents these keys is one example in
+`docs/archive/PHASE5_PLAN.md`, which is still right. No help text or test
+covers the case where nothing changes through the command. The new answer is
+the better one, but `mask set` and Color Alignment now disagree with it.
+
+**Did it belong in this round?** Partly. For `--reset all` it did: this branch
+introduced the reordering there. Single resets, `--set` and grid batches were
+long-standing behavior. Extending the rule to them touches a risk area (the
+edit stack and its hash), and `docs/WORKFLOW.md` asks for such things to be
+raised first. I would keep it: it is one small function used in three places,
+and I found no case where it is wrong. The owner decides. Taking it out means
+dropping it from the two grid paths and limiting it to `--reset all`.
+
+### What I ran
+
+| Check | Result |
+|---|---|
+| `swift test`, whole suite, once | 2251 tests in 279 suites and 101 in 17 passed, 1 known issue (#346) |
+| `UnknownParameter` suites on the sources of `27acafa3` | 82 issues in 22 tests, as `status.md` says |
+| `applying` on `develop` and on the branch, 60,000 random stacks and edits without unknown parameters | See below; no other differences |
+| Probes for C4, C5, the comparison and a grid batch | As described above |
+
+| The 60,000 cases | Count |
+|---|---|
+| Same content and same hash | 55,106 |
+| Both refuse the edit | 2,594 |
+| Only the order differs: the branch keeps the stored stack and hash | 2,016 |
+| An adjustment set after its reset is on; `develop` left it off (C2, C5) | 276 |
+| Noise Reduction stays off after a reset of `rawDecode` | 8 |
+
+None of the 2,016 started from a stack in the order this build writes. In
+7,298 cases the branch returned the stored stack, ids included, where `develop`
+made new ids. Known values never differed. The probes used copies in the
+scratch folder. No golden, pipeline version or `EditStack.swift` change. The
+new tests have no timing or shared state, so they are deterministic by
+structure.
+
+### Not verified
+
+- A real later build; its stacks are simulated.
+- The app bundle, `Scripts/test-app.sh` and the Xcode 26.3 build. The loupe and
+  the grid's undo were checked by reading the code.
+
+### Not filed (third pass)
+
+- `photocli mask set` to the same value reports `written` true and rewrites the
+  stack. Same on `develop`; the branch doesn't touch that file.
+- `--reset noiseReduction` alone, on a photo with an old machine learning
+  decoder choice and Noise Reduction off, turns machine learning on. Same on
+  `develop`.
+- A stack with a newer version of a kind stored before version 1 of the same
+  kind is still reordered by a change that changes nothing. No build is known
+  to write both.
+- Undo in the loupe writes the stack in this build's order, so a later build's
+  order is not restored. Same on `develop`; from reading the code.
