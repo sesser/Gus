@@ -100,6 +100,55 @@ struct SidecarSyncTests {
         }
     }
 
+    /// Issue #401, part 1: the sync decides to write from the file's size and
+    /// date, then reads it again to edit it. A sidecar that can't be read at
+    /// that moment used to be replaced by a new packet holding only the
+    /// library's values: everything another app kept in it was gone.
+    @Test("A sidecar that can't be read again when it is written is left as it is, and stays owed")
+    func aSidecarThatCannotBeReadIsNeverReplaced() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let library = try await makeLibrary(root, files: ["a.jpg"], sidecars: ["a.xmp": SidecarValues(rating: Rating(clamping: 1))])
+            _ = try await library.sync.processQueue(mountedVolumes: library.mounted)
+            let url = library.folder.appending(path: "a.xmp")
+            let before = try Data(contentsOf: url)
+            let a = try await library.version(named: "a.jpg")
+            try await library.catalog.setRating(Rating(clamping: 5), forVersions: [a.versionID])
+
+            // Size and date stay as the sync last saw them; only reading fails.
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+            let report = try await library.sync.processQueue(mountedVolumes: library.mounted)
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+            #expect(report.failed == 1 && report.written == 0)
+            #expect(try Data(contentsOf: url) == before)
+            #expect(try await library.catalog.hasQueuedSidecarWork())
+
+            // Readable again: the next run writes it.
+            #expect(try await library.sync.processQueue(mountedVolumes: library.mounted).written == 1)
+            #expect(try library.sidecar("a.xmp").rating == Rating(clamping: 5))
+        }
+    }
+
+    @Test("Writing over something that is there but is no readable sidecar fails and changes nothing")
+    func writingNeverReplacesWhatItCannotRead() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let values = SidecarValues(rating: Rating(clamping: 2))
+            for (name, contents) in [("cut.xmp", Data("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf".utf8)), ("empty.xmp", Data())] {
+                let url = root.appending(path: name)
+                try contents.write(to: url)
+                #expect(throws: (any Error).self) { try SidecarFiles.write(values, previous: nil, to: url) }
+                #expect(try Data(contentsOf: url) == contents)
+            }
+            // A link to a sidecar on a disk that isn't there: not "no sidecar".
+            let link = root.appending(path: "link.xmp")
+            try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/nowhere/\(UUID().uuidString)")
+            #expect(throws: (any Error).self) { try SidecarFiles.write(values, previous: nil, to: link) }
+            #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) != nil)
+            // Nothing there: a new sidecar.
+            _ = try SidecarFiles.write(values, previous: nil, to: root.appending(path: "new.xmp"))
+            #expect(try SidecarFiles.read(root.appending(path: "new.xmp")).values.rating == Rating(clamping: 2))
+        }
+    }
+
     /// A photo with one copy whose sidecar another app changed, waiting for review.
     private func libraryWithAChangedSidecarAndACopy(_ root: URL, files: [String] = ["a.jpg"], sidecar: String = "a.xmp")
         async throws -> (library: Library, original: CatalogItem, copyID: Int64) {
