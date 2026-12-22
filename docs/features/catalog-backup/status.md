@@ -52,7 +52,8 @@ folder; nothing readable is lost.
 - A restore killed between 2 and 4 can leave an extra "replaced" folder. It is a true copy of the catalog in place.
 
 **R6** compares contents, not bytes (GRDB makes and drops a table on every open): the same schema and the same rows
-by row id. Any before-update copy that holds this catalog and passes its check again is relied on, whatever its date.
+by row id. A retry relies on the newest copy, or on the newest not dated in the future, if it is a before-update copy that holds
+this catalog and passes its check again. Never on one with newer copies in front of it: it could be pruned next.
 
 **Pruning (R5)** never deletes the copy just made: it stays with the 4 newest others.
 
@@ -144,8 +145,8 @@ An ordinary launch, with nothing due, opens either in under 4 ms and checks noth
 ## Runs
 
 - Baseline: `swift build` at `0f1c249f` passed. The suite was not run before the change.
-- `swift test`: exit 0. 2214 tests in 275 suites passed in 130.4 s,
-  with the 1 known issue (#346); 100 tests in 17 suites (PhotoAppTests) in 9.9 s. (Before the review: 2210 and 100.)
+- `swift test`: exit 0. 2216 tests in 275 suites passed in 126.5 s,
+  with the 1 known issue (#346); 100 tests in 17 suites (PhotoAppTests) in 9.4 s. (Before the review: 2210 and 100.)
 - Xcode 26.3: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path
   .build-xcode26.3` exits 0. Its two warnings are in files this branch doesn't touch (`SmartAlbumTests`,
   `VirtualCopiesTests`).
@@ -179,10 +180,12 @@ These need eyes on the app; none was seen by me.
 - **RI-1 (product manager).** R2 says a newest copy dated in the future counts as due. After one launch with the
   Mac's clock set ahead, every later launch finds a "future" newest copy and makes another, and the future one is never
   the oldest, so within 5 launches the other good copies are gone and only today's remain. Built as written.
-  Suggested rule: due when no copy is dated within the past 7 days. It is with the owner. The same rule decides what a
-  clock that is *behind* does after the review's C1: the copy made before an update survives that launch, but while the
-  clock stays behind the next launch finds a "future" newest copy, makes a weekly one, and prunes the before-update
-  copy as the oldest of the others. With the suggested rule it would stay at least a week.
+  Suggested rule: due when no copy is dated within the past 7 days. It is with the owner.
+  The same rule decides what a clock that is *behind* the copies' dates does. The update makes its before-update copy and
+  keeps it (C1), but the weekly check at the end of **the same launch** sees a "future" newest copy, copies the updated
+  catalog, and prunes the before-update copy as the oldest of the others. So in the app that copy lasts seconds; after a
+  `photocli` write that updates, until the app's next launch. The suggested rule keeps it at least a week. (The code
+  review ran this: `code-review.md`, second pass.)
 - **DQ-1, DQ-2: answered in the design review.** The "another command is reading" text and leaving the note about
   replaced catalogs out of the in-app book are approved as built; the failed-restore text is D3 below.
 
@@ -196,6 +199,16 @@ Code review, first pass (`code-review.md`, `961cb678`). Each fix was undone on i
 | C2 | Fixed | `reliesOnEarlierCopy`: every before-update copy is asked, not only the newest copy by date | B "AC8: nor with a copy dated in the future" (the future one weekly, and before-update) |
 | C3 | Fixed | `CatalogFile.copy` clears the locked and append-only flags of what it writes; a leftover staging folder's files are unlocked before it is deleted. The copy in `Backups` stays locked | R "A copy locked in the Finder…" (fails without either half) |
 | C4 | Fixed | The kept folder is deleted only when every side file was put back | R "A -wal that can't be put back…" |
+
+Code review, second pass (`0afc3ccf`): C1 to C4 confirmed. Each fix below, and C2's again, was undone on its own and its
+test then failed.
+
+| # | State | What changed | Test |
+|---|---|---|---|
+| C5 | Fixed | `reliesOnEarlierCopy` asks only the newest copy and the newest not dated in the future, no longer any older one | R "An old copy restored and opened by a newer version…" (newest weekly 2 and 8 days old, and the weekly copies of four weeks after) |
+| C6 | Fixed | `CatalogBackups.all` lists the folder a linked `Backups` points to | B "Backups may be a link to a folder…" (update, weekly, list, prune, restore, the damaged refusal's count) |
+| C7 | Fixed | Test only | B "R6: a retry relies on the copy…" now also damages an index page, which only the check finds |
+| C8 | Fixed | RI-1's text above | |
 
 Design review (`review.md`, `032c0f62`): pass with changes, all made with the designer's text.
 
