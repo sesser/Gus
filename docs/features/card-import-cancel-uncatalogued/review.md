@@ -300,3 +300,94 @@ app). Added, after D6:
   photo, a second copy of it under another name, and another photo in a
   subfolder (that one is copied). The four sentences wrap cleanly and read as
   one message.
+
+## Third pass
+
+Wording only, by reading; the app was not launched.
+
+**Verdict: pass with changes.** D6 to D8 are done. One Should (D9, the guide)
+and one Nit (D10, the record). No app string changes.
+
+| Finding | State |
+| --- | --- |
+| D6 | Done. Both plural forms as written; last in `deletionMessage`; with no question, after the summary in an alert and in Activity, the subtitle unchanged |
+| D7 | Done. The sentence is in the guide as written; D9 replaces it |
+| D8 | Done. No deletion question once Stop and Quit is confirmed, and no alert |
+
+### The sentence, for files the app can't be sure about
+
+"1 file was already in the destination folder and is not deleted." stays as it
+is. It is true of every file counted: each was found at the destination and was
+not copied. It says what happened without claiming the two are one file. The
+reason is too long for an alert that may already hold four sentences, so it
+belongs in the guide (my judgment).
+
+### Alerts held back after Stop and Quit
+
+Right, errors included, and the importer should say it nowhere. The person has
+chosen to quit: an alert raised then either cannot be read or stands in the way
+of quitting (HIG, Alerts: do not interrupt without something the person can act
+on). Nothing is lost by the silence, because D8 deletes nothing at that point:
+the originals are still on the card, and the next import copies what is missing
+and reports a failure that happens again. No message at the next launch.
+
+### D9 (Should): the network sentence is wrong for the library book and gives no next step
+
+`docs/USER_GUIDE.md`, Import options.
+
+- In the library app, photos copied before a Stop are In Library and are never
+  handed to the importer again, so they stay on the card on **any** drive. The
+  example suggests that with a local drive they would be deleted.
+- It does not say what the person can do about the photos left on the card.
+- My D7 sentence, "A file that was already where the import would put it", can
+  be read as "a file already copied there", which the standalone importer does
+  delete on a local drive.
+
+Replace everything from "A file that was already where the import would put it"
+to "that are already copied." with:
+
+```markdown
+A file you are importing that already lies where the import would put it, as
+can happen when you import a folder inside the destination, is not deleted,
+because it and the imported photo are one file. When the source and the
+destination are on different drives and one of them is a network drive, the app
+can't always tell a second copy at the destination from the same file reached
+another way, so when it finds a file already there it does not delete the one
+on the source.
+<!-- book: library-only -->
+Photos already in the library are not imported again, so they are not deleted
+either: after **Stop**, importing the card again leaves on the card the photos
+that the first import copied.
+<!-- /book -->
+<!-- book: importer-only -->
+If you **Stop** an import from a card to a network drive and run it again, the
+photos copied the first time stay on the card. Once you have opened them on the
+drive, you can delete them from the card yourself. If the source is a folder
+rather than a card, first make sure that it and the destination really are two
+folders: a network drive can show one folder in two places.
+<!-- /book -->
+```
+
+### D10 (Nit): the record puts C5's price on both apps
+
+`status.md`, "The price" under C5, and the open question for the owner. The
+extra cost falls on the standalone importer (and on a library import that finds
+files at the destination that the library does not have). After a Stop the
+library app leaves the copied photos on the card on any drive, as before. Text
+for "The price":
+
+> **The price** falls mostly on the standalone importer: when a stopped import
+> from a card to a network drive is run again, the files already there stay on
+> the card. The library app leaves them there on any drive, because they are In
+> Library and are not imported again.
+
+### Manual checks
+
+M1 to M5 are all open. M3 now also covers **Import options** (after D9): each
+app's book ends the paragraph with its own variant, never both.
+
+### Not filed
+
+- In the importer, an eject that fails right after the D6 alert replaces its
+  text with the eject message. It needs delete on, nothing to delete and a
+  busy card, and nothing is deleted.
