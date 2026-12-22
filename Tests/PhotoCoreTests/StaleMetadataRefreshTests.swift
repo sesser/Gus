@@ -99,6 +99,20 @@ struct StaleMetadataRefreshTests {
         }
     }
 
+    @Test("A broken reader ends the run too when a file of the batch doesn't open")
+    func aBrokenReaderEndsTheRunPastALockedFile() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let names = (1...8).map { "\($0).jpg" }
+            let fixture = try await Self.fixture(root, names: names)
+            let first = try #require(try await fixture.catalog.staleMetadata(onVolumes: fixture.volumes, after: 0, limit: 1).first)
+            try Self.setPermissions(0o000, first.url)
+            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: CrashingReader(crashing: Set(names)), batchSize: 4)
+                .run(onVolumes: fixture.volumes)
+            #expect(report == .init(checked: 0, leftDue: 4, readerFailed: true))
+            #expect(try await fixture.due().count == 8)
+        }
+    }
+
     @Test("A file nothing can read, or that is gone from a mounted disk, is done with")
     func unreadableIsDoneWith() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
@@ -125,6 +139,102 @@ struct StaleMetadataRefreshTests {
             #expect(try await fixture.due() == ["unreadable-gone.jpg"])
             let mountPaths = try await fixture.catalog.volumes().map(\.mountPath)
             #expect(asked.withLock { $0.map(\.path) } == mountPaths)
+        }
+    }
+
+    /// The app's readers, by name: ExifTool answers for a file it can't open
+    /// with an entry holding only its name, ImageIO doesn't answer.
+    static let readers = ["ImageIO"] + (ExifToolMetadataReader.locateExecutable() == nil ? [] : ["ExifTool"])
+
+    static func reader(_ name: String) throws -> any MetadataReader {
+        guard name == "ExifTool" else { return MediaMetadataReader(photos: ImageIOMetadataReader()) }
+        let exifTool = ExifToolMetadataReader(executableURL: try #require(ExifToolMetadataReader.locateExecutable()), processCount: 1)
+        return MediaMetadataReader(photos: FallbackMetadataReader(primary: exifTool, fallback: ImageIOMetadataReader()))
+    }
+
+    /// Values an earlier read stored, which the test files don't hold.
+    static func store(_ fixture: Fixture) async throws {
+        try await fixture.catalog.database.write { db in
+            try db.execute(sql: "UPDATE image SET latitude = 47.5, longitude = -122.25, cameraSerial = 'S1', focalLength35mm = 50")
+        }
+    }
+
+    /// The files whose stored values are all still there.
+    static func keeping(_ fixture: Fixture) async throws -> [String] {
+        try await fixture.catalog.allImages().filter {
+            $0.latitude == 47.5 && $0.longitude == -122.25 && $0.cameraSerial == "S1" && $0.focalLength35mm == 50
+        }.map(\.fileName).sorted()
+    }
+
+    static func setPermissions(_ mode: Int, _ url: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
+    }
+
+    @Test("A file that can't be opened keeps its stored values and stays due", arguments: readers)
+    func unopenedFileKeepsItsValues(reader: String) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let fixture = try await Self.fixture(root, names: ["a.jpg", "locked.jpg"])
+            try await Self.store(fixture)
+            let locked = fixture.folder.appending(path: "locked.jpg")
+            try Self.setPermissions(0o000, locked)
+            let refresh = StaleMetadataRefresh(catalog: fixture.catalog, reader: try Self.reader(reader))
+            #expect(try await refresh.run(onVolumes: fixture.volumes) == .init(checked: 1, leftDue: 1))
+            #expect(try await fixture.due() == ["locked.jpg"])
+            // The one that opened was read: these values are not in it.
+            #expect(try await Self.keeping(fixture) == ["locked.jpg"])
+
+            // Once it opens, the next run reads it.
+            try Self.setPermissions(0o644, locked)
+            #expect(try await refresh.run(onVolumes: fixture.volumes) == .init(checked: 1, leftDue: 0))
+            #expect(try await Self.keeping(fixture).isEmpty)
+        }
+    }
+
+    @Test("Photos in a folder without permission are not taken for deleted", arguments: readers)
+    func lockedFolderStaysDue(reader: String) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let fixture = try await Self.fixture(root, names: ["a.jpg", "b.jpg"])
+            try await Self.store(fixture)
+            try Self.setPermissions(0o000, fixture.folder)
+            defer { try? Self.setPermissions(0o755, fixture.folder) }
+            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: try Self.reader(reader))
+                .run(onVolumes: fixture.volumes)
+            #expect(report == .init(checked: 0, leftDue: 2))
+            #expect(try await fixture.due() == ["a.jpg", "b.jpg"])
+            #expect(try await Self.keeping(fixture) == ["a.jpg", "b.jpg"])
+        }
+    }
+
+    @Test("An answer about a file that stopped opening during the read is not stored")
+    func accessLostDuringTheRead() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let fixture = try await Self.fixture(root, names: ["a.jpg", "b.jpg"])
+            try await Self.store(fixture)
+            let lost = fixture.folder.appending(path: "b.jpg")
+            let reader = CrashingReader(crashing: []) { try Self.setPermissions(0o000, lost) }
+            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: reader).run(onVolumes: fixture.volumes)
+            #expect(report == .init(checked: 1, leftDue: 1))
+            #expect(try await fixture.due() == ["b.jpg"])
+            #expect(try await Self.keeping(fixture) == ["b.jpg"])
+        }
+    }
+
+    @Test("A video that can't be opened stays due with its values too", .videoWork)
+    func unopenedVideoStaysDue() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let clip = root.appending(path: "Shoot/clip.mov")
+            try FileManager.default.createDirectory(at: clip.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try await SyntheticVideo.write(to: clip, options: .init(width: 64, height: 48, seconds: 0.2))
+            let fixture = try await Self.fixture(root, names: [])
+            try await Self.store(fixture)
+            #expect(await VideoMetadataReader.read(clip) != nil)
+            try Self.setPermissions(0o000, clip)
+            // AVFoundation gives no answer at all.
+            #expect(await VideoMetadataReader.read(clip) == nil)
+            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: try Self.reader("ImageIO"))
+                .run(onVolumes: fixture.volumes)
+            #expect(report == .init(checked: 0, leftDue: 1))
+            #expect(try await Self.keeping(fixture) == ["clip.mov"])
         }
     }
 
