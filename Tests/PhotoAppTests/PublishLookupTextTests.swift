@@ -18,11 +18,36 @@ struct PublishLookupTextTests {
     }
 
     @Test func aKeptUploadSaysWhatWasNotApplied() {
-        #expect(PublishText.kept(.metadataSetting(sent: .all, now: .noLocation))
-            == "already on the server from an earlier publish, and left as it was sent, with Metadata set to “All metadata”. This publish's setting, “All except location”, wasn't applied to it.")
-        // Not known to be the setting: no change is claimed.
-        #expect(PublishText.kept(.details)
-            == "already on the server from an earlier publish, and left as it was sent. Any change since then to its details, the Metadata setting or Show in wasn't applied to it.")
+        #expect(PublishText.kept(.metadataSetting(sent: .all, now: .noLocation), now: .noLocation)
+            == "sent earlier with Metadata set to “All metadata”, so any location it had is still on the server. This publish's “All except location” wasn't applied.")
+        #expect(PublishText.kept(.metadataSetting(sent: .copyright, now: .all), now: .all)
+            == "sent earlier with Metadata set to “Copyright and contact only”, and left that way. This publish's “All metadata” wasn't applied.")
+    }
+
+    @Test func aLocationIsNamedOnlyWhenThisPublishLeavesItOut() {
+        let line = "sent earlier and left that way. Any change since to its title, caption, keywords or other metadata, or to Timeline or Archive, wasn't applied."
+        #expect(PublishText.kept(.details, now: .all) == line)
+        for now in [ExportSettings.Metadata.noLocation, .copyright, .none] {
+            #expect(PublishText.kept(.details, now: now)
+                == line + " If it was sent with “All metadata”, any location it had is still on the server.")
+        }
+    }
+
+    @Test func activityCountsThePhotosLeftAsSent() {
+        func lines(kept: Int) -> [String] {
+            let items = (0..<3).map { index in
+                var item = PublishItem(versionID: Int64(index), name: "\(index).jpg", album: false, stacking: false)
+                item.upload = .accepted(.duplicate("\(index)"))
+                item.check = .usable
+                item.kept = index < kept ? .details : nil
+                return item
+            }
+            let service = RemoteServiceRecord(name: "Home", address: "https://photos.example")
+            return PublishText.activityLines(PublishRun(service: service, choices: PublishChoices(settings: ExportSettings(), album: .none, visibility: .timeline, stacking: false), description: nil, items: items))
+        }
+        // The app's bundle has the plural forms; a test sees the key.
+        #expect(lines(kept: 2).last?.hasPrefix("2 already there ") == true)
+        #expect(lines(kept: 2).count == lines(kept: 0).count + 1)
     }
 
     @Test func tooManyPhotosSaysWhatToDoAndGivesNoCause() {

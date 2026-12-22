@@ -137,7 +137,9 @@ public struct PublishJob: Sendable {
             account = .success(accountID)
         } else if reads.failure == nil, run.items.contains(where: { !$0.isAccepted && waiting.contains($0.versionID) }) {
             do throws(PublishFailure) {
-                account = .success(try await destination.account())
+                account = .success(try await self.retrying({ counter.waiting($0) }) { () async throws(PublishFailure) in
+                    try await destination.account()
+                })
             } catch {
                 account = .failure(error)
             }

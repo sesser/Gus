@@ -438,6 +438,10 @@ enum PublishText {
         for reason in AlreadyThereReason.allCases {
             if let count = counts.alreadyThere[reason], count > 0 { lines.append(alreadyThereLine(reason, count)) }
         }
+        if counts.leftAsSent > 0 {
+            lines.append(String(localized: "\(counts.leftAsSent) already there was left as it was sent; any change since then wasn't applied.",
+                                comment: "Publish results (issue #400)"))
+        }
         if counts.skipped > 0 { lines.append(String(localized: "\(counts.skipped) were skipped.", comment: "Publish results")) }
         if counts.stacked > 0 {
             lines.append(String(localized: "\(counts.stacked) were stacked on their originals.", comment: "Publish results"))
@@ -478,16 +482,30 @@ enum PublishText {
     }
 
     /// An earlier upload found and left as it was, though this run would have
-    /// sent other metadata with it (issue #400).
-    static func kept(_ kept: KeptUpload) -> String {
+    /// sent other metadata with it (issue #400, design review D6). `now`: this
+    /// run's Metadata setting. A location is named only where it may be on the
+    /// server against that setting.
+    static func kept(_ kept: KeptUpload, now: ExportSettings.Metadata) -> String {
         switch kept {
+        case .metadataSetting(let sent, let now) where sent == .all:
+            return String(localized: "sent earlier with Metadata set to “\(levelName(sent))”, so any location it had is still on the server. This publish's “\(levelName(now))” wasn't applied.",
+                          comment: "Publish results: All metadata, then another choice of the Metadata pop-up (issue #400)")
         case .metadataSetting(let sent, let now):
-            String(localized: "already on the server from an earlier publish, and left as it was sent, with Metadata set to “\(levelName(sent))”. This publish's setting, “\(levelName(now))”, wasn't applied to it.",
-                   comment: "Publish results: two choices of the Metadata pop-up (issue #400)")
+            return String(localized: "sent earlier with Metadata set to “\(levelName(sent))”, and left that way. This publish's “\(levelName(now))” wasn't applied.",
+                          comment: "Publish results: two choices of the Metadata pop-up (issue #400)")
         case .details:
-            String(localized: "already on the server from an earlier publish, and left as it was sent. Any change since then to its details, the Metadata setting or Show in wasn't applied to it.",
-                   comment: "Publish results (issue #400)")
+            let line = String(localized: "sent earlier and left that way. Any change since to its title, caption, keywords or other metadata, or to Timeline or Archive, wasn't applied.",
+                              comment: "Publish results (issue #400)")
+            guard now != .all else { return line }
+            return line + " " + String(localized: "If it was sent with “\(levelName(.all))”, any location it had is still on the server.",
+                                       comment: "Publish results: follows the line on a photo left as it was sent; All metadata (issue #400)")
         }
+    }
+
+    /// Under the list of those photos (design review D7).
+    static var keptFooter: String {
+        String(localized: "This app never changes or deletes a photo on the server. To replace one of these, delete it in Immich, then publish it again and choose New Copy.",
+               comment: "Publish results: under Already There, Left as Sent (issue #400)")
     }
 
     static func alreadyThereCount(_ reason: AlreadyThereReason) -> String {

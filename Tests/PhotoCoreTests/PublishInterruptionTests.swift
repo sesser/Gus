@@ -307,6 +307,7 @@ struct PublishInterruptionTests {
             let run = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false, settings: settings))
             #expect(run.items[0].upload == .accepted(.duplicate(f.server.uploads[0].assetID)))
             #expect(run.items[0].kept == .metadataSetting(sent: sent, now: now))
+            #expect(run.counts.alreadyOnServer == 1 && run.counts.leftAsSent == 1)
             #expect(!run.items[0].hasFailed)
             #expect(Self.uploadRequests(f) == 1)
         }
@@ -421,6 +422,39 @@ struct PublishInterruptionTests {
         }
     }
 
+    @Test("The account's read is tried again: one 503 there doesn't hold a photo whose upload was lost")
+    func accountReadTriedAgain() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root, files: ["a.jpg"])
+            let a = try await f.version("a.jpg")
+            f.server.add(.loseAnswer(method: "POST", path: "/assets", times: 1))
+            _ = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            f.server.add(.answer(method: "GET", path: "/users/me", status: 503, times: 1))
+            f.server.clearRequests()
+            let run = await f.job(stacking: false, retry: RemoteRetryPolicy(delays: [.zero]))
+                .run(try await f.makeRun([a], stacking: false))
+            #expect(f.server.requests.count { $0.path == "/api/users/me" } == 2)
+            #expect(run.items[0].upload == .accepted(.duplicate(f.server.uploads[0].assetID)))
+        }
+    }
+
+    @Test("An attempt that names no account stays when this account doesn't have its file: it may be another's")
+    func attemptWithoutAccountStays() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root, files: ["a.jpg"])
+            let a = try await f.version("a.jpg")
+            f.server.setPermissions(["asset.upload", "asset.read"])
+            f.server.add(.answer(method: "POST", path: "/assets", status: 503, times: 1))
+            _ = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            let left = try await Self.attempts(f.catalog)
+            #expect(left.map(\.account) == [nil])
+            f.server.setPermissions(["asset.upload", "asset.read", "user.read"])
+            let run = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            #expect(run.counts.published == 1)
+            #expect(try await Self.attempts(f.catalog) == left)
+        }
+    }
+
     // MARK: The question asked of the server
 
     @Test("A list too long for one reading is read again in halves; photos all of one moment are said to be too many")
@@ -444,6 +478,15 @@ struct PublishInterruptionTests {
             try await ImmichClient.$uploadedSearchLimits.withValue(limits) {
                 let absent = try await f.client.uploadedAsset(checksum: "none", near: attempt.fileDate, ownerID: nil)
                 #expect(absent == .absent)
+                // Bounded over all the halves, too.
+                var few = limits
+                few.requests = 7
+                f.server.clearRequests()
+                let givenUp = try await ImmichClient.$uploadedSearchLimits.withValue(few) {
+                    try await f.client.uploadedAsset(checksum: "none", near: attempt.fileDate, ownerID: nil)
+                }
+                #expect(givenUp == .tooMany)
+                #expect(f.server.requests.count { $0.path == "/api/search/metadata" } == 7)
                 // 100 more in the same second: no halving helps, and nothing is sent.
                 f.server.addAssets(others { _ in 1 })
                 let run = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
@@ -663,6 +706,26 @@ struct PublishInterruptionTests {
             #expect(try await Self.attempts(f.catalog).count == 1)
             // An unanswered upload counts for the address warning (R26, review C6).
             #expect(try await f.catalog.hasRecordsOrLinks(address: f.address))
+        }
+    }
+
+    @Test("The open log has a database error's statement, and only the type of a row that can't be decoded")
+    func whatTheLogMaySay() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root, files: ["a.jpg"])
+            let a = try await f.version("a.jpg")
+            try await Self.setCaption("At home", of: a, in: f.catalog)
+            try await f.catalog.database.write { db in try db.execute(sql: "UPDATE image SET importedAt = 'no date'") }
+            let undecodable = await #expect(throws: (any Error).self) { try await f.catalog.details(forVersion: a) }
+            let row = try #require(undecodable)
+            #expect(String(describing: row).contains("At home"), "what must stay out of the open log")
+            #expect(CatalogReason.openText(row) == "GRDB.RowDecodingError")
+            #expect(!CatalogReason.text(row).contains("At home"))
+            let missing = await #expect(throws: DatabaseError.self) {
+                try await f.catalog.database.read { db in try Int.fetchOne(db, sql: "SELECT 1 FROM nowhere WHERE 'x' = ?", arguments: ["At home"]) }
+            }
+            let text = CatalogReason.openText(try #require(missing))
+            #expect(text.contains("nowhere") && !text.contains("At home"))
         }
     }
 

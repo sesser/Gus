@@ -69,11 +69,20 @@ enum CatalogReason {
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "publish")
 
     static func text(_ error: any Error) -> String {
-        log.error("The catalog failed while publishing: \(String(describing: error), privacy: .public)")
+        let hidden = error is DatabaseError ? "" : String(describing: error)
+        log.error("The catalog failed while publishing: \(openText(error), privacy: .public) \(hidden, privacy: .private)")
         var text = (error as? DatabaseError).map { $0.message ?? "SQLite error \($0.resultCode.rawValue)" }
             ?? error.localizedDescription
         if let first = text.first { text = first.uppercased() + text.dropFirst() }
         if let last = text.last, !".!?".contains(last) { text += "." }
         return text
+    }
+
+    /// What anyone may read in the log: a database error's description, which
+    /// has the statement but none of its values, and only the type of any
+    /// other. A row that can't be decoded describes itself with every column:
+    /// the photo's path, caption and location (review C9).
+    static func openText(_ error: any Error) -> String {
+        (error as? DatabaseError)?.description ?? String(reflecting: type(of: error))
     }
 }

@@ -424,12 +424,14 @@ extension ImmichClient: RemotePublishDestination {
     /// How much of the server's list one lookup reads: pages of the largest
     /// size it gives (status.md of immich-import), and at most `pages` of them
     /// for one span of dates. A longer list is read again as two halves, down
-    /// to `shortest`, so 50,000 photos within about an hour are the limit, and a
-    /// server that never ends its list is given up after 350 requests.
+    /// to `shortest`, so 50,000 photos within about an hour are the limit; and
+    /// `requests` bounds the whole lookup, which the halves alone would let
+    /// reach 6,350.
     struct UploadedSearchLimits: Sendable {
         var pageSize = 1000
         var pages = 50
         var shortest: TimeInterval = 3600
+        var requests = 500
     }
 
     /// Smaller in tests only.
@@ -444,16 +446,18 @@ extension ImmichClient: RemotePublishDestination {
     public func uploadedAsset(checksum: String, near date: Date, ownerID: String?) async throws(PublishFailure)
         -> RemoteUploadMatch {
         let shortest = Self.uploadedSearchLimits.shortest
+        var requestsLeft = Self.uploadedSearchLimits.requests
         var spans = [(start: date.addingTimeInterval(-Self.uploadedSearchMargin),
                       end: date.addingTimeInterval(Self.uploadedSearchMargin))]
         while let span = spans.popLast() {
-            let match = try await uploadedAsset(checksum: checksum, from: span.start, to: span.end, ownerID: ownerID)
+            let match = try await uploadedAsset(checksum: checksum, from: span.start, to: span.end, ownerID: ownerID,
+                                                requestsLeft: &requestsLeft)
             guard match == .tooMany else {
                 if match == .absent { continue }
                 return match
             }
             let length = span.end.timeIntervalSince(span.start)
-            guard length > shortest else { return .tooMany }
+            guard length > shortest, requestsLeft > 0 else { return .tooMany }
             let middle = span.start.addingTimeInterval(length / 2)
             spans.append((span.start, middle))
             spans.append((middle, span.end))
@@ -462,12 +466,15 @@ extension ImmichClient: RemotePublishDestination {
     }
 
     /// The same among the assets dated from `start` up to `end`; `tooMany`
-    /// when they are more than one span's pages.
-    private func uploadedAsset(checksum: String, from start: Date, to end: Date, ownerID: String?)
+    /// when they are more than one span's pages, or than the requests left.
+    private func uploadedAsset(checksum: String, from start: Date, to end: Date, ownerID: String?,
+                               requestsLeft: inout Int)
         async throws(PublishFailure) -> RemoteUploadMatch {
         let limits = Self.uploadedSearchLimits
         var cursor: String?
         for _ in 0..<limits.pages {
+            guard requestsLeft > 0 else { return .tooMany }
+            requestsLeft -= 1
             let body: Data
             do {
                 body = try ImmichDTO.uploadedSearchBody(from: start, to: end, cursor: cursor, size: limits.pageSize)

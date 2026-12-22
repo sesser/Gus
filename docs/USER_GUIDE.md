@@ -2027,11 +2027,15 @@ only these two can be saved from **File ▸ Publish…**; from the import window
 server needs import's permissions). An album also needs **album.read** and
 **albumAsset.create**, and a new album **album.create**. Stacking needs
 **user.read** and **stack.create**. A share link needs **sharedLink.create**.
-Without **user.read** the app can't tell your photos on the server from a
-partner's, so a photo whose upload was interrupted may wait, unsent, until the
-key has it.
 A missing permission is named under the option that needs it, and **Publish** stays dimmed until you add it in Immich
 and choose **Check Again**, or turn the option off.
+
+The sheet asks for **user.read** only when **Stack with original** is on, but
+the app also uses it to tell your photos on the server from a partner's.
+Without it, a photo whose upload was interrupted may be held back, and the
+results say the app couldn't tell whether the server already has it. To send
+it, add **user.read** to the key in Immich, then choose **Retry Failed** or
+publish the photo again.
 
 The run goes in the background, in Activity, with **Stop** (and **File ▸ Stop
 Publishing**, ⌘.). Each photo is filed in its album and stacked right after its
@@ -2042,22 +2046,25 @@ ends while a file is being uploaded, a file not yet fully sent is abandoned at
 once; for one fully sent the app waits up to 10 seconds for the answer and
 records the photo if it was accepted. Until the run has ended, Activity says
 **Stopping…** (**Stopping. Waiting for “‹name›” to answer…** while an answer
-is awaited), **Stop** is dimmed, and no other publish can start. If publishing ends just after a file has
-been sent, because you stop or quit, the server is lost or the app crashes, the
-server may have a photo the app hasn't recorded. It isn't marked In Library
+is awaited), **Stop** is dimmed, and no other publish can start.
+
+If publishing ends just after a file has been sent, because you stop or quit,
+the server is lost or the app crashes, the server may have a photo the app hasn't recorded. It isn't marked In Library
 yet. When you next publish it, the app first looks for that file on the server.
 If it is there, the app records it, reports it as already on the server and
-sends nothing, so a caption, title, keywords or **Metadata** choice you changed
-in between doesn't reach the server's copy; to send it, publish the photo once
-more and choose **New Copy**, which adds a second photo. This goes for a
-stricter **Metadata** choice too: a copy first sent with **All metadata** keeps
-the location sent with it, if there was one, even when you publish again with
-**All except location** or **None**. New Copy doesn't change that copy; to
-remove it, delete it in Immich. The results list these photos under
-**Already There, Left as Sent**, and name both **Metadata** choices when that is
-all that changed. If you edited the
-picture or changed the file settings in between, or an update of the app draws
-it differently, it is sent as a new photo, without the Skip or New Copy
+sends nothing. The server's copy stays as it was first sent: a title, caption,
+keywords, **Metadata** or **Show in** choice you changed in between doesn't
+reach it. Take care with location: a copy first sent with **All metadata** keeps
+any location it had, even if you have since chosen a **Metadata** setting that
+leaves location out, and a share link made by this publish includes that copy,
+so with **Show metadata** on, visitors can see the location. The results list
+such photos under **Already There, Left as Sent**, and name both **Metadata**
+choices when that is all that changed. To replace a copy, delete it in Immich,
+then publish the photo again and choose **New Copy**; without deleting it, New
+Copy adds a second photo and the first stays. Immich may keep a deleted photo,
+location included, in its trash until the trash is emptied.
+If you edited the picture or changed the file settings in between, or an update
+of the app draws it differently, it is sent as a new photo, without the Skip or New Copy
 question. While the server can't say whether it has the file, the photo isn't
 sent and the results say the app couldn't tell. A photo can still end up on the
 server twice if you changed its date or moved it to the locked folder in Immich,

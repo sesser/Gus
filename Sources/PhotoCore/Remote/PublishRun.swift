@@ -341,6 +341,9 @@ public struct PublishCounts: Hashable, Sendable {
     public var published = 0
     public var alreadyOnServer = 0
     public var alreadyThere: [AlreadyThereReason: Int] = [:]
+    /// Of those already on the server, the earlier uploads this run would
+    /// have sent with other metadata (issue #400).
+    public var leftAsSent = 0
     public var skipped = 0
     public var stacked = 0
     public var notStacked = 0
@@ -361,6 +364,7 @@ public struct PublishCounts: Hashable, Sendable {
             case .pending: notPublished += 1
             case .failed: break
             }
+            if item.kept != nil { leftAsSent += 1 }
             if let reason = item.alreadyThere {
                 alreadyThere[reason, default: 0] += 1
                 continue
