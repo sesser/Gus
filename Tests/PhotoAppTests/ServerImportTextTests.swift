@@ -17,4 +17,19 @@ struct ServerImportTextTests {
         #expect(lines.count == 4)
         #expect(lines[1] == alert.title && lines[3].hasPrefix("IMG_7.JPG: "))
     }
+
+    /// After two 500s in a row the message says that two photos failed (design
+    /// review D8); 429 and 408 stop at one photo and say so.
+    @Test func twoPhotosInARowAreSaid() throws {
+        func message(_ status: Int) throws -> String {
+            var result = RemoteImportResult(nextCounter: 1)
+            result.imported = 3
+            result.stop = .serverBusy(status: status, photo: "IMG_7.JPG")
+            return try #require(ServerText.alert(result, name: "Home")).message
+        }
+        #expect(try message(500) == "3 photos were imported before the import stopped. The server could not send two photos in a row, even after several tries; the last was IMG_7.JPG. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others.")
+        for status in [408, 429] {
+            #expect(try message(status).contains("The server could not send IMG_7.JPG after several tries."))
+        }
+    }
 }

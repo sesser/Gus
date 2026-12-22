@@ -295,6 +295,11 @@ public enum ServerText {
             return (stopTitle(.certificateChanged, name: name),
                     String(localized: "\(done) photos were imported before the import stopped. Nothing more was downloaded. Choose Review Certificate… in the window to see the new one.",
                            comment: "Server import alert: certificate changed"))
+        case .serverBusy(500, let photo)?:
+            // Two photos in a row, the last one named (design review D8).
+            return (stopTitle(.serverBusy(status: 500, photo: photo), name: name),
+                    String(localized: "\(done) photos were imported before the import stopped. The server could not send two photos in a row, even after several tries; the last was \(photo). Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others.",
+                           comment: "Server import alert: two photos in a row ended in an internal error; the last one's file name"))
         case .serverBusy(let status, let photo)?:
             return (stopTitle(.serverBusy(status: status, photo: photo), name: name),
                     String(localized: "\(done) photos were imported before the import stopped. The server could not send \(photo) after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others.",

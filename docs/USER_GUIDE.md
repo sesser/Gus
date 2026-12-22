@@ -178,14 +178,15 @@ Photo only the still is imported. **Stop** (⌘.) ends the downloads and keeps
 what finished. If the server stops responding (after three more tries,
 **Waiting for “‹name›”…**), rejects the key or presents another certificate,
 the import stops, keeps what finished, and one alert says why. A server that
-answers a download with an error that may pass (too many requests, 429; a
-timeout, 408; an internal error, 500) is asked for that photo three more
-times, after 2, 10 and 30 seconds (longer, up to a minute, if the server asks
-for it). If it still fails with 429 or 408, the import stops there too, names
-the photo and asks for none of the rest. A 500 can be about one photo, so that
-photo is listed as not imported and the import goes on; it stops only when the
-next photo ends in 500 too. If the same photo stops the import again, deselect
-it and import the others. A photo
+answers a download with an error that may pass is asked for that
+photo three more times, after 2, 10 and 30 seconds (longer, up to a minute, if
+the server asks for it). These errors are too many requests (429), a timeout
+(408) and an internal error (500). If the server still says there are too many
+requests, or the request still times out, the import stops there too, names the
+photo and asks for none of the rest. An internal error can be about one photo,
+so that photo is listed as not imported and the import goes on; it stops only
+if the next photo it asks for ends in an internal error too. If the same photo
+stops the import again, deselect it and import the others. A photo
 deleted on the server during the import is listed and the rest go on.
 Activity in the library window lists what was imported, what was already in
 the library, the Live Photo videos left out and each photo that could not be
