@@ -549,6 +549,11 @@ public struct Adjustments: Hashable, Sendable {
         }
     }
 
+    /// Turns on those of `kinds` that hold values.
+    mutating func enableModules(_ kinds: Set<EditOperationKind>) {
+        for kind in kinds where !parameters(of: kind).isEmpty { disabled.remove(kind) }
+    }
+
     /// Returns these adjustments with one heading's modules back at their defaults.
     public func resetting(_ section: Section) -> Adjustments {
         var copy = self

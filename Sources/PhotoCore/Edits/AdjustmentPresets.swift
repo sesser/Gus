@@ -209,7 +209,7 @@ extension Catalog {
     public func changeEditStacks(ofVersions ids: [Int64], historyLabel: String,
                                  _ transform: (Int64, Adjustments) -> Adjustments) async throws -> EditStackChange {
         try await changeEditStacks(ofVersions: ids, historyLabel: historyLabel, stacks: { id, stack in
-            transform(id, Adjustments(stack: stack)).editStack
+            transform(id, Adjustments(stack: stack)).editStack.unlessOnlyReordered(from: stack)
         })
     }
 

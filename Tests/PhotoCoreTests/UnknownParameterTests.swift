@@ -295,6 +295,81 @@ struct UnknownParameterTests {
         #expect(reset.hasSameContent(as: EditStack(operations: modules + [look])))
     }
 
+    /// A later build can extend a look and leave its own operation at version 1
+    /// (code review C4). Nothing tells which adjustments are the look's, so
+    /// it stays with all of them.
+    @Test("--reset all keeps a look whole beside an adjustment this build doesn't know",
+          arguments: [EditOperation(kind: "haze", parameters: ["amount": .number(10)]),
+                      EditOperation(kind: "presence", kindVersion: 2, parameters: ["clarity": .number(10)])])
+    func extendedVideoLooks(extension later: EditOperation) throws {
+        let look = EditOperation(kind: "videoLook", parameters: ["source": .string("preset"), "name": .string("Later")])
+        let tone = EditOperation(kind: "tone", parameters: ["contrast": .number(20)])
+        let trim = EditOperation(kind: "videoTrim", parameters: ["timescale": .number(600), "start": .number(60)])
+        let stack = try Self.stored(trim, look, tone, later)
+        #expect(try stack.applying([.resetAll]).hasSameContent(as: EditStack(operations: [tone, look, later])))
+    }
+
+    /// Every mix of a look, adjustments, a later build's adjustments, a trim
+    /// and a sound: what `VideoEdits` accepts, read as the later build would
+    /// (it knows every operation), it accepts after `--reset all` too, and
+    /// nothing this build doesn't know is lost.
+    @Test("--reset all never leaves a video an adjustment without its look, or a look without its adjustments")
+    func resetAllKeepsVideoStacksValid() throws {
+        func versions(_ kind: EditOperationKind, _ parameters: [String: EditParameter]) -> [[EditOperation]] {
+            [[], [EditOperation(kind: kind, parameters: parameters)],
+             [EditOperation(kind: kind, kindVersion: 2, parameters: ["x": .number(1)])]]
+        }
+        let looks = versions("videoLook", ["source": .string("preset"), "name": .string("L")])
+        let trims = versions("videoTrim", ["timescale": .number(600), "start": .number(60)])
+        let sounds = versions("videoAudio", VideoAudio(keepsOriginal: false).operation.parameters)
+        let known = [[], [EditOperation(kind: "tone", parameters: ["contrast": .number(20)])],
+                     [Self.operation("tone", ["contrast": .number(20)])], [Self.operation("tone")]]
+        let later = [[], [EditOperation(kind: "haze", parameters: ["amount": .number(1)])],
+                     [EditOperation(kind: "presence", kindVersion: 2, parameters: ["clarity": .number(1)])]]
+        let videoKinds: Set<EditOperationKind> = ["videoLook", "videoTrim", "videoAudio"]
+        func isValid(_ stack: EditStack) -> Bool {
+            stack.operations.contains { $0.kind == "videoLook" } == stack.operations.contains { !videoKinds.contains($0.kind) }
+        }
+        var checked = 0
+        for look in looks { for trim in trims { for sound in sounds { for module in known { for extra in later {
+            let stack = try EditStack.decode(from: EditStack(operations: trim + look + module + extra + sound).jsonString())
+            let reset = try stack.applying([.resetAll])
+            let kept = Set(reset.operations.map(\.id)), names = stack.operations.map { "\($0.kind.rawValue) \($0.kindVersion)" }
+            // Operations of adjustments get new ids; those this build does not know keep theirs.
+            for operation in stack.operations where operation.kindVersion == 2 || operation.kind == "haze" {
+                #expect(kept.contains(operation.id), "\(names) lost \(operation.kind.rawValue)")
+            }
+            guard isValid(stack) else { continue }
+            checked += 1
+            #expect(isValid(reset), "\(names) became \(reset.operations.map(\.kind.rawValue))")
+            if extra.isEmpty, (look + trim + sound).allSatisfy({ $0.kindVersion == 1 }), !(look + trim + sound).isEmpty {
+                #expect(reset == .identity, "\(names)")
+            }
+        } } } } }
+        #expect(checked > 100)
+    }
+
+    @Test("A reset with nothing to reset leaves the stored stack as it is, order, ids and render hash")
+    func resettingNothing() async throws {
+        let look = EditOperation(kind: "videoLook", kindVersion: 2, parameters: ["mix": .number(0.5)])
+        let future = EditOperation(kind: "futureModule", parameters: ["x": .number(1)])
+        // In an order this build would not write.
+        for stack in [try Self.stored(look, EditOperation(kind: "exposure", parameters: ["ev": .number(1)])),
+                      try Self.stored(future, Self.operation("tone"), Self.operation("exposure", isEnabled: false))] {
+            #expect(try stack.applying([.resetAll]) == stack)
+            #expect(try stack.applying([.reset(kind: "grain", parameter: nil), .reset(kind: "tone", parameter: "contrast")]) == stack)
+        }
+        // The grid's Reset All Adjustments, over photos with and without something to reset.
+        let (fixture, id) = try await StoredLookTests.oneVersion()
+        let stack = try Self.stored(future, Self.operation("tone"))
+        try await fixture.catalog.setEditStack(stack, forVersion: id, historyLabel: "Later build")
+        _ = try await fixture.catalog.changeEditStacks(ofVersions: [id], historyLabel: "Reset") { $0.resettingAll() }
+        let version = try #require(try await fixture.catalog.version(id: id))
+        #expect(try version.decodedEditStack() == stack && version.editStackHash == stack.renderHash)
+        let photo = BatchEdit.stackChange(videos: [], video: { $0 }, photo: { $1.resettingAll() })
+        #expect(photo(id, stack) == stack)
+    }
+
     // MARK: Turning on by a value
 
     @Test("After a reset, setting the value a turned-off module had turns it on, as setting any other does",
@@ -309,6 +384,22 @@ struct UnknownParameterTests {
             // A reset alone turns nothing on.
             #expect(try stack.applying([reset]).operations.allSatisfy { !$0.isEnabled })
         }
+    }
+
+    /// An old machine learning decoder choice reads as machine learning on (code review C5).
+    @Test("With an old machine learning decoder choice too, a value set after a reset turns its module on, and a reset alone doesn't")
+    func settingAfterAResetWithAnOldDecoderChoice() throws {
+        let old = EditOperation(kind: "rawDecode", parameters: ["decoderVersion": .string("9")])
+        let off = EditOperation(kind: "noiseReduction", isEnabled: false, parameters: ["color": .number(37.5)])
+        let stack = try Self.stored(old, off)
+        for set in ["noiseReduction.machineLearning=true", "rawDecode.decoderVersion=9"] {
+            let after = try stack.applying([.reset(kind: "noiseReduction", parameter: nil), try AdjustmentEdit.parseSet(set)])
+            #expect(after.operations.map(\.parameters) == [["machineLearning": .bool(true)]], "\(set)")
+            #expect(after.operations.map(\.isEnabled) == [true], "\(set)")
+        }
+        // Resetting the decoder choice leaves Noise Reduction off.
+        let reset = try stack.applying([.reset(kind: "rawDecode", parameter: nil)])
+        #expect(reset.hasSameContent(as: EditStack(operations: [off])))
     }
 
     // MARK: Rendering

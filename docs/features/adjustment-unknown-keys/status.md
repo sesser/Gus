@@ -5,8 +5,8 @@ Issue: #396 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/adjustment-unknown-keys`, from
 `origin/develop` at `06ace366`.
 
-**Status: Done** (code review pass 1's C1 to C3 fixed; see Review findings).
-Next: code-reviewer's second pass, then qa-tester. No UI was changed, so there
+**Status: Done** (code review's C1 to C5 fixed; see Review findings).
+Next: code-reviewer's short third pass, then qa-tester. No UI was changed, so there
 is no design review. Three questions for the owner below; none blocks.
 
 States: Not started · In progress · Done · Blocked · Deferred.
@@ -77,7 +77,8 @@ already the rule for unknown operations (`preserved`).
 
 **Render hash.** Unknown parameters are in it, as unknown operations are.
 `EditStack.renderHash` is unchanged and always hashed every stored parameter,
-so no existing stack's hash changes, with or without unknown ones. Leaving
+so no existing stack's hash changes, with or without unknown ones. A change
+that changes nothing keeps the stored stack as it is (see Behavior notes). Leaving
 them out would have changed the hash of stacks that have them. A side effect:
 such a photo, once opened, has the hash the catalog holds; before, the editor
 computed another one.
@@ -93,8 +94,12 @@ as before (empty), videos included.
 |---|---|
 | Only edits this build knows | Nothing, as before |
 | This build's look, with unknown parameters in its modules | Nothing: a look goes whole |
-| A later build's look (`videoLook` of a newer `kindVersion`) | The look and every adjustment in the stack, unchanged. This build can't tell which belong to the look, and part of a look is no look (C1). This build's trim and sound go |
-| Another operation this build doesn't know | That operation |
+| A look (of any version), and any operation this build doesn't know other than a trim or sound: a newer `videoLook`, an unknown adjustment, a newer version of a known one | The look and every adjustment, unchanged. Nothing tells which belong to the look, and neither can be stored without the other (C1, C4). This build's trim and sound go |
+| No look, and a trim or sound this build doesn't know | That trim or sound |
+
+The cost: an unknown operation that has nothing to do with the look keeps the
+look too. A stack that already broke the rule (an adjustment and no look)
+keeps only what this build doesn't know, so it can still break it.
 
 A video left with something this build doesn't know stays uneditable here, as
 it was before the command. The old result, the empty stack, made it editable
@@ -108,17 +113,39 @@ still resets it, in a later build's look too: that is what was asked for.
 | # | State |
 |---|---|
 | C1 (Should): `--reset all` kept a later build's video look without its modules | Fixed: the look stays whole (`EditStack.unknownContent`). Test: "photocli develop --reset all keeps a later build's look whole…", through `EditStack.applying`. |
-| C2 (Nit): `--reset all --set` could store a value turned off and report success | Fixed: after a reset of a module or of everything, a value set is compared with the reset module, not with the photo before. This also fixes `--reset tone --set …`, which did the same on `develop` without unknown parameters. Test: "After a reset, setting the value a turned-off module had turns it on…". Not covered, by design: after `--reset all` on a video with a later build's look, whose modules are not reset, setting the value a turned-off one already has still changes nothing. |
+| C2 (Nit): `--reset all --set` could store a value turned off and report success | Fixed: after a reset of a module or of everything, a value set is compared with the reset module, not with the photo before. This also fixes `--reset tone --set …`, which did the same on `develop` without unknown parameters. Test: "After a reset, setting the value a turned-off module had turns it on…". |
 | C3 (Nit): the rule test missed a parameter read only as a fallback | Fixed: each module is also read with no parameters. |
+| C4 (Should): C1's split still happened when the later build left the look's own operation at version 1 | Fixed as suggested. Tests: "--reset all keeps a look whole beside an adjustment this build doesn't know" (an unknown kind, and a newer version of a known one), and "--reset all never leaves a video an adjustment without its look…", which tries all 324 mixes of look, trim, sound, known and unknown adjustments: every stack that follows the look rule still does after the reset, and no operation this build doesn't know is lost. |
+| C5 (Nit): with an old machine learning decoder choice, a value set after a reset could stay off | Fixed, not as suggested: a module given a value after a reset is now turned on by name, not by a comparison. Comparing typed values would have brought back the 8 cases below, because an old decoder choice reads as machine learning on until `rawDecode` is reset. Test: "With an old machine learning decoder choice too…". |
 
 With the tests in place and the sources of `17f36740`, both new tests failed
 (4 issues, 18 tests run). With the reviewer's example in `Grain` (`size` falling
 back to `scale`), the rule test now fails; the review records that it passed
 before.
 
+For the second pass, the four new tests (22 run in all) failed on the sources of
+`27acafa3` with 82 issues.
+
+### Behavior notes
+
+From the reviewer's comparison of 40,000 random cases with `develop`:
+
+- **Better than `develop`.** In 8 cases with an old machine learning decoder
+  choice and Noise Reduction off, resetting `rawDecode` turned Noise Reduction
+  on. It now stays off, and the C5 test checks it.
+- **`--reset all` with nothing to reset rewrote the stack in another order, so
+  its render hash changed.** New on this branch for `--reset all`: `develop`
+  stored the empty stack there. Resets of one module, and batch changes in the
+  grid, went through the same reordering on `develop`. Fixed for all of them
+  (`EditStack.unlessOnlyReordered`): a change whose result holds the same
+  operations in another order keeps the stored stack, ids included.
+  `photocli develop` then says `changed` and `written` false, also for a `--set`
+  that changes nothing; it used to say true. Test: "A reset with nothing to
+  reset leaves the stored stack as it is…", for `photocli` and the grid.
+
 ## Tests
 
-`Tests/PhotoCoreTests/UnknownParameterTests.swift` (14; 12 before review), one in
+`Tests/PhotoCoreTests/UnknownParameterTests.swift` (18; 12 before review), one in
 `Tests/PhotoAppTests/AdjustmentEditorTests.swift`, and
 `Tests/PhotoCoreTests/UnknownParameterRuleTests.swift` (4), which enforces the
 rule from now on.
@@ -151,9 +178,10 @@ Baseline on the untouched branch: `swift build --build-tests` clean.
 
 | Command | Result (2026-12-22) |
 |---|---|
-| `swift test`, after the review fixes | 2247 tests in 279 suites passed, 1 known issue (#346); then 101 tests in 17 suites passed. Goldens and the edit stack corpus included |
+| `swift test`, after the second pass's fixes | 2251 tests in 279 suites passed, 1 known issue (#346); then 101 tests in 17 suites passed. Goldens and the edit stack corpus included. The reviewer's one failure (`PublishRulesTests.swift:543`) did not occur |
+| `swift test`, after the first pass's fixes | 2247 tests in 279 suites passed, 1 known issue (#346); then 101 tests in 17 suites passed. Goldens and the edit stack corpus included |
 | `swift test`, before review | 2245 tests in 279 suites passed, 1 known issue (#346); then 101 tests in 17 suites passed |
-| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Clean, run again after the review fixes |
+| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Clean, run again after the second pass's fixes; one warning, in `VirtualCopiesTests.swift`, which this branch doesn't touch |
 
 An earlier run stopped at my own new app test, which waited on a property that
 is not observed. The wait was wrong, not the code, and is fixed.

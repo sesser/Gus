@@ -118,10 +118,15 @@ extension EditStack {
     /// crop without the others).
     public func applying(_ edits: [AdjustmentEdit]) throws(AdjustmentEdit.Failure) -> EditStack {
         var stack = self
-        // What a value set counts as a change from: this stack, with the
-        // modules reset as a whole at their defaults. A value set after such
-        // a reset turns its module on, also the value it had before.
+        // What the edits are compared with to turn on the modules they
+        // change: this stack after its resets, which turn nothing on.
         var baseline = self
+        // Modules reset as a whole, and those of them given a value since:
+        // these are turned on, whatever they held before. Not left to the
+        // comparison: with an old machine learning decoder choice, Noise
+        // Reduction reads as changed or not by `rawDecode`.
+        var resetKinds: Set<EditOperationKind> = []
+        var setAfterReset: Set<EditOperationKind> = []
         // The last edit of each parameter decides what it should be at the end.
         var expected: [String: (kind: EditOperationKind, name: String, value: EditParameter?)] = [:]
         // The on state of a module that has one (Black & White, Distortion,
@@ -136,6 +141,8 @@ extension EditStack {
             case .resetAll:
                 stack = stack.unknownContent
                 baseline = stack
+                resetKinds = Set(Adjustments.knownParameterNames.keys)
+                setAfterReset = []
                 expected = [:]
                 explicitOn = [:]
                 setsValue = []
@@ -151,6 +158,8 @@ extension EditStack {
                 } else {
                     stack.resetOperation(kind)
                     baseline.resetOperation(kind)
+                    resetKinds.insert(kind)
+                    setAfterReset.remove(kind)
                     expected = expected.filter { $0.value.kind != kind }
                     explicitOn[kind] = nil
                     setsValue.remove(kind)
@@ -167,12 +176,14 @@ extension EditStack {
                     // decoder is machine learning noise reduction on.
                     stack.changeOperation(kind) { $0[name] = nil }
                     stack.changeOperation(NoiseReduction.kind) { $0["machineLearning"] = .bool(true) }
+                    if resetKinds.contains(NoiseReduction.kind) { setAfterReset.insert(NoiseReduction.kind) }
                     expected["\(kind.rawValue).\(name)"] = nil
                     expected["\(NoiseReduction.kind.rawValue).machineLearning"] = (NoiseReduction.kind, "machineLearning",
                                                                                    .bool(true))
                     continue
                 }
                 stack.changeOperation(kind) { $0[name] = value }
+                if resetKinds.contains(kind) { setAfterReset.insert(kind) }
                 expected["\(kind.rawValue).\(name)"] = (kind, name, value == parameter.defaultValue ? nil : value)
                 if Self.switchedKinds.keys.contains(kind) {
                     if name == "on" { explicitOn[kind] = value == .bool(true) } else { setsValue.insert(kind) }
@@ -182,6 +193,7 @@ extension EditStack {
         var after = Adjustments(stack: stack)
         let storedOn = Self.switchedKinds.mapValues { after.isSwitchedOn($0) }
         after.enableModules(changedFrom: Adjustments(stack: baseline))
+        after.enableModules(setAfterReset)
         for (kind, group) in Self.switchedKinds {
             if let on = explicitOn[kind] {
                 // `on=true` is the group's Turn On: it also turns a turned-off group back on.
@@ -193,7 +205,7 @@ extension EditStack {
         for (kind, name, value) in expected.values where after.parameters(of: kind)[name] != value {
             throw .noEffect(kind: kind.rawValue, parameter: name)
         }
-        return after.editStack
+        return after.editStack.unlessOnlyReordered(from: self)
     }
 
     /// What a reset of everything leaves: operations this build does not
@@ -201,24 +213,32 @@ extension EditStack {
     /// know (`Adjustments.resettingAll`).
     ///
     /// On a video, the trim, sound and look this build knows go. A look and
-    /// its modules are one edit, never stored one without the other, so this
-    /// build's look goes with its modules, and a later build's look (a newer
-    /// `videoLook`) stays with every module there is: which of them belong to
-    /// it is that build's to say.
+    /// its modules are one edit, never stored one without the other
+    /// (`VideoEdits`), so the look goes with every module, or stays with
+    /// every module. It stays when the stack holds any operation this build
+    /// does not understand but a trim or sound: a newer look, or an unknown
+    /// or newer module that may be part of it.
     var unknownContent: EditStack {
         let videoKinds: [EditOperationKind: Int] = [VideoTrim.kind: VideoTrim.kindVersion,
                                                     VideoLook.kind: VideoLook.kindVersion,
                                                     VideoAudio.kind: VideoAudio.kindVersion]
-        let looks = operations.filter { $0.kind == VideoLook.kind }
-        let hasLaterLook = looks.contains { $0.kindVersion != VideoLook.kindVersion }
+        func isUnderstood(_ operation: EditOperation) -> Bool {
+            if let version = videoKinds[operation.kind] { return operation.kindVersion == version }
+            return operation.kindVersion == 1 && (Adjustments.kindsReadWhole.contains(operation.kind)
+                || Adjustments.knownParameterNames[operation.kind] != nil)
+        }
+        func isTrimOrSound(_ operation: EditOperation) -> Bool {
+            operation.kind == VideoTrim.kind || operation.kind == VideoAudio.kind
+        }
+        let isVideo = operations.contains { videoKinds[$0.kind] != nil }
+        let keepsLook = operations.contains { $0.kind == VideoLook.kind }
+            && operations.contains { !isUnderstood($0) && !isTrimOrSound($0) }
         return EditStack(operations: operations.compactMap { operation in
-            if videoKinds[operation.kind] == operation.kindVersion { return nil }
-            guard operation.kindVersion == 1, !hasLaterLook else { return operation }
-            if Adjustments.kindsReadWhole.contains(operation.kind) { return nil }
-            guard Adjustments.knownParameterNames[operation.kind] != nil else { return operation }
+            if !isUnderstood(operation) || (keepsLook && !isTrimOrSound(operation)) { return operation }
+            if isVideo { return nil }
             var rest = operation
             rest.parameters = Adjustments.unknownParameters(in: operation)
-            return !looks.isEmpty || rest.parameters.isEmpty ? nil : rest
+            return rest.parameters.isEmpty ? nil : rest
         })
     }
 
