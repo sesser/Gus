@@ -5,9 +5,9 @@ Issue: #398 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/card-import-cancel-uncatalogued`,
 from `origin/develop` at `06ace366`.
 
-**Status: Done**, except code review C1, which waits on the owner (see Review
-findings). Next: code-reviewer's second pass, the designer's check of D1 to
-D5, then qa-tester. No parser of outside files, subprocess or network code.
+**Status: Done.** Next: code-reviewer's second pass, the designer's check of D1
+to D5 and of the question under Wording, then qa-tester. No parser of outside
+files, subprocess or network code.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -107,12 +107,19 @@ of #275 is in `RemoteImporter` and is untouched, so #275 stays open.
   was not copied and is not deleted." / "%lld duplicates were not copied and
   are not deleted." after the existing sentences.
 - "… already in the library" stays the server import's.
+- **For the designer, not built:** with "Delete originals" on, files that are
+  their own destination are left out of the question's number without a word,
+  and when all of them are, no question appears; the summary only says
+  "Imported 3 files". Proposed, in the question and (when no question appears)
+  the summary: "1 file is already in the destination folder and is not
+  deleted." / "%lld files are already in the destination folder and are not
+  deleted."
 
 ## Review findings
 
 | # | Finding | Done |
 | --- | --- | --- |
-| C1 | A source that is itself the file at the destination counts as its own verified copy and can be deleted (already on `develop`) | **Waits on the owner.** Not changed. Sizing below |
+| C1 | A source that is itself the file at the destination counts as its own verified copy and can be deleted (already on `develop`) | Fixed here (owner's ruling, 2026-12-22). See below |
 | C2 | The counter went on after a Stop in the importer too, so the next import copied everything again | Fixed: without a catalog it stays. `theImporterFindsWhatAnEndedImportCopied` |
 | C3 | A copy stays without a row when another import catalogs the same content at that moment | Not changed: removing it safely needs a file identity check against the other row, or a master could be removed. The SCOPE text no longer promises it, and a comment says so |
 | C4, D5 | The importer's quit question counted duplicates (and failures) as copied and checked; a stale comment | Fixed: `CopyImportProgress.filesImported`. Stop and Quit also no longer sets the "Import cancelled" alert during its wait |
@@ -126,19 +133,33 @@ import, so the next one finds the same names, before and after this fix (same
 test). In the library app the rest of a stopped card starts at 1 again and
 gets `001-1` names, as before.
 
-**C1, sizing.** Small: about 5 lines in `CopyImporter` plus a move of
-`isSameFile` (follows links, compares `fileResourceIdentifierKey`) from
-`RenderCommands`, and two or three tests (with and without a catalog, through a
-symbolic link). `verifiedSources` skips a source that is the file it was
-matched with; it must also be skipped when the two can't be compared, where
-`isSameFile` today answers "different". Cataloging, counts, names, sidecars
-and strings stay. When every source is its own destination nothing is offered
-for deletion, so the question doesn't appear. `RemoteImporter`, the scanner
-and `deleteSources` are not touched.
+### C1: a source that is its own destination
+
+Only a file found "already at the destination" can be the source itself: a new
+copy is moved to a free name, so it is always another file. That one place now
+compares the two by identity (`SameFile`, moved out of `RenderCommands`), and
+the source is not verified when they are one file **or can't be compared**.
+The helper has no default for "can't be compared": `photocli render --out`
+passes "different", as before, because its file is usually not there yet.
+Cataloging, counts, names and sidecars are as before.
+
+| Case | Offered for deletion | Test |
+| --- | --- | --- |
+| The folder is imported in place, with and without a catalog, directly and through a symbolic link | no | `aSourceThatIsItsOwnDestinationIsNeverDeletable` |
+| The reviewer's example: importer fills a dated folder, library app imports it | no, and no question | `importingTheImportersFolderInPlaceOffersNothingForDeletion` |
+| Found under a `-1` name after a clash | no | `aSourceFoundUnderAClashSuffixIsNotDeletable` |
+| Names differ only in case, on a volume that ignores case | no | `aSourceWhoseNameDiffersOnlyInCaseIsNotDeletable` |
+| Half of a pair is its own destination (a hard link) | the other half only | `aHardLinkedHalfOfAPairIsNotDeletable` |
+| Can't be compared | no | `aSourceThatCannotBeComparedIsNotDeletable` |
+| Two sources with the same content, one at the destination | never the one there, in either order | `theFileAtTheDestinationOutlivesItsTwin` |
+
+**Hard links:** two names for one file are one file, so the card's name is
+kept. Deleting it would leave the other name, but there is no second copy, and
+the question says that everything in it was copied.
 
 ## Tests
 
-13 new tests in `CopyImportTests` and 4 in `CardImportModelTests` (new file).
+19 new tests in `CopyImportTests` and 5 in `CardImportModelTests` (new file).
 The first 14 were shown to fail by running them against `develop`'s `CopyImporter` and
 `SourceScanner` (behind a small wrapper so that they compile): all failed,
 41 issues. In `aPulledCardKeepsWhatWasCopied` only the name-clash case failed;
@@ -154,6 +175,13 @@ tests fail (8 issues in all). The model test ends its import with a
 name clash it can't read, not a Stop: the counter rule is the same line for
 both, and a Stop at a chosen file can't be timed from the model.
 
+C1's 7 tests all fail with its check taken out (11 issues); with "can't be
+compared" answered as "different", `aSourceThatCannotBeComparedIsNotDeletable`
+fails. Two parts pass either way: the twin that comes before the file at the
+destination, and the case test on a volume that tells case apart, where it is
+skipped (it ran here). Answering "same" in `RenderCommands` fails 31
+expectations of the render tests, so its answer is pinned too.
+
 Structure, for determinism: Stop, the pulled card and the failing catalog are
 triggered from the importer's own progress callback, on its task, at a named
 file. No sleeps or clocks.
@@ -163,10 +191,10 @@ file. No sleeps or clocks.
 | Run | Result |
 | --- | --- |
 | Baseline `swift build` at `06ace366` | clean |
-| `swift test`, full, after the review fixes (`bb4958e9`) | 2,241 tests in 277 suites and 104 in 18, passed, 1 known issue (#346) |
+| `swift test`, full, with C1 (`067fb691`) | 2,247 tests in 277 suites and 105 in 18, passed, 1 known issue (#346) |
 | `Scripts/test-app.sh` | 9 passed, 0 failed |
 | Xcode 26.3 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) | Build complete, exit 0 |
-| `Scripts/build-app.sh all` | both bundles built |
+| `Scripts/build-app.sh all` | both bundles built (`bb4958e9`; C1 changes no string and no guide text) |
 
 Bundles (copies with their own identifiers, scratch libraries, 60 files of
 25 MB, `{counter:4}`):
@@ -188,6 +216,11 @@ Quit ends the importer 3.5 s and the library app 4.1 s after its launch, with
 no alert in the way. The library app's deletion question was not opened in
 the app; its text is tested.
 
+C1, the reviewer's example in both apps: the importer copied 3 photos to
+`2023/2023-11-14`, and the library app imported that folder with the same
+destination and "Delete originals" on. It imported 3 files, asked nothing, and
+all 3 were still there.
+
 No `.partial` file was left in any of them.
 
 Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
@@ -204,7 +237,6 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 
 ## Open questions, for the owner
 
-- **C1:** fix it on this branch or in one of its own?
 - **May a left-out duplicate be deleted with the originals?** It is kept, and
   both reviewers agree: when the content came from the library, nothing checks
   that the library's file still exists, so the card's may be the only one.
@@ -226,7 +258,9 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 > keeps what it copied and the next one takes the rest. A Stop inside a RAW+JPEG pair takes
 > effect after the pair. A file whose content is another file's of the same
 > import, or came into the library since the scan, is not copied: the summary
-> counts it apart and its original is never deleted. The standalone importer
+> counts it apart and its original is never deleted. Nor is a source that
+> already lies where the import would put it, or that can't be compared with
+> the file found there. The standalone importer
 > does the same within one import.
 
 `CLAUDE.md`, "Copying imports", could add: "each shot is cataloged as soon as
