@@ -373,3 +373,19 @@ launched with a script. Not run: the `open` lines, and what they show. Two thing
 
 - A copy or replaced catalog whose `-wal` or `-journal` is read-only can't be restored (`writeFailed`; for a `-wal`, "Read-only file system"):
   the restore makes only the catalog file writable. Nothing is changed, and only files altered by hand get there.
+
+## Owner sign-off (2026-12-22)
+
+The owner signed off on #395 after being given the hand checks P1 to P4 (set up in `~/gus-395-qa`), and reported no
+problem. No result was given for each check.
+
+Rulings given with the sign-off:
+
+- **The weekly rule stays as built (RI-1).** A newest copy dated in the future counts as due. Known limit: on a Mac whose
+  clock is behind the copies' dates, the copy made before an update is pruned in the same launch; after a launch with the
+  clock ahead, later launches each make a copy until the future-dated one is the only older copy left.
+- **AC21.** The wait before an update (1.2 s for 100,000 photos; 4 to 7 s for a 1.19 GB catalog) was put to the owner
+  with the sign-off and accepted.
+
+Not checked by anyone: opening a restored copy in an actual older release, a real power cut, a library on a network
+volume.

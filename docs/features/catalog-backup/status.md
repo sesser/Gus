@@ -5,9 +5,9 @@ Issue: #395 · Complexity: Hard
 Owner: swift-macos-engineer. Spec: the issue's body (PRD, approved 2026-12-21) and `design.md`.
 Branch `feature/catalog-backup`, cut from `develop` at `8b3d1246`.
 
-**Status: In progress.** Everything in the spec is built and every criterion has passed its tests. One thing keeps it from
-Done: nobody has seen the launch alert's Help button open the help (EQ1, check P2). **Then: code-reviewer and the
-designer, then qa-tester.**
+**Status: Done.** Everything in the spec is built and every criterion has passed its tests. The owner signed off on
+2026-12-22 after being given the hand checks (`qa.md`, P1 to P4) and reported no problem; no result for each check was
+given, so EQ1 (the launch alert's Help button) is recorded as not reported wrong, not as seen by the main session.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -180,7 +180,8 @@ These need eyes on the app; none was seen by me.
 - **RI-1 (product manager).** R2 says a newest copy dated in the future counts as due. After one launch with the
   Mac's clock set ahead, every later launch finds a "future" newest copy and makes another, and the future one is never
   the oldest, so within 5 launches the other good copies are gone and only today's remain. Built as written.
-  Suggested rule: due when no copy is dated within the past 7 days. It is with the owner.
+  Suggested rule: due when no copy is dated within the past 7 days. **Ruled by the owner, 2026-12-22: keep the rule as
+  built.** What follows is a known limit.
   The same rule decides what a clock that is *behind* the copies' dates does. The update makes its before-update copy and
   keeps it (C1), but the weekly check at the end of **the same launch** sees a "future" newest copy, copies the updated
   catalog, and prunes the before-update copy as the oldest of the others. So in the app that copy lasts seconds; after a
