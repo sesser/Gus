@@ -112,22 +112,27 @@ public struct RemoteRetryPolicy: Sendable {
 /// SHA-1 as it arrives and again as stored (read around the file cache),
 /// moves it into place under the import template's name, and catalogs it as
 /// an ordinary local master with a link to its remote asset, in one
-/// transaction. A photo that does not verify leaves no file and no row.
+/// transaction. A photo that does not verify leaves no file and no row; a
+/// file a crash left is removed by a later import (`RemotePartialFiles`).
 public final class RemoteImporter: Sendable {
     public let catalog: Catalog
     public let sidecars: SidecarSync?
     private let source: any RemotePhotoSource
     private let metadataReader: any MetadataReader
     private let retry: RemoteRetryPolicy
+    /// The clock the sweep of left-over downloads reads (tests move it a day on).
+    private let now: @Sendable () -> Date
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "remote-import")
 
     public init(catalog: Catalog, sidecars: SidecarSync?, source: any RemotePhotoSource,
-                metadataReader: any MetadataReader, retry: RemoteRetryPolicy = .standard) {
+                metadataReader: any MetadataReader, retry: RemoteRetryPolicy = .standard,
+                now: @escaping @Sendable () -> Date = { Date() }) {
         self.catalog = catalog
         self.sidecars = sidecars
         self.source = source
         self.metadataReader = metadataReader
         self.retry = retry
+        self.now = now
     }
 
     private struct Target: Sendable {
@@ -155,6 +160,7 @@ public final class RemoteImporter: Sendable {
         }
         let tally = ProgressTally(total: assets.count, bytes: bytes, report: report)
         tally.publish()
+        RemotePartialFiles.sweep(options.destination, now: now())
         let importDate = Date()
         var target: Target?
         var forcedSidecars: [Int64] = []
@@ -185,9 +191,7 @@ public final class RemoteImporter: Sendable {
                 tally.finishFile(skippedBytes: RemoteAsset.saneSize(asset.byteCount) ?? 0)
                 continue
             }
-            let ext = (asset.fileName as NSString).pathExtension
-            let partial = options.destination.appending(path: ".download-\(UUID().uuidString)" + (ext.isEmpty ? "" : "." + ext),
-                                                        directoryHint: .notDirectory)
+            let partial = RemotePartialFiles.make(in: options.destination, for: asset.fileName)
             // Download, trying a failing server again (R20).
             var download: RemoteHTTPSession.Download?
             var attempt = 0
