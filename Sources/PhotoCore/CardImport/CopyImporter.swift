@@ -67,6 +67,9 @@ public struct CopyImportResult: Sendable {
     /// or came into the library after the source was scanned. They are not
     /// copied and not in `verifiedSources`, so they stay on the card.
     public var duplicates = 0
+    /// Of `alreadyAtDestination`: files that are, or may be, the very file
+    /// found there, so they are not in `verifiedSources`.
+    public var keptInPlace = 0
     /// Files this import brought in: cataloged, when there is a catalog.
     public var imported: Int { copied + alreadyAtDestination }
 
@@ -102,13 +105,20 @@ public struct CopyImportInterrupted: Error {
 public final class CopyImporter: Sendable {
     public let catalog: Catalog?
     public let sidecars: SidecarSync?
+    private let volumeOf: @Sendable (URL) -> SameFile.Volume?
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "copy-import")
 
     /// `catalog` nil: copy only. Preset metadata then goes into new sidecars
     /// next to the copies.
-    public init(catalog: Catalog?, sidecars: SidecarSync? = nil) {
+    public convenience init(catalog: Catalog?, sidecars: SidecarSync? = nil) {
+        self.init(catalog: catalog, sidecars: sidecars, volumeOf: SameFile.Volume.of)
+    }
+
+    /// `volumeOf` stands in for mounts a test can't make.
+    init(catalog: Catalog?, sidecars: SidecarSync? = nil, volumeOf: @escaping @Sendable (URL) -> SameFile.Volume?) {
         self.catalog = catalog
         self.sidecars = sidecars
+        self.volumeOf = volumeOf
     }
 
     public struct VerificationFailed: Error, CustomStringConvertible {
@@ -285,11 +295,12 @@ public final class CopyImporter: Sendable {
             for item in landed {
                 if item.isNew { state.result.copied += 1 } else { state.result.alreadyAtDestination += 1 }
                 // A file found at the destination may be the source itself:
-                // deleting it would remove the only copy. One that can't be
-                // compared is taken for the source, so it is kept. A new copy
-                // got a name that was free, so it is another file.
-                if item.isNew || !SameFile.check(item.file.url, item.url, ifUnknown: true) {
+                // deleting it would remove the only copy. A new copy got a
+                // name that was free, so it is another file.
+                if item.isNew || !SameFile.isPossible(item.file.url, item.url, volumeOf: volumeOf) {
                     state.result.verifiedSources.append(item.file.url)
+                } else {
+                    state.result.keptInPlace += 1
                 }
             }
             state.progress.filesImported = state.result.imported

@@ -464,11 +464,14 @@ public final class CardImportModel {
                         self.progress = update
                     }
                 }
-                counter = result.nextCounter
+                // A pulled card is an import that ended early, as below: the
+                // importer keeps the counter for when the card is back.
+                let cardIsGone = !result.failures.isEmpty && !FileManager.default.fileExists(atPath: source.url.path)
+                if !(copiesOnly && cardIsGone) { counter = result.nextCounter }
                 lastResult = result
                 importTask = nil
                 progress = nil
-                if deletesOriginals, !result.verifiedSources.isEmpty {
+                if deletesOriginals, !result.verifiedSources.isEmpty, !QuitGuard.allowsQuit {
                     pendingDeletion = result.verifiedSources
                 } else {
                     await finish(result, source: source)
@@ -481,9 +484,7 @@ public final class CardImportModel {
                 if !copiesOnly { counter = error.result.nextCounter }
                 importTask = nil
                 progress = nil
-                if error.isStop, QuitGuard.allowsQuit {
-                    // Stop and Quit: nothing more is said.
-                } else if !error.isStop {
+                if !error.isStop {
                     alert(String(localized: "Import failed: \(error.reason.localizedDescription)"), source: source, warning: true)
                 } else if copiesOnly {
                     alert(String(localized: "Import cancelled. Photos copied so far are in the destination folder."), source: source)
@@ -567,7 +568,13 @@ public final class CardImportModel {
             sentences.append(String(localized: "\(duplicates) duplicates were not copied and are not deleted.",
                                     comment: "Delete-from-card confirmation: files left out because another file has the same content"))
         }
+        if let kept = lastResult?.keptInPlace, kept > 0 { sentences.append(Self.keptInPlaceSentence(kept)) }
         return sentences.joined(separator: " ")
+    }
+
+    private static func keptInPlaceSentence(_ count: Int) -> String {
+        String(localized: "\(count) files were already in the destination folder and are not deleted.",
+               comment: "Delete originals: files left alone because each is already where the import puts it")
     }
 
     /// What an import that reached its last shot did: "Imported 3 files. 1
@@ -586,22 +593,30 @@ public final class CardImportModel {
         return sentences.joined(separator: " ")
     }
 
-    /// A window-modal alert in the import window, and the Activity row.
+    /// A window-modal alert in the import window, and the Activity row. After
+    /// Stop and Quit no alert comes up in the app that is quitting.
     private func alert(_ text: String, source: ImportSource, warning: Bool = false) {
-        alertText = text
+        if !QuitGuard.allowsQuit { alertText = text }
         report(text, source: source, warning: warning)
     }
 
     private func finish(_ result: CopyImportResult, source: ImportSource) async {
         if alertText == nil {
             let summary = Self.summary(result)
-            if result.failures.isEmpty {
+            let failed = !result.failures.isEmpty
+            if deletesOriginals, result.verifiedSources.isEmpty, result.keptInPlace > 0 {
+                // The originals were to be deleted and no question came up:
+                // say why, as an alert (design review D6).
+                alert(summary + " " + Self.keptInPlaceSentence(result.keptInPlace), source: source, warning: failed)
+            } else if failed {
+                alert(summary, source: source, warning: true)
+            } else {
                 report(summary, source: source)
+            }
+            if !failed {
                 // The importer has no Activity item, so the window says it all.
                 doneText = result.duplicates > 0 ? summary
                     : String(localized: "Imported \(result.imported) files", comment: "Import window subtitle after an import")
-            } else {
-                alert(summary, source: source, warning: true)
             }
         }
         await library?.didFinishCopyImport(result)

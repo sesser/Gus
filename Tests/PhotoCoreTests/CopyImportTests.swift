@@ -438,7 +438,7 @@ struct CopyImportTests {
                 shots: try await SourceScanner.scan(source, reader: ImageIOMetadataReader()), sourceRoot: source,
                 options: CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{name}")))
             #expect(result.imported == 4 && result.alreadyAtDestination == 4 && result.failures.isEmpty)
-            #expect(result.verifiedSources.isEmpty)
+            #expect(result.verifiedSources.isEmpty && result.keptInPlace == 4)
             if let catalog { #expect(try await catalog.allImages().count == 4) }
         }
     }
@@ -519,6 +519,58 @@ struct CopyImportTests {
                 try? FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: source.path)
             }
             #expect(unknown.alreadyAtDestination == 1 && unknown.verifiedSources.isEmpty)
+        }
+    }
+
+    /// What a mount says of itself decides whether two identifiers can be
+    /// compared (C5). The two files here are different ones on one real volume.
+    @Test(arguments: [
+        // mounts of the source and the destination (nil: can't be read), and
+        // whether they may be one file
+        (("/Volumes/CARD", true), ("/", true), false),
+        (("/", true), ("/", true), false),
+        (("/Volumes/NAS", false), ("/Volumes/NAS", false), false),
+        (("/Volumes/CARD", true), ("/Volumes/NAS", false), true),
+        (("/Volumes/NAS", false), ("/", true), true),
+        (("/Volumes/NAS", false), ("/Volumes/NAS-1", false), true),
+        (nil, ("/", true), true),
+        (("/", true), nil, true),
+    ] as [((String, Bool)?, (String, Bool)?, Bool)])
+    func twoMountsMayShowOneFileUnlessBothAreLocal(source: (String, Bool)?, destination: (String, Bool)?,
+                                                   mayBeOne: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let folder = root.appending(path: "Photos/in")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: card.appending(path: "DCIM/100TEST/a.JPG"), to: folder.appending(path: "a.JPG"))
+            let importer = CopyImporter(catalog: nil) { url in
+                (url.path.contains("/CARD/") ? source : destination).map { SameFile.Volume(mountPath: $0.0, isLocal: $0.1) }
+            }
+            let result = try await importer.run(
+                shots: try await SourceScanner.scan(card, reader: ImageIOMetadataReader()), sourceRoot: card,
+                options: CopyImportOptions(destination: root.appending(path: "Photos"),
+                                           template: ImportTemplate(folder: "in", fileName: "{name}")))
+            #expect(result.copied == 3 && result.alreadyAtDestination == 1)
+            // Only the file found there is in doubt, never one copied now.
+            #expect(result.keptInPlace == (mayBeOne ? 1 : 0))
+            #expect(result.verifiedSources.count == (mayBeOne ? 3 : 4))
+            #expect(result.verifiedSources.contains { $0.lastPathComponent == "a.JPG" } == !mayBeOne)
+        }
+    }
+
+    /// One file is one file whatever its mounts say, and a real one is read.
+    @Test func oneFileIsNeverTwo() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let file = root.appending(path: "a")
+            let other = root.appending(path: "b")
+            for new in [file, other] { try Data("x".utf8).write(to: new) }
+            for mounts in [("/", "/"), ("/", "/Volumes/X")] {
+                var paths = [mounts.0, mounts.1]
+                #expect(SameFile.isPossible(file, file) { _ in SameFile.Volume(mountPath: paths.removeFirst(), isLocal: true) })
+            }
+            #expect(SameFile.Volume.of(file)?.isLocal == true)
+            #expect(SameFile.isPossible(file, file) && !SameFile.isPossible(file, other))
+            #expect(SameFile.isPossible(file, root.appending(path: "missing")))
         }
     }
 

@@ -781,6 +781,29 @@
         }
       }
     },
+    "%lld files were already in the destination folder and are not deleted." : {
+      "comment" : "Delete originals: files left alone because each is already where the import puts it",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file was already in the destination folder and is not deleted."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files were already in the destination folder and are not deleted."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld folders. Imported: %lld. Already in the library: %lld." : {
       "comment" : "Status bar, after several dropped folders were imported: folder count, then photo counts",
       "localizations" : {

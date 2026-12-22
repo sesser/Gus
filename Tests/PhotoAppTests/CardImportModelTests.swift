@@ -6,7 +6,9 @@ import Testing
 
 /// The import window's model on a scratch library: what it says when an
 /// import ends, and the counter it goes on from (issue #398).
-@Suite("Card import model", .timeLimit(.minutes(2)))
+///
+/// One at a time: a test sets `QuitGuard.allowsQuit`, which the models read.
+@Suite("Card import model", .serialized, .timeLimit(.minutes(2)))
 @MainActor
 struct CardImportModelTests {
     /// A folder "Card" with one JPEG per name; the same seed gives the same content.
@@ -94,8 +96,69 @@ struct CardImportModelTests {
             await waitUntil { model.doneText != nil || model.pendingDeletion != nil }
             #expect(model.pendingDeletion == nil)
             #expect(model.doneText == "Imported 3 files")
+            #expect(model.alertText == "Imported 3 files. 3 files were already in the destination folder and are not deleted.")
             #expect(try FileManager.default.contentsOfDirectory(atPath: dated.path).sorted() == copied)
             #expect(try await library.catalog.allImages().count == 3)
+        }
+    }
+
+    /// One photo lies where it would be put and one is copied: the question
+    /// says why the first stays, and the summary doesn't say it again. With
+    /// "delete" off nothing is said of it.
+    @Test(arguments: [true, false]) func aFileKeptInPlaceIsNamedOnce(deletes: Bool) async throws {
+        try await ScratchLibrary.with([]) { library in
+            let folder = try makeCard(in: library.root, [("a.JPG", 1)])
+            let deeper = folder.appending(path: "More", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: deeper, withIntermediateDirectories: true)
+            try SyntheticImages.writeJPEG(to: deeper.appending(path: "b.JPG"), width: 64, height: 48, seed: 2)
+            let model = await makeModel(library, card: folder, copiesOnly: true)
+            model.destination = folder
+            model.fileTemplate = "{name}"
+            model.deletesOriginals = deletes
+            model.startImport()
+            if deletes {
+                await waitUntil { model.pendingDeletion != nil }
+                #expect(model.pendingDeletion?.map(\.lastPathComponent) == ["b.JPG"])
+                #expect(model.deletionMessage == "Every one of them was copied and checked."
+                        + " 1 files were already in the destination folder and are not deleted.")
+                model.confirmDeletion(true)
+            }
+            await waitUntil { model.doneText != nil }
+            #expect(model.doneText == "Imported 2 files" && model.alertText == nil)
+            #expect(FileManager.default.fileExists(atPath: folder.appending(path: "a.JPG").path))
+            #expect(FileManager.default.fileExists(atPath: folder.appending(path: "b.JPG").path))
+        }
+    }
+
+    /// Stop and Quit confirmed while the last photo is copied: the import ends
+    /// as usual, and no question or alert comes up in the app that is quitting.
+    @Test(arguments: [false, true]) func nothingIsAskedOrSaidWhileQuitting(inPlace: Bool) async throws {
+        try await ScratchLibrary.with([]) { library in
+            let card = try makeCard(in: library.root, [("a.JPG", 1)])
+            let model = await makeModel(library, card: card)
+            if inPlace { model.destination = card }
+            model.fileTemplate = "{name}"
+            model.deletesOriginals = true
+            QuitGuard.allowsQuit = true
+            defer { QuitGuard.allowsQuit = false }
+            model.startImport()
+            await waitUntil { model.doneText != nil || model.pendingDeletion != nil }
+            #expect(model.pendingDeletion == nil && model.alertText == nil)
+            #expect(FileManager.default.fileExists(atPath: card.appending(path: "a.JPG").path))
+        }
+    }
+
+    /// A pulled card (C6): the importer's counter stays for when it is back;
+    /// with a library it goes on, as after any import.
+    @Test(arguments: [true, false]) func aPulledCardKeepsTheImportersCounter(copiesOnly: Bool) async throws {
+        try await ScratchLibrary.with([]) { library in
+            let card = try makeCard(in: library.root, [("a.JPG", 1), ("b.JPG", 2)])
+            let model = await makeModel(library, card: card, copiesOnly: copiesOnly)
+            try FileManager.default.removeItem(at: card)
+            model.startImport()
+            await waitUntil { model.alertText != nil }
+            #expect(model.alertText == "Imported 0 files. 2 could not be copied.")
+            #expect(model.counter == (copiesOnly ? 1 : 3))
         }
     }
 
