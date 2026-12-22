@@ -151,10 +151,22 @@ enum CatalogFile {
     // MARK: Files
 
     /// Copies a file under another name, with its dates. On APFS it takes no
-    /// room or time (a clone). The copy is never locked, though the source may be.
+    /// room or time (a clone). The copy is never locked, though the source may
+    /// be, and never a link: it is written to next, which would change the
+    /// file a copied link points to. What a link points to is copied.
     static func copy(_ source: URL, to destination: URL) throws {
-        try FileManager.default.copyItem(at: source, to: destination)
+        try FileManager.default.copyItem(at: source.resolvingSymlinksInPath(), to: destination)
+        guard type(destination) == S_IFREG else {
+            try? FileManager.default.removeItem(at: destination)
+            throw POSIXError(.EFTYPE)
+        }
         try unlock(destination)
+    }
+
+    /// What is at `url` itself, a link not followed (`S_IFREG`, `S_IFDIR`, …); nil when nothing is.
+    static func type(_ url: URL) -> mode_t? {
+        var info = stat()
+        return lstat(url.path, &info) == 0 ? info.st_mode & S_IFMT : nil
     }
 
     /// Clears the Finder's Locked box (and append-only), with which a file can

@@ -366,6 +366,82 @@ struct CatalogRestoreTests {
         }
     }
 
+    /// Security review S1: such a folder is only made by hand. The restore
+    /// wrote to the file the link points to, and left the library's catalog a link to it.
+    @Test("A replaced catalog that is a link to a file elsewhere isn't listed or restored, and that file isn't touched",
+          arguments: [Fixtures.latest, "newer"])
+    func linkedReplacedCatalog(migration: String) async throws {
+        try await Fixtures.withLibrary { locations in
+            try Self.write(.withWAL, at: locations)
+            let root = locations.catalogDirectory.deletingLastPathComponent()
+            let elsewhere = LibraryLocations(catalogDirectory: root.appending(path: "Elsewhere"), previewCacheDirectory: root)
+            try FileManager.default.createDirectory(at: elsewhere.catalogDirectory, withIntermediateDirectories: true)
+            try Fixtures.writeCatalog(at: elsewhere, folded: ["Elsewhere"])
+            try FileManager.default.removeItem(at: CatalogFile.side("-wal", of: elsewhere.catalogFileURL))
+            if migration == "newer" { try LibraryLockFailOpenTests.addUnknownMigration("v999", at: elsewhere) }
+            try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: elsewhere.catalogFileURL.path)
+            let name = CatalogBackup.name(.replaced, date: Fixtures.now)
+            let folder = CatalogBackups(locations).folder.appending(path: name)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(at: folder.appending(path: "catalog.sqlite"),
+                                                       withDestinationURL: elsewhere.catalogFileURL)
+            let external = try Fixtures.files(under: elsewhere.catalogDirectory)
+            let library = try Self.files(locations)
+
+            let list = await CatalogBackupTests.run(["backup", "list"], locations)
+            #expect(list.json["backups"]?.arrayValue?.isEmpty == true)
+            let (output, json) = await Self.restore(name, locations)
+            #expect(output.exitCode == 1 && json["code"] == "backupNotFound", "\(output.standardError)")
+
+            #expect(try Fixtures.files(under: elsewhere.catalogDirectory) == external)
+            let mode = try FileManager.default.attributesOfItem(atPath: elsewhere.catalogFileURL.path)[.posixPermissions] as? Int
+            #expect(mode == 0o444)
+            #expect(try Self.files(locations) == library)
+            #expect(try FileManager.default.attributesOfItem(atPath: locations.catalogFileURL.path)[.type] as? FileAttributeType == .typeRegular)
+        }
+    }
+
+    @Test("A replaced catalog whose -wal is a link is restored from what the link holds, and that file isn't touched")
+    func linkedReplacedWAL() async throws {
+        try await Fixtures.withLibrary { locations in
+            try Self.write(.missing, at: locations)
+            let root = locations.catalogDirectory.deletingLastPathComponent()
+            let folder = CatalogBackups(locations).folder.appending(path: CatalogBackup.name(.replaced, date: Fixtures.now))
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let kept = LibraryLocations(catalogDirectory: folder, previewCacheDirectory: root)
+            try Fixtures.writeCatalog(at: kept, folded: ["Kept"], inWAL: ["In the WAL"])
+            let wal = CatalogFile.side("-wal", of: kept.catalogFileURL), external = root.appending(path: "external-wal")
+            try FileManager.default.moveItem(at: wal, to: external)
+            try FileManager.default.createSymbolicLink(at: wal, withDestinationURL: external)
+            let bytes = try Data(contentsOf: external)
+
+            let (output, _) = await Self.restore(folder.lastPathComponent, locations)
+            #expect(output.exitCode == 0, "\(output.standardError)")
+            #expect(try Fixtures.projects(of: locations.catalogFileURL) == ["Kept", "In the WAL"])
+            #expect(try Data(contentsOf: external) == bytes)
+            #expect(try FileManager.default.destinationOfSymbolicLink(atPath: wal.path) == external.path)
+        }
+    }
+
+    @Test("A link in the staging folder's place is removed, not followed")
+    func linkedStagingFolder() async throws {
+        try await Fixtures.withLibrary { locations in
+            try Self.write(.withWAL, at: locations)
+            let copy = try Self.makeCopy(locations)
+            let elsewhere = locations.catalogDirectory.deletingLastPathComponent().appending(path: "Elsewhere")
+            try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+            let locked = elsewhere.appending(path: "mine")
+            try Data("mine".utf8).write(to: locked)
+            #expect(chflags(locked.path, UInt32(UF_IMMUTABLE)) == 0)
+            defer { _ = chflags(locked.path, 0) }
+            try FileManager.default.createSymbolicLink(at: locations.catalogDirectory.appending(path: ".catalog.sqlite-restore"),
+                                                       withDestinationURL: elsewhere)
+            #expect(await Self.restore(copy.name, locations).output.exitCode == 0)
+            var info = stat()
+            #expect(stat(locked.path, &info) == 0 && info.st_flags & UInt32(UF_IMMUTABLE) != 0)
+        }
+    }
+
     /// Code review C3. `UF_IMMUTABLE` is the Finder's Locked box.
     @Test("A copy locked in the Finder can be restored, stays locked, and a locked file left by a restore cut short stops nothing",
           arguments: [Current.withWAL, .missing])

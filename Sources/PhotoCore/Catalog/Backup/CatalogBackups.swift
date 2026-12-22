@@ -60,7 +60,9 @@ public struct CatalogBackups: Sendable {
             var backup = CatalogBackup(name: name, url: folder.appending(path: name), kind: parsed.kind,
                                        date: CatalogBackup.date(named: parsed.date, modified: values.contentModificationDate),
                                        size: 0)
-            guard let size = CatalogFile.size(backup.catalogFileURL) else { return nil }
+            // For a replaced catalog this is the file in its folder; a link there isn't one a restore made.
+            guard CatalogFile.type(backup.catalogFileURL) == S_IFREG,
+                  let size = CatalogFile.size(backup.catalogFileURL) else { return nil }
             backup.size = size
             if parsed.kind == .replaced {
                 backup.size += CatalogFile.contentSuffixes

@@ -123,8 +123,11 @@ public enum CatalogRestore {
     /// Deletes the staging folder, with any file in it that is locked: left
     /// there, it would stop every later restore.
     private static func remove(staging: URL) {
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? [] {
-            try? CatalogFile.unlock(staging.appending(path: name))
+        // Not through a link, to files that aren't ours.
+        if CatalogFile.type(staging) == S_IFDIR {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? [] {
+                try? CatalogFile.unlock(staging.appending(path: name))
+            }
         }
         try? FileManager.default.removeItem(at: staging)
     }
