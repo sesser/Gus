@@ -145,13 +145,13 @@ An ordinary launch, with nothing due, opens either in under 4 ms and checks noth
 ## Runs
 
 - Baseline: `swift build` at `0f1c249f` passed. The suite was not run before the change.
-- `swift test`: exit 0. 2216 tests in 275 suites passed in 126.5 s,
-  with the 1 known issue (#346); 100 tests in 17 suites (PhotoAppTests) in 9.4 s. (Before the review: 2210 and 100.)
+- `swift test`: exit 0. 2219 tests in 275 suites passed in 135.0 s,
+  with the 1 known issue (#346); 100 tests in 17 suites (PhotoAppTests) in 9.9 s. (Before the review: 2210 and 100.)
 - Xcode 26.3: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path
   .build-xcode26.3` exits 0. Its two warnings are in files this branch doesn't touch (`SmartAlbumTests`,
   `VirtualCopiesTests`).
 - `Scripts/build-app.sh all`: exit 0; 59 topics in the library's book, 3 in the importer's.
-- `Scripts/test-app.sh`: 9 scenarios passed, 0 failed (46 s), `backup` in 7.4 s. After the review's fixes, with a new
+- `Scripts/test-app.sh`: 9 scenarios passed, 0 failed (46 s), `backup` in 7.4 s. After the last fixes (S1, Q1), with a new
   bundle: `backup` and `refusal` passed (13 s); the others were not run again.
 - By hand, on a scratch library with its own bundle identifier: a weekly copy made; a photo rated 5 afterward, whose
   change was still in the `-wal` after the app quit; steps 1 to 6 (file operations in the shell, not clicks in the
@@ -209,6 +209,15 @@ test then failed.
 | C6 | Fixed | `CatalogBackups.all` lists the folder a linked `Backups` points to | B "Backups may be a link to a folder…" (update, weekly, list, prune, restore, the damaged refusal's count) |
 | C7 | Fixed | Test only | B "R6: a retry relies on the copy…" now also damages an index page, which only the check finds |
 | C8 | Fixed | RI-1's text above | |
+
+Security review (read-only) and QA, first pass (`qa.md`: passed). S1 was reproduced in a test first; each of its three
+parts was then undone on its own and its test failed.
+
+| # | State | What changed | Test |
+|---|---|---|---|
+| S1 (Low) | Fixed | A `-replaced` folder made by hand, whose `catalog.sqlite` is a link: the restore changed the linked file's mode and contents, even when it then refused the copy. Now `CatalogBackups.all` lists a replaced catalog only when the file in it is a regular one (`lstat`), and `CatalogFile.copy` copies what a link points to, never the link, and refuses anything but a file | R "A replaced catalog that is a link…" (current and newer: `backupNotFound`, nothing changed), "A replaced catalog whose -wal is a link…" |
+| S1, guard | Fixed | A link in the staging folder's place is removed, not followed | R "A link in the staging folder's place…" |
+| Q1 (Nit) | Fixed | Guide, Scripting: `usable` is about the copy's `schema`; damage is found only on restoring. The same in `photocli help` | |
 
 Design review (`review.md`, `032c0f62`): pass with changes, all made with the designer's text.
 
