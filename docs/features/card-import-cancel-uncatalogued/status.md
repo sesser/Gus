@@ -5,8 +5,8 @@ Issue: #398 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/card-import-cancel-uncatalogued`,
 from `origin/develop` at `06ace366`.
 
-**Status: Done.** Next: code-reviewer's second pass, the designer's check of D1
-to D5 and of the question under Wording, then qa-tester. No parser of outside
+**Status: Done.** Next: a short code review of C5 and C6, the designer's look at
+one guide sentence (under Wording), then qa-tester. No parser of outside
 files, subprocess or network code.
 
 States: Not started · In progress · Done · Blocked · Deferred.
@@ -107,13 +107,16 @@ of #275 is in `RemoteImporter` and is untouched, so #275 stays open.
   was not copied and is not deleted." / "%lld duplicates were not copied and
   are not deleted." after the existing sentences.
 - "… already in the library" stays the server import's.
-- **For the designer, not built:** with "Delete originals" on, files that are
-  their own destination are left out of the question's number without a word,
-  and when all of them are, no question appears; the summary only says
-  "Imported 3 files". Proposed, in the question and (when no question appears)
-  the summary: "1 file is already in the destination folder and is not
-  deleted." / "%lld files are already in the destination folder and are not
-  deleted."
+- Files that were already in place, only with "Delete originals" on (D6): "1
+  file was already in the destination folder and is not deleted." / "%lld files
+  were already in the destination folder and are not deleted." Last in the
+  question; when no question appears, after the summary in an alert.
+- **Not the designer's, to check:** the guide's sentence on network drives,
+  under Import options: "When the source or the destination is on a network
+  drive, the app can't always tell whether a file already there is the same
+  one, so it is not deleted either: importing a card to a network drive again
+  after **Stop**, for example, can leave photos on the card that are already
+  copied."
 
 ## Review findings
 
@@ -127,6 +130,11 @@ of #275 is in `RemoteImporter` and is untouched, so #275 stays open.
 | D1 | "already in the library" is wrong for a second file of the same import | Fixed as written |
 | D2 | The question before deleting doesn't mention duplicates | Fixed as written, `theDeletionQuestionNamesTheDuplicates` |
 | D3, D4 | The guide's two variants run together as Markdown; wording | The designer's text |
+| C5 | One file reached through two mounts has two identities, so it was still offered | Fixed with the reviewer's rule. See below |
+| C6 | A pulled card doesn't end the import early, so the importer's counter moved on | Fixed for a pulled card: when files failed and the source folder is gone, the importer keeps its counter. Other failures move it on, as before: the originals that did copy may be deleted, and the rest would get `001-1` names. `aPulledCardKeepsTheImportersCounter` |
+| D6 | Say why files already in place are not deleted | As written: `CopyImportResult.keptInPlace`. `aFileKeptInPlaceIsNamedOnce`, `importingTheImportersFolderInPlaceOffersNothingForDeletion` |
+| D7 | The guide says so too | The designer's sentence |
+| D8 | No delete question after Stop and Quit | Fixed, and the same for the alerts, which D6 would have added to: they go to Activity only. `nothingIsAskedOrSaidWhileQuitting` |
 
 **`{seq}` and C2.** In the importer `{seq}` is safe: it starts at 1 in every
 import, so the next one finds the same names, before and after this fix (same
@@ -153,13 +161,61 @@ Cataloging, counts, names and sidecars are as before.
 | Can't be compared | no | `aSourceThatCannotBeComparedIsNotDeletable` |
 | Two sources with the same content, one at the destination | never the one there, in either order | `theFileAtTheDestinationOutlivesItsTwin` |
 
+### C5: one file through two mounts
+
+A file identifier holds within one mount. `SameFile.isPossible` therefore
+takes a file found in place for the source when the two are on different
+mounts and either is not local, or when a volume can't be read. Otherwise it
+compares identifiers as before. Only `CopyImporter` asks it; `photocli render`
+keeps `SameFile.check`.
+
+| Source and destination | Offered for deletion |
+| --- | --- |
+| Same mount, local or network, two files | yes |
+| Two local mounts (a card and this Mac's disk) | yes |
+| One local, one network, either way round | no |
+| Two network mounts | no |
+| Either volume can't be read | no |
+| One file, whatever the mounts say | no |
+
+Tests: `twoMountsMayShowOneFileUnlessBothAreLocal`, `oneFileIsNeverTwo`.
+
+Also run once on a real second mount: a folder with 3 photos, served by macOS's
+own web server over WebDAV on localhost and mounted back. The same photo had
+file number 60688511 on one side and 5 on the other. The bundled importer, in
+place with "Delete originals" on, once from the mount to the local path and
+once the other way: 3 imported, no question, the alert of D6, all 3 still there.
+A real SMB or NFS server was not tried.
+
+**The price:** when a stopped import from a card to a network drive is run
+again, the files already there stay on the card. Files copied in that run are
+offered as usual.
+
+**Narrower rules looked at, and not taken:**
+- *A source on a removable or ejectable local volume can't be the network
+  drive.* It can: any disk of this Mac, a card too, can be shared from it and
+  be mounted back, or be re-shared by a server that mounts it. "Removable" is
+  also true of the external disk a library lives on.
+- *Compare the servers' addresses.* One server has several (name, Bonjour
+  name, IP address, VPN), and two shares can overlap. Different addresses
+  prove nothing.
+- *Compare volume UUIDs.* Network mounts often have none, and a share's need
+  not be the UUID of the disk behind it.
+- *Compare date, size or inode number.* Two copies can agree and one file can
+  differ between protocols. Writing to one and looking at the other would
+  settle it, but originals are never written.
+
+**Limits:** a file system that calls itself local while showing another
+folder (some FUSE mounts) is believed. Within one network mount the server's
+own file numbers are believed.
+
 **Hard links:** two names for one file are one file, so the card's name is
 kept. Deleting it would leave the other name, but there is no second copy, and
 the question says that everything in it was copied.
 
 ## Tests
 
-19 new tests in `CopyImportTests` and 5 in `CardImportModelTests` (new file).
+21 new tests in `CopyImportTests` and 8 in `CardImportModelTests` (new file).
 The first 14 were shown to fail by running them against `develop`'s `CopyImporter` and
 `SourceScanner` (behind a small wrapper so that they compile): all failed,
 41 issues. In `aPulledCardKeepsWhatWasCopied` only the name-clash case failed;
@@ -182,6 +238,13 @@ destination, and the case test on a volume that tells case apart, where it is
 skipped (it ran here). Answering "same" in `RenderCommands` fails 31
 expectations of the render tests, so its answer is pinned too.
 
+C5, C6, D6 and D8 were taken out together: the two-mount test fails for its
+five combinations that keep the file (15 issues), and four model tests fail
+(two for D6, one each for C6 and D8). `oneFileIsNeverTwo` pins the helper and
+was not run against a broken one. D8's alert taken out alone fails its in-place case. The
+three combinations that offer the file pass either way; they pin that the rule
+isn't wider than needed.
+
 Structure, for determinism: Stop, the pulled card and the failing catalog are
 triggered from the importer's own progress callback, on its task, at a named
 file. No sleeps or clocks.
@@ -191,10 +254,10 @@ file. No sleeps or clocks.
 | Run | Result |
 | --- | --- |
 | Baseline `swift build` at `06ace366` | clean |
-| `swift test`, full, with C1 (`067fb691`) | 2,247 tests in 277 suites and 105 in 18, passed, 1 known issue (#346) |
+| `swift test`, full, with C5 to D8 (`6c9d4bfc`) | 2,249 tests in 277 suites and 108 in 18, passed, 1 known issue (#346) |
 | `Scripts/test-app.sh` | 9 passed, 0 failed |
 | Xcode 26.3 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) | Build complete, exit 0 |
-| `Scripts/build-app.sh all` | both bundles built (`bb4958e9`; C1 changes no string and no guide text) |
+| `Scripts/build-app.sh all` | both bundles and their Help Books built (`6c9d4bfc`) |
 
 Bundles (copies with their own identifiers, scratch libraries, 60 files of
 25 MB, `{counter:4}`):
@@ -221,7 +284,8 @@ C1, the reviewer's example in both apps: the importer copied 3 photos to
 destination and "Delete originals" on. It imported 3 files, asked nothing, and
 all 3 were still there.
 
-No `.partial` file was left in any of them.
+No `.partial` file was left in any of them (the runs above the last review round
+were not repeated for it, apart from the mount run under C5).
 
 Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 4.1 s with the catalog step and 1.3 s with none at all).
@@ -234,8 +298,23 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
   in the folder) leaves that folder empty.
 - A file that conflicts with a path the library knows is reported as not
   copied each time, until the naming changes or that photo is removed.
+- Importing a card to a network drive again leaves the files already there on
+  the card (C5).
+
+## Open manual checks
+
+- M1: the subtitle is not cut off at the window's default size.
+- M2: the question before deleting reads as one message.
+- M3: the two Help Books show their own variant of the text.
+- M4: nothing to delete, in both apps: one alert with both sentences, no
+  question, the subtitle "Imported 3 files", the files still there.
+- M5: the longest question, in the library app: source and destination the same
+  folder, no subfolder template, `{name}`, one photo, a second copy of it, and
+  another photo in a subfolder.
 
 ## Open questions, for the owner
+
+- **C5's price** (above): files already on a network drive stay on the card.
 
 - **May a left-out duplicate be deleted with the originals?** It is kept, and
   both reviewers agree: when the content came from the library, nothing checks
@@ -260,8 +339,11 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 > import, or came into the library since the scan, is not copied: the summary
 > counts it apart and its original is never deleted. Nor is a source that
 > already lies where the import would put it, or that can't be compared with
-> the file found there. The standalone importer
-> does the same within one import.
+> the file found there. With a network drive on either side and two different
+> volumes that can't be told, so a card imported to a network drive a second time keeps the
+> files that were already there. The question before deleting, or an alert when
+> there is nothing to delete, gives their number. The standalone importer does
+> the same within one import.
 
 `CLAUDE.md`, "Copying imports", could add: "each shot is cataloged as soon as
 it is in place, outside the import's cancellation".
