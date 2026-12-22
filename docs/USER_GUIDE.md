@@ -2049,7 +2049,13 @@ yet. When you next publish it, the app first looks for that file on the server.
 If it is there, the app records it, reports it as already on the server and
 sends nothing, so a caption, title, keywords or **Metadata** choice you changed
 in between doesn't reach the server's copy; to send it, publish the photo once
-more and choose **New Copy**, which adds a second photo. If you edited the
+more and choose **New Copy**, which adds a second photo. This goes for a
+stricter **Metadata** choice too: a copy first sent with **All metadata** keeps
+the location sent with it, if there was one, even when you publish again with
+**All except location** or **None**. New Copy doesn't change that copy; to
+remove it, delete it in Immich. The results list these photos under
+**Already There, Left as Sent**, and name both **Metadata** choices when that is
+all that changed. If you edited the
 picture or changed the file settings in between, or an update of the app draws
 it differently, it is sent as a new photo, without the Skip or New Copy
 question. While the server can't say whether it has the file, the photo isn't

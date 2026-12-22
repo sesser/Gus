@@ -290,6 +290,21 @@ public struct PublishJob: Sendable {
         return sha256("\(settings.metadata.rawValue)|\(text)|\(fields.fileName)|\(PublishUploadBody.isoUTC(fields.createdAt))|\(fields.visibility.rawValue)")
     }
 
+    /// What tells the upload that made `digest` from one with these values;
+    /// nil when nothing does. The digest can't be read back, but there are
+    /// only a few Metadata settings: when one of them gives it with
+    /// everything else as it is now, that setting is all that changed.
+    static func kept(_ digest: String, values: SidecarValues, settings: ExportSettings,
+                     fields: PublishUploadBody.Fields) -> KeptUpload? {
+        let sent = ExportSettings.Metadata.allCases.first { level in
+            var settings = settings
+            settings.metadata = level
+            return metadataDigest(values: values, settings: settings, fields: fields) == digest
+        }
+        guard let sent else { return .details }
+        return sent == settings.metadata ? nil : .metadataSetting(sent: sent, now: settings.metadata)
+    }
+
     // MARK: Requests, tried again (R22)
 
     /// `request`, tried again after the policy's delays while it fails for a
@@ -750,7 +765,8 @@ struct ItemContext: Sendable {
     /// Only the key's own account counts. An attempt made for another account
     /// of this server is left alone, and one is removed as not there only
     /// when both accounts are known to be the same.
-    private func settleEarlierUploads(order: Int, exportItem: ExportItem) async -> Earlier {
+    private func settleEarlierUploads(order: Int, exportItem: ExportItem, values: SidecarValues,
+                                      fields: PublishUploadBody.Fields) async -> Earlier {
         let versionID = exportItem.versionID
         let attempts: [RemoteUploadAttempt]
         let recorded: Set<String>
@@ -807,8 +823,11 @@ struct ItemContext: Sendable {
                 answer: .duplicate, pictureDigest: attempt.pictureDigest, metadataDigest: attempt.metadataDigest,
                 fileDigest: attempt.fileDigest, publishedAt: attempt.startedAt)
             // Metadata aside: a caption or metadata level changed since does
-            // not make it another picture.
+            // not make it another picture. The copy there stays as it was
+            // sent, and the results say so (owner's ruling, 2026-12-22).
             if attempt.pictureDigest == picture {
+                let kept = PublishJob.kept(attempt.metadataDigest, values: values, settings: choices.settings, fields: fields)
+                await state.update(order) { $0.kept = kept }
                 await accept(.duplicate(found), record: record, attemptID: attemptID, order: order)
                 return .ended(nil)
             }
@@ -851,8 +870,16 @@ struct ItemContext: Sendable {
     /// Renders, uploads and records one photo. Returns a fault that stops the run.
     private func upload(order: Int, sequence: Int, exportItem: ExportItem) async -> PublishStop? {
         counter.step(.rendering, current: sequence)
+        let settings = choices.settings
+        let image = exportItem.details.image
+        let values = PublishJob.values(exportItem.values, description: description)
+        let fields = PublishUploadBody.Fields(
+            createdAt: PublishJob.uploadDate(captureDate: image.captureDate, offsetSeconds: image.captureOffsetSeconds,
+                                             modifiedAt: image.modifiedAt, timeZone: job.timeZone),
+            fileName: PublishRendering.fileName(exportItem, settings: settings, sequence: sequence, runDate: runDate),
+            visibility: choices.visibility)
         let settled: [Int64]
-        switch await settleEarlierUploads(order: order, exportItem: exportItem) {
+        switch await settleEarlierUploads(order: order, exportItem: exportItem, values: values, fields: fields) {
         case .clear(let answered): settled = answered
         case .ended(let stop): return stop
         }
@@ -860,14 +887,11 @@ struct ItemContext: Sendable {
         let itemFolder = folder.appending(path: "\(order)", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: itemFolder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: itemFolder) }
-        let settings = choices.settings
         let file: URL
-        let fileName: String
-        let values: SidecarValues
         switch PublishRendering.render(exportItem, settings: settings, description: description, sequence: sequence,
                                        runDate: runDate, renderer: job.renderer, in: itemFolder) {
         case .rendered(let rendered):
-            (file, fileName, values) = (rendered.file, rendered.fileName, rendered.values)
+            file = rendered.file
         case .failed(let failure):
             await state.update(order) { $0.upload = .failed(failure) }
             return nil
@@ -875,11 +899,6 @@ struct ItemContext: Sendable {
             return nil
         }
         if Task.isCancelled { return nil }
-        let image = exportItem.details.image
-        let fields = PublishUploadBody.Fields(
-            createdAt: PublishJob.uploadDate(captureDate: image.captureDate, offsetSeconds: image.captureOffsetSeconds,
-                                             modifiedAt: image.modifiedAt, timeZone: job.timeZone),
-            fileName: fileName, visibility: choices.visibility)
         let body = itemFolder.appending(path: "body.multipart", directoryHint: .notDirectory)
         let contentType: String
         let digests: (sha256: String, sha1: String)
@@ -1059,10 +1078,14 @@ enum PublishRendering {
         case cancelled
     }
 
+    /// The naming setting's name for the photo.
+    static func fileName(_ exportItem: ExportItem, settings: ExportSettings, sequence: Int, runDate: Date) -> String {
+        ExportNaming.fileName(for: exportItem.templateContext(sequence: sequence, exportDate: runDate), settings: settings)
+    }
+
     static func render(_ exportItem: ExportItem, settings: ExportSettings, description: String?, sequence: Int,
                        runDate: Date, renderer: ExportRenderer, in folder: URL) -> Outcome {
-        let context = exportItem.templateContext(sequence: sequence, exportDate: runDate)
-        let fileName = ExportNaming.fileName(for: context, settings: settings)
+        let fileName = fileName(exportItem, settings: settings, sequence: sequence, runDate: runDate)
         let file = folder.appending(path: ItemContext.safeFileName(fileName), directoryHint: .notDirectory)
         let values = PublishJob.values(exportItem.values, description: description)
         do {

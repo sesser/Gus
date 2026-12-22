@@ -477,6 +477,19 @@ enum PublishText {
         }
     }
 
+    /// An earlier upload found and left as it was, though this run would have
+    /// sent other metadata with it (issue #400).
+    static func kept(_ kept: KeptUpload) -> String {
+        switch kept {
+        case .metadataSetting(let sent, let now):
+            String(localized: "already on the server from an earlier publish, and left as it was sent, with Metadata set to “\(levelName(sent))”. This publish's setting, “\(levelName(now))”, wasn't applied to it.",
+                   comment: "Publish results: two choices of the Metadata pop-up (issue #400)")
+        case .details:
+            String(localized: "already on the server from an earlier publish, and left as it was sent. Any change since then to its details, the Metadata setting or Show in wasn't applied to it.",
+                   comment: "Publish results (issue #400)")
+        }
+    }
+
     static func alreadyThereCount(_ reason: AlreadyThereReason) -> String {
         switch reason {
         case .inTrash: String(localized: "In the server's trash", comment: "Publish results: count row")

@@ -21757,6 +21757,28 @@
         }
       }
     },
+    "already on the server from an earlier publish, and left as it was sent, with Metadata set to “%@”. This publish's setting, “%@”, wasn't applied to it." : {
+      "comment" : "Publish results (issue #400): two choices of the Metadata pop-up",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "already on the server from an earlier publish, and left as it was sent, with Metadata set to “%1$@”. This publish's setting, “%2$@”, wasn't applied to it."
+          }
+        }
+      }
+    },
+    "already on the server from an earlier publish, and left as it was sent. Any change since then to its details, the Metadata setting or Show in wasn't applied to it." : {
+      "comment" : "Publish results (issue #400)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "already on the server from an earlier publish, and left as it was sent. Any change since then to its details, the Metadata setting or Show in wasn't applied to it."
+          }
+        }
+      }
+    },
     "already on the server, but the app couldn't check it." : {
       "comment" : "Publishing (issue #28)",
       "localizations" : {
@@ -22105,6 +22127,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not Stacked"
+          }
+        }
+      }
+    },
+    "Already There, Left as Sent" : {
+      "comment" : "Publish results (issue #400): section",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already There, Left as Sent"
           }
         }
       }

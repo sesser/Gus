@@ -153,6 +153,14 @@ struct PublishResultsSheet: View {
                 }
             }
         }
+        let kept = run.items.filter { $0.kept != nil }
+        if !kept.isEmpty {
+            Section(String(localized: "Already There, Left as Sent", comment: "Publish results section")) {
+                ForEach(kept) { item in
+                    if let what = item.kept { line(item.name, PublishText.kept(what)) }
+                }
+            }
+        }
     }
 
     private func line(_ name: String, _ text: String) -> some View {

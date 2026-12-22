@@ -292,6 +292,59 @@ struct PublishInterruptionTests {
         }
     }
 
+    @Test("An earlier upload sent with another Metadata setting is kept, nothing is sent, and the result names both settings",
+          arguments: [(ExportSettings.Metadata.all, ExportSettings.Metadata.noLocation), (.all, .none), (.copyright, .all)])
+    func keptWithItsSetting(sent: ExportSettings.Metadata, now: ExportSettings.Metadata) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root, files: ["a.jpg"])
+            let a = try await f.version("a.jpg")
+            var settings = ExportSettings()
+            settings.metadata = sent
+            f.server.add(.loseAnswer(method: "POST", path: "/assets", times: 1))
+            let lost = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false, settings: settings))
+            #expect(lost.items[0].kept == nil)
+            settings.metadata = now
+            let run = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false, settings: settings))
+            #expect(run.items[0].upload == .accepted(.duplicate(f.server.uploads[0].assetID)))
+            #expect(run.items[0].kept == .metadataSetting(sent: sent, now: now))
+            #expect(!run.items[0].hasFailed)
+            #expect(Self.uploadRequests(f) == 1)
+        }
+    }
+
+    /// What changed between the two publishes, besides the lost answer.
+    enum Changed: CaseIterable { case nothing, caption, captionAndSetting, visibility, rating }
+
+    @Test("Other differences are never blamed on the Metadata setting, and none at all says nothing", arguments: Changed.allCases)
+    func keptOtherwise(changed: Changed) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root, files: ["a.jpg"])
+            let a = try await f.version("a.jpg")
+            f.server.add(.loseAnswer(method: "POST", path: "/assets", times: 1))
+            _ = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            var settings = ExportSettings()
+            var visibility = PublishVisibility.timeline
+            switch changed {
+            case .nothing: break
+            case .caption: try await Self.setCaption("Typed since", of: a, in: f.catalog)
+            case .captionAndSetting:
+                try await Self.setCaption("Typed since", of: a, in: f.catalog)
+                settings.metadata = .none
+            case .visibility: visibility = .archive
+            case .rating:
+                try await f.catalog.database.write { db in
+                    try db.execute(sql: "UPDATE version SET rating = 4 WHERE id = ?", arguments: [a])
+                }
+            }
+            let run = await f.job(stacking: false)
+                .run(try await f.makeRun([a], stacking: false, visibility: visibility, settings: settings))
+            #expect(run.items[0].isDuplicate)
+            #expect(Self.uploadRequests(f) == 1)
+            // A rating is never sent, so it is no difference.
+            #expect(run.items[0].kept == ([.nothing, .rating].contains(changed) ? nil : .details))
+        }
+    }
+
     // MARK: Whose upload it is
 
     @Test("Without stacking too, a partner's file with the same checksum is never taken for this account's: the photo is sent")

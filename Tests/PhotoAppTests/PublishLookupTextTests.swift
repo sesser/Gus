@@ -17,6 +17,14 @@ struct PublishLookupTextTests {
             == "not published: the app couldn't tell whether the server already has it, so nothing was sent. The server answered 500.")
     }
 
+    @Test func aKeptUploadSaysWhatWasNotApplied() {
+        #expect(PublishText.kept(.metadataSetting(sent: .all, now: .noLocation))
+            == "already on the server from an earlier publish, and left as it was sent, with Metadata set to “All metadata”. This publish's setting, “All except location”, wasn't applied to it.")
+        // Not known to be the setting: no change is claimed.
+        #expect(PublishText.kept(.details)
+            == "already on the server from an earlier publish, and left as it was sent. Any change since then to its details, the Metadata setting or Show in wasn't applied to it.")
+    }
+
     @Test func tooManyPhotosSaysWhatToDoAndGivesNoCause() {
         let line = PublishText.failure(.lookupTooMany, already: false)
         #expect(line.hasPrefix("not published: the server has too many photos from around this one's date"))

@@ -77,6 +77,19 @@ public enum AlreadyThereReason: Hashable, Sendable, CaseIterable {
     case unreadable
 }
 
+/// How what this run would send with a photo differs from what went with the
+/// earlier upload it found and left as it was (issue #400, owner's ruling
+/// 2026-12-22: no second copy, and the results say so).
+public enum KeptUpload: Hashable, Sendable {
+    /// Only the Metadata setting differs: what it was sent with, and this run's.
+    case metadataSetting(sent: ExportSettings.Metadata, now: ExportSettings.Metadata)
+    /// Something else differs, or more than that setting: a descriptive value,
+    /// the file name, the date or the visibility. It may be nothing the person
+    /// changed (a name with the photo's number in the run) or nothing the file
+    /// would hold (a caption at `none`), so no change is claimed.
+    case details
+}
+
 /// One photo of a run and how far it got. Steps are `nil` until they apply.
 public struct PublishItem: Hashable, Sendable, Identifiable {
     public enum Upload: Hashable, Sendable {
@@ -112,6 +125,9 @@ public struct PublishItem: Hashable, Sendable, Identifiable {
     public var upload: Upload = .pending
     /// Nil unless the upload was answered as a duplicate.
     public var check: Check?
+    /// Set when an earlier upload was found and left as it was, though this
+    /// run would send other metadata with the picture (issue #400).
+    public var kept: KeptUpload?
     /// Nil without an album.
     public var album: Step?
     /// Nil with stacking off.
