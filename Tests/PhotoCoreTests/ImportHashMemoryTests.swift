@@ -97,7 +97,7 @@ extension MemoryHeavy {
                     let before = try #require(processFootprint())
                     var copied: Int64 = 0
                     var atEndOfCopy: Int64?
-                    _ = try CopyImporter.copyVerified(file, to: destination, modifiedAt: Date()) { count in
+                    _ = try await CopyImporter.copyVerified(file, to: destination, modifiedAt: Date()) { count in
                         copied += count
                         if copied == size { atEndOfCopy = processFootprint() }
                     }
@@ -132,7 +132,7 @@ extension MemoryHeavy {
 
                     let copy = root.appending(path: "copy\(index).bin")
                     var reported: Int64 = 0
-                    #expect(try CopyImporter.copyVerified(file, to: copy, modifiedAt: Date()) { reported += $0 } == digest)
+                    #expect(try await CopyImporter.copyVerified(file, to: copy, modifiedAt: Date()) { reported += $0 } == digest)
                     #expect(reported == Int64(data.count))
                     #expect(try Data(contentsOf: copy) == data)
                 }
@@ -145,8 +145,8 @@ extension MemoryHeavy {
                 let missing = root.appending(path: "missing.mov")
                 await #expect(throws: CocoaError.self) { try await SHA256ContentHasher().contentHash(of: missing) }
                 #expect(throws: CocoaError.self) { try CopyImporter.hash(of: missing, uncached: false) }
-                #expect(throws: CocoaError.self) {
-                    try CopyImporter.copyVerified(missing, to: root.appending(path: "copy.mov"), modifiedAt: Date()) { _ in }
+                await #expect(throws: CocoaError.self) {
+                    try await CopyImporter.copyVerified(missing, to: root.appending(path: "copy.mov"), modifiedAt: Date()) { _ in }
                 }
                 #expect(!FileManager.default.fileExists(atPath: root.appending(path: "copy.mov").path))
             }

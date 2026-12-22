@@ -666,6 +666,29 @@
         }
       }
     },
+    "%lld duplicates were not copied." : {
+      "comment" : "Importer: files with the same content as another file of the same import",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld duplicate was not copied."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld duplicates were not copied."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld entries" : {
       "comment" : "History panel: how many entries the list holds; also VoiceOver's hint on the header",
       "localizations" : {
@@ -1951,7 +1974,7 @@
       }
     },
     "%lld were already in the library." : {
-      "comment" : "Server import report",
+      "comment" : "Import report (a card, a folder or a server)",
       "localizations" : {
         "en" : {
           "variations" : {

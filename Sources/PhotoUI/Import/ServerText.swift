@@ -220,7 +220,7 @@ public enum ServerText {
         case .stopCause(let cause):
             stopTitle(cause, name: name)
         case .alreadyInLibrary(let count):
-            String(localized: "\(count) were already in the library.", comment: "Server import report")
+            String(localized: "\(count) were already in the library.", comment: "Import report (a card, a folder or a server)")
         case .liveVideosLeftOut(let count):
             String(localized: "\(count) Live Photo videos were not downloaded.", comment: "Server import report")
         case .verifiedBySizeOnly(let count):

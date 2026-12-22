@@ -56,7 +56,9 @@ public enum SourceScanner {
             }
             shots += remaining.map { SourceShot(files: [$0]) }
         }
-        return shots.sorted { ($0.date, $0.primary.name) < ($1.date, $1.primary.name) }
+        // The path last, so which of two identical files is imported is always
+        // the same one.
+        return shots.sorted { ($0.date, $0.primary.name, $0.id.path) < ($1.date, $1.primary.name, $1.id.path) }
     }
 
     /// Marks files whose content is already in the library. Only a file whose

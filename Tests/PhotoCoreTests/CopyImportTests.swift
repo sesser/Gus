@@ -166,22 +166,266 @@ struct CopyImportTests {
         }
     }
 
-    @Test func cancellingLeavesNoPartialFiles() async throws {
+    // MARK: Ending early, and duplicates (issue #398)
+
+    /// The files under `folder`, hidden ones included, by name, sorted.
+    private func files(in folder: URL) -> [String] {
+        (FileManager.default.enumerator(atPath: folder.path)?.allObjects ?? []).compactMap { $0 as? String }
+            .filter { !((try? folder.appending(path: $0).resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false) }
+            .map { ($0 as NSString).lastPathComponent }.sorted()
+    }
+
+    /// Runs an import that is expected to end early.
+    private func interrupted(_ importer: CopyImporter, _ shots: [SourceShot], _ card: URL, _ options: CopyImportOptions,
+                             progress: @escaping @Sendable (CopyImportProgress) -> Void) async throws -> CopyImportInterrupted {
+        let task = Task { try await importer.run(shots: shots, sourceRoot: card, options: options, progress: progress) }
+        return try await #require(throws: CopyImportInterrupted.self) { _ = try await task.value }
+    }
+
+    /// As Stop: cancels the import's task, whose thread progress is reported on.
+    private static func stop(when condition: @escaping @Sendable (CopyImportProgress) -> Bool)
+        -> @Sendable (CopyImportProgress) -> Void {
+        { if condition($0) { withUnsafeCurrentTask { $0?.cancel() } } }
+    }
+
+    @Test func aStopCatalogsWhatWasCopiedAndTheNextImportTakesTheRest() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let card = try makeCard(root)
             let library = root.appending(path: "Photos")
             let catalog = try Catalog.makeInMemory()
-            let shots = try await scan(card, catalog)
-            let task = Task {
-                try await CopyImporter(catalog: catalog).run(shots: shots, sourceRoot: card,
-                                                             options: CopyImportOptions(destination: library)) { progress in
-                    if progress.filesDone == 1 { withUnsafeCurrentTask { $0?.cancel() } }
-                }
+            let importer = CopyImporter(catalog: catalog)
+            var options = CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{counter:3}"),
+                                            firstCounter: 7)
+            let end = try await interrupted(importer, try await scan(card, catalog), card, options,
+                                            progress: Self.stop { $0.filesDone == 1 })
+            #expect(end.isStop)
+            #expect(files(in: library) == ["007.JPG"])
+            #expect(try await catalog.allImages().map(\.fileName) == ["007.JPG"])
+            #expect(end.result.copied == 1 && end.result.nextCounter == 8)
+
+            let rest = try await scan(card, catalog)
+            #expect(rest.map(\.isDuplicate) == [true, false, false])
+            options.firstCounter = end.result.nextCounter
+            let result = try await importer.run(shots: rest, sourceRoot: card, options: options)
+            #expect(result.copied == 3 && result.duplicates == 0)
+            #expect(files(in: library) == ["007.JPG", "008.DNG", "008.JPG", "009.HEIC"])
+            #expect(try await catalog.allImages().map(\.fileName).sorted() == files(in: library))
+        }
+    }
+
+    @Test func aStopInAPairFinishesThePair() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let library = root.appending(path: "Photos")
+            let catalog = try Catalog.makeInMemory()
+            let options = CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{seq:3}"))
+            // Between b.DNG and b.JPG.
+            _ = try await interrupted(CopyImporter(catalog: catalog), try await scan(card, catalog), card, options,
+                                      progress: Self.stop { $0.filesDone == 2 })
+            #expect(files(in: library) == ["001.JPG", "002.DNG", "002.JPG"])
+            let items = try await catalog.libraryItems(matching: LibraryFilter())
+            #expect(items.map(\.fileName).sorted() == ["001.JPG", "002.DNG"])
+            #expect(items.filter(\.representsPair).count == 1)
+        }
+    }
+
+    @Test func aStopWhileAFileIsReadLeavesNothingOfIt() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let library = root.appending(path: "Photos")
+            let catalog = try Catalog.makeInMemory()
+            // The first bytes of b.DNG, with a.JPG done.
+            let end = try await interrupted(CopyImporter(catalog: catalog), try await scan(card, catalog), card,
+                                            CopyImportOptions(destination: library),
+                                            progress: { progress in
+                Self.stop { $0.filesDone == 1 && $0.currentName == "b.DNG" }(progress)
+            })
+            #expect(end.isStop)
+            #expect(files(in: library) == ["a.JPG"])
+            #expect(try await catalog.allImages().map(\.fileName) == ["a.JPG"])
+        }
+    }
+
+    @Test func aStopStillWritesThePresetsSidecars() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let library = root.appending(path: "Photos")
+            let catalog = try Catalog.makeInMemory()
+            let sidecars = SidecarSync(catalog: catalog, metadataReader: ImageIOMetadataReader())
+            _ = try await interrupted(CopyImporter(catalog: catalog, sidecars: sidecars), try await scan(card, catalog), card,
+                                      CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{name}"),
+                                                        metadata: SidecarValues(creator: "Pat Doe")),
+                                      progress: Self.stop { $0.filesDone == 1 })
+            #expect(files(in: library) == ["a.JPG", "a.xmp"])
+            #expect(try SidecarFiles.read(library.appending(path: "in/a.xmp")).values.creator == "Pat Doe")
+        }
+    }
+
+    @Test func aFailedCatalogWriteEndsTheImportWithNoStrayCopies() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let library = root.appending(path: "Photos")
+            let catalog = try Catalog.makeInMemory()
+            let failures = SimulatedWriteFailures(catalog, count: 0)
+            let end = try await interrupted(CopyImporter(catalog: catalog), try await scan(card, catalog), card,
+                                            CopyImportOptions(destination: library)) { progress in
+                if progress.currentName == "b.DNG" { failures.failAll() }
             }
-            await #expect(throws: CancellationError.self) { try await task.value }
-            let leftovers = FileManager.default.enumerator(atPath: library.path)?.allObjects
-                .compactMap { $0 as? String }.filter { $0.hasSuffix(".partial") } ?? []
-            #expect(leftovers.isEmpty)
+            failures.stop()
+            #expect(!end.isStop)
+            #expect(files(in: library) == ["a.JPG"])
+            #expect(try await catalog.allImages().map(\.fileName) == ["a.JPG"])
+            #expect(end.result.verifiedSources.map(\.lastPathComponent) == ["a.JPG"])
+        }
+    }
+
+    /// The card goes while b.DNG's turn comes: every later file fails and the
+    /// run ends normally, or, when a name clash has it read the card outside a
+    /// file's own copy, with an error.
+    @Test(arguments: [false, true]) func aPulledCardKeepsWhatWasCopied(clash: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let library = root.appending(path: "Photos")
+            let folder = library.appending(path: "in")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let catalog = try Catalog.makeInMemory()
+            let shots = try await scan(card, catalog)
+            if clash {
+                try Data(count: Int(shots[1].primary.size)).write(to: folder.appending(path: "b.DNG"))
+            }
+            let importer = CopyImporter(catalog: catalog)
+            let options = CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{name}"))
+            let pull: @Sendable (CopyImportProgress) -> Void = {
+                if $0.filesDone == 1 { try? FileManager.default.removeItem(at: card) }
+            }
+            if clash {
+                let end = try await interrupted(importer, shots, card, options, progress: pull)
+                #expect(!end.isStop && end.result.copied == 1)
+            } else {
+                let result = try await importer.run(shots: shots, sourceRoot: card, options: options, progress: pull)
+                #expect(result.copied == 1 && result.failures.count == 3)
+            }
+            #expect(files(in: library) == (clash ? ["a.JPG", "b.DNG"] : ["a.JPG"]))
+            #expect(try await catalog.allImages().map(\.fileName) == ["a.JPG"])
+        }
+    }
+
+    @Test func theSameContentTwiceIsCopiedOnceAndCounted() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let source = card.appending(path: "DCIM/100TEST")
+            let other = card.appending(path: "DCIM/101TEST")
+            try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+            // a.JPG again beside it under another name, and in another folder under its own.
+            try FileManager.default.copyItem(at: source.appending(path: "a.JPG"), to: source.appending(path: "a2.JPG"))
+            try FileManager.default.copyItem(at: source.appending(path: "a.JPG"), to: other.appending(path: "a.JPG"))
+            let library = root.appending(path: "Photos")
+            let catalog = try Catalog.makeInMemory()
+            let result = try await CopyImporter(catalog: catalog).run(
+                shots: try await scan(card, catalog), sourceRoot: card,
+                options: CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{seq:3}")))
+            #expect(result.duplicates == 2 && result.failures.isEmpty)
+            // No gap in the numbers, and what counts is what the catalog has.
+            #expect(files(in: library) == ["001.JPG", "002.DNG", "002.JPG", "003.HEIC"])
+            #expect(result.imported == 4 && result.nextCounter == 4)
+            #expect(try await catalog.allImages().count == result.imported)
+            // Not copied, so not deleted with the originals; the first by path is the one imported.
+            #expect(result.verifiedSources.count == 4)
+            #expect(CopyImporter.deleteSources(result.verifiedSources).isEmpty)
+            #expect(files(in: card) == ["a.JPG", "a2.JPG"])
+            #expect(FileManager.default.fileExists(atPath: other.appending(path: "a.JPG").path))
+        }
+    }
+
+    /// Under the same name in one folder, the second is found "already there".
+    @Test func theSameNameAndContentTwiceIsOneImport() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let other = card.appending(path: "DCIM/101TEST")
+            try FileManager.default.copyItem(at: card.appending(path: "DCIM/100TEST"), to: other)
+            let library = root.appending(path: "Photos")
+            let catalog = try Catalog.makeInMemory()
+            let result = try await CopyImporter(catalog: catalog).run(
+                shots: try await scan(card, catalog), sourceRoot: card,
+                options: CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{name}")))
+            #expect(result.imported == 4 && result.alreadyAtDestination == 0 && result.duplicates == 4)
+            #expect(files(in: library) == ["a.JPG", "b.DNG", "b.JPG", "c.HEIC"])
+            #expect(try await catalog.libraryItems(matching: LibraryFilter()).filter(\.representsPair).count == 1)
+        }
+    }
+
+    /// A pair is compared file by file: only its known half is left out.
+    @Test func aPairWithOneKnownFileBringsTheOther() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let source = card.appending(path: "DCIM/100TEST")
+            // Sorts before the pair.
+            try FileManager.default.copyItem(at: source.appending(path: "b.JPG"), to: source.appending(path: "a-pick.JPG"))
+            let library = root.appending(path: "Photos")
+            let catalog = try Catalog.makeInMemory()
+            let result = try await CopyImporter(catalog: catalog).run(
+                shots: try await scan(card, catalog), sourceRoot: card,
+                options: CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{name}")))
+            #expect(result.imported == 4 && result.duplicates == 1)
+            #expect(files(in: library) == ["a-pick.JPG", "a.JPG", "b.DNG", "c.HEIC"])
+            #expect(try await catalog.allImages().map(\.fileName).sorted() == files(in: library))
+            #expect(!result.verifiedSources.contains { $0.lastPathComponent == "b.JPG" })
+        }
+    }
+
+    /// The importer: the same rule within one import, and a pair whose RAW is
+    /// left out still gives its JPEG the preset's sidecar.
+    @Test func withoutACatalogTheSameContentIsCopiedOnceToo() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let source = card.appending(path: "DCIM/100TEST")
+            try FileManager.default.copyItem(at: source.appending(path: "b.DNG"), to: source.appending(path: "a-pick.DNG"))
+            let destination = root.appending(path: "Photos")
+            let result = try await CopyImporter(catalog: nil).run(
+                shots: try await SourceScanner.scan(card, reader: ImageIOMetadataReader()), sourceRoot: card,
+                options: CopyImportOptions(destination: destination, template: ImportTemplate(folder: "in", fileName: "{name}"),
+                                           metadata: SidecarValues(creator: "Pat Doe")))
+            #expect(result.copied == 4 && result.duplicates == 1 && result.verifiedSources.count == 4)
+            #expect(files(in: destination) == ["a-pick.DNG", "a-pick.xmp", "a.JPG", "a.xmp", "b.JPG", "b.xmp", "c.HEIC", "c.xmp"])
+        }
+    }
+
+    @Test func contentThatCameIntoTheLibrarySinceTheScanIsNotCopied() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let catalog = try Catalog.makeInMemory()
+            let shots = try await scan(card, catalog)
+            let elsewhere = root.appending(path: "Elsewhere")
+            try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: card.appending(path: "DCIM/100TEST/a.JPG"), to: elsewhere.appending(path: "x.JPG"))
+            _ = try await Importer(catalog: catalog, metadataReader: ImageIOMetadataReader()).importFolder(elsewhere)
+            let library = root.appending(path: "Photos")
+            let result = try await CopyImporter(catalog: catalog).run(shots: shots, sourceRoot: card,
+                                                                      options: CopyImportOptions(destination: library))
+            #expect(result.imported == 3 && result.duplicates == 1)
+            #expect(files(in: library) == ["b.DNG", "b.JPG", "c.HEIC"])
+        }
+    }
+
+    /// The library has another photo at the path, whose file is gone from the
+    /// disk: the copy could not be cataloged, so it is a failure, not an import.
+    @Test func aPathTheLibraryKnowsForAnotherPhotoIsAFailure() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let library = root.appending(path: "Photos")
+            let folder = library.appending(path: "in")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try SyntheticImages.writeJPEG(to: folder.appending(path: "a.JPG"), width: 64, height: 48, seed: 99)
+            let catalog = try Catalog.makeInMemory()
+            _ = try await Importer(catalog: catalog, metadataReader: ImageIOMetadataReader()).importFolder(folder)
+            try FileManager.default.removeItem(at: folder.appending(path: "a.JPG"))
+            let result = try await CopyImporter(catalog: catalog).run(
+                shots: try await scan(card, catalog), sourceRoot: card,
+                options: CopyImportOptions(destination: library, template: ImportTemplate(folder: "in", fileName: "{name}")))
+            #expect(result.imported == 3)
+            #expect(result.failures.map { ($0.path as NSString).lastPathComponent } == ["a.JPG"])
+            #expect(files(in: library) == ["b.DNG", "b.JPG", "c.HEIC"])
+            #expect(!result.verifiedSources.contains { $0.lastPathComponent == "a.JPG" })
         }
     }
 }

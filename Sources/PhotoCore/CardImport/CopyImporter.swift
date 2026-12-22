@@ -59,6 +59,12 @@ public struct CopyImportResult: Sendable {
     public var copied = 0
     /// Files already at the destination with the same content (not copied again).
     public var alreadyAtDestination = 0
+    /// Files left out because their content is another file's of this import,
+    /// or came into the library after the source was scanned. They are not
+    /// copied and not in `verifiedSources`, so they stay on the card.
+    public var duplicates = 0
+    /// Files this import brought in: cataloged, when there is a catalog.
+    public var imported: Int { copied + alreadyAtDestination }
 
     public init(project: ProjectRecord? = nil, insertedVersionIDs: [Int64] = [], nextCounter: Int) {
         self.project = project
@@ -67,14 +73,28 @@ public struct CopyImportResult: Sendable {
     }
 }
 
+/// An import that ended before its last shot: `reason` is a `CancellationError`
+/// after a Stop, else what failed. `result` is what it had done by then, all of
+/// it cataloged.
+public struct CopyImportInterrupted: Error {
+    public var reason: any Error
+    public var result: CopyImportResult
+
+    public var isStop: Bool { reason is CancellationError }
+}
+
 /// Copies shots from a card or folder into the library's folders, verifies each
 /// copy, and catalogs the copies as referenced masters. Without a catalog it
 /// only copies (the standalone importer).
 ///
 /// Each file is read once while being written to a hidden temporary name and
-/// hashed, renamed into place, given the original's modification date, then
-/// read back without the file cache and hashed again. Only when both hashes
-/// match is the file verified (and later deletable from the card).
+/// hashed, given the original's modification date, then read back without the
+/// file cache and hashed again. Only when both hashes match is the file
+/// verified, renamed into place (and later deletable from the card).
+///
+/// A shot is cataloged as soon as its files are in place, in a step a Stop
+/// does not interrupt, so however the import ends no copy is left that the
+/// catalog does not know (issue #398).
 public final class CopyImporter: Sendable {
     public let catalog: Catalog?
     public let sidecars: SidecarSync?
@@ -91,6 +111,12 @@ public final class CopyImporter: Sendable {
         public var description: String { "the copy does not match the original" }
     }
 
+    /// A master with other content has the copy's path in the catalog; its
+    /// file is missing, or the name would not have been free.
+    struct PathTaken: Error, CustomStringConvertible {
+        var description: String { "the library has another photo at this path" }
+    }
+
     /// The volume, project and import run copies are catalogued under.
     private struct CatalogTarget {
         var catalog: Catalog
@@ -100,108 +126,216 @@ public final class CopyImporter: Sendable {
         var runID: Int64?
     }
 
-    public func run(shots: [SourceShot], sourceRoot: URL, options: CopyImportOptions,
-                    progress report: @Sendable (CopyImportProgress) -> Void = { _ in }) async throws -> CopyImportResult {
-        let shots = shots.filter { !$0.isDuplicate }
-        var result = CopyImportResult(nextCounter: options.firstCounter)
+    /// What an import has done so far; kept when it ends early.
+    private struct RunState {
+        var result: CopyImportResult
         var progress = CopyImportProgress()
-        progress.filesTotal = shots.flatMap(\.files).filter { !$0.isDuplicate }.count
-        progress.bytesTotal = shots.map(\.byteCount).reduce(0, +)
-        report(progress)
-        guard let first = shots.first else { return result }
+        var target: CatalogTarget?
+        /// Content this import has put in place.
+        var hashes: Set<String> = []
+        /// Masters whose preset metadata goes into sidecars at the end.
+        var forcedSidecars: [Int64] = []
+
+        mutating func fail(_ file: SourceFile, _ error: any Error) {
+            CopyImporter.log.error("Copying \(file.url.path, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            result.failures.append(ImportFailure(path: file.url.path, reason: String(describing: error)))
+        }
+    }
+
+    /// One verified file at its destination.
+    private struct Landed {
+        var file: SourceFile
+        var url: URL
+        var hash: String
+        /// Copied by this import, rather than found there already.
+        var isNew: Bool
+        /// Nil without a catalog.
+        var master: NewMaster?
+    }
+
+    /// Runs `work` to its end even when this task is cancelled: GRDB refuses
+    /// to start an access in a cancelled task, which is the one a Stop leaves.
+    private static func uninterrupted<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await Task(operation: work).value
+    }
+
+    public func run(shots: [SourceShot], sourceRoot: URL, options: CopyImportOptions,
+                    progress report: @Sendable (CopyImportProgress) -> Void = { _ in }) async throws(CopyImportInterrupted)
+        -> CopyImportResult {
+        var state = RunState(result: CopyImportResult(nextCounter: options.firstCounter))
+        var ended: (any Error)?
+        do {
+            try await copy(shots.filter { !$0.isDuplicate }, sourceRoot: sourceRoot, options: options, state: &state,
+                           report: report)
+        } catch {
+            ended = error
+        }
+        // Metadata given at import always goes into sidecars, those of a
+        // stopped import too.
+        if let sidecars, let target = state.target, !state.forcedSidecars.isEmpty {
+            let images = state.forcedSidecars
+            do {
+                _ = try await Self.uninterrupted {
+                    try await sidecars.writeSidecars(forImages: images, mountedVolumes: [target.volumeID])
+                }
+            } catch {
+                Self.log.error("Writing sidecars failed: \(String(describing: error), privacy: .public)")
+                ended = ended ?? error
+            }
+        }
+        if let ended { throw CopyImportInterrupted(reason: ended, result: state.result) }
+        return state.result
+    }
+
+    private func copy(_ shots: [SourceShot], sourceRoot: URL, options: CopyImportOptions, state: inout RunState,
+                      report: @Sendable (CopyImportProgress) -> Void) async throws {
+        state.progress.filesTotal = shots.flatMap(\.files).filter { !$0.isDuplicate }.count
+        state.progress.bytesTotal = shots.map(\.byteCount).reduce(0, +)
+        report(state.progress)
+        guard let first = shots.first else { return }
 
         try FileManager.default.createDirectory(at: options.destination, withIntermediateDirectories: true)
         let importDate = Date()
-        var target: CatalogTarget?
         if let catalog {
-            target = try await catalogTarget(catalog, first: first, sourceRoot: sourceRoot, options: options,
-                                             importDate: importDate)
-            guard target != nil else { return result }
-            result.project = target?.project
+            state.target = try await catalogTarget(catalog, first: first, sourceRoot: sourceRoot, options: options,
+                                                   importDate: importDate)
+            guard let target = state.target else { return }
+            state.result.project = target.project
         }
 
-        var pending: [NewMaster] = []
-        var forcedSidecars: [Int64] = []
         var writtenSidecars: Set<URL> = []
-        for (index, shot) in shots.enumerated() {
+        // Shots that took a number: one left out whole as a duplicate leaves
+        // no gap in {seq} and {counter}.
+        var numbered = 0
+        for shot in shots {
             try Task.checkCancellation()
-            let sequence = index + 1
-            let counter = options.firstCounter + index
-            result.nextCounter = counter + 1
-            let context = Self.context(shot, file: shot.primary, sequence: sequence, counter: counter,
-                                       importDate: importDate, job: options.jobCode)
-            let rendered = options.template.render(context)
+            let sequence = numbered + 1
+            let counter = options.firstCounter + numbered
+            func context(_ file: SourceFile) -> TemplateContext {
+                Self.context(shot, file: file, sequence: sequence, counter: counter, importDate: importDate,
+                             job: options.jobCode)
+            }
+            let rendered = options.template.render(context(shot.primary))
             let folder = rendered.folders.reduce(options.destination) { $0.appending(path: $1, directoryHint: .isDirectory) }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             // Both files of a pair get the same stem (and the same suffix on a clash).
             let stem = (rendered.fileName as NSString).deletingPathExtension
             let files = shot.files.filter { !$0.isDuplicate }
             let destinations = try Self.freeNames(stem: stem, files: files, in: folder)
-            var copiedPrimary: URL?
+            var landed: [Landed] = []
+            var duplicates = 0
 
             for (file, destination) in zip(files, destinations) {
-                progress.currentName = file.name
-                report(progress)
+                state.progress.currentName = file.name
+                report(state.progress)
                 do {
-                    let hash: String
-                    if destination.existing {
-                        hash = try await SHA256ContentHasher().contentHash(of: destination.url)
-                        result.alreadyAtDestination += 1
-                    } else {
-                        hash = try Self.copyVerified(file.url, to: destination.url, modifiedAt: file.modifiedAt) {
-                            progress.bytesDone += $0
-                            report(progress)
-                        }
-                        result.copied += 1
-                    }
-                    result.verifiedSources.append(file.url)
-                    if file == files.first { copiedPrimary = destination.url }
-                    if let target {
+                    var master: NewMaster?
+                    if let target = state.target {
                         guard let relative = VolumeResolver.relativePath(of: destination.url,
                                                                          inVolumeAt: target.volume.mountPath) else {
                             throw CocoaError(.fileWriteInvalidFileName)
                         }
                         var metadata = file.metadata
-                        if let preset = options.metadata {
-                            let fileContext = Self.context(shot, file: file, sequence: sequence, counter: counter,
-                                                           importDate: importDate, job: options.jobCode)
-                            Self.apply(preset, to: &metadata, context: fileContext)
+                        if let preset = options.metadata { Self.apply(preset, to: &metadata, context: context(file)) }
+                        master = NewMaster(relativePath: relative, fileSize: file.size, modifiedAt: file.modifiedAt,
+                                           contentHash: "", metadata: metadata)
+                    }
+                    // A Stop once one file of a pair is in place takes effect
+                    // after the other: split, the rest of the pair would get
+                    // another number, and so another name, in the next import.
+                    let stoppable = landed.isEmpty
+                    let hashes = state.hashes
+                    let hash: String?
+                    if destination.existing {
+                        let found = try Self.hash(of: destination.url, uncached: false, checksCancellation: stoppable)
+                        hash = try await isKnown(found, hashes: hashes) ? nil : found
+                    } else {
+                        hash = try await Self.copyVerified(file.url, to: destination.url, modifiedAt: file.modifiedAt,
+                                                           checksCancellation: stoppable) { hash in
+                            try await self.isKnown(hash, hashes: hashes)
+                        } progress: {
+                            state.progress.bytesDone += $0
+                            report(state.progress)
                         }
-                        pending.append(NewMaster(relativePath: relative, fileSize: file.size, modifiedAt: file.modifiedAt,
-                                                 contentHash: hash, metadata: metadata))
+                    }
+                    if let hash {
+                        master?.contentHash = hash
+                        landed.append(Landed(file: file, url: destination.url, hash: hash, isNew: !destination.existing,
+                                             master: master))
+                        state.hashes.insert(hash)
+                    } else {
+                        duplicates += 1
                     }
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    Self.log.error("Copying \(file.url.path, privacy: .public) failed: \(String(describing: error), privacy: .public)")
-                    result.failures.append(ImportFailure(path: file.url.path, reason: String(describing: error)))
+                    state.fail(file, error)
                 }
-                progress.filesDone += 1
-                report(progress)
+                state.progress.filesDone += 1
+                report(state.progress)
             }
-            if let target, pending.count >= 64 || index == shots.count - 1 {
-                let inserted = try await target.catalog.insertMasters(pending, volumeID: target.volumeID,
-                                                                      projectID: target.project.id!,
-                                                                      importRunID: target.runID, importedAt: importDate)
-                result.insertedVersionIDs += inserted.insertedVersionIDs
-                if options.metadata != nil { forcedSidecars += inserted.insertedImageIDs }
-                pending = []
+            state.result.duplicates += duplicates
+            landed = try await Self.catalogLanded(landed, options: options, importDate: importDate, state: &state)
+            if duplicates < files.count { numbered += 1 }
+            state.result.nextCounter = options.firstCounter + numbered
+            for item in landed {
+                if item.isNew { state.result.copied += 1 } else { state.result.alreadyAtDestination += 1 }
+                state.result.verifiedSources.append(item.file.url)
             }
-            if target == nil, let preset = options.metadata, let copy = copiedPrimary, let file = files.first {
-                var metadata = file.metadata
-                Self.apply(preset, to: &metadata, context: context)
+            if state.target == nil, let preset = options.metadata, let item = landed.first {
+                var metadata = item.file.metadata
+                Self.apply(preset, to: &metadata, context: context(item.file))
                 do {
-                    try Self.writeNewSidecar(SidecarSync.values(from: metadata), forCopy: copy, written: &writtenSidecars)
+                    try Self.writeNewSidecar(SidecarSync.values(from: metadata), forCopy: item.url, written: &writtenSidecars)
                 } catch {
-                    Self.log.error("Writing a sidecar for \(copy.path, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+                    Self.log.error("Writing a sidecar for \(item.url.path, privacy: .public) failed: \(String(describing: error), privacy: .public)")
                 }
             }
         }
-        // Metadata given at import always goes into sidecars.
-        if let sidecars, let target, !forcedSidecars.isEmpty {
-            _ = try await sidecars.writeSidecars(forImages: forcedSidecars, mountedVolumes: [target.volumeID])
+    }
+
+    /// Whether this import has put this content in place already, or the
+    /// library has it.
+    private func isKnown(_ hash: String, hashes: Set<String>) async throws -> Bool {
+        if hashes.contains(hash) { return true }
+        guard let catalog else { return false }
+        return try await !Self.uninterrupted { try await catalog.existingContentHashes([hash]) }.isEmpty
+    }
+
+    /// Catalogs one shot's files and returns those that count as imported (all
+    /// of them without a catalog). A copy that gets no row is taken away again,
+    /// and its original stays on the card.
+    private static func catalogLanded(_ landed: [Landed], options: CopyImportOptions, importDate: Date,
+                                      state: inout RunState) async throws -> [Landed] {
+        let masters = landed.compactMap(\.master)
+        guard let target = state.target, let projectID = target.project.id, !masters.isEmpty else { return landed }
+        let inserted: MasterInsertionResult
+        do {
+            inserted = try await uninterrupted {
+                try await target.catalog.insertMasters(masters, volumeID: target.volumeID, projectID: projectID,
+                                                       importRunID: target.runID, importedAt: importDate)
+            }
+        } catch {
+            for item in landed where item.isNew { try? FileManager.default.removeItem(at: item.url) }
+            throw error
         }
-        return result
+        state.result.insertedVersionIDs += inserted.insertedVersionIDs
+        if options.metadata != nil { state.forcedSidecars += inserted.insertedImageIDs }
+        return landed.filter { item in
+            if inserted.duplicateHashes.contains(item.hash) {
+                // Another import cataloged this content since `isKnown` asked.
+                // The file stays: it may be that import's master.
+                state.result.duplicates += 1
+                return false
+            }
+            if let path = item.master?.relativePath, inserted.conflictingPaths.contains(path) {
+                if item.isNew { try? FileManager.default.removeItem(at: item.url) }
+                state.hashes.remove(item.hash)
+                state.fail(item.file, PathTaken())
+                return false
+            }
+            return true
+        }
     }
 
     /// Registers the destination's volume and creates the project and import run.
@@ -316,9 +450,17 @@ public final class CopyImporter: Sendable {
     }
 
     /// Copies `source` to `destination` (which must not exist) and returns the
-    /// content hash after verifying the copy.
-    static func copyVerified(_ source: URL, to destination: URL, modifiedAt: Date,
-                             progress: (Int64) -> Void) throws -> String {
+    /// content hash after verifying the copy. The copy has a hidden temporary
+    /// name until it is verified, so a file under its own name is always whole.
+    ///
+    /// The hash is known once the source has been read. When `isDuplicate`
+    /// says that content is not wanted, nothing is kept and nil is returned:
+    /// the source is read once either way (hashing it first would read every
+    /// file twice on a card whose files are all the same size, as uncompressed
+    /// raws are). `checksCancellation` false finishes in a cancelled task.
+    static func copyVerified(_ source: URL, to destination: URL, modifiedAt: Date, checksCancellation: Bool = true,
+                             isDuplicate: (String) async throws -> Bool = { _ in false },
+                             progress: (Int64) -> Void) async throws -> String? {
         let folder = destination.deletingLastPathComponent()
         let temporary = folder.appending(path: ".\(destination.lastPathComponent).\(UUID().uuidString).partial")
         guard FileManager.default.createFile(atPath: temporary.path, contents: nil) else {
@@ -333,7 +475,8 @@ public final class CopyImporter: Sendable {
         var hasher = SHA256()
         do {
             defer { try? output.close() }
-            try FileChunks.forEach(in: input.fileDescriptor, chunkSize: copyChunkSize) { chunk in
+            try FileChunks.forEach(in: input.fileDescriptor, chunkSize: copyChunkSize,
+                                   checksCancellation: checksCancellation) { chunk in
                 hasher.update(bufferPointer: chunk)
                 try FileChunks.write(chunk, to: output.fileDescriptor)
                 progress(Int64(chunk.count))
@@ -341,13 +484,13 @@ public final class CopyImporter: Sendable {
             try output.synchronize()
         }
         let sourceHash = hasher.finalize().hexString
+        if try await isDuplicate(sourceHash) { return nil }
         try FileManager.default.setAttributes([.modificationDate: modifiedAt], ofItemAtPath: temporary.path)
-        try FileManager.default.moveItem(at: temporary, to: destination)
-        moved = true
-        guard try hash(of: destination, uncached: true) == sourceHash else {
-            try? FileManager.default.removeItem(at: destination)
+        guard try hash(of: temporary, uncached: true, checksCancellation: checksCancellation) == sourceHash else {
             throw VerificationFailed()
         }
+        try FileManager.default.moveItem(at: temporary, to: destination)
+        moved = true
         return sourceHash
     }
 
@@ -356,12 +499,12 @@ public final class CopyImporter: Sendable {
 
     /// SHA-256 of a file; `uncached` reads around the file cache, so a copy is
     /// checked as stored rather than as still in memory. Holds one chunk at a
-    /// time (`FileChunks`). Not cancellable, as before: a copy already moved
-    /// into place is verified to the end.
-    static func hash(of url: URL, uncached: Bool) throws -> String {
+    /// time (`FileChunks`).
+    static func hash(of url: URL, uncached: Bool, checksCancellation: Bool = false) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         if uncached { _ = fcntl(handle.fileDescriptor, F_NOCACHE, 1) }
-        return try FileChunks.sha256(of: handle.fileDescriptor, chunkSize: copyChunkSize, checksCancellation: false)
+        return try FileChunks.sha256(of: handle.fileDescriptor, chunkSize: copyChunkSize,
+                                     checksCancellation: checksCancellation)
     }
 }

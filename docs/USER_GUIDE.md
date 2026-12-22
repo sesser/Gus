@@ -52,6 +52,17 @@ RAW+JPEG pairs are one tile. **Import N Photos** in the toolbar
 (or Return) starts; it becomes **Stop** (⌘.) while copying, with progress
 beside it. Every copy is read back and compared by hash before it counts.
 
+A file with the same content as another one in the same import is copied once.
+The copy left out is counted in the summary when the import ends, not among the
+imported files, and it stays on the card even when the originals are deleted.
+**Stop** keeps what was copied and checked so far;
+<!-- book: library-only -->
+it is in the library, so importing the card again takes only the rest.
+<!-- /book -->
+<!-- book: importer-only -->
+it stays in the destination folder.
+<!-- /book -->
+
 ### Import options
 
 The options inspector (⌥⌘I) sets the destination folder and
