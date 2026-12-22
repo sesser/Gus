@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import PhotoFixtures
+import os
 import Testing
 @testable import PhotoCore
 
@@ -476,6 +477,64 @@ struct VideoExportTests {
         #expect(!names.contains(url.lastPathComponent))
         #expect(!names.contains { $0.hasPrefix(".\(url.lastPathComponent).") },
                 "\(names.filter { $0.hasPrefix(".") })")
+    }
+
+    /// Issue #376: a Stop ends and leaves nothing though AVFoundation never
+    /// finishes cancelling the readers, as on CI run 51114543972, where three
+    /// exports waited in `cancelReading` for good and held every thread of
+    /// Swift's cooperative pool. That happens inside Core Media and could not
+    /// be brought about here, so the cancel is replaced by one that waits
+    /// until the Stop is over, and the time allowed for it cut short. The Stop is sent from the picture's own pump,
+    /// so it lands at the same frame however busy the machine is.
+    @Test func aStopEndsThoughTheReadersDoNot() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "long.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 20,
+                                                                      framesPerSecond: 30, toneFrequency: 300))
+            let stopIsOver = DispatchSemaphore(value: 0)
+            let cancels = AsyncStream<String>.makeStream()
+            var exporter = VideoExporter()
+            exporter.readerTeardown.grace = 0.1
+            exporter.readerTeardown.cancelReading = { reader in
+                stopIsOver.wait()
+                reader.cancelReading()
+                cancels.continuation.yield(String(cString: __dispatch_queue_get_label(nil)))
+            }
+            // One for each reader, whatever fails, so none is left waiting.
+            let release = { @Sendable in for _ in 0..<2 { stopIsOver.signal() } }
+
+            let running = OSAllocatedUnfairLock<Task<Void, any Error>?>(initialState: nil)
+            let task = Task { [exporter] in
+                try await exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                          settings: .init(size: .original), metadata: .none,
+                                          to: root.appending(path: "stopped.mov"), replacing: false) { fraction in
+                    if fraction > 0.01 { running.withLock { $0 }?.cancel() }
+                }
+            }
+            running.withLock { $0 = task }
+            do {
+                _ = try await Deadline.run("stopping an export whose readers don't stop") {
+                    await #expect(throws: CancellationError.self) { try await task.value }
+                }
+            } catch {
+                release()
+                throw error
+            }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["long.mov"])
+
+            // The picture's reader and the sound's are cancelled all the same,
+            // off the cooperative pool.
+            release()
+            let queues = try await Deadline.run("cancelling the readers after the Stop") {
+                var labels: [String] = []
+                for await label in cancels.stream {
+                    labels.append(label)
+                    if labels.count == 2 { break }
+                }
+                return labels
+            }
+            #expect(queues == [ReaderTeardown.queueLabel, ReaderTeardown.queueLabel])
+        }
     }
 
     /// AC12 (R17, owner ruling 2026-12-08): with no remembered choice the
