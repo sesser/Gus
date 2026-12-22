@@ -788,7 +788,8 @@ Ratings, flags, labels, keywords, creator, copyright, description,
 usage terms and contact details are written to an `.xmp` file next to each
 original a moment after they change (`IMG_0412.xmp`; a RAW+JPEG pair shares
 one), so other apps can read them. Existing sidecars are edited in place and
-keep everything other apps put in them. Sidecars present at import, or
+keep everything other apps put in them. A sidecar that can't be read is left as
+it is, and Activity says it could not be written. Sidecars present at import, or
 `IMG_0412.CR3.xmp` ones, are read. Originals are never written, JPEG, HEIC and
 DNG included. The library is the source of truth, but nothing another app
 changed is overwritten: at launch, when a volume mounts and with **File ▸ Check
@@ -1590,9 +1591,11 @@ closes it. An exported preset
 file carries the look-up tables its presets use, so it looks the same in
 another library; double-clicking one of this app's preset files in the Finder
 imports it.
-A preset file may hold up to 1 GB before compression: a larger export is
-refused (export fewer presets at a time), and so is a file that unpacks to more.
-Values in a file beyond what the sliders allow are set to the nearest one they do.
+
+A preset file can hold up to 1 GB uncompressed, most of it look-up tables. A
+larger export is refused, so export fewer presets at a time, and a file that
+would be larger when opened is not imported. In an imported file, a value
+outside its slider's range is set to the nearest end of the range.
 
 ### History
 
