@@ -5,10 +5,9 @@ Issue: #398 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/card-import-cancel-uncatalogued`,
 from `origin/develop` at `06ace366`.
 
-**Status: Done.** Next: code-reviewer (hard: writes near masters, sidecars,
-pairs) and the designer (one new sentence and one reused in the import
-summary), then qa-tester. No parser of outside files, subprocess or network
-code.
+**Status: Done**, except code review C1, which waits on the owner (see Review
+findings). Next: code-reviewer's second pass, the designer's check of D1 to
+D5, then qa-tester. No parser of outside files, subprocess or network code.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -59,8 +58,8 @@ it already has in `duplicateHashes`, and the importer ignored that.
 
 `SourceScanner`: equal dates and names sort by path, so which of two identical
 files is imported is always the same. `CardImportModel`: the summary below;
-the counter goes on after a Stop (it was reset, so the rest of the card got
-`0001-1.JPG` names); the standalone importer waits up to 10 s for the running
+with a catalog the counter goes on after a Stop (it was reset, so the rest of
+the card got `0001-1.JPG` names), without one it stays (C2); the standalone importer waits up to 10 s for the running
 shot on Stop and Quit, as the library app already did.
 
 ### Ways an import ends early
@@ -69,7 +68,7 @@ shot on Stop and Quit, as the library app already did.
 | --- | --- | --- |
 | Stop (task cancelled) between shots | what was copied is cataloged | test, app |
 | Stop inside a pair | the pair is finished and cataloged | test |
-| Stop while a file is read or verified | nothing left of that file | test (reading) |
+| Stop while a file is read or verified | nothing left of that file | test |
 | Catalog write fails | this shot's copies removed, the earlier ones cataloged | test |
 | Card pulled: files can't be read | each counts as failed, the rest cataloged | test, app (FAT32 image, forced detach) |
 | Card pulled while comparing a name clash | ends with an error, the earlier ones cataloged | test |
@@ -98,27 +97,62 @@ A stopped card or folder import now writes the preset's sidecars. Without it
 this fix would have added cataloged photos with no sidecar. The Immich half
 of #275 is in `RemoteImporter` and is untouched, so #275 stays open.
 
-## Wording, for the designer
+## Wording (the designer's, `review.md`)
 
-- Library app, reused from the Immich import: "Imported 3 files. 1 was already
-  in the library." (Activity, and the window's subtitle when there are
-  duplicates.) The first copy came in with this same import.
-- Importer, **new** (it has no library): "%lld duplicates were not copied." /
-  "1 duplicate was not copied.", as in "Imported 3 files. 1 duplicate was not
-  copied." in the window's subtitle.
-- With failures the same sentence follows: "Imported 3 files. 1 could not be
-  copied. 1 was already in the library."
+- Summary, both apps: "Imported 3 files. 1 duplicate was not copied." / "%lld
+  duplicates were not copied." In Activity, and in the window's subtitle when
+  there are duplicates. With failures: "Imported 3 files. 1 could not be
+  copied. 1 duplicate was not copied."
+- Question before deleting, both apps, when there are duplicates: "1 duplicate
+  was not copied and is not deleted." / "%lld duplicates were not copied and
+  are not deleted." after the existing sentences.
+- "… already in the library" stays the server import's.
+
+## Review findings
+
+| # | Finding | Done |
+| --- | --- | --- |
+| C1 | A source that is itself the file at the destination counts as its own verified copy and can be deleted (already on `develop`) | **Waits on the owner.** Not changed. Sizing below |
+| C2 | The counter went on after a Stop in the importer too, so the next import copied everything again | Fixed: without a catalog it stays. `theImporterFindsWhatAnEndedImportCopied` |
+| C3 | A copy stays without a row when another import catalogs the same content at that moment | Not changed: removing it safely needs a file identity check against the other row, or a master could be removed. The SCOPE text no longer promises it, and a comment says so |
+| C4, D5 | The importer's quit question counted duplicates (and failures) as copied and checked; a stale comment | Fixed: `CopyImportProgress.filesImported`. Stop and Quit also no longer sets the "Import cancelled" alert during its wait |
+| Not verified | No test for a Stop during the read-back check | Added: `aStopWhileACopyIsCheckedLeavesNothingOfIt` |
+| D1 | "already in the library" is wrong for a second file of the same import | Fixed as written |
+| D2 | The question before deleting doesn't mention duplicates | Fixed as written, `theDeletionQuestionNamesTheDuplicates` |
+| D3, D4 | The guide's two variants run together as Markdown; wording | The designer's text |
+
+**`{seq}` and C2.** In the importer `{seq}` is safe: it starts at 1 in every
+import, so the next one finds the same names, before and after this fix (same
+test). In the library app the rest of a stopped card starts at 1 again and
+gets `001-1` names, as before.
+
+**C1, sizing.** Small: about 5 lines in `CopyImporter` plus a move of
+`isSameFile` (follows links, compares `fileResourceIdentifierKey`) from
+`RenderCommands`, and two or three tests (with and without a catalog, through a
+symbolic link). `verifiedSources` skips a source that is the file it was
+matched with; it must also be skipped when the two can't be compared, where
+`isSameFile` today answers "different". Cataloging, counts, names, sidecars
+and strings stay. When every source is its own destination nothing is offered
+for deletion, so the question doesn't appear. `RemoteImporter`, the scanner
+and `deleteSources` are not touched.
 
 ## Tests
 
-12 new tests in `CopyImportTests` and 2 in `CardImportModelTests` (new file).
-Shown to fail by running them against `develop`'s `CopyImporter` and
-`SourceScanner` (behind a small wrapper so that they compile): all 14 failed,
+13 new tests in `CopyImportTests` and 4 in `CardImportModelTests` (new file).
+The first 14 were shown to fail by running them against `develop`'s `CopyImporter` and
+`SourceScanner` (behind a small wrapper so that they compile): all failed,
 41 issues. In `aPulledCardKeepsWhatWasCopied` only the name-clash case failed;
 the plain one passes on the old code too and pins behavior that was right. `cancellingLeavesNoPartialFiles` was replaced by
 `aStopWhileAFileIsReadLeavesNothingOfIt`, which also checks the catalog.
 Running the catalog step inside the cancelled task makes the three Stop tests
 fail.
+
+The review's tests were run with each fix taken out. Counter moved in the
+importer: the model test finds duplicate copies with `{counter:3}`. The new
+sentence, the interruptible check and the imported count taken out: their
+tests fail (8 issues in all). The model test ends its import with a
+name clash it can't read, not a Stop: the counter rule is the same line for
+both, and a Stop at a chosen file can't be timed from the model.
 
 Structure, for determinism: Stop, the pulled card and the failing catalog are
 triggered from the importer's own progress callback, on its task, at a named
@@ -129,7 +163,7 @@ file. No sleeps or clocks.
 | Run | Result |
 | --- | --- |
 | Baseline `swift build` at `06ace366` | clean |
-| `swift test`, full | 2,240 tests in 277 suites and 102 in 18, passed, 1 known issue (#346) |
+| `swift test`, full, after the review fixes (`bb4958e9`) | 2,241 tests in 277 suites and 104 in 18, passed, 1 known issue (#346) |
 | `Scripts/test-app.sh` | 9 passed, 0 failed |
 | Xcode 26.3 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) | Build complete, exit 0 |
 | `Scripts/build-app.sh all` | both bundles built |
@@ -147,6 +181,13 @@ Bundles (copies with their own identifiers, scratch libraries, 60 files of
 | Importer, 3 photos and a copy of one | 3 | none |
 | Importer, Stop and Quit | 43 | none |
 
+After the review fixes, the same way: the importer stopped and run again has
+60 files, 60 distinct; its deletion question reads "Every one of them was
+copied and checked. 1 duplicate was not copied and is not deleted."; Stop and
+Quit ends the importer 3.5 s and the library app 4.1 s after its launch, with
+no alert in the way. The library app's deletion question was not opened in
+the app; its text is tested.
+
 No `.partial` file was left in any of them.
 
 Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
@@ -163,10 +204,10 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 
 ## Open questions, for the owner
 
-- **May a left-out duplicate be deleted with the originals?** Its content was
-  read from the card and matches a verified copy, so deleting it would lose no
-  picture. It is kept, because the question before deleting says "Every one of
-  them was copied and checked" and its own name and date would be lost.
+- **C1:** fix it on this branch or in one of its own?
+- **May a left-out duplicate be deleted with the originals?** It is kept, and
+  both reviewers agree: when the content came from the library, nothing checks
+  that the library's file still exists, so the card's may be the only one.
 
 ## Not filed
 
@@ -175,12 +216,14 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 - `RemoteImporter.finish` removes its file when the catalog reports the
   content as a duplicate; if a folder add cataloged that very file in the same
   instant, this would remove its master. Needs a race of milliseconds.
+- A rescan started while another runs clears "scanning" when the first one
+  ends, so the window may briefly not say it is scanning. As before.
 
 ## Proposed SCOPE text
 
 > Copying imports catalog each shot as soon as its files are verified and in
 > place, so an import that ends early (Stop, quit, a pulled card, an error)
-> leaves no copy the library doesn't know. A Stop inside a RAW+JPEG pair takes
+> keeps what it copied and the next one takes the rest. A Stop inside a RAW+JPEG pair takes
 > effect after the pair. A file whose content is another file's of the same
 > import, or came into the library since the scan, is not copied: the summary
 > counts it apart and its original is never deleted. The standalone importer
