@@ -391,3 +391,126 @@ app's book ends the paragraph with its own variant, never both.
 - In the importer, an eject that fails right after the D6 alert replaces its
   text with the eject message. It needs delete on, nothing to delete and a
   busy card, and nothing is deleted.
+
+## Fourth pass
+
+C7's wording only, by reading `deleteSources`, `confirmDeletion`, `finish`, the
+catalog entry and the guide; the app was not launched.
+
+**Verdict: pass with changes.** Two Should (D11, D12) and one Could (D13). No
+Must: C7 keeps the right files; the problem is what it says about them.
+
+### D11 (Should): another card in the slot usually gets the wrong sentence
+
+`CardImportModel.confirmDeletion`.
+
+The new sentence appears only for a path that **exists** on the card now in
+place. `deleteSources` counts a missing path as failed. Two cards from one
+camera usually have different file names (`DSC_0412` against `DSC_0900`), so
+the ordinary swap reads "412 files could not be deleted from CAMERA.", or a mix
+such as "398 files could not be deleted from CAMERA. 14 files are no longer the
+ones that were copied and were not deleted." The first sounds like a locked or
+faulty card. Someone who believes it may format the card in the slot, which is
+the one that was not imported. The table in `status.md` ("Another card in
+place: nothing deleted, new sentence") holds only when the names collide, as
+they do in the test.
+
+When the volume is not the imported one, say that once, with no file counts
+(feedback; HIG, Alerts: state what happened and why). One sentence covers a
+card pulled, a card swapped and a folder whose drive is gone:
+
+> No files were deleted. “CAMERA” was removed or replaced after the import.
+
+```swift
+if delete, SourceVolume.of(pending.source.url) != pending.volume {
+    alert(String(localized: "No files were deleted. “\(pending.source.name)” was removed or replaced after the import.",
+                 comment: "Delete originals: the imported card or folder is not there any more"),
+          source: pending.source, warning: true)
+} else if delete {
+    // as now
+}
+```
+
+Catalog key `No files were deleted. “%@” was removed or replaced after the
+import.`, no plural. The quotes match "Delete originals from “%@”" and keep a
+card named NO NAME readable at the start of a sentence. The branch only skips a
+call that would have kept every file. The same card put back has the same
+volume, so it is still cleared. The model test for no card expects the new
+sentence; its swapped-folder case stays per file, since the volume is the same.
+Update the table in `status.md`.
+
+### D12 (Should, with D11): say that the file changed
+
+With D11 in, what is left for the per-file sentence is a file edited or
+replaced on the same card. "No longer the one that was copied" reads as a
+different file to someone who only rotated or retagged it. Say what the guide
+says:
+
+- "1 file has changed since it was copied and was not deleted."
+- "%lld files have changed since they were copied and were not deleted."
+
+Comment: "Delete originals: files that changed after they were copied". No next
+step is needed: the card keeps the newer file, and the sentence tells the
+person the copy does not have the change. If D11 is not taken, keep the present
+wording, because "has changed" would be wrong for another card.
+
+### D13 (Could): guide sentence
+
+`docs/USER_GUIDE.md`, Import options. The sentence is outside the `book:`
+markers, so both books carry it, and it is right for both. It reads poorly:
+"just before that" follows "the card is ejected", and "another card put in its
+place" leaves "its" to mean the file. Replace "Each one is checked again … is
+not deleted." with:
+
+```markdown
+Each file is checked again just before it is deleted, and one that has changed
+since it was copied is kept. If the card you imported is no longer there when
+you confirm, or another one is in its place, nothing is deleted.
+```
+
+### The question stays up: right as built
+
+Keep the title and the imported card's name. It is the question that was asked,
+about that import. Changing an alert's text while the pointer is near a
+destructive button is worse, and withdrawing it takes the choice from someone
+whose card slipped out. Delete is safe in every state, and with D11 pressing it
+with the card gone explains itself.
+
+### Combined messages
+
+The four sentences never share one alert. Duplicates and files already in the
+destination are named before Delete (or in the D6 alert); "could not be
+deleted" and "changed" only after it. The longest of each, after D11 and D12:
+
+- Question, library app, "Delete 412 files from CAMERA?": "Every one of them
+  was copied and checked. Photos that were already in the library are not
+  deleted. 2 duplicates were not copied and are not deleted. 1 file was already
+  in the destination folder and is not deleted."
+- After Delete: "3 files could not be deleted from CAMERA. 2 files have changed
+  since they were copied and were not deleted."
+- No question (D6): "Imported 3 files. 1 could not be copied. 1 duplicate was
+  not copied. 2 files were already in the destination folder and are not
+  deleted."
+
+All three are readable. No combined string is wanted.
+
+### Manual checks
+
+M1 to M5 as before.
+
+- **M6. A real card, either app** (after D11 and D12). With "delete the
+  originals" on, stop at the question each time: (a) put in another card of the
+  same camera with the same volume name and press Delete: the one sentence of
+  D11, and nothing gone from that card; (b) pull the card and press Delete with
+  the slot empty: the same sentence; (c) pull it, put it back and press Delete:
+  no alert, the files are deleted (and the card ejected, with that option
+  on); (d) with a card in a
+  reader, change one file on it in Finder or an editor, then press Delete:
+  "1 file has changed since it was copied and was not deleted.", and only that
+  file is left.
+
+### Not filed
+
+- When a file is kept after Delete, the subtitle and Activity get no "Imported
+  N files" line, only the kept-file sentences. A failed deletion already did
+  this.
