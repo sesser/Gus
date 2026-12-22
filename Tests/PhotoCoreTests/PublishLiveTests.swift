@@ -97,4 +97,28 @@ struct PublishLiveTests {
             print("live publish: version \(info.version) passed")
         }
     }
+
+    @Test("A file just uploaded is found by its checksum near its date, and one never sent is not (issue #400)")
+    func findsAnUpload() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let address = try ServerAddress.parse(try #require(environment["PUBLISH_LIVE_SERVER"])).get()
+        let key = try String(contentsOfFile: try #require(environment["PUBLISH_LIVE_KEY_FILE"]), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let client = try ImmichClient(connection: RemoteConnection(address: address, key: key, unencryptedConfirmed: true))
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let file = root.appending(path: "a.jpg")
+            try SyntheticImages.writeJPEG(to: file, width: 160, height: 120, seed: UInt64(Date().timeIntervalSince1970),
+                                          exif: .init(dateTimeOriginal: "2024:05:01 10:20:30"))
+            // 2024-05-01 10:20:30, the wall clock labelled UTC.
+            let date = Date(timeIntervalSince1970: 1_714_558_830)
+            let checksum = try PublishJob.digests(file: file).sha1
+            let account = try await client.account()
+            #expect(try await client.uploadedAsset(checksum: checksum, near: date, ownerID: account) == .absent)
+            let body = root.appending(path: "a.multipart")
+            let type = try PublishUploadBody.write(file: file, fields: .init(createdAt: date, fileName: "a.jpg", visibility: .archive),
+                                                   to: body)
+            let id = try await client.upload(bodyFile: body, contentType: type, ending: RemoteUploadEnding()).assetID
+            #expect(try await client.uploadedAsset(checksum: checksum, near: date, ownerID: account) == .found(id))
+        }
+    }
 }

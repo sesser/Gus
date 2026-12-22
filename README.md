@@ -261,7 +261,10 @@ the download.
   server path. Check Originals says beforehand which have one. Publishing a
   photo again asks whether to skip it or add a new copy (which can add a
   second copy of an unchanged photo, #302), and Retry Failed finishes what a
-  run left undone until you quit. It is one way, not a sync
+  run left undone until you quit. An upload cut off by a crash, a quit or a
+  lost connection is looked for on the server first and not sent again if it is
+  there; that copy stays as first sent, location included, even if you have
+  since chosen to leave location out. It is one way, not a sync
 - An Immich share link for what you publish: turn on Create share link for a
   run and it ends with a link to the album (every photo in it) or, without an
   album, to the run's photos. When the run ends the results open by
