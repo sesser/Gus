@@ -531,6 +531,12 @@ enum PublishText {
             return String(localized: "not published: the server didn't accept the upload.", comment: "Publish results") + " " + Self.cause(cause)
         case .uploadInterrupted:
             return String(localized: "not published: the upload didn't finish.", comment: "Publish results")
+        case .catalogUnreadable(let reason):
+            return String(localized: "not published: the library's catalog couldn't be read.",
+                          comment: "Publish results: a sentence with the reason follows (issue #400)") + " " + reason
+        case .catalogUnwritable(let reason):
+            return String(localized: "not published: the library's catalog couldn't be written to, so nothing was sent.",
+                          comment: "Publish results: a sentence with the reason follows (issue #400)") + " " + reason
         case .removedFromLibrary:
             return String(localized: "it was removed from the library before it was published.", comment: "Publish results")
         case .checkFailed(let cause):

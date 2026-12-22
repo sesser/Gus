@@ -2040,10 +2040,14 @@ once; for one fully sent the app waits up to 10 seconds for the answer and
 records the photo if it was accepted. Until the run has ended, Activity says
 **Stopping…** (**Stopping. Waiting for “‹name›” to answer…** while an answer
 is awaited), **Stop** is dimmed, and no other publish can start. If publishing ends just after a file has
-been sent, because you stop, quit or lose the server, the server may keep a
-photo the app has no record of. It isn't marked In Library. Publishing it again
-reports it as already on the server only if the file is identical; otherwise
-you get a second copy. Quitting while publishing asks first.
+been sent, because you stop, quit, lose the server or the app crashes, the
+server may have a photo the app hasn't recorded yet. It isn't marked In Library
+until you publish it again: the app then looks for that file on the server
+first, and if it is there, records it, reports it as already on the server and
+sends nothing. If you edited the photo in between, the edited one is sent as a
+new photo. While the server can't say whether it has the file, the photo isn't
+sent and the results say the upload didn't finish. Quitting while publishing
+asks first.
 
 When a run ends, Activity says what happened (published, already on the server,
 skipped, stacked, not stacked, videos left out, failed, not finished, not
@@ -2055,8 +2059,7 @@ link also opens **Publish Results** on the library window by itself when it ends
 so **Copy Link** is in front of you (see [Share links](#share-links)); every other ending, and
 a Retry Failed, only posts to Activity. The results list every failed, unfinished and unstacked photo
 with its reason. **Retry Failed** repeats only what did not succeed, with the
-run's server, settings and choices: it uploads no photo twice (except after a
-lost answer, described above), makes no second album or stack, and finishes
+run's server, settings and choices: it uploads no photo twice, makes no second album or stack, and finishes
 the album and stacking of photos already uploaded. It first checks the server,
 as part of the run (Activity says **Checking “‹name›”…**, with **Stop**); if the
 check fails, the run reports what it found and sends nothing. Pressing **Stop**

@@ -21691,6 +21691,28 @@
         }
       }
     },
+    "not published: the library's catalog couldn't be read." : {
+      "comment" : "Publish results (issue #400): the system's reason follows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the library's catalog couldn't be read."
+          }
+        }
+      }
+    },
+    "not published: the library's catalog couldn't be written to, so nothing was sent." : {
+      "comment" : "Publish results (issue #400): the system's reason follows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the library's catalog couldn't be written to, so nothing was sent."
+          }
+        }
+      }
+    },
     "not published: the upload didn't finish." : {
       "comment" : "Publishing (issue #28)",
       "localizations" : {

@@ -154,6 +154,12 @@ public protocol RemotePublishDestination: Sendable {
     /// The assets whose server path is one of `paths` (R12), the account's,
     /// partners' and any other the server shows (filtered by the caller).
     func assets(atPaths paths: [String]) async throws(PublishFailure) -> [RemoteAssetInfo]
+    /// The id of the file with `checksum` (base64 SHA-1) among the assets
+    /// dated within a day or so of `date`, whatever became of it since
+    /// (archived, hidden, in the trash), or nil when the server lists none
+    /// (issue #400: did an upload whose answer was lost arrive?). `ownerID`:
+    /// the key's account when it is known; another's asset is never taken.
+    func uploadedAsset(checksum: String, near date: Date, ownerID: String?) async throws(PublishFailure) -> String?
     /// The account's own albums; holding `assetID` when given.
     func ownAlbums(holding assetID: String?) async throws(PublishFailure) -> [RemoteAlbum]
     /// `POST /assets` from the multipart body in `file`.
@@ -239,6 +245,38 @@ extension ImmichDTO {
             var items: [AssetDetail]
             var nextCursor: String?
         }
+    }
+
+    /// One listed asset as `uploadedAsset` compares it.
+    struct UploadedAsset: Decodable {
+        var id: String
+        var checksum: String
+        var ownerId: String?
+        /// An external library's file: its checksum may be of its path (RI-E2).
+        var libraryId: String?
+    }
+
+    struct UploadedSearchResponse: Decodable {
+        var assets: Page
+
+        struct Page: Decodable {
+            var items: [UploadedAsset]
+            var nextCursor: String?
+        }
+    }
+
+    /// The import listing's date filter and order (`searchBody`), with no
+    /// filter on visibility or the trash: an upload stays the same file
+    /// wherever the person has moved it since (issue #400).
+    static func uploadedSearchBody(from start: Date, to end: Date, cursor: String?, size: Int) throws -> Data {
+        var body: [String: Any] = [
+            "filter": ["takenAt": ["gte": isoString(start), "lt": isoString(end)]],
+            "orderBy": ["field": "fileCreatedAt", "direction": "desc"],
+            "size": size,
+            "withExif": false,
+        ]
+        if let cursor { body["cursor"] = cursor }
+        return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
     }
 
     /// Assets whose server path is one of `paths` (`eq` is exact, so the
@@ -336,6 +374,40 @@ extension ImmichClient: RemotePublishDestination {
             cursor = next
         }
         return found
+    }
+
+    /// How far from the date sent an upload is looked for. The server dates
+    /// a file by its own capture date: the same wall clock, but as the exact
+    /// moment when the file names its offset, at most 14 hours away.
+    static let uploadedSearchMargin: TimeInterval = 26 * 3600
+    /// The largest page the server gives (status.md of immich-import), and a
+    /// bound on how many are read: 50,000 photos within about two days.
+    static let uploadedSearchPageSize = 1000
+    static let uploadedSearchPages = 50
+
+    public func uploadedAsset(checksum: String, near date: Date, ownerID: String?) async throws(PublishFailure)
+        -> String? {
+        var cursor: String?
+        for _ in 0..<Self.uploadedSearchPages {
+            let body: Data
+            do {
+                body = try ImmichDTO.uploadedSearchBody(from: date.addingTimeInterval(-Self.uploadedSearchMargin),
+                                                        to: date.addingTimeInterval(Self.uploadedSearchMargin),
+                                                        cursor: cursor, size: Self.uploadedSearchPageSize)
+            } catch {
+                throw .remote(.malformed)
+            }
+            let page = try Self.decode(ImmichDTO.UploadedSearchResponse.self, try await answer(.search(body))).assets
+            let found = page.items.first { asset in
+                asset.checksum == checksum && asset.libraryId?.isEmpty != false
+                    && (ownerID == nil || asset.ownerId == ownerID)
+            }
+            if let found { return found.id }
+            guard let next = page.nextCursor, !next.isEmpty else { return nil }
+            cursor = next
+        }
+        // More than was read: "not there" can't be said.
+        throw .remote(.tooLarge)
     }
 
     public func ownAlbums(holding assetID: String?) async throws(PublishFailure) -> [RemoteAlbum] {

@@ -65,14 +65,19 @@ public struct RemotePublishSettings: Hashable, Sendable {
 extension Catalog {
     // MARK: Records (R17)
 
-    /// Records an accepted upload at once (R17). A connection removed while
-    /// the run went is no longer named.
+    /// Records an accepted upload at once (R17), and in the same transaction
+    /// removes the attempt written before it was sent (issue #400), so the
+    /// catalog always holds one or the other. A connection removed while the
+    /// run went is no longer named.
     @discardableResult
     public func recordPublication(_ record: RemotePublicationRecord) async throws -> RemotePublicationRecord {
         try await database.write { db in
             var record = record
             record.serviceId = try record.serviceId.flatMap { try RemoteServiceRecord.exists(db, key: $0) ? $0 : nil }
             try record.insert(db)
+            try db.execute(sql: """
+                DELETE FROM remoteUploadAttempt WHERE versionId = ? AND provider = ? AND address = ? AND fileDigest = ?
+                """, arguments: [record.versionId, record.provider.rawValue, record.address, record.fileDigest])
             return record
         }
     }

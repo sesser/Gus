@@ -41,6 +41,12 @@ public enum PublishItemFailure: Hashable, Sendable {
     case uploadRefused(PublishCause)
     case uploadInterrupted
     case removedFromLibrary
+    /// The catalog couldn't be read (issue #400): nothing is known of the
+    /// photo, so it is never called removed. The system's sentence.
+    case catalogUnreadable(String)
+    /// The upload couldn't be written down before it was sent (issue #400),
+    /// so it wasn't sent. The system's sentence.
+    case catalogUnwritable(String)
     /// The read of an already-there photo failed for a temporary condition or a fault (R19).
     case checkFailed(PublishCause)
     case makeAlbum(album: String, PublishCause)
