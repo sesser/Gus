@@ -84,3 +84,77 @@ the copy, the check, the refusals and the restore stood up to 300 damaged catalo
 ## Follow-up
 
 None yet.
+
+## Second pass
+
+Fresh reviewer, 2026-12-21. Reviewed: `bfb26903..0afc3ccf` line by line, and the whole feature again
+(`origin/develop...HEAD`). `swift test` exit 0: 2214 tests in 275 suites with the 1 known issue (#346), and 100 in 17
+suites. Xcode 26.3 `swift build --build-tests` exit 0 (incremental). The app was not launched. Code was broken only in a
+copy of the tree.
+
+### Verdict
+
+Not ready for QA. C1 to C4 are fixed as reported, but C2's fix opened a new hole (C5): the one copy an update relied on
+can be deleted seconds after the update. C6 should be fixed in the same round. Both fixes are a few lines.
+
+### C1 to C4
+
+Each fix was undone on its own and `CatalogBackupTests` and `CatalogRestoreTests` run.
+
+| # | State | Commit | Without the fix |
+|---|---|---|---|
+| C1 | Fixed. While the clock stays behind, the copy still lasts only until the weekly check of the same launch (C8). | `f39d3d00` | "With the clock behind the 5 copies' dates…" fails |
+| C2 | Fixed, but see C5 | `f39d3d00` | "AC8: nor with a copy dated in the future" fails |
+| C3 | Fixed, both halves | `ea153057` | "A copy locked in the Finder…" fails without either half |
+| C4 | Fixed | `ea153057`, `1672559d` | "A -wal that can't be put back…" fails |
+
+D1 to D4 match the designer's text. That a locked copy stays beyond the 5 (D1) was confirmed by a run.
+
+### New findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C5 | Must fix | `CatalogBackups.swift:131-146` (`reliesOnEarlierCopy`) | An update relies on a before-update copy of any age, so also on one that is next to be pruned. `f39d3d00` introduced this: before it, only the newest copy counted. | Reproduced. Copies: one before-update 36 days old, then 4 weekly, the newest 8 days old. Restore the before-update copy, then open it with a version that migrates. The update makes no copy, because the old one holds the same catalog. The weekly check of that launch is due, makes a copy of the *updated* catalog and prunes the before-update one as the oldest. No copy in the older layout is left. With the newest weekly 2 days old, the same happens at the next weekly copy. It needs the restored copy to be opened directly by the newer version (an older version would change it first). Fix: rely on a copy only when no other copy is dated later than it and not after `now`. Tried in the copy of the tree: a new copy is made and lasts, and all tests pass, C2's included. Add this case as a test. | R1, "at least 35 days" |
+| C6 | Should fix | `CatalogBackups.swift:51` (`all`) | When `Backups` is a symlink to a folder, copies are written through it but can't be listed: `contentsOfDirectory(at:)` doesn't follow the link ("Not a directory"), and most callers take that for "no copies". | Reproduced with `photocli` and in a test. The copy before an update is made, then `backup list` fails with a raw Cocoa error and `backup restore` with `writeFailed`. A weekly copy is due at every launch and nothing is ever pruned, so the disk fills with one full catalog per launch. By reading: a damaged catalog would be reported as having no copy. The guide says the copies are on the same disk, so linking the folder to another one is a natural thing to try. Fix: list `folder.resolvingSymlinksInPath()`. Tried: listing, pruning and restoring through the link then work. Add a test. | R2, R5, R13, R14 |
+| C7 | Nit | `CatalogBackups.swift:140`; test "R6: a retry relies on the copy…" | The second integrity check of the relied-on copy is not tested: with it removed, every test passes. The test damages a table's page, which the comparison already finds. | No wrong result today; a later change could drop the check unnoticed. Fix: also damage a page the comparison doesn't read (an index's), or drop it. | R6 |
+| C8 | Nit | `status.md`, RI-1 | It says the before-update copy "survives that launch" with the clock behind. It doesn't: the weekly check runs at the end of the launch that migrated. | See the next section. The owner is ruling on RI-1 from this text. | |
+
+### What the code does today with the clock behind (RI-1, with the owner; not a defect)
+
+Run with 5 weekly copies dated 1 to 29 days ahead and an update pending, through `LibraryOpening.open` and
+`makeWeeklyCopyIfDue`, the two calls a launch makes:
+
+1. The update makes its before-update copy and keeps it with the 4 newest future ones.
+2. The weekly check of **the same launch** finds a future newest copy, so one is due. It copies the updated catalog and
+   deletes the before-update copy as the oldest of the others.
+3. Each later launch replaces its predecessor's weekly copy. The 4 future copies stay.
+
+So in the app the copy lasts seconds, not until the next launch. After a `photocli` write that updates, it lasts until
+the app's next launch. The suggested rule (due when no copy is dated within the past 7 days) keeps it at least a week.
+Of the two rules, only the suggested one keeps C1's fix useful in the app.
+
+### Checked and fine
+
+- **Wrong match (C2):** a match needs the same schema, the same row counts and every row equal by row id, then a passed
+  check. The `replaced` and weekly kinds are left out. Taking a copy without comparing makes four tests fail.
+- **Cost (C2):** a normal update rules earlier copies out by schema or by the list of migrations. The worst case, 4
+  copies differing in one late row of a 178 MB catalog, took 7.5 s against 2.6 s. It needs several updates from the same layout.
+- **Processes at once:** 40 s of two restores, two writes, `backup list` and `query` in loops: 245 restores, 386 writes
+  that opened the catalog, 14,652 refused with `libraryLocked`. Afterward the catalog and all 246 copies passed the
+  integrity check, nothing hidden was left. 22 `query` runs got SQLite's I/O error, as the restore's comment says.
+- **The app's weekly copy** runs while the app holds the lock, so `photocli` writes and restores are refused. By reading.
+- **Another volume:** with an exFAT volume mounted at `Backups`, the copy, list and restore worked.
+- **Files the app didn't make:** pruning, partial files and the staging folder go by whole names of ours; finished files are
+  moved to names nothing has, and the move fails if one appears. Only the catalog is ever replaced, after it is kept.
+- **Determinism of the new tests**, by structure: the clock is a parameter, the seam is a task-local, each test has its own
+  folder, and nothing sleeps or races.
+
+### Not verified
+
+- The launch alert's Help button (M1) and the alerts on screen.
+- The weekly copy in the running app beside `photocli`: only by reading and the first pass's run.
+- A real power cut, and `Backups` on a network volume.
+
+### Not filed
+
+- A reader that starts during a restore can get "disk I/O error" from `query`: harmless, and running it again works.
