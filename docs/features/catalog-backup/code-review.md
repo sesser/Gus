@@ -229,3 +229,66 @@ linked to. The link itself stays.
   and a link is not a documented setup.
 - **Determinism** of the new tests, by structure: dates are parameters, each test has its own folder, nothing sleeps or
   races. The three backup suites also passed 10 of 10 runs, which alone rules out only a flake of about 3 in 10.
+
+## Fourth pass
+
+Fresh reviewer, 2026-12-21. Reviewed: `23f79de7..88b598c8` (`cb72df36`, `1587b225`, `88b598c8`: S1 and Q1). `swift test` exit 0:
+2219 tests in 275 suites with the 1 known issue (#346), and 100 in 17 suites. Xcode 26.3 `swift build --build-tests` exit 0, with
+nothing left to compile. The app was not launched. Code was broken only in a copy of the tree.
+
+### Verdict
+
+Ready for QA's recheck. S1 is closed and Q1 is fixed. Two Nits, which may both be dropped.
+
+### S1 and Q1
+
+Each part was undone on its own and `CatalogBackupTests` and `CatalogRestoreTests` run; with the code as it is, all pass.
+
+| # | State | Commit | Without the fix |
+|---|---|---|---|
+| S1, listing | Fixed | `cb72df36` | "A replaced catalog that is a link…" fails, for both layouts |
+| S1, copy | Fixed; half of it has no test (C12) | `cb72df36` | "A replaced catalog whose -wal is a link…" fails |
+| S1, staging folder | Fixed | `cb72df36` | "A link in the staging folder's place…" fails |
+| Q1 | Fixed | `1587b225` | Text only |
+
+With the listing and the copy both undone, the outside file's mode and contents change, as the security review said. With
+either one in place they don't: each stops the write alone.
+
+**Every place that touches a file from `Backups`:**
+
+- *Copying* is only in `CatalogFile.copy`, used for the staged copy, the kept folder and the temporary copy `backup list` reads.
+  `chmod`, the WAL fold and the unlocking after it act on the file just made, a regular one in a new folder.
+- *The unlock loop* runs only on a real staging folder, and `unlock` itself doesn't follow a link inside it.
+- *`keep`* makes a new folder, so a link in its place is removed or stops it; what it writes there are regular files.
+- *Deleting* (unfinished copies, old copies, the staging folder) removes a link, never what it points to.
+
+Run, with the outside files unchanged each time: a replaced folder that is itself a link, a weekly copy that is a link, a linked
+`-wal` beside a weekly copy, a linked `-journal` still to be played back, a hard link to a read-only file, and a `catalog.sqlite` that
+is a pipe, a folder, a broken link or a link to itself (all four `backupNotFound`).
+
+**Legitimate cases still work:** a catalog that is a link, with `Backups` a folder or a link to one: the restore, the list, then
+restoring the replaced catalog with its files locked in the Finder. The kept `-wal` is a regular file with its contents, and its
+changes come back (R18). A library whose own `-wal` is a link can't be restored over ("unable to open database file", nothing
+changed), but that was so before this change too.
+
+**Q1**, with `photocli` on a scratch library: a copy with a damaged page is `older`, `usable: true`, then `damagedBackup`; a
+damaged header is `unreadable` and a newer copy `newer`, both `usable: false`. That is what the guide now says.
+
+### New findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C11 | Nit | `CatalogFile.swift:157-162` (`copy`) | The copy looks at what it made, not at what it is about to copy, so a folder is copied whole before it is refused. | Reproduced: a replaced folder whose `-wal` or `-journal` is a link to a folder with a locked file in it. The restore is refused (right), but the locked file stays in `.catalog.sqlite-restore/catalog.sqlite-wal/`, which the unlock loop doesn't reach. From then on every restore, of any copy, fails with "File exists" until someone deletes the hidden folder: C3 again. Before `cb72df36` the linked folder left nothing behind. Only a folder made by hand gets there, and nothing is lost. Fix: resolve the source, require `type(source) == S_IFREG`, then copy. Tried in the copy of the tree: the next restore works and all tests pass. | R14 |
+| C12 | Nit | `CatalogFile.swift:159-162` | The "refuses anything but a file" half of the copy has no test: without it every test passes. | No wrong result today. A test for C11 covers it: a `-wal` linked to a folder with a locked file, the restore refused, then another copy restored. | S1 |
+
+### Not verified
+
+- The app itself. `Scripts/test-app.sh` was not run by me; `status.md` records `backup` and `refusal` on these commits.
+- The launch alert's Help button and the alerts on screen, still with the owner (`qa.md`, P1 to P4).
+
+### Not filed
+
+- "Damage is found only when it is restored" is not quite exact: damage that stops the list of migrations from being read shows
+  as `unreadable`. The guide names that value in the same sentence, so nobody is misled.
+- **Determinism** of the new tests, by structure: each has its own folder, the names' dates are fixed, nothing sleeps or races.
+  The backup, restore, warning and in-app help suites also passed 10 of 10 runs, which alone rules out only a flake of about 3 in 10.
