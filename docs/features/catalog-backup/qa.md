@@ -264,3 +264,112 @@ rm -f ~/Library/Preferences/me.sesser.gus.qa395.plist
 ## Follow-up
 
 None yet.
+
+## Second pass
+
+Fresh tester, 2026-12-21. Tested: `feature/catalog-backup` at `0b32ca69`, same Mac, macOS 27.3 (26C62), bundle linked with the macOS
+27.3 SDK. Changed since the first pass: `cb72df36` (S1, the security review's finding) and `1587b225` (Q1).
+
+### Verdict
+
+**Passes; ready for the owner's sign-off.** S1 and Q1 are fixed, no new findings. P1 to P4 are still open, and the list above stands.
+
+### Runs
+
+| What | Result |
+|---|---|
+| `swift test` | Exit 0: 2219 tests in 275 suites (128.5 s) with the 1 known issue (#346), and 100 in 17 suites (9.4 s) |
+| `Scripts/build-app.sh all` | Exit 0; Help Books of 59 and 3 topics |
+| `Scripts/test-app.sh --bundle build/Gus.app` | 9 passed, 0 failed (45 s), on that bundle |
+
+The acceptance criteria stand as in the first pass: their tests are in the run above, and the scripted checks below repeat part of
+AC1, AC3, AC9, AC10, AC12, AC13, AC15 to AC17, AC19 and AC20.
+
+### Fixes
+
+| # | State | Evidence |
+|---|---|---|
+| S1 | Fixed | The cases below. The same script on `photocli` built from `23f79de7`, without the fix, fails 17 checks; on this build, none |
+| Q1 | Fixed | The guide and `photocli help` agree with what `backup list` and `backup restore` do (below) |
+
+**S1, with `photocli`.** Compared before and after each command: the outside folder's files, with their bytes, mode, flags, inode and
+date. Run with the outside file at mode 444 and again at 644. It was unchanged every time, no staging folder was left, and
+`Library/catalog.sqlite` was a regular file.
+
+| In `Backups` | `backup list` | `backup restore` |
+|---|---|---|
+| `-replaced` folder, `catalog.sqlite` a link to a valid catalog (with and without a `-wal`), another SQLite file, a text file, nothing | Not listed | `backupNotFound`, library unchanged |
+| The `-replaced` folder itself a link; a weekly copy that is a link | Not listed | `backupNotFound` |
+| `-wal` a link to that catalog's own `-wal` | Listed | Restored with the changes in the `-wal` (444: see Not filed) |
+| `-wal` a link to another catalog, another SQLite file, nothing | Listed | Restored without it: SQLite ignores what isn't its log (the first two at 444: `writeFailed`) |
+| `-journal` or `-shm` a link to another file | Listed | Restored without it (`-journal` at 444: `unreadable`, then `writeFailed`) |
+| A weekly copy with a linked `-wal` beside it; a hard link to an outside file | Listed | Restored (the first at 444: `writeFailed`) |
+
+A later `photocli rate` changed only the library. A link in the place of the staging folder, or of the hidden name of an unfinished
+copy (for a restore and for an update), was removed or passed over, and the locked files behind the first stayed locked.
+
+To repeat the main case, with `$S` a folder holding a scratch library `lib` and `$CLI` the path of `photocli`:
+
+```
+R=$S/lib/Library/Backups/catalog-2026-12-10-120000-replaced
+mkdir -p $S/outside $R
+sqlite3 $S/lib/Library/catalog.sqlite "VACUUM INTO '$S/outside/ext.sqlite'"
+chmod 444 $S/outside/ext.sqlite
+ln -s $S/outside/ext.sqlite $R/catalog.sqlite
+$CLI backup list --library-root $S/lib
+$CLI backup restore ${R:t} --library-root $S/lib
+stat -f '%Sp %N' $S/outside/ext.sqlite; stat -f %HT $S/lib/Library/catalog.sqlite
+```
+
+Here: an empty list, `backupNotFound`, `-r--r--r--`, `Regular File`. Without the fix: listed as usable, restored, `-rw-r--r--`,
+`Symbolic Link`.
+
+**What has to keep working.** Restoring a weekly copy over a catalog with a change only in its `-wal`, then restoring the replaced
+catalog it kept: the change is back, the kept files are byte for byte the old ones, the copy is unchanged, the library can be
+written and nothing is left behind. Six ways, all passed: plain; `catalog.sqlite` a link; `Backups` a link; both; the copy and the
+kept files locked in the Finder's way; locked with both links. The links stay links.
+
+**Q1.** `backup list`, then a restore of each:
+
+| Copy | `schema` | `usable` | Restore |
+|---|---|---|---|
+| Sound | `current` | true | Restored |
+| One migration behind | `older` | true | Restored, still `older` |
+| With an unknown migration | `newer` | false | `incompatibleBackup` |
+| A damaged page | `current` | true | `damagedBackup` |
+| A damaged header | `unreadable` | false | `damagedBackup` |
+
+That is what the guide's Scripting chapter and `photocli help` now say. The chapter is marked `not-in-book`, so the sentence isn't in
+the built Help Book, as intended; the book's Data locations page has the by-hand steps and doesn't mention `photocli`.
+
+### The bundle again
+
+A copy with its own identifier, its executable run directly with `--library-root` and `--debug-script`, never activated.
+
+- **Update:** exit 0, one `…-before-update.sqlite` with 17 migrations, integrity `ok`, 6 photos; the catalog has 18. A second launch adds none.
+- **Damaged header:** 66 with one copy and with none, the number named; `photocli rate`: `damagedCatalog`. With one copy I compared the
+  files: the catalog and the copy are unchanged.
+- **`Backups` not writable, an update pending:** 74, "Permission denied", the catalog unchanged.
+- **Weekly:** a library with no copy gets one; the next launch adds none. Damaged, with an old copy: exit 0, the line on standard error
+  and the Library Backup warning, no copy added.
+- **The guide's steps as file operations:** 5 stars gone after the restore, back after the undo.
+
+### For a person: the first pass's list stands
+
+P1 to P4 above are unchanged; nothing on screen changed since. I ran the set-up commands from `mkdir` to `chmod`, with only the
+folder and the identifier replaced, and the folder's clean-up: all worked, and the four libraries behave as P1 to P4 say when
+launched with a script. Not run: the `open` lines, and what they show. Two things to know:
+
+- **P4:** the first launch of `hand` also makes a weekly copy, so `Backups` has two. Either will do: both are from before the stars.
+- `~/Library/Preferences/me.sesser.gus.qa395.plist` is already there, from before this pass. The clean-up removes it.
+
+### Not verified
+
+- P1 to P4: the alerts on screen, the Help button, clicks in the Finder.
+- The first pass's kill tests (S6), the nearly full disk, pruning and AC21's times were not repeated in the bundle or by hand; their
+  tests passed.
+
+### Not filed
+
+- A copy or replaced catalog whose `-wal` or `-journal` is read-only can't be restored (`writeFailed`; for a `-wal`, "Read-only file system"):
+  the restore makes only the catalog file writable. Nothing is changed, and only files altered by hand get there.
