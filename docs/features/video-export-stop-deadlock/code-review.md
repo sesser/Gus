@@ -218,3 +218,39 @@ video composition output that says nothing. A plain
 - The first test doesn't fail without the teardown, and no test covers a writer
   that fails while both readers read. Both are in `status.md`; the second needs
   a full disk, and was run by hand in the first pass and by QA (S5).
+
+### Fourth pass, 2026-12-22: `20b1409c` only (the answer to C6)
+
+**Ready for QA to confirm Q1.** C6 is fixed and there is no new finding. C7 is
+still open: it has to be closed before the pull request, not before QA.
+
+| # | State | Commit | Checked |
+|---|---|---|---|
+| C6 | Fixed | `20b1409c` | The test sets the limit to `2 * Deadline.seconds`; the runs below show what that changes. `status.md`'s Determinism paragraph now matches the code. |
+| C7 | Open, before the pull request | | Neither failure test has run on macOS 26. It needs the branch pushed and a CI run, which is the owner's decision. `status.md` says so in its header, in Determinism and under Review findings, with the fallback. |
+
+**The doubling is right, and my `Deadline.seconds` was not.** Two Dispatch
+timers of the same length do not run in the order they were set. In a small
+program, with 10 s timers set 5 ms apart, the second ran first 91 and 99 times
+out of 200. With equal limits, a cancel that never returns could therefore
+still have failed as a missing teardown. At twice the length, the deadline
+comes about 240 s before the teardown's limit.
+
+**What the test does now** (scratch clone, 1 of 1 each; none is a matter of
+chance):
+
+| Change | Result |
+|---|---|
+| Cancel takes 5.5 s, limit as committed | passes |
+| The same cancel, limit back at 5 s | fails, no cancel recorded (C6 again) |
+| Cancel never returns, deadline cut to 10 s (so the limit is 20 s) | fails by name at the deadline; the stacks show `reader.teardown` |
+| Teardown taken out | still fails at the check of the recorded cancels |
+
+**Determinism claim: structural, and it holds.** The cancel is recorded before
+the teardown can end the export, unless the limit runs out first, and the
+deadline now comes before that. The premise about AVFoundation is C7. As a
+check, not as the evidence: the two failure tests 20 of 20 here with no load
+added, and the video suites 144 and 1 (20 s). The full `swift test` was not run
+again, since only one line of one test changed; the engineer's passed.
+
+The app's 5 s is unchanged, no source changed, and the commit is signed.
