@@ -459,3 +459,7 @@ develop` then reports `changed` and `written` false).
 
 The two proposed follow-up issues (a newer build's preset saved in an older one; previews an older build made) were put
 to the owner twice and not picked. Neither is filed.
+
+Two exceptions to "an edit that changes nothing leaves the stored stack alone", both as on `develop` and recorded in
+`docs/SCOPE.md`: `photocli develop` setting a Color Alignment parameter to its present value (C6, dropped as a nit) and
+`photocli mask set` to the same value can still report `written` true.
