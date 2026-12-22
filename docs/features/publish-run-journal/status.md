@@ -106,8 +106,8 @@ written has sent nothing.
 - **Which refusals mean "not stored"** was read from Immich 3.4.2's upload code, through a summary of it: access and
   quota are checked before the asset is made, and the asset is removed when a later step fails. 408, 409, 429, every 5xx
   and an unreadable answer stay open. One open answer among a photo's tries keeps the attempt.
-- **A list over 50,000 is read again as two halves**, down to about an hour (at most 350 requests), with the same
-  request.
+- **A list over 50,000 is read again as two halves**, down to about an hour, with the same request. The halves
+  alone would allow 6,350 requests, so one lookup stops at 500 and is then "too many" (review C10).
 - **The attempt's commit reaches the disk** (`synchronous = FULL` and `fullfsync` for that one write: about 5 ms against
   0.04 ms without `fullfsync`, median of 200 on this Mac), outside the run's task, so a Stop can't leave the setting
   behind. The catalog's other writes can lose
@@ -134,7 +134,7 @@ copy is made first and is at v18, the rows are kept, foreign keys check clean.
 
 ## Tests
 
-`Tests/PhotoCoreTests/PublishInterruptionTests.swift`, 25 tests. In the first pass (17 tests), with both job files put
+`Tests/PhotoCoreTests/PublishInterruptionTests.swift`, 28 tests. In the first pass (17 tests), with both job files put
 back to their `develop` versions (everything else kept), 13 failed. In `crashAfterUpload` the third photo is then sent a second time.
 
 | Test | Without the fix |
@@ -163,8 +163,16 @@ After the review, each fix was broken alone in the source, the suite run, and th
 | C3 ruling: nothing said of a kept upload | `keptWithItsSetting`, `keptOtherwise` |
 | C3 ruling: the setting not told apart from other changes | `keptWithItsSetting` |
 | C3 ruling: every difference put down to the setting | `keptOtherwise` |
+| C8: the account read only once | `accountReadTriedAgain` |
+| C9: the whole error in the open log | `whatTheLogMaySay` |
+| C10: no bound over the halves | `longLists` |
+| C11: an attempt with no account removed as not there | `attemptWithoutAccountStays` |
+| D6: a location named at every setting; or not named for All metadata | `aLocationIsNamedOnlyWhenThisPublishLeavesItOut`; `aKeptUploadSaysWhatWasNotApplied` |
+| D8: the photos left as sent not counted | `keptWithItsSetting`, `activityCountsThePhotosLeftAsSent` |
+| D9: no line in Activity | `activityCountsThePhotosLeftAsSent` |
 
-`PublishLookupTextTests` (PhotoAppTests, 3 tests) pins the new lines as Publish Results shows them. `fullfsync` (C5) has
+`PublishLookupTextTests` (PhotoAppTests, 5 tests) pins the new lines as Publish Results shows them. The sheet's footer and count
+row (D7, D8) are checked by reading only. `fullfsync` (C5) has
 no test that fails without it; the test only checks it is off again afterwards.
 
 The upload tests change the caption between the two publishes, so the server's check for identical bytes can't hide a
@@ -177,11 +185,11 @@ Not covered by a test: `PublishModel.retryJob`'s read failure (the app's publish
 | Run | Result |
 |---|---|
 | Baseline `swift build --build-tests` | Clean |
-| `swift test` (full), after the C3 ruling | 2,255 + 103 tests passed, 1 known issue (#346) |
-| `PublishInterruptionTests`, 5 more times | 25 of 25 each time |
+| `swift test` (full), after the second reviews | 2,258 + 105 tests passed, 1 known issue (#346) |
+| `PublishInterruptionTests`, 5 more times | 28 of 28 each time |
 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Exit 0; two warnings, in test files this branch does not touch (`SmartAlbumTests`, `VirtualCopiesTests`) |
 | `Scripts/build-app.sh all` | Both apps and both Help Books built, exit 0 |
-| `Scripts/test-app.sh backup refusal launch` | 3 passed, 0 failed (run again after the C3 ruling) |
+| `Scripts/test-app.sh` (all nine scenarios), after the second reviews | 9 passed, 0 failed |
 
 ## Not verified
 
@@ -189,9 +197,17 @@ Not covered by a test: `PublishModel.retryJob`'s read failure (the app's publish
   and `FakeImmichServer` answers as recorded there. `PublishLiveTests.findsAnUpload` checks it on a throwaway server
   (opt-in, as the other live test); it has not been run.
 - A real power cut.
-- Publish Results on screen (design review, M1): a catalog line, a lookup line and the new
-  section's lines should wrap without clipping.
 - Two real accounts on one server: the fake has one account, so the test gives the job a second account id.
+
+**Open manual checks** (design review):
+
+- **M1.** Publish Results: a catalog line and a lookup line wrap without clipping.
+- **M2.** The "Already There, Left as Sent" section with a long name: rows and footer wrap without clipping, and
+  **Retry Failed** and **Done** stay in view.
+- **M3.** A run with a share link and a kept photo: the **Left as sent** count shows without scrolling when the sheet
+  opens by itself.
+- **M4.** On a real Immich server: delete a kept copy, publish again with **All except location** and **New Copy**, and
+  confirm the new photo has no location. The advice in the results and the guide rests on this.
 
 ## Review findings
 
@@ -204,30 +220,24 @@ Not covered by a test: `PublishModel.retryJob`'s read failure (the app's publish
 | C5 | Fixed: `fullfsync` for that write |
 | C6 | Fixed: unanswered uploads count for the address warning. Checked in `stoppedWhileWriting` |
 | C7 | Fixed: the comment |
-| D1 | Fixed: `CatalogReason.text`, for every catalog reason a publish keeps; the full error goes to the log |
+| D1 | Fixed: `CatalogReason.text`, for every catalog reason a publish keeps; the full error goes to the log (what of it is public: C9) |
 | D3, D4 | The designer's paragraph, as written |
 | D5 | Fixed |
+| C8 | Fixed: the account's read is tried again like the run's other requests. `accountReadTriedAgain` |
+| C9 | Fixed: the open log gets a database error's description (statement, no values), and only the type of any other error; the rest is private. The branch's one other new log field with details, a failed lookup's, was already private. `whatTheLogMaySay` |
+| C10 | Fixed: the text corrected, and a lookup stops at 500 requests. `longLists` |
+| C11 | Fixed: `attemptWithoutAccountStays` |
+| D6 | Fixed, the designer's lines as written; the location sentence follows only when this publish's setting leaves location out |
+| D7 | Fixed: the footer |
+| D8 | Fixed: the indented count row |
+| D9 | Fixed: the line in Activity, one and other forms |
+| D10, D11 | Fixed: the designer's paragraphs as written, and a new paragraph at "If publishing ends just after" |
 
 ## Wording
 
-From the design review: the two lookup lines and the guide's paragraph. **Added by the engineer, for the designer to
-read:** in the guide's list of permissions, "Without **user.read** the app can't tell your photos on the server from a
-partner's, so a photo whose upload was interrupted may wait, unsent, until the key has it."
-
-**Also by the engineer, for the designer to read** (the C3 ruling), in Publish Results:
-
-- A section after the others, "Already There, Left as Sent". Such a photo had no line before, only the count.
-- "already on the server from an earlier publish, and left as it was sent, with Metadata set to “‹All metadata›”. This
-  publish's setting, “‹All except location›”, wasn't applied to it."
-- "already on the server from an earlier publish, and left as it was sent. Any change since then to its details, the
-  Metadata setting or Show in wasn't applied to it."
-- In the guide's paragraph (D3, D4), after "adds a second photo.": "This goes for a stricter **Metadata** choice too: a
-  copy first sent with **All metadata** keeps the location sent with it, if there was one, even when you publish again
-  with **All except location** or **None**. New Copy doesn't change that copy; to remove it, delete it in Immich.
-  The results list these photos under **Already There, Left as Sent**, and name both **Metadata** choices when that is
-  all that changed."
-
-Activity's message still only counts these photos as already on the server; the ruling names the results and the guide.
+All new lines in Publish Results and Activity, and the guide's new paragraphs, are the designer's (D2 to D11), except the
+two catalog lines of the first pass ("the library's catalog couldn't be read", "… couldn't be written to, so nothing was
+sent"), which the first design review passed, and the section title "Already There, Left as Sent", which the second did.
 
 ## Open questions for the owner
 
@@ -250,7 +260,7 @@ still publishes, but a photo whose lost upload can't be told from a partner's fi
 record" with "an upload whose answer is lost (a crash, a Stop, a lost connection) is found on the server and recorded by
 the next publish of that photo, unless its date was changed there or it was locked; one edited since is sent as a new
 photo without being asked about; one whose metadata or Metadata setting changed is left as sent, and Publish Results
-says so (#400)". Publish to Apple Photos: remove "an Immich publish stopped during a photo's
+and Activity say so (#400)". Publish to Apple Photos: remove "an Immich publish stopped during a photo's
 catalog read reports it removed from the library"; "`PublishJob`, … otherwise untouched" is no longer true.
 
 ## Not filed
@@ -258,3 +268,5 @@ catalog read reports it removed from the library"; "`PublishJob`, … otherwise 
 - The publish sheet's own reads (`PublishModel.choose`) still use `try?`: a failed read opens it with first-run
   choices and no folder map.
 - Unfinished album and stack steps are not kept after quitting (a known limit, unchanged).
+- A row that can't be decoded reads "The operation couldn’t be completed. (GRDB.RowDecodingError error 1.)." in the
+  results: true, but no help to a person. It needs a damaged catalog, and wording from the designer.
