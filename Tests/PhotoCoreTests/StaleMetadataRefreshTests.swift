@@ -144,7 +144,7 @@ struct StaleMetadataRefreshTests {
 
     /// The app's readers, by name: ExifTool answers for a file it can't open
     /// with an entry holding only its name, ImageIO doesn't answer.
-    static let readers = ["ImageIO"] + (ExifToolMetadataReader.locateExecutable() == nil ? [] : ["ExifTool"])
+    static let readers: [String] = ["ImageIO"] + (ExifToolMetadataReader.locateExecutable() == nil ? [] : ["ExifTool"])
 
     static func reader(_ name: String) throws -> any MetadataReader {
         guard name == "ExifTool" else { return MediaMetadataReader(photos: ImageIOMetadataReader()) }
