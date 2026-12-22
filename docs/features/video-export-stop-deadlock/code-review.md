@@ -144,3 +144,77 @@ and the fixes brought in no new finding.
 The owner's question (5 seconds, or no limit) is still open. QA can start
 without it; a ruling for no limit would change `ReaderTeardown` and this test,
 and need another pass.
+
+### Third pass, 2026-12-22: `360f82db` only (the tests for QA's Q1)
+
+**Not ready for QA yet: C6 is one line in a test.** The tests answer Q1: both
+reach the failure branch and check what they say. C7 has to be closed before
+the pull request, not before QA. No source changed, so nothing in the exporter
+is in question.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C6 | Should fix | `VideoExportTests.swift:610`; `status.md:133` | `aFailureCancelsTheReaderStillReading` depends on time, though `status.md` says neither test does. It leaves `readerTeardown.grace` at 5 s and reads `cancels` as soon as the export ends. | Shown in a scratch copy: with a `cancelReading` that took 5.5 s, the export ended at its limit and the test failed at line 625 with no cancel recorded (1 of 1). With `grace` at 240 the same slow cancel passed. A cancel took 1.4 ms here, so this needs a starved runner or Core Media's stall, which is what CI had. The stall would then look like a missing teardown. Set `exporter.readerTeardown.grace = Deadline.seconds`: a slow cancel passes, and one that never returns fails by name at the deadline, with stacks. Correct the Determinism paragraph too. | Determinism claims |
+| C7 | Should fix, before the pull request | `VideoExportTests.swift:559`, `:600`; `status.md:140` | Both tests rest on how AVFoundation answers two broken clips, seen on macOS 27.3 only. **Their behaviour on CI's macOS 26 is unverified**, and there is no macOS 26 to test on here. | CI skips the owner's pull requests, so the first macOS 26 run would be `develop`'s, after the merge. The second test goes red there if the writer refuses the `zzzz` track, if the exporter gives `unsupported`, or if the sound's reader starts and fails only at its first read (the picture is then read to its end and nothing is cancelled). The first goes red if the damaged sound decodes without an error. None of these is known to happen. See below. | Tests are deterministic |
+
+**Closing C7.** `build.yml` has `workflow_dispatch`, so it can run on the pushed
+branch before the pull request: `gh workflow run build.yml --ref
+bug/video-export-stop-deadlock`. It has its own concurrency group, so it does
+not cancel `develop`'s run. If both tests pass, record the run in `status.md`;
+no code is needed. If one doesn't, skip it where its premise doesn't hold, as
+`GPUDemosaicDecodeTests.systemReadsSmallXTrans` does: an `.enabled(if:)` with a
+reason, whose condition writes the clip and asks a reader set up as
+`Transcode`'s (under a `Deadline`) whether it refuses to start, or fails
+part-way. The condition must not go through `VideoExporter`, or a broken
+exporter would skip its own test. `Test.cancel` is not in CI's Swift 6.2.
+
+**Checked and fine**
+
+- **The branch is reached.** With a print in `run`'s `catch` (scratch copy), the
+  first test gave "Cannot Decode", sound failed, picture completed. The second
+  gave -11800 (`fmt?`), sound failed, picture still reading. The writer was
+  writing in both. `Failure.failed` is made only in `Transcode.failure`, called
+  only inside `run`.
+- **What each catches, as `status.md` says.** 1 of 1 each, not a matter of
+  chance:
+
+  | Taken out | First test | Second test |
+  |---|---|---|
+  | The whole teardown | passes | fails, line 625 |
+  | The queue (cancel in place) | passes | fails, line 625 |
+  | `cancelWriting` only | passes | passes |
+
+- **The rest of the determinism argument is structural and holds.** The index
+  is the last 0.4% of the file or less, so the damage is always in the media.
+  The picture is read to its end whatever the sound does, so the hidden file
+  is looked for at every frame written. In the second test nothing has read
+  from the picture's reader, so it can't have completed.
+  `AVAssetReader.h` says `startReading` validates the outputs' settings, which
+  supports the refusal at the start but doesn't promise it for this format.
+- **Runs here, as a check.** The two tests 30 of 30 (load average 22 to 40),
+  which bounds a flake at about 1 in 10 and no better. Full `swift test`, 144 s:
+  2,232 tests with the 1 known issue, and 100 tests.
+- **Conventions.** Both take the suite's `.videoWork` gate and run the export
+  under a `Deadline`. The clips are written outside it, as in the suite's other
+  tests. They hold the gate for 0.3 to 4 s, and an export that hangs for 240 s.
+- No test support or fixture code changed. The commit is signed.
+
+**Correction to my second pass.** I wrote that `aStopEndsThoughTheReadersDoNot`
+is "inside `.videoTimeLimit`". The "Video export" suite does not take that
+trait; the deadlines alone bound it, and these two tests. That was already so
+on `develop` and was accepted in the review of PR #419.
+
+**The proposed issue** (a damaged picture exports as a success) is accurate for
+what it describes. On this branch, whose reading and completion code is
+`develop`'s, the silent damaged clip exported with no error, 4.0 s long, with
+80, 81 and 82 of 120 frames in three runs (the clip is encoded anew each time,
+so say "about 81"). One thing to add, since it points at a fix: it is the
+video composition output that says nothing. A plain
+`AVAssetReaderTrackOutput` on the same clip failed with "Cannot Decode" after
+47 to 50 frames. Tried with an SDR clip and no look only.
+
+**Not filed**
+
+- The first test doesn't fail without the teardown, and no test covers a writer
+  that fails while both readers read. Both are in `status.md`; the second needs
+  a full disk, and was run by hand in the first pass and by QA (S5).
