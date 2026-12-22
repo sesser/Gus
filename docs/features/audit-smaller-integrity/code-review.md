@@ -139,3 +139,106 @@ made and no flake is suspected.
 ## Follow-up
 
 (After the engineer's fixes.)
+
+## Second pass
+
+Date: 2026-12-22, by a fresh reviewer. Reviewed: `e641ae96`..`06e492fb` (6 code
+commits and a status commit, all signed), with the whole diff from `06ace366` as
+context. The designer's `438d1aa3` arrived meanwhile and changes only `review.md`.
+
+### Verdict
+
+**Back to the engineer**, for two Should findings; no Must. C1 to C4 are closed
+as they were written, and the 500 rule and the sweep are right. C5 is the same
+kind of loss as C1, on the two preset writes that still go beside the chain. C6
+is a hole in part 2: it can blank catalog values. It is on `develop` too.
+
+### C1 to C4
+
+| # | State |
+|---|---|
+| C1 | Fixed, `787c15d7`. Behind a held write: rename then move, rename then delete, delete then rename, two renames, move then rename or delete the old collection. The list at once, and the catalog afterwards, are right in all six. When the first of two changes fails, only that one is taken back. Presets have no undo |
+| C2 | Fixed, `013f5b2d`. The count is still one per folder, but the path is named in the same Activity row, up to 10 per folder added |
+| C3 | Fixed as reported, `a12491ef`: a deleted file is done with, a disk that went away leaves its photos due. The new test for "gone" is too wide: C6 |
+| C4 | Fixed, `a12491ef` |
+
+### New findings
+
+| # | Severity | Where | Finding | Failure |
+|---|---|---|---|---|
+| C5 | Should | `Sources/PhotoApp/Model/PresetLibraryModel.swift:77` (`save`), `:188` (`runImport`) | Deleting now waits for the write chain, but saving and importing presets don't. A new preset can reach the catalog before a delete queued earlier. It takes over the old row (same name and collection), and the delete then removes it. | With a write held on the chain: remove collection "Pack", then import its file again. The report says 1 imported; afterwards there is no preset. The same when deleting "Bright" and then saving a new "Bright" from the loupe. Nothing is said. With `develop`'s order of writes both presets survive, so this is new on the branch. A save from the grid is safe: it waits for the chain to read the photo |
+| C6 | Should | `Sources/PhotoCore/Metadata/StaleMetadataRefresh.swift:60` | A file that is there but can't be opened counts as read. Any error on a mounted volume counts as "deleted". | (a) Folder without permission, ImageIO or ExifTool: 2 photos checked, 0 due, though neither was read. (b) File without permission, the app's own reader: ExifTool answers with an entry holding only the file's name, which is stored as metadata. Latitude, longitude, camera serial and 35 mm focal length became empty in the catalog, and the photo is no longer due. Neither is tried again until the next reader revision |
+| C7 | Nit | `Sources/PhotoApp/Model/PresetLibraryModel.swift:110` | A group turned back on is shown at once, but the listed preset no longer has that group's values: a list read from the catalog leaves out the values of groups that are off. | Light off, saved; then Light on while a write runs. Until the chain is empty the preset lists Light with exposure 0 instead of 1, so applying or exporting it then uses defaults. The catalog keeps the right value |
+| C8 | Nit | `status.md`, **Known limits** | The xz memory note is only in the table of review findings. | Reading the largest allowed preset file can take about 2 GB. That belongs under **Known limits** |
+
+**C5, fix tried:** `await library.writes.settled()` before the write in both
+places. Both cases then keep the preset and `PresetWriteTests` passes. Needs a
+test for each.
+
+**C6, fix tried:** after the read, open the file. If it opens, it was read. If the
+error is "no such file" and the volume is mounted, it is gone. Anything else stays
+due, and its answer is not stored. Both cases are then right and
+`StaleMetadataRefreshTests` passes. Needs a test for each.
+
+C6 (b) is as before this branch: `develop` stores the same answer the same way.
+It needs an update that raises the reader revision and files that can't be opened
+at that moment. Refused access to an external disk or a network share after an
+update may be such a case; I showed it with file permissions only. A share that
+drops for a moment gives (a), if its mount point still answers. Not tried.
+
+### What was asked about the fixes
+
+- **500 rule.** All the stated edges hold, by reading and by test. Also tried:
+  - The count is a local of one run: a lone 500 at the end of one run and another
+    at the start of the next don't add up.
+  - A download that arrives damaged resets it.
+  - Stop during the second photo's wait gives "stopped", the first photo's failure
+    and no files.
+  - After runs with failures, the photos imported equal the catalog's rows and the
+    files in the folder, and no `.download-` file is left.
+  - Only `DownloadSink` gives `.busy`, and only the importer downloads. A 500 on a
+    listing, an asset or a thumbnail is a plain status, as before.
+  - The limit stated (42 s for each broken photo with a good one after it) follows
+    from the ruling.
+- **Sweep.** Correct line by line. The folder is closed on every path after it
+  opens (13 descriptors before and after 900 sweeps, those of a missing folder and
+  of a file included). Links to a file and to a folder, a named pipe and a
+  read-only folder are left alone. A destination that is itself a link is swept
+  where it leads, which is where the downloads go. The names are listed by path
+  before the folder is opened; if the path changed in between, the checks still run
+  on the folder that is open. The existing tests cover the rule: following links,
+  or dropping the one-name check, fails `sweep`. No test covers the race, and I
+  agree none can.
+- **Alert (D1, D2).** Title and message are two strings, both in the catalog by
+  hand. Neither has a number; "And N more." and the server alert keep their plural
+  forms. `LocalizationTests` passes.
+- **xz.** Leaving it is acceptable: the person picks the file, the output is
+  bounded, and nothing can be set. The engineer's measurements were not repeated.
+- **Overlap.** `PublishModel.swift` is unchanged. This branch's edits are small:
+  `CardImportModel.swift` +18 −2, `SourceScanner.swift` +17 −4 (#398's: 66 and 4
+  changed lines). `git merge-tree` with #398 (`f4e5811a`), #400 (`42f03c38`) and
+  #396 (`185ae993`) is clean.
+
+### What I ran
+
+| What | Result |
+|---|---|
+| `swift build --build-tests` | Passes |
+| Full `swift test`, once | 2262 tests in 282 suites (179.3 s) and 106 in 20 suites (12.9 s): 0 failed, 1 known issue (#346). No #376 hang; "A launch removes only the temporary folders…" passed |
+| Fixes undone in a scratch copy, three variants | The new tests fail for C1, C2, C3, stopping at a lone 500, never stopping at two, and not starting the count again |
+| Probe tests in the copy | C5, C6 and C7 fail as described; the other cases above pass |
+
+**Determinism.** The new tests share nothing and use no clock (injected waits,
+own folders, waits on observed changes), so I accept `status.md`'s structural
+argument. No run count was made.
+
+### Not verified
+
+- The app was not launched; the alerts and the Activity rows were not seen.
+- The Xcode 26.3 build, the bundles and `Scripts/test-app.sh` were not repeated.
+- A real server, a real network volume, and macOS privacy refusals.
+
+### Not filed
+
+- `status.md`, **Runs**: a blank line splits the table, so its last four rows don't
+  show as a table.
