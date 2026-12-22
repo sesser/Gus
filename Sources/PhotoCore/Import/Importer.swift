@@ -58,6 +58,9 @@ public struct ImportSummary: Sendable {
     public var project: ProjectRecord?
     public var progress: ImportProgress
     public var failures: [ImportFailure]
+    /// Those of `failures` the scan couldn't read: folders, whose photos were
+    /// not counted, and files (`FileScan.unreadable`).
+    public var unreadable: [ImportFailure]
     public var insertedVersionIDs: [Int64]
     public var timings: ImportTimings
 }
@@ -131,7 +134,7 @@ public final class Importer: Sendable {
         timings.total = clock.now - started
         report(progress)
         Self.log.info("Imported \(progress.imported) of \(progress.filesFound) files from \(folder.path, privacy: .public)")
-        return ImportSummary(project: run.project, progress: progress, failures: run.failures,
+        return ImportSummary(project: run.project, progress: progress, failures: run.failures, unreadable: scan.unreadable,
                              insertedVersionIDs: run.insertedVersionIDs, timings: timings)
     }
 

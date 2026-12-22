@@ -3,7 +3,8 @@ import Observation
 import PhotoCore
 import os
 
-/// A server import's alert (design §6.2, §6.3).
+/// An alert of the import window with a title and a message: a server
+/// import's (design §6.2, §6.3), or `UnreadableText.alert`.
 public struct ServerAlert: Equatable, Identifiable {
     public var title: String
     public var message: String

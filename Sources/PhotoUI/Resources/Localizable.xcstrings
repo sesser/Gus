@@ -3309,6 +3309,17 @@
         }
       }
     },
+    "Anything listed below is left out of the import. Don't erase the originals until you have checked it." : {
+      "comment" : "Import window alert message: an empty line and the paths of what can't be read follow",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anything listed below is left out of the import. Don't erase the originals until you have checked it."
+          }
+        }
+      }
+    },
     "Any date" : {
       "comment" : "Date Range: no range",
       "localizations" : {
@@ -6220,13 +6231,24 @@
         }
       }
     },
-    "Some of “%@” can't be read, so photos in it are left out:" : {
-      "comment" : "Import window alert and Activity: folders or files on the card that can't be read; their paths follow, one per line",
+    "Some of “%@” can't be read" : {
+      "comment" : "Import window alert title: folders or files of the card or folder can't be read",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Some of “%@” can't be read, so photos in it are left out:"
+            "value" : "Some of “%@” can't be read"
+          }
+        }
+      }
+    },
+    "Some of “%@” can't be read. Left out of the import:" : {
+      "comment" : "Activity, an import: the paths of the folders or files that can't be read follow, one per line",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of “%@” can't be read. Left out of the import:"
           }
         }
       }

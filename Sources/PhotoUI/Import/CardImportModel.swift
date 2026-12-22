@@ -98,7 +98,8 @@ public final class CardImportModel {
     public var serverSheet: ServerSheetModel?
     /// The server Remove Server… asks about.
     public var removingServer: RemoteServiceRecord?
-    /// A server import's alert: title and message (design §6.2, §6.3).
+    /// An alert with a title and a message: a server import's (design §6.2,
+    /// §6.3), or what of a card or folder can't be read (issue #401).
     public var serverAlert: ServerAlert?
     @ObservationIgnored var serverImportName = ""
     /// Remove Server… pressed in the sheet: asked when the sheet is gone (S3).
@@ -369,16 +370,8 @@ public final class CardImportModel {
     private func reportUnreadable(_ unreadable: [ImportFailure], of source: ImportSource) {
         let new = unreadable.filter { reportedUnreadable.insert($0.path).inserted }
         guard !new.isEmpty else { return }
-        let root = source.url.resolvingSymlinksInPath().path + "/"
-        var lines = [String(localized: "Some of “\(source.name)” can't be read, so photos in it are left out:",
-                            comment: "Import window alert and Activity: folders or files on the card that can't be read; their paths follow, one per line")]
-        lines += new.prefix(ExportActivityReport.failureListLimit).map {
-            $0.path.hasPrefix(root) ? String($0.path.dropFirst(root.count)) : $0.path
-        }
-        if new.count > ExportActivityReport.failureListLimit {
-            lines.append(String(localized: "And \(new.count - ExportActivityReport.failureListLimit) more."))
-        }
-        alert(lines.joined(separator: "\n"), source: source, warning: true)
+        serverAlert = UnreadableText.alert(new, of: source.name, root: source.url)
+        report(UnreadableText.activity(new, of: source.name, root: source.url), source: source, warning: true)
     }
 
     // MARK: Selection

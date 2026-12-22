@@ -55,7 +55,8 @@ public struct ImportWindow: View {
                                                                set: { if !$0 { model.alertText = nil } })) {
                 Button("OK", role: .cancel) { model.alertText = nil }
             }
-            // A server import's failure (design §6.2, §6.3): title, message, OK.
+            // A server import's failure (design §6.2, §6.3), or what of the
+            // source can't be read (issue #401): title, message, OK.
             .alert(model.serverAlert?.title ?? "", isPresented: Binding(get: { model.serverAlert != nil },
                                                                         set: { if !$0 { model.serverAlert = nil } }),
                    presenting: model.serverAlert) { _ in
