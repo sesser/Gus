@@ -43,6 +43,8 @@ contains no fake server, and the scripted checks in
 - `build-app.sh` builds a release bundle in `.build-release`, and stops on any
   `RELEASE_BUNDLE` other than `1`, `0` or unset.
 - `release.yml` sets the variable on "Build app bundles".
+- `build.yml`'s bundles job compiles the release variant (**CI compile of the
+  release variant**, below).
 
 **Scratch path.** SwiftPM did re-evaluate the manifest and rebuild correctly
 when the variable flipped in one `.build` (development, release, development:
@@ -97,8 +99,49 @@ files and call a pure function; no timing, shared state or order.
 
 | # | State |
 |---|---|
-| C1 (Should fix): nothing compiles the release configuration before a tag | Open, awaiting the owner's choice of where the check goes (see **Open question**). `build.yml` and the pre-push hook are unchanged. |
+| C1 (Should fix): nothing compiles the release configuration before a tag | Closed. Owner's ruling (2026-12-22): a compile-only check of the release variant in CI. Added to `build.yml`'s bundles job (below); the pre-push hook is unchanged. |
 | C2 (Nit): `entryPointsRefuse` pinned the library app's refusal only before `PhotoApplication.main()` | Fixed. It must now also come before `LibraryLaunchGuard.current` and `prepareLibrary(options:`. The importer has neither, so `ImporterApplication.main()` stays its one bound. With the call moved below `prepareLibrary` the suite failed (2 issues, the two new bounds); the call is back. After the fix the two suites pass (10 tests). |
+
+## CI compile of the release variant (C1)
+
+The step "Compile the release variant", after "Build app bundles" and under the
+same `if`, so a documentation-only change still skips it and the required check
+still reports. With `RELEASE_BUNDLE=1`, on the job's Xcode 26.3:
+
+```zsh
+swift build --scratch-path .build-release --product PhotoApp
+swift build --scratch-path .build-release --product PhotoImporter
+```
+
+**Debug configuration, though the release bundle is `-c release`.** What can
+break is a name that isn't there without `DEBUG_SCRIPT` or `PhotoFixtures`.
+Nothing in `Sources/` is conditional on anything else (no other `#if`), and
+the only settings that depend on the configuration are optimizer flags
+(`Package.swift`), so both configurations see the same declarations. Debug
+compiles faster.
+
+**Job and time limit.** Its own scratch path means a compile from empty in
+either job, so it went to the job with room: bundles runs beside the longer
+test job, so the workflow takes no longer. Measured here (14 cores, Xcode
+26.3, from empty): the step 56 s (`PhotoApp` 54 s, `PhotoImporter` 2 s), a
+plain `swift build` 57 s. CI's `Build` step, that same plain build, took 315 to
+354 s in the last three successful runs on `develop`, and "Build app bundles"
+478 to 486 s. So about 6 minutes more and about 14 in all: the 20-minute limit
+stays. An estimate until it has run on CI.
+
+**Shown.** The step's script, read out of the YAML and run with `bash -e` from
+the repository root, with the selected Xcode and with 26.3:
+
+| Code | Result |
+|---|---|
+| As committed | exit 0 (44 s from empty with the selected Xcode) |
+| `DebugScriptCheck` called from `AppLauncher.main` | exit 1, `cannot find 'DebugScriptCheck' in scope`; a plain build of the same code exits 0 |
+| `WindowSnapshot` named in `ImporterLauncher.main` | exit 1, `cannot find 'WindowSnapshot' in scope` |
+| `import PhotoFixtures` unguarded in `AppLauncher.swift` | exit 1, the module is not found |
+
+The sources were restored and the step passed again. The workflow parses as
+YAML (Ruby's parser); `actionlint` is not installed here, so GitHub's schema is
+not checked. The step first runs on CI at the push to `develop` after the merge.
 
 ## Evidence
 
@@ -187,20 +230,11 @@ For the product manager at Ship (build commands and layout):
 - `--benchmark-scroll` stays in release builds: not part of this issue.
 - `.claude/agents/`: unchanged, their commands behave as before.
 
-## Open question
-
-- (C1) Nothing compiles the release configuration until a tag: CI, the pre-push hook
-  and `test-app.sh` build the development one, so a change that breaks the
-  release build (app code calling into a script file, say) shows only when
-  releasing. Proposed to the owner: a step in `build.yml`'s bundles job
-  running `RELEASE_BUNDLE=1 Scripts/build-app.sh all` (on pushes to `develop`
-  and `master`), with the job's 20-minute limit raised.
-
 ## Summary for the issue
 
 Model: claude-sonnet-5-6 · tier: routine
 `RELEASE_BUNDLE=1` builds bundles with no debug script, fake server or fake Photos library; a plain build is unchanged.
 A release bundle given `--debug-script` exits 64 with one line; `package-release.sh` refuses development bundles.
 `swift test` (2179 + 94), Xcode 26.3 build and `test-app.sh` (8/8) pass. Library executable 3.1 MB smaller.
-Open: C1, a release-mode build before a tag (awaiting the owner); M1, M2 in `status.md`.
+CI now compiles the release variant (C1). Open: M1, M2 in `status.md`.
 docs/features/debug-code-out-of-release/status.md
