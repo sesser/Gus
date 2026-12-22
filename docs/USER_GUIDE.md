@@ -81,8 +81,9 @@ It also sets the project: a new one named from a template, or an existing one.
 <!-- /book -->
 Optionally, the originals that were copied and checked
 are deleted from the card (after a confirmation) and the card is ejected.
-Each one is checked again just before that: a file that has changed since it was
-copied, or that is on another card put in its place, is not deleted.
+Each file is checked again just before it is deleted, and one that no longer
+matches what was copied is kept. If the card you imported is no longer there when
+you confirm, or another one is in its place, nothing is deleted.
 A file you are importing that already lies where the import would put it, as
 can happen when you import a folder inside the destination, is not deleted,
 because it and the imported photo are one file. When the source and the

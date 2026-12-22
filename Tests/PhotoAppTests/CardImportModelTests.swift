@@ -1,5 +1,5 @@
 import Foundation
-import PhotoCore
+@testable import PhotoCore
 import PhotoFixtures
 @testable import PhotoUI
 import Testing
@@ -130,12 +130,20 @@ struct CardImportModelTests {
         }
     }
 
-    enum NextCard: CaseIterable { case another, none, same }
+    /// What is where the source was when Delete is pressed.
+    enum AtDelete: CaseIterable {
+        case nothing, renamedFolder
+        case anotherCard, anotherCardWithTheSameNames
+        case sameCard
+        /// The folder is there, on its volume, with other files of the same names.
+        case replacedFiles
+    }
 
-    /// The card is pulled while the deletion question waits (also when no
-    /// window shows it yet), and `next` is what is in its place at Delete.
-    @Test(arguments: [false, true], NextCard.allCases)
-    func deleteAfterTheCardWasPulled(copiesOnly: Bool, next: NextCard) async throws {
+    /// The source goes away while the deletion question waits (also when no
+    /// window shows it yet). Another card is a folder said to be on another
+    /// volume; `aCardPutInPlaceOfTheImportedOneIsNotTouched` has real ones.
+    @Test(arguments: [false, true], AtDelete.allCases)
+    func deleteAfterTheSourceWentAway(copiesOnly: Bool, then: AtDelete) async throws {
         try await ScratchLibrary.with([]) { library in
             let card = try makeCard(in: library.root, [("a.JPG", 1), ("b.JPG", 2)])
             let model = await makeModel(library, card: card, copiesOnly: copiesOnly)
@@ -147,28 +155,36 @@ struct CardImportModelTests {
             try FileManager.default.moveItem(at: card, to: pulled)
             // As when the volume goes: nothing is chosen any more.
             model.source = nil
-            switch next {
-            case .another:
-                let other = try makeCard(in: library.root, [("a.JPG", 3), ("b.JPG", 4)])
+            var there: [String] = []
+            switch then {
+            case .nothing:
+                try FileManager.default.removeItem(at: pulled)
+            case .renamedFolder:
+                break
+            case .anotherCard, .anotherCardWithTheSameNames, .replacedFiles:
+                there = then == .anotherCard ? ["c.JPG", "d.JPG"] : ["a.JPG", "b.JPG"]
+                let other = try makeCard(in: library.root, [(there[0], 3), (there[1], 4)])
+                if then != .replacedFiles { model.volumeOf = { _ in SourceVolume(identity: "another card") } }
                 model.refreshSources(preferring: other)
-            case .same:
+            case .sameCard:
                 try FileManager.default.moveItem(at: pulled, to: card)
                 model.refreshSources(preferring: card)
-            case .none: break
             }
             #expect(model.pendingDeletion?.source.name == "Card" && model.pendingDeletion?.files.count == 2)
             model.confirmDeletion(true)
             #expect(model.pendingDeletion == nil)
             await waitUntil { model.doneText != nil || model.alertText != nil }
-            let left = (try? FileManager.default.contentsOfDirectory(atPath: card.path).sorted()) ?? []
-            switch next {
-            case .another:
-                #expect(model.alertText == "2 files are no longer the ones that were copied and were not deleted.")
-                #expect(left == ["a.JPG", "b.JPG"])
-            case .none:
-                #expect(model.alertText == "2 files could not be deleted from Card.")
-            case .same:
-                #expect(model.alertText == nil && model.doneText == "Imported 2 files" && left.isEmpty)
+            switch then {
+            case .nothing, .renamedFolder, .anotherCard, .anotherCardWithTheSameNames:
+                #expect(model.alertText == "No files were deleted. “Card” was removed or replaced after the import.")
+            case .replacedFiles:
+                #expect(model.alertText == "2 files no longer match what was copied and were not deleted.")
+            case .sameCard:
+                #expect(model.alertText == nil && model.doneText == "Imported 2 files")
+            }
+            #expect(((try? FileManager.default.contentsOfDirectory(atPath: card.path)) ?? []).sorted() == there)
+            if then == .renamedFolder {
+                #expect(try FileManager.default.contentsOfDirectory(atPath: pulled.path).count == 2)
             }
         }
     }

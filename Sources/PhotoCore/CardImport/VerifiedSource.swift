@@ -37,7 +37,7 @@ struct SourceFacts: Hashable, Sendable {
 public struct SourceVolume: Hashable, Sendable {
     /// The volume's UUID, which a card keeps when it is put back. Without one,
     /// the identifier of this mount, so a card put back counts as another.
-    private var identity: String
+    var identity: String
 
     public static func of(_ url: URL) -> SourceVolume? {
         guard let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.volumeUUIDStringKey, .volumeIdentifierKey])

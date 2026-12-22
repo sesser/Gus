@@ -630,6 +630,30 @@ struct CopyImportTests {
         }
     }
 
+    /// A photo replaced by another of the same size while it is being copied:
+    /// only the first was copied, so the second is kept (code review C9).
+    @Test func aSourceReplacedWhileItIsCopiedIsNotDeleted() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let shots = try await SourceScanner.scan(card, reader: ImageIOMetadataReader()).filter { $0.primary.name == "a.JPG" }
+            let file = try #require(shots.first).id
+            let copied = try Data(contentsOf: file)
+            let other = Data(repeating: 7, count: copied.count)
+            let result = try await CopyImporter(catalog: nil).run(
+                shots: shots, sourceRoot: card,
+                options: CopyImportOptions(destination: root.appending(path: "Photos"),
+                                           template: ImportTemplate(folder: "in", fileName: "{name}"))) {
+                // Once: its bytes have been read, and its copy isn't in place yet.
+                guard $0.bytesDone > 0, (try? Data(contentsOf: file)) != other else { return }
+                try? other.write(to: file)
+            }
+            #expect(try Data(contentsOf: root.appending(path: "Photos/in/a.JPG")) == copied)
+            #expect(result.verifiedSources.map(\.url) == [file])
+            #expect(CopyImporter.deleteSources(result.verifiedSources).changed == [file])
+            #expect(try Data(contentsOf: file) == other)
+        }
+    }
+
     /// Two cards of one camera: the same volume name, file names, sizes and
     /// dates, so only the volume tells them apart. The second is left alone,
     /// and the first, put back, is cleared.

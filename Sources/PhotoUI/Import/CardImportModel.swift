@@ -192,6 +192,8 @@ public final class CardImportModel {
         var volume: SourceVolume?
         var result: CopyImportResult
     }
+    /// Stands in for mounts a test can't make.
+    @ObservationIgnored var volumeOf: (URL) -> SourceVolume? = SourceVolume.of
     /// Verified files waiting for the person to confirm their deletion.
     private(set) var pendingDeletion: PendingDeletion?
     /// "Imported 412 files": the subtitle after an import, until the
@@ -462,7 +464,7 @@ public final class CardImportModel {
         doneText = nil
         alertText = nil
         progress = CopyImportProgress()
-        let volume = SourceVolume.of(source.url)
+        let volume = volumeOf(source.url)
         importTask = Task {
             do throws(CopyImportInterrupted) {
                 let result = try await importer.run(shots: shots, sourceRoot: source.url, options: options) { update in
@@ -526,20 +528,25 @@ public final class CardImportModel {
     }
 
     /// After the person answered the deletion question. A card pulled in the
-    /// meantime doesn't withdraw it: each file is checked again, so one put
-    /// back is still cleared and another card is left alone.
+    /// meantime doesn't withdraw it: one put back is still cleared, file by
+    /// file as each is checked again. With another card in its place, or none,
+    /// or the folder gone, nothing is deleted.
     func confirmDeletion(_ delete: Bool) {
         guard let pending = pendingDeletion else { return }
         pendingDeletion = nil
-        if delete {
+        if delete, volumeOf(pending.source.url) != pending.volume {
+            alert(String(localized: "No files were deleted. “\(pending.source.name)” was removed or replaced after the import.",
+                         comment: "Delete originals: the imported card or folder is not there any more"),
+                  source: pending.source, warning: true)
+        } else if delete {
             let kept = CopyImporter.deleteSources(pending.files)
             var sentences: [String] = []
             if !kept.failed.isEmpty {
                 sentences.append(String(localized: "\(kept.failed.count) files could not be deleted from \(pending.source.name)."))
             }
             if !kept.changed.isEmpty {
-                sentences.append(String(localized: "\(kept.changed.count) files are no longer the ones that were copied and were not deleted.",
-                                        comment: "Delete originals: files that changed after they were copied, or are on another card"))
+                sentences.append(String(localized: "\(kept.changed.count) files no longer match what was copied and were not deleted.",
+                                        comment: "Delete originals: files whose size or date differ from what was copied"))
             }
             if !sentences.isEmpty { alert(sentences.joined(separator: " "), source: pending.source, warning: true) }
         }
@@ -636,7 +643,7 @@ public final class CardImportModel {
         }
         await library?.didFinishCopyImport(result)
         // Not a card that was pulled, nor another one in its place by now.
-        if ejectsWhenDone, source.isEjectable, SourceVolume.of(source.url) == volume {
+        if ejectsWhenDone, source.isEjectable, volumeOf(source.url) == volume {
             // A new URL: the one from before a card was put back still means
             // the mount that is gone, and doesn't eject.
             let url = URL(fileURLWithPath: source.url.path, isDirectory: true)

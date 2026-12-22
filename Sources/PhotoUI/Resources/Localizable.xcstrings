@@ -758,8 +758,8 @@
         }
       }
     },
-    "%lld files are no longer the ones that were copied and were not deleted." : {
-      "comment" : "Delete originals: files that changed after they were copied, or are on another card",
+    "%lld files no longer match what was copied and were not deleted." : {
+      "comment" : "Delete originals: files whose size or date differ from what was copied",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -767,13 +767,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld file is no longer the one that was copied and was not deleted."
+                  "value" : "%lld file no longer matches what was copied and was not deleted."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld files are no longer the ones that were copied and were not deleted."
+                  "value" : "%lld files no longer match what was copied and were not deleted."
                 }
               }
             }
@@ -20553,6 +20553,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No original can be found yet: none of these photos was imported from this server, and no folder is mapped."
+          }
+        }
+      }
+    },
+    "No files were deleted. “%@” was removed or replaced after the import." : {
+      "comment" : "Delete originals: the imported card or folder is not there any more",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files were deleted. “%@” was removed or replaced after the import."
           }
         }
       }
