@@ -315,7 +315,7 @@ When done, remove the server in the app's Server sheet (that deletes the scratch
 
 ## Owner sign-off (2026-12-22)
 
-The owner signed off on #400 after being given the hand check P1 (Publish Results on screen: M1 to M3). Recorded as the
+The owner signed off on #400 at `62df2168` (source as QA passed it at `dfebf1be`; only `status.md` changed since) after being given the hand check P1 (Publish Results on screen: M1 to M3). Recorded as the
 owner's word that it passed, without a result per item.
 
 Not reported as run, and added to #82: P2 (the lookup on a real Immich server) and P3 (M4: delete a kept copy, publish
