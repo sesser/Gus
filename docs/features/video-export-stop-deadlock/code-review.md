@@ -89,4 +89,58 @@ None for the designer or product manager. My view on the owner's question
 
 ## Follow-up
 
-(After the engineer's fixes.)
+Second pass, 2026-12-22: `5b47d0ff` only. **Ready for QA.** C1 to C5 are fixed
+and the fixes brought in no new finding.
+
+| # | State | Commit | Checked |
+|---|---|---|---|
+| C1 | Fixed | `5b47d0ff` | Fix and Limits now say that a Stop of an export stuck in a read never ends, and why. What Limits adds about `AudioFileStore`'s check is right: its wait ends only when `decode` returns. |
+| C2 | Fixed | `5b47d0ff` | An error is logged when the timer ends the wait, and only then. |
+| C3 | Fixed | `5b47d0ff` | The open source file is in Fix, in the owner's question and in the doc comment, with what was shown and what is inferred kept apart. |
+| C4 | Fixed | `5b47d0ff` | Both places say "within the clip, with both readers still reading". |
+| C5 | Fixed | `5b47d0ff` | Line 311 and the return addresses `+100` and `+112` match what I found in the first pass. |
+
+**Checked in the fix commit**
+
+- **Resumed exactly once, in both orders.** Each side takes the continuation
+  under the lock, which leaves nil, and resumes only what it took. The timer
+  first: this test, whose readers finish later. The readers first: every
+  normal Stop, whose timer then finds nil, and so logs nothing. No continuation
+  misuse was reported in a full run. The timer now also holds the teardown's
+  settings for up to 5 s, but no reader or writer.
+- **The log line has nothing private in it:** fixed text and the limit. Seen in
+  the system log as "A video or audio reader had not stopped 0.1 s after it was
+  cancelled; left behind".
+- **The test's new check.** With the log line taken out in a scratch copy, it
+  failed by name (1 of 1, its wait cut to 15 s; not a matter of chance).
+- **Determinism claim.** Structural for the Stop, as in the first pass. The line
+  is written before the Stop ends, and only this test uses 0.1 s. One thing is
+  outside the test: the log daemon has to hand the line back, which nothing
+  documents. `status.md` names it. No flake is suspected. 16 of 16 passes here
+  (8 idle, 6 in a row with 100 busy processes during the first two, 1 in the
+  video suites beside 28 busy processes, 1 in a full run) and the engineer's 22
+  bound it at about 1 in 13 (95%), no better. Two older tests read the log the
+  same way and passed on the three latest green CI runs of `develop` that I
+  looked at (one of them exists only in the newest).
+- **Time.** In the 11 runs I timed, the first read found the line. A read took
+  1.2 to 1.5 s, once 3.7 s, and 4.4 s beside 100 busy processes, against 240 s
+  allowed. The test takes about 2.1 s alone. Its three deadlines add up to 12
+  minutes, inside `.videoTimeLimit` (20).
+- **Build and tests.** `swift build --build-tests` and the CI toolchain
+  (Xcode 26.3, scratch copy) build, the latter with only the two old warnings.
+  Video suites 142 of 142 beside 28 busy processes (161 s). Full `swift test`
+  in the scratch copy, 124 s: everything passed but the known issue and the
+  Help Book test that asks git, which can't pass in a copy that is not a
+  repository; its suite passes in the real one (26 of 26).
+- The commit is signed.
+
+**Not filed**
+
+- `logged` throws if the log store can't be read, where the two older tests try
+  again. Not seen to happen, and the failure would say why.
+- Each read of the log holds one cooperative thread for its 1 to 4 s, as in the
+  older tests.
+
+The owner's question (5 seconds, or no limit) is still open. QA can start
+without it; a ruling for no limit would change `ReaderTeardown` and this test,
+and need another pass.
