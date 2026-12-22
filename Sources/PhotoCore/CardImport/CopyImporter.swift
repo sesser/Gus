@@ -55,7 +55,7 @@ public struct CopyImportResult: Sendable {
     /// Source files whose copies were read back and matched by hash; only these
     /// may be deleted from the source. Never a file that is its own copy: one
     /// already lying where the import would put it.
-    public var verifiedSources: [URL] = []
+    public var verifiedSources: [VerifiedSource] = []
     public var failures: [ImportFailure] = []
     public var insertedVersionIDs: [Int64] = []
     /// Value for the persistent counter after this import.
@@ -159,6 +159,8 @@ public final class CopyImporter: Sendable {
     /// One verified file at its destination.
     private struct Landed {
         var file: SourceFile
+        /// The source as it was before its content was read.
+        var facts: SourceFacts?
         var url: URL
         var hash: String
         /// Copied by this import, rather than found there already.
@@ -235,11 +237,13 @@ public final class CopyImporter: Sendable {
             // Both files of a pair get the same stem (and the same suffix on a clash).
             let stem = (rendered.fileName as NSString).deletingPathExtension
             let files = shot.files.filter { !$0.isDuplicate }
+            // Before anything reads their content: a change after this shows.
+            let facts = files.map { SourceFacts.of($0.url) }
             let destinations = try Self.freeNames(stem: stem, files: files, in: folder)
             var landed: [Landed] = []
             var duplicates = 0
 
-            for (file, destination) in zip(files, destinations) {
+            for ((file, facts), destination) in zip(zip(files, facts), destinations) {
                 state.progress.currentName = file.name
                 report(state.progress)
                 do {
@@ -274,7 +278,7 @@ public final class CopyImporter: Sendable {
                     }
                     if let hash {
                         master?.contentHash = hash
-                        landed.append(Landed(file: file, url: destination.url, hash: hash, isNew: !destination.existing,
+                        landed.append(Landed(file: file, facts: facts, url: destination.url, hash: hash, isNew: !destination.existing,
                                              master: master))
                         state.hashes.insert(hash)
                     } else {
@@ -298,7 +302,7 @@ public final class CopyImporter: Sendable {
                 // deleting it would remove the only copy. A new copy got a
                 // name that was free, so it is another file.
                 if item.isNew || !SameFile.isPossible(item.file.url, item.url, volumeOf: volumeOf) {
-                    state.result.verifiedSources.append(item.file.url)
+                    state.result.verifiedSources.append(VerifiedSource(url: item.file.url, facts: item.facts))
                 } else {
                     state.result.keptInPlace += 1
                 }
@@ -386,10 +390,33 @@ public final class CopyImporter: Sendable {
         return CatalogTarget(catalog: catalog, volume: volume, volumeID: volumeID, project: project, runID: run.id)
     }
 
-    /// Deletes source files (after the person confirmed). Returns the ones that
-    /// could not be deleted.
-    public static func deleteSources(_ urls: [URL]) -> [URL] {
-        urls.filter { url in (try? FileManager.default.removeItem(at: url)) == nil }
+    /// Source files `deleteSources` left where they are.
+    public struct KeptSources: Equatable, Sendable {
+        /// Another file than the one that was copied: changed since, or on
+        /// another card.
+        public var changed: [URL] = []
+        /// Gone, out of reach, or not deletable.
+        public var failed: [URL] = []
+
+        public var isEmpty: Bool { changed.isEmpty && failed.isEmpty }
+    }
+
+    /// Deletes source files (after the person confirmed), each only if it is
+    /// still the file that was copied and verified.
+    public static func deleteSources(_ sources: [VerifiedSource]) -> KeptSources {
+        var kept = KeptSources()
+        for source in sources {
+            guard let now = SourceFacts.of(source.url) else {
+                kept.failed.append(source.url)
+                continue
+            }
+            guard now == source.facts else {
+                kept.changed.append(source.url)
+                continue
+            }
+            do { try FileManager.default.removeItem(at: source.url) } catch { kept.failed.append(source.url) }
+        }
+        return kept
     }
 
     // MARK: Pieces

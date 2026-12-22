@@ -758,6 +758,29 @@
         }
       }
     },
+    "%lld files are no longer the ones that were copied and were not deleted." : {
+      "comment" : "Delete originals: files that changed after they were copied, or are on another card",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is no longer the one that was copied and was not deleted."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are no longer the ones that were copied and were not deleted."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld files could not be deleted from %@." : {
       "comment" : "Import window",
       "localizations" : {

@@ -58,7 +58,7 @@ struct CardImportModelTests {
             model.deletesOriginals = true
             model.startImport()
             await waitUntil { model.pendingDeletion != nil }
-            #expect(model.pendingDeletion?.count == (duplicate ? 1 : 2))
+            #expect(model.pendingDeletion?.files.count == (duplicate ? 1 : 2))
             #expect(model.deletionMessage == "Every one of them was copied and checked."
                     + (copiesOnly ? "" : " Photos that were already in the library are not deleted.")
                     + (duplicate ? " 1 duplicates were not copied and are not deleted." : ""))
@@ -118,7 +118,7 @@ struct CardImportModelTests {
             model.startImport()
             if deletes {
                 await waitUntil { model.pendingDeletion != nil }
-                #expect(model.pendingDeletion?.map(\.lastPathComponent) == ["b.JPG"])
+                #expect(model.pendingDeletion?.files.map(\.url.lastPathComponent) == ["b.JPG"])
                 #expect(model.deletionMessage == "Every one of them was copied and checked."
                         + " 1 files were already in the destination folder and are not deleted.")
                 model.confirmDeletion(true)
@@ -127,6 +127,49 @@ struct CardImportModelTests {
             #expect(model.doneText == "Imported 2 files" && model.alertText == nil)
             #expect(FileManager.default.fileExists(atPath: folder.appending(path: "a.JPG").path))
             #expect(FileManager.default.fileExists(atPath: folder.appending(path: "b.JPG").path))
+        }
+    }
+
+    enum NextCard: CaseIterable { case another, none, same }
+
+    /// The card is pulled while the deletion question waits (also when no
+    /// window shows it yet), and `next` is what is in its place at Delete.
+    @Test(arguments: [false, true], NextCard.allCases)
+    func deleteAfterTheCardWasPulled(copiesOnly: Bool, next: NextCard) async throws {
+        try await ScratchLibrary.with([]) { library in
+            let card = try makeCard(in: library.root, [("a.JPG", 1), ("b.JPG", 2)])
+            let model = await makeModel(library, card: card, copiesOnly: copiesOnly)
+            model.deletesOriginals = true
+            model.startImport()
+            await waitUntil { model.pendingDeletion != nil }
+
+            let pulled = library.root.appending(path: "Pulled", directoryHint: .isDirectory)
+            try FileManager.default.moveItem(at: card, to: pulled)
+            // As when the volume goes: nothing is chosen any more.
+            model.source = nil
+            switch next {
+            case .another:
+                let other = try makeCard(in: library.root, [("a.JPG", 3), ("b.JPG", 4)])
+                model.refreshSources(preferring: other)
+            case .same:
+                try FileManager.default.moveItem(at: pulled, to: card)
+                model.refreshSources(preferring: card)
+            case .none: break
+            }
+            #expect(model.pendingDeletion?.source.name == "Card" && model.pendingDeletion?.files.count == 2)
+            model.confirmDeletion(true)
+            #expect(model.pendingDeletion == nil)
+            await waitUntil { model.doneText != nil || model.alertText != nil }
+            let left = (try? FileManager.default.contentsOfDirectory(atPath: card.path).sorted()) ?? []
+            switch next {
+            case .another:
+                #expect(model.alertText == "2 files are no longer the ones that were copied and were not deleted.")
+                #expect(left == ["a.JPG", "b.JPG"])
+            case .none:
+                #expect(model.alertText == "2 files could not be deleted from Card.")
+            case .same:
+                #expect(model.alertText == nil && model.doneText == "Imported 2 files" && left.isEmpty)
+            }
         }
     }
 

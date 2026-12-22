@@ -184,9 +184,16 @@ public final class CardImportModel {
     }
     /// When the running copy started (File ▸ Stop names the newest job).
     public private(set) var progressStarted: Date?
-    private(set) var lastResult: CopyImportResult?
+    /// The deletion question. It keeps its own source: the card can be pulled,
+    /// and another chosen, while it is up or before the window opens to show it.
+    struct PendingDeletion {
+        var files: [VerifiedSource]
+        var source: ImportSource
+        var volume: SourceVolume?
+        var result: CopyImportResult
+    }
     /// Verified files waiting for the person to confirm their deletion.
-    public var pendingDeletion: [URL]?
+    private(set) var pendingDeletion: PendingDeletion?
     /// "Imported 412 files": the subtitle after an import, until the
     /// selection or the source changes.
     public internal(set) var doneText: String?
@@ -454,8 +461,8 @@ public final class CardImportModel {
         let importer = CopyImporter(catalog: library?.catalog, sidecars: library?.sidecars)
         doneText = nil
         alertText = nil
-        lastResult = nil
         progress = CopyImportProgress()
+        let volume = SourceVolume.of(source.url)
         importTask = Task {
             do throws(CopyImportInterrupted) {
                 let result = try await importer.run(shots: shots, sourceRoot: source.url, options: options) { update in
@@ -468,13 +475,12 @@ public final class CardImportModel {
                 // importer keeps the counter for when the card is back.
                 let cardIsGone = !result.failures.isEmpty && !FileManager.default.fileExists(atPath: source.url.path)
                 if !(copiesOnly && cardIsGone) { counter = result.nextCounter }
-                lastResult = result
                 importTask = nil
                 progress = nil
                 if deletesOriginals, !result.verifiedSources.isEmpty, !QuitGuard.allowsQuit {
-                    pendingDeletion = result.verifiedSources
+                    pendingDeletion = PendingDeletion(files: result.verifiedSources, source: source, volume: volume, result: result)
                 } else {
-                    await finish(result, source: source)
+                    await finish(result, source: source, volume: volume)
                 }
             } catch {
                 // The next import's names go on from the photos this one
@@ -519,17 +525,25 @@ public final class CardImportModel {
         return true
     }
 
-    /// After the person answered the deletion question.
-    public func confirmDeletion(_ delete: Bool) {
-        guard let urls = pendingDeletion, let source, let result = lastResult else { return }
+    /// After the person answered the deletion question. A card pulled in the
+    /// meantime doesn't withdraw it: each file is checked again, so one put
+    /// back is still cleared and another card is left alone.
+    func confirmDeletion(_ delete: Bool) {
+        guard let pending = pendingDeletion else { return }
         pendingDeletion = nil
         if delete {
-            let failed = CopyImporter.deleteSources(urls)
-            if !failed.isEmpty {
-                alert(String(localized: "\(failed.count) files could not be deleted from \(source.name)."), source: source, warning: true)
+            let kept = CopyImporter.deleteSources(pending.files)
+            var sentences: [String] = []
+            if !kept.failed.isEmpty {
+                sentences.append(String(localized: "\(kept.failed.count) files could not be deleted from \(pending.source.name)."))
             }
+            if !kept.changed.isEmpty {
+                sentences.append(String(localized: "\(kept.changed.count) files are no longer the ones that were copied and were not deleted.",
+                                        comment: "Delete originals: files that changed after they were copied, or are on another card"))
+            }
+            if !sentences.isEmpty { alert(sentences.joined(separator: " "), source: pending.source, warning: true) }
         }
-        Task { await finish(result, source: source) }
+        Task { await finish(pending.result, source: pending.source, volume: pending.volume) }
     }
 
     /// Posts to the library's Activity item, titled Import from “‹source›”
@@ -564,11 +578,11 @@ public final class CardImportModel {
         var sentences = [copiesOnly
             ? String(localized: "Every one of them was copied and checked.")
             : String(localized: "Every one of them was copied and checked. Photos that were already in the library are not deleted.")]
-        if let duplicates = lastResult?.duplicates, duplicates > 0 {
+        if let duplicates = pendingDeletion?.result.duplicates, duplicates > 0 {
             sentences.append(String(localized: "\(duplicates) duplicates were not copied and are not deleted.",
                                     comment: "Delete-from-card confirmation: files left out because another file has the same content"))
         }
-        if let kept = lastResult?.keptInPlace, kept > 0 { sentences.append(Self.keptInPlaceSentence(kept)) }
+        if let kept = pendingDeletion?.result.keptInPlace, kept > 0 { sentences.append(Self.keptInPlaceSentence(kept)) }
         return sentences.joined(separator: " ")
     }
 
@@ -600,7 +614,8 @@ public final class CardImportModel {
         report(text, source: source, warning: warning)
     }
 
-    private func finish(_ result: CopyImportResult, source: ImportSource) async {
+    /// `volume`: the source's when the import began.
+    private func finish(_ result: CopyImportResult, source: ImportSource, volume: SourceVolume?) async {
         if alertText == nil {
             let summary = Self.summary(result)
             let failed = !result.failures.isEmpty
@@ -620,7 +635,8 @@ public final class CardImportModel {
             }
         }
         await library?.didFinishCopyImport(result)
-        if ejectsWhenDone, source.isEjectable {
+        // Not a card that was pulled, nor another one in its place by now.
+        if ejectsWhenDone, source.isEjectable, SourceVolume.of(source.url) == volume {
             let url = source.url
             let ejected = await Task.detached { (try? NSWorkspace.shared.unmountAndEjectDevice(at: url)) != nil }.value
             if ejected {

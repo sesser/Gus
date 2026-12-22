@@ -78,7 +78,7 @@ public struct ImportWindow: View {
     }
 
     private var deletionTitle: String {
-        String(localized: "Delete \(model.pendingDeletion?.count ?? 0) files from \(model.source?.name ?? "")?")
+        String(localized: "Delete \(model.pendingDeletion?.files.count ?? 0) files from \(model.pendingDeletion?.source.name ?? "")?")
     }
 
     /// "6 of 412 selected · Sony ILCE-7M3, shutter count 4,374"; after an

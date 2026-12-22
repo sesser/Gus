@@ -61,7 +61,7 @@ struct CopyImportTests {
             #expect(result.copied == 4 && result.alreadyAtDestination == 0)
             #expect(result.nextCounter == 10)
             #expect(result.project?.name == "2024-05-01 Smith")
-            #expect(Set(result.verifiedSources.map(\.lastPathComponent)) == ["a.JPG", "b.DNG", "b.JPG", "c.HEIC"])
+            #expect(Set(result.verifiedSources.map(\.url.lastPathComponent)) == ["a.JPG", "b.DNG", "b.JPG", "c.HEIC"])
 
             let folder = library.appending(path: "2024/2024-05-01 Smith")
             let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
@@ -299,7 +299,7 @@ struct CopyImportTests {
             #expect(!end.isStop)
             #expect(files(in: library) == ["a.JPG"])
             #expect(try await catalog.allImages().map(\.fileName) == ["a.JPG"])
-            #expect(end.result.verifiedSources.map(\.lastPathComponent) == ["a.JPG"])
+            #expect(end.result.verifiedSources.map(\.url.lastPathComponent) == ["a.JPG"])
         }
     }
 
@@ -399,7 +399,7 @@ struct CopyImportTests {
             #expect(result.imported == 4 && result.duplicates == 1)
             #expect(files(in: library) == ["a-pick.JPG", "a.JPG", "b.DNG", "c.HEIC"])
             #expect(try await catalog.allImages().map(\.fileName).sorted() == files(in: library))
-            #expect(!result.verifiedSources.contains { $0.lastPathComponent == "b.JPG" })
+            #expect(!result.verifiedSources.contains { $0.url.lastPathComponent == "b.JPG" })
         }
     }
 
@@ -511,7 +511,7 @@ struct CopyImportTests {
                                             template: ImportTemplate(folder: "in", fileName: "{name}"))
             // As long as it can be compared, it is another file.
             let known = try await CopyImporter(catalog: nil).run(shots: shots, sourceRoot: card, options: options)
-            #expect(known.alreadyAtDestination == 1 && known.verifiedSources == shots.map(\.id))
+            #expect(known.alreadyAtDestination == 1 && known.verifiedSources.map(\.url) == shots.map(\.id))
 
             defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: source.path) }
             let unknown = try await CopyImporter(catalog: nil).run(shots: shots, sourceRoot: card, options: options) {
@@ -554,7 +554,7 @@ struct CopyImportTests {
             // Only the file found there is in doubt, never one copied now.
             #expect(result.keptInPlace == (mayBeOne ? 1 : 0))
             #expect(result.verifiedSources.count == (mayBeOne ? 3 : 4))
-            #expect(result.verifiedSources.contains { $0.lastPathComponent == "a.JPG" } == !mayBeOne)
+            #expect(result.verifiedSources.contains { $0.url.lastPathComponent == "a.JPG" } == !mayBeOne)
         }
     }
 
@@ -594,6 +594,106 @@ struct CopyImportTests {
         }
     }
 
+    // MARK: Sources that changed before they were deleted (code review C7)
+
+    /// Imports `card` with "{name}" names next to it.
+    private func copyAll(_ card: URL, to root: URL) async throws -> CopyImportResult {
+        try await CopyImporter(catalog: nil).run(
+            shots: try await SourceScanner.scan(card, reader: ImageIOMetadataReader()), sourceRoot: card,
+            options: CopyImportOptions(destination: root.appending(path: "Photos"),
+                                       template: ImportTemplate(folder: "in", fileName: "{name}")))
+    }
+
+    enum Change: CaseIterable { case content, date, removed }
+
+    @Test(arguments: Change.allCases) func aSourceThatChangedAfterItsCopyIsNotDeleted(change: Change) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = try makeCard(root)
+            let result = try await copyAll(card, to: root)
+            #expect(result.verifiedSources.count == 4)
+            let file = try #require(result.verifiedSources.first { $0.url.lastPathComponent == "a.JPG" }).url
+            let date = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
+            switch change {
+            case .content:
+                // An editor that keeps the date.
+                try (try Data(contentsOf: file) + Data([0])).write(to: file)
+                try FileManager.default.setAttributes([.modificationDate: try #require(date)], ofItemAtPath: file.path)
+            case .date:
+                // Another picture of the same size.
+                try Data(repeating: 7, count: try Data(contentsOf: file).count).write(to: file)
+            case .removed:
+                try FileManager.default.removeItem(at: file)
+            }
+            let kept = CopyImporter.deleteSources(result.verifiedSources)
+            #expect(kept.changed == (change == .removed ? [] : [file]) && kept.failed == (change == .removed ? [file] : []))
+            #expect(files(in: card) == (change == .removed ? [] : ["a.JPG"]))
+        }
+    }
+
+    /// Two cards of one camera: the same volume name, file names, sizes and
+    /// dates, so only the volume tells them apart. The second is left alone,
+    /// and the first, put back, is cleared.
+    @Test(.enabled(if: MemoryHeavy.MergeSafetyTests.canAttachFAT32, "hdiutil can't make or attach a FAT32 image here"))
+    func aCardPutInPlaceOfTheImportedOneIsNotTouched() async throws {
+        try await offCooperativePool {
+            try await RepositoryFiles.withTemporaryDirectory { root in
+                let card = root.appending(path: "Card", directoryHint: .isDirectory)
+                try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+                func hdiutil(_ arguments: String...) throws {
+                    let process = Process()
+                    process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+                    process.arguments = arguments
+                    process.standardOutput = FileHandle.nullDevice
+                    process.standardError = FileHandle.nullDevice
+                    try process.run()
+                    process.waitUntilExit()
+                    try #require(process.terminationStatus == 0)
+                }
+                func insert(_ image: String) throws {
+                    try hdiutil("attach", "-nobrowse", "-mountpoint", card.path, root.appending(path: image).path)
+                }
+                func pull() throws { try hdiutil("detach", "-force", card.path) }
+                defer { try? pull() }
+
+                let names = ["DSC_0001.JPG", "DSC_0002.JPG"]
+                let folder = card.appending(path: "DCIM/100TEST")
+                for (image, byte) in [("a.dmg", UInt8(1)), ("b.dmg", 2)] {
+                    try hdiutil("create", "-size", "64m", "-fs", "MS-DOS FAT32", "-volname", "CAMERA", root.appending(path: image).path)
+                    try insert(image)
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    for (index, name) in names.enumerated() {
+                        let file = folder.appending(path: name)
+                        try Data(repeating: byte, count: 5000 + index).write(to: file)
+                        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+                                                              ofItemAtPath: file.path)
+                    }
+                    try pull()
+                }
+
+                try insert("a.dmg")
+                let result = try await copyAll(card, to: root)
+                #expect(result.verifiedSources.map(\.url.lastPathComponent) == names)
+                try pull()
+                let gone = CopyImporter.deleteSources(result.verifiedSources)
+                #expect(gone.failed.count == 2 && gone.changed.isEmpty)
+
+                try insert("b.dmg")
+                for source in result.verifiedSources {
+                    let now = try #require(SourceFacts.of(source.url)), then = try #require(source.facts)
+                    #expect(now.size == then.size && now.modifiedAt == then.modifiedAt)
+                }
+                let swapped = CopyImporter.deleteSources(result.verifiedSources)
+                #expect(swapped.changed.count == 2 && swapped.failed.isEmpty)
+                #expect(files(in: folder) == names)
+                try pull()
+
+                try insert("a.dmg")
+                #expect(CopyImporter.deleteSources(result.verifiedSources).isEmpty)
+                #expect(files(in: folder) == [])
+            }
+        }
+    }
+
     @Test func contentThatCameIntoTheLibrarySinceTheScanIsNotCopied() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let card = try makeCard(root)
@@ -629,7 +729,7 @@ struct CopyImportTests {
             #expect(result.imported == 3)
             #expect(result.failures.map { ($0.path as NSString).lastPathComponent } == ["a.JPG"])
             #expect(files(in: library) == ["b.DNG", "b.JPG", "c.HEIC"])
-            #expect(!result.verifiedSources.contains { $0.lastPathComponent == "a.JPG" })
+            #expect(!result.verifiedSources.contains { $0.url.lastPathComponent == "a.JPG" })
         }
     }
 }
