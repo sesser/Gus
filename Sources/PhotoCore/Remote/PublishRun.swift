@@ -41,6 +41,18 @@ public enum PublishItemFailure: Hashable, Sendable {
     case uploadRefused(PublishCause)
     case uploadInterrupted
     case removedFromLibrary
+    /// The catalog couldn't be read (issue #400): nothing is known of the
+    /// photo, so it is never called removed. The system's sentence.
+    case catalogUnreadable(String)
+    /// The upload couldn't be written down before it was sent (issue #400),
+    /// so it wasn't sent. The system's sentence.
+    case catalogUnwritable(String)
+    /// An earlier upload's answer was lost, and the server couldn't be asked
+    /// whether it has the file (issue #400): nothing was sent.
+    case lookupFailed(PublishCause)
+    /// The same, because the server has more photos from around the file's
+    /// date than the app reads. Trying again meets the same limit.
+    case lookupTooMany
     /// The read of an already-there photo failed for a temporary condition or a fault (R19).
     case checkFailed(PublishCause)
     case makeAlbum(album: String, PublishCause)
@@ -63,6 +75,19 @@ public enum AlreadyThereReason: Hashable, Sendable, CaseIterable {
     case hidden
     /// The server refused to show it (a locked photo reads so; never called locked).
     case unreadable
+}
+
+/// How what this run would send with a photo differs from what went with the
+/// earlier upload it found and left as it was (issue #400, owner's ruling
+/// 2026-12-22: no second copy, and the results say so).
+public enum KeptUpload: Hashable, Sendable {
+    /// Only the Metadata setting differs: what it was sent with, and this run's.
+    case metadataSetting(sent: ExportSettings.Metadata, now: ExportSettings.Metadata)
+    /// Something else differs, or more than that setting: a descriptive value,
+    /// the file name, the date or the visibility. It may be nothing the person
+    /// changed (a name with the photo's number in the run) or nothing the file
+    /// would hold (a caption at `none`), so no change is claimed.
+    case details
 }
 
 /// One photo of a run and how far it got. Steps are `nil` until they apply.
@@ -100,12 +125,17 @@ public struct PublishItem: Hashable, Sendable, Identifiable {
     public var upload: Upload = .pending
     /// Nil unless the upload was answered as a duplicate.
     public var check: Check?
+    /// Set when an earlier upload was found and left as it was, though this
+    /// run would send other metadata with the picture (issue #400).
+    public var kept: KeptUpload?
     /// Nil without an album.
     public var album: Step?
     /// Nil with stacking off.
     public var stacking: Stacking?
     /// The record to write, kept when writing it failed (R17).
     public var unrecorded: RemotePublicationRecord?
+    /// The attempt that record answers (issue #400), removed with its writing.
+    public var attemptID: Int64?
     /// The step that met the fault which stopped the run, or failed on its own.
     public var recordFailure: String?
 
@@ -311,6 +341,9 @@ public struct PublishCounts: Hashable, Sendable {
     public var published = 0
     public var alreadyOnServer = 0
     public var alreadyThere: [AlreadyThereReason: Int] = [:]
+    /// Of those already on the server, the earlier uploads this run would
+    /// have sent with other metadata (issue #400).
+    public var leftAsSent = 0
     public var skipped = 0
     public var stacked = 0
     public var notStacked = 0
@@ -331,6 +364,7 @@ public struct PublishCounts: Hashable, Sendable {
             case .pending: notPublished += 1
             case .failed: break
             }
+            if item.kept != nil { leftAsSent += 1 }
             if let reason = item.alreadyThere {
                 alreadyThere[reason, default: 0] += 1
                 continue

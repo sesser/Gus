@@ -97,6 +97,8 @@ struct PublishResultsSheet: View {
                     row(PublishText.alreadyThereCount(reason), count).padding(.leading, 16)
                 }
             }
+            row(String(localized: "Left as sent", comment: "Publish results count (issue #400)"), counts.leftAsSent)
+                .padding(.leading, 16)
             row(String(localized: "Skipped", comment: "Publish results count"), counts.skipped)
             row(String(localized: "Stacked", comment: "Publish results count"), counts.stacked)
             row(String(localized: "Not stacked", comment: "Publish results count"), counts.notStacked)
@@ -151,6 +153,18 @@ struct PublishResultsSheet: View {
                 ForEach(alone) { item in
                     if let reason = item.alreadyThere { line(item.name, PublishText.alreadyThereReason(reason)) }
                 }
+            }
+        }
+        let kept = run.items.filter { $0.kept != nil }
+        if !kept.isEmpty {
+            Section {
+                ForEach(kept) { item in
+                    if let what = item.kept { line(item.name, PublishText.kept(what, now: run.choices.settings.metadata)) }
+                }
+            } header: {
+                Text(String(localized: "Already There, Left as Sent", comment: "Publish results (issue #400): section"))
+            } footer: {
+                Text(PublishText.keptFooter)
             }
         }
     }
