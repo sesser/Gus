@@ -338,7 +338,8 @@ damage() {
   local size=$(sqlite3 "$1" "PRAGMA page_size")
   local page=$(sqlite3 "$1" "SELECT rootpage FROM sqlite_master WHERE name = '$2'")
   [[ -n "$page" && ! -s "$1-wal" ]] || { note "couldn't find the page of $2 to damage"; return 1 }
-  tr '\0' '\245' < /dev/zero | dd of="$1" bs=$size seek=$(( page - 1 )) count=1 iflag=fullblock conv=notrunc 2>/dev/null
+  # A page's worth and no more: an endless `tr < /dev/zero` never ends where SIGPIPE is ignored (the pre-push hook).
+  head -c $size /dev/zero | tr '\0' '\245' | dd of="$1" bs=$size seek=$(( page - 1 )) count=1 iflag=fullblock conv=notrunc 2>/dev/null
 }
 
 # up_until <what> <command …>: with a launch waiting for $work/<its log>-release,
