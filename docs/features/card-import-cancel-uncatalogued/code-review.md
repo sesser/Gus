@@ -307,3 +307,110 @@ All mounts, images and the web server were removed.
   Delete removes the second card's files, which were never copied. Expected:
   only files that are still the ones imported are deleted.
 - **Why:** lost originals, on `develop` today.
+
+## Fourth pass
+
+Owner: code-reviewer (a fresh one). Date: 2026-12-22.
+Reviewed: `e54a2ee6`..`8faa12b3`, with the whole branch for context.
+
+**Verdict: ready for QA.** C7 is fixed: every swap I tried left the other
+card's files alone. C9 asks for one test and no code change. Add it before QA;
+it needs no further review pass.
+
+### Earlier findings
+
+| # | State |
+| --- | --- |
+| C7 | Fixed (`b6902172`, `9982275d`) |
+| C8 | Fixed (`e54a2ee6`) |
+
+### New findings
+
+| # | Severity | Where | Finding | Failure |
+| --- | --- | --- | --- | --- |
+| C9 | Should (test only) | `Sources/PhotoCore/CardImport/CopyImporter.swift:241` | The facts must be read *before* the content, and no test holds that. The code is right today. | I moved the reading to after the copy: all the branch's tests pass, and a photo replaced while it was being copied is deleted, though only the earlier version was copied. |
+| C10 | Nit | `status.md`, Known limits; the new sentence | FAT32 stores local time, and macOS converts it with the Mac's *current* offset from UTC. After a change of time zone or of daylight saving time, a card put back has other dates, so every file is kept. The alert then says they "are no longer the ones that were copied", which is untrue. The same happens to a card without a UUID. | Safe, but confusing. It takes a card pulled while the question is up and put back after the change. I moved the date on a FAT32 image by one hour: the file was kept and counted as changed. |
+
+**C9, suggested test.** From the progress callback, when `currentName` is
+`a.JPG` and `bytesDone` is above 0, write other bytes of the same length to the
+source. Then `deleteSources` must keep it. No sleep is needed.
+
+**C10, suggested direction.** Add a line to Known limits. If the designer wants
+to change the sentence, "don't match what was copied" would be true in every
+case. Don't loosen the date comparison for this.
+
+### The questions asked
+
+- **A change between the facts and the hash:** it makes the record older than
+  the content, so the file is kept. That is the safe side. Reading the facts
+  from the open file as well would add nothing: any later change shows at
+  Delete, except one that keeps the size and the exact date (the known limit).
+- **Every deletion path:** `deleteSources` is the only one that can reach a
+  source, with one caller for both apps. It takes only `VerifiedSource`, which
+  code outside PhotoCore can't make from a path. `CopyImporter`'s other
+  removals are of its own new copies and hidden partial files.
+- **Check and removal:** next to each other, file by file. Between them there
+  is only the time of a system call or two.
+- **A link or a folder at the path:** kept, and so is what is behind it. The
+  link itself is examined, not its target. The scanner takes regular files only.
+- **The volume:** two FAT32 images and two exFAT images named CAMERA had
+  different UUIDs, and one of each kind, put back, kept its own. With serial number 0
+  there is no UUID; the mount's identifier was then new at every mount, so
+  neither another card nor the same one matches. Two images given one serial
+  number had one UUID.
+- **Is size and date enough for cards with one serial number?** Agreed. It
+  would take the same file name, size and date to 2 s as well. A card cloned
+  by imaging holds the same photos up to the cloning, and later ones differ in
+  date. I could not check what serial numbers real cameras write.
+- **The question stays when the card is pulled:** agreed. In the library app
+  with the window closed it is held in the model with its own source, so the
+  next card can't change what it is about.
+- **Eject:** another card in the place stays mounted, and the card put back is
+  ejected, in both apps' variants.
+- **Earlier guarantees:** C1, C5, left-out duplicates and the counter are
+  untouched by this change, and their tests pass. The sentences after Delete
+  match what is left.
+- **The tests:** as `status.md` says, also about the two cases that pass either
+  way. The two-image test is skipped where `hdiutil` can't attach an image, and
+  detaches in a `defer`. It mounts in its own temporary folder, hidden from the
+  Finder, with no `DCIM` folder.
+- **`Scripts/test-app.sh` and `DCIM`:** the script uses neither `DCIM` nor disk
+  images, so there is nothing to find. Only the runs by hand in `status.md`
+  used one. QA's own card images need `DCIM`, and will open the import window
+  of any copy of the app that is running.
+- **Strings:** both plural forms are right. The catalog is the one both apps
+  share.
+
+### What I ran
+
+Probes and changed code ran in a scratch copy.
+
+| Check | Result |
+| --- | --- |
+| The check before removal taken out | 10 issues in three tests, as `status.md` says |
+| Only the volume left out | The two-image test fails (2 issues) |
+| Facts read after the copy | The branch's tests pass; my probe loses the replaced photo (C9) |
+| Source replaced or overwritten during the copy (same length); a link or a folder in its place at Delete | Kept, all four |
+| UUIDs and identifiers of FAT32 and exFAT images: put back, serial 0, equal serials | As above |
+| Delete and eject in the model on real FAT32 mounts, both variants, card A back or card B in its place | A: emptied and ejected. B: both files there, still mounted, the new sentence |
+| Full `swift test` in this worktree | 2,251 tests in 277 suites and 109 in 18, passed; 1 known issue (#346); no hang, no retry |
+| The three C7 tests, 10 more times | Passed every time |
+
+Determinism of the new tests: by structure (each change is made between two
+awaited steps). The ten runs are a check, not the evidence.
+
+All images are detached.
+
+### Not verified
+
+- A real card, and a real change of time zone.
+- The apps on screen and `Scripts/test-app.sh`: left to qa-tester.
+- C7's sentence in the built apps; `status.md` records seeing it in both.
+
+### Not filed
+
+- At Delete nothing checks that the *copy* still exists. As before; the
+  question can now wait longer, but someone would have to remove the copy
+  themselves in between.
+- In the library app, with the import window closed, nothing says that a
+  question is waiting. As before.
