@@ -3,7 +3,8 @@ Issue: #376 · Complexity: Hard
 # A stopped video export can wait forever in `cancelReading`: status
 
 Status: Done (2026-12-22), on `bug/video-export-stop-deadlock`, cut from
-`develop` at `06ace366`. One decision to confirm, under **Questions**.
+`develop` at `06ace366`. One decision to confirm, under **Questions**, and one
+finding to close before the pull request: C7, under **Review findings**.
 
 This is the third hang recorded on #376, and the only one fixed here:
 
@@ -130,16 +131,21 @@ second clip gives one without. Checked by changing a scratch copy: with
 With only `cancelWriting` taken out both passed. A writer that fails while both
 readers read (QA's full disk, S5) still has no automated test.
 
-*Determinism.* Structural: neither test depends on timing. The damage is at
-fixed places in the file's media, clear of its index, and the test waits for
-the export's own end. The second fails before anything is read, so the
-picture's reader can't have ended. `Failure.failed`, which both expect, is
+*Determinism.* Structural for the order of events; time enters only through
+each test's `Deadline` (240 s). The damage is at fixed places in the file's
+media, clear of its index, and the test waits for the export's own end. The
+second fails before anything is read, so the picture's reader can't have ended.
+It reads the recorded cancel when the export ends, and an export may end
+without it once `ReaderTeardown`'s limit runs out. At the app's 5 s a slow
+cancel would have failed the test as if the teardown were missing (C6), so the
+test sets the limit to twice its deadline: a slow cancel passes, and one that
+never returns fails by name at the deadline, with stacks. `Failure.failed`, which both expect, is
 thrown only inside `Transcode`, so neither can pass without reaching the
 branch. A temporary print in that branch (scratch copy, not committed) showed
 it in every one of 120 runs, with the same states each time: sound failed;
 picture ended in the first test, still reading in the second. What the tests
 do rest on is how AVFoundation answers these two clips. That was seen on macOS
-27.3 only; CI's macOS 26 has not run them yet.
+27.3 only; CI's macOS 26 has not run them yet (C7, open).
 
 ## Limits
 
@@ -206,6 +212,17 @@ After QA (the two failure tests; no source change):
 | Video suites (144 tests in 19 suites, and 1 in 1), partly beside those 28 processes | 3 of 3, 19 to 203 s |
 | Full `swift test` (limit 25 minutes) | 1 of 1, 143 s: 2,232 tests in 277 suites with 1 known issue (#346), and 100 tests in 17 suites |
 
+After the third review pass (C6; the test's limit only, no source change):
+
+| Run | Result |
+|---|---|
+| The two failure tests, no load added | 50 of 50 |
+| Scratch copy, a cancel that takes 5.5 s: limit 5 s, as before | failed 1 of 1, no cancel recorded |
+| The same cancel, limit 480 s, as now | passed 1 of 1 |
+| Scratch copy, a cancel that outlasts the test: deadline cut to 10 s, limit 20 s | failed 1 of 1, by name at the deadline |
+| Video suites (144 tests in 19 suites, and 1 in 1) | 1 of 1, 19 s |
+| Full `swift test` (limit 9.5 minutes) | 1 of 1, 180 s with the build check: 2,232 tests in 277 suites with 1 known issue (#346), and 100 tests in 17 suites |
+
 A first version of the fix did not wait for the readers at all. 1,480 Stops of
 it left no file and none hung, but one of 15 idle runs of the video suites
 failed: an export that was never stopped (`burst.mov` in
@@ -238,7 +255,8 @@ included in the fix.
   swift build --build-tests --scratch-path .build-xcode26.3` (a symlink to
   `/Applications/Xcode-26.3.0.app`): "Build complete! (59.46s)", exit 0. After
   the review fixes, incremental: "Build complete! (18.92s)", exit 0. With
-  the two failure tests, incremental: "Build complete! (31.03s)", exit 0.
+  the two failure tests, incremental: "Build complete! (31.03s)", exit 0. After
+  C6, incremental: "Build complete! (17.98s)", exit 0.
 - No new warnings in either. The two there are pre-existing
   (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`).
 - Not run: `Scripts/build-app.sh`, `Scripts/test-app.sh`, and a Stop in the
@@ -268,6 +286,21 @@ First pass (`code-review.md`), all fixed; for the reviewer to confirm.
 | C4 | Determinism and the test's comment say where the Stop lands. |
 | C5 | Return addresses checked again in a build of `06ace366`: `+100` and `+112`, as the reviewer found. |
 
+Third pass, of the two failure tests:
+
+| # | State | What was done |
+|---|---|---|
+| C6 | Fixed; for the reviewer to confirm | `aFailureCancelsTheReaderStillReading` sets `readerTeardown.grace` to `2 * Deadline.seconds`, and Determinism is corrected. The reviewer proposed `Deadline.seconds`. Two timers of the same length, started moments apart, leave their order to Dispatch, and if the teardown's came first the failure would again look like a missing teardown. That was not seen (8 of 8 failed by name with both at 10 s); doubling it rules it out. The app's 5 s is unchanged. |
+| C7 | **Open, to close before the pull request** | Neither failure test has run on CI's macOS 26. It needs the branch pushed and a CI run, which is the owner's decision: `gh workflow run build.yml --ref bug/video-export-stop-deadlock`. If both pass, record the run here. |
+
+If one fails there because AVFoundation answers its clip differently, the
+reviewer's fallback for C7 is to skip that test where its premise doesn't hold:
+an `.enabled(if:)` with a reason, whose condition writes the clip and asks a
+reader set up as `Transcode`'s, under a `Deadline`, whether it refuses to start
+(or fails part-way). The condition must not go through `VideoExporter`, or a
+broken exporter would skip its own test. `systemReadsSmallXTrans` in
+`GPUDemosaicDecodeTests` is the pattern.
+
 QA (`qa.md`):
 
 | # | What was done |
@@ -292,7 +325,9 @@ this branch, and not changed by it.
   (Bug). AVFoundation leaves out the frames it can't decode and its reader still
   ends `completed`, so the export counts as done. On `develop` (`06ace366`), a
   silent 4 s clip with its middle fifth overwritten exported "successfully" with
-  81 of 120 frames. With sound it is reported, but only because the sound fails
+  about 81 of 120 frames (80 to 82 in code review, on this branch). It is the
+  video composition output that says nothing: a plain `AVAssetReaderTrackOutput`
+  failed on the same clip with "Cannot Decode" (code review). With sound it is reported, but only because the sound fails
   too. Clears the bar as wrong export output: nothing tells the person the copy
   is incomplete. The original is not touched.
 

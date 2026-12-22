@@ -608,6 +608,10 @@ struct VideoExportTests {
             }
             let cancels = OSAllocatedUnfairLock<[Cancel]>(initialState: [])
             var exporter = VideoExporter()
+            // Longer than the deadline below, so the export can't end before a
+            // slow cancel is recorded, and one that never returns fails there
+            // by name, with stacks, not as a missing teardown.
+            exporter.readerTeardown.grace = 2 * Deadline.seconds
             exporter.readerTeardown.cancelReading = { reader in
                 reader.cancelReading()
                 let cancel = Cancel(isPicture: reader.outputs.first is AVAssetReaderVideoCompositionOutput,
