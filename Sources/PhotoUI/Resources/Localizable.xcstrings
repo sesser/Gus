@@ -8596,6 +8596,17 @@
         }
       }
     },
+    "Could not export the presets: their look-up tables make the file too large. Export fewer presets at a time." : {
+      "comment" : "Activity message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not export the presets: their look-up tables make the file too large. Export fewer presets at a time."
+          }
+        }
+      }
+    },
     "Could not import the look-up tables: %@" : {
       "comment" : "Status message; the argument is the error",
       "localizations" : {

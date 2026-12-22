@@ -234,6 +234,9 @@ final class PresetLibraryModel {
             guard await WindowModal.run(panel), let url = panel.url else { return }
             do {
                 try write(presets, to: url)
+            } catch PresetFile.Failure.tooLarge {
+                library?.report(String(localized: "Could not export the presets: their look-up tables make the file too large. Export fewer presets at a time.",
+                                       comment: "Activity message"), action: ActivityTitle.exportPresets, warning: true)
             } catch {
                 library?.report(String(localized: "Could not export the presets: \(error.localizedDescription)"), action: ActivityTitle.exportPresets,
                        warning: true)

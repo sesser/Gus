@@ -1585,6 +1585,9 @@ closes it. An exported preset
 file carries the look-up tables its presets use, so it looks the same in
 another library; double-clicking one of this app's preset files in the Finder
 imports it.
+A preset file may hold up to 1 GB before compression: a larger export is
+refused (export fewer presets at a time), and so is a file that unpacks to more.
+Values in a file beyond what the sliders allow are set to the nearest one they do.
 
 ### History
 

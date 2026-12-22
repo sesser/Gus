@@ -287,6 +287,7 @@ public enum PresetImport {
         case CameraRawSettings.Failure.profile: "a profile, not a preset"
         case PresetFile.Failure.notAPresetFile: "not a preset file"
         case PresetFile.Failure.unsupportedFormatVersion: "made by a newer version"
+        case PresetFile.Failure.tooLarge: "too large"
         default: error.localizedDescription
         }
     }
