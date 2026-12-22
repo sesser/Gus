@@ -35,14 +35,28 @@ public final class Catalog: Sendable {
     public static let busyTimeout: TimeInterval = 5
 
     /// Opens (creating if needed) the catalog at `url` in WAL mode and runs
-    /// migrations. Throws `IncompatibleSchema.newer` before migrating or
-    /// writing anything when a newer build has migrated the catalog.
-    public static func open(at url: URL) throws -> Catalog {
+    /// migrations. This is the one way a catalog on disk is migrated, so what
+    /// has to come before a migration is here, for every program (issue #395;
+    /// `CatalogBackups.prepareForOpening`): an existing catalog with
+    /// migrations to run is checked and copied to `Backups` beside it first.
+    ///
+    /// Throws, with nothing in the catalog changed, `IncompatibleSchema.newer`
+    /// when a newer build has migrated it, `DamagedCatalog` when it fails the
+    /// check or SQLite can't read it, and `CatalogBackupFailure` when the copy
+    /// can't be made. `now` is the time the copy is dated.
+    public static func open(at url: URL, now: Date = Date()) throws -> Catalog {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        let pool = try DatabasePool(path: url.path, configuration: makeConfiguration())
-        if let mismatch = try pool.read({ db in try schemaMismatch(db, requiringAll: false) }) {
-            throw mismatch
+        let backups = CatalogBackups(catalogFileURL: url)
+        try backups.prepareForOpening(now: now)
+        let pool: DatabasePool
+        do {
+            pool = try DatabasePool(path: url.path, configuration: makeConfiguration())
+            if let mismatch = try pool.read({ db in try schemaMismatch(db, requiringAll: false) }) {
+                throw mismatch
+            }
+        } catch where CatalogFile.isDamage(error) {
+            throw backups.damaged(CatalogFile.problem(error))
         }
         return try Catalog(database: pool)
     }
@@ -84,6 +98,16 @@ public final class Catalog: Sendable {
     /// exactly at this build's migrations throws `IncompatibleSchema`
     /// (`newer` or `older`).
     public static func openForReading(at url: URL) throws -> Catalog {
+        let queue = try readOnlyQueue(at: url)
+        if let mismatch = try queue.read({ db in try schemaMismatch(db, requiringAll: true) }) {
+            throw mismatch
+        }
+        return Catalog(unmigrated: queue)
+    }
+
+    /// The read-only connection of `openForReading`, whatever the catalog's
+    /// schema.
+    static func readOnlyQueue(at url: URL) throws -> DatabaseQueue {
         var configuration = makeConfiguration()
         configuration.readonly = true
         // SQLite keeps the -wal and -shm beside the file a symlinked catalog
@@ -93,9 +117,8 @@ public final class Catalog: Sendable {
         while true {
             attempt += 1
             let walFailure = createEmptyWALIfMissing(for: resolved)
-            let queue: DatabaseQueue
             do {
-                queue = try DatabaseQueue(path: url.path, configuration: configuration)
+                return try DatabaseQueue(path: url.path, configuration: configuration)
             } catch let error as DatabaseError where error.resultCode == .SQLITE_CANTOPEN {
                 let folder = resolved.deletingLastPathComponent().path
                 if let code = walFailure ?? (access(folder, W_OK) == 0 ? nil : errno) {
@@ -104,12 +127,7 @@ public final class Catalog: Sendable {
                 // The last writer closing can remove the -wal between its
                 // creation and the open (persistent WAL is off); once more.
                 guard attempt < 2 else { throw error }
-                continue
             }
-            if let mismatch = try queue.read({ db in try schemaMismatch(db, requiringAll: true) }) {
-                throw mismatch
-            }
-            return Catalog(unmigrated: queue)
         }
     }
 
@@ -118,7 +136,10 @@ public final class Catalog: Sendable {
     /// (nil when it made one, one was there, or the file is not a WAL
     /// database).
     private static func createEmptyWALIfMissing(for url: URL) -> Int32? {
-        guard isWALDatabase(url) else { return nil }
+        // Looked for first: `isWALDatabase` opens and closes the catalog's file,
+        // and closing any descriptor of it drops the locks this process's own
+        // connections hold (POSIX locks). While the app has it open, it is there.
+        guard access(url.path + "-wal", F_OK) != 0, isWALDatabase(url) else { return nil }
         var info = stat()
         let mode = stat(url.path, &info) == 0 ? mode_t(info.st_mode & 0o777) : 0o644
         let descriptor = Darwin.open(url.path + "-wal", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)

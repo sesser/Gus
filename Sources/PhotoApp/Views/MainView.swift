@@ -85,6 +85,17 @@ struct MainView: View {
         } message: {
             Text(model.presetImportSummary?.message ?? "")
         }
+        // The weekly check found the catalog damaged (issue #395).
+        .alert(CatalogBackupText.damagedTitle, isPresented: Binding(
+            get: { model.catalogDamage != nil }, set: { if !$0 { model.catalogDamage = nil } }
+        ), presenting: model.catalogDamage) { _ in
+            Button("OK") { model.catalogDamage = nil }
+            if HelpBookDeclaration.isDeclared() {
+                HelpLink { LibraryHelp.showDataLocations() }
+            }
+        } message: { damage in
+            Text(CatalogBackupText.damagedWhileOpen(damage, libraryFolder: model.locations.catalogDirectory))
+        }
     }
 
 }

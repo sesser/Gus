@@ -1,5 +1,6 @@
 import AppKit
 import PhotoCore
+import PhotoUI
 
 /// The library app's entry point. Checks `LibraryLaunchGuard`, then takes the
 /// library lock and opens the catalog (`LibraryOpening`), before the SwiftUI
@@ -58,14 +59,17 @@ enum AppLauncher {
 
     /// Says on standard error, and in an alert unless the launch is
     /// scripted, why the library can't be opened, then quits. The catalog
-    /// was not opened (or, for a newer one, not changed) and the lock is not
-    /// held (issue #392).
+    /// was not opened (or, for a newer or damaged one, not changed) and the
+    /// lock is not held (issues #392, #395).
     @MainActor private static func refuse(_ refusal: LibraryOpening.Refusal, locations: LibraryLocations,
                                           showsAlert: Bool) -> Never {
         let line = refusal.diagnostic(libraryPath: locations.catalogDirectory.path)
         FileHandle.standardError.write(Data((line + "\n").utf8))
         guard showsAlert else { exit(refusal.exitStatus) }
-        showAlert(message(for: refusal, locations: locations))
+        // The steps for a damaged catalog are in the app's help, whose menu is
+        // out of reach: the app doesn't open.
+        let showsHelp = if case .damagedCatalog = refusal { HelpBookDeclaration.isDeclared() } else { false }
+        showAlert(message(for: refusal, locations: locations), showsHelp: showsHelp)
         exit(refusal.exitStatus)
     }
 
@@ -98,23 +102,39 @@ enum AppLauncher {
             // older catalog, and only a read-only open refuses one.
             assertionFailure("Launch refused an older catalog: \(mismatch)")
             return mismatch.description
+        case .damagedCatalog(let damage):
+            return CatalogBackupText.damagedAtLaunch(damage, libraryFolder: locations.catalogDirectory)
+        case .backupFailed(let failure):
+            return CatalogBackupText.noCopyBeforeUpdate(failure)
         }
     }
 
     /// A modal alert titled Can't Open the Library with a Quit button, shown
-    /// before the SwiftUI app exists.
-    @MainActor private static func showAlert(_ text: String) {
+    /// before the SwiftUI app exists. `showsHelp` adds the Help button, which
+    /// opens the steps for a damaged library; the alert stays.
+    @MainActor private static func showAlert(_ text: String, showsHelp: Bool = false) {
         let application = NSApplication.shared
         application.setActivationPolicy(.regular)
         application.activate()
         let alert = NSAlert()
         alert.messageText = String(
             localized: "Can't Open the Library",
-            comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked or is newer")
+            comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked, is newer, is damaged, or can't be backed up before an update")
         alert.informativeText = text
         alert.addButton(withTitle: String(localized: "Quit",
-                                          comment: "Button of the alerts that quit at launch: a test launch without --library-root, a library in use, one that can't be locked or is newer"))
-        alert.runModal()
+                                          comment: "Button of the alerts that quit at launch: a test launch without --library-root, a library in use, one that can't be locked, is newer, is damaged, or can't be backed up before an update"))
+        let help = AlertHelp()
+        alert.showsHelp = showsHelp
+        alert.delegate = help
+        withExtendedLifetime(help) { _ = alert.runModal() }
+    }
+
+    /// Answers the alert's Help button.
+    @MainActor private final class AlertHelp: NSObject, NSAlertDelegate {
+        func alertShowHelp(_ alert: NSAlert) -> Bool {
+            LibraryHelp.showDataLocations()
+            return true
+        }
     }
 }
 

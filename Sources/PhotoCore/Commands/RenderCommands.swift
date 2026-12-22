@@ -12,6 +12,7 @@ extension CommandRegistry {
         LibraryCommands.develop, LibraryCommands.rate, LibraryCommands.flag, LibraryCommands.label,
         LibraryCommands.export, MergeCommands.merge,
         MaskCommands.list, MaskCommands.add, MaskCommands.set, MaskCommands.remove,
+        BackupCommands.list, BackupCommands.restore,
     ])
 }
 

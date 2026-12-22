@@ -124,6 +124,10 @@ Updated 2026-12-10 (Ship pass) for video-format-info (#381: the Format and size
 mark row under Video), from its `status.md`, `review.md`, `code-review.md` and
 `qa.md`.
 
+Updated 2026-12-22 (Ship pass) for catalog-backup (#395: the Catalog backups
+row under Catalog and library), from its `status.md`, `design.md`, `review.md`,
+`code-review.md`, `qa.md` and `docs/USER_GUIDE.md`.
+
 Markers:
 
 - **[inferred from code]**: no document states it; the claim rests on code alone.
@@ -151,6 +155,7 @@ Abbreviations: P1–P6 = `docs/archive/PHASE1_PLAN.md` … `PHASE6_PLAN.md`; UIR
 | Keyword hierarchy (data only) | `keyword.parentId` and `Catalog.keyword(named:parentID:)`; always NULL in practice | P2 Catalog changes; `Catalog/Catalog.swift:558` |
 | Library lock | Advisory `flock`; CLI writes refuse while the app holds the library | P5 Command line |
 | Unreadable edit stacks protected | Newer, damaged or over-limit stacks are never written over; editing turns off with a message | P6 Step 0, question C; CL |
+| Catalog backups and integrity check | Checked copies of the catalog in `Library/Backups`, before any migration and weekly at launch, newest 5 kept; a damaged catalog or a failed pre-migration copy refuses the launch, weekly problems warn; `photocli backup list` and `backup restore`, the replaced catalog kept; Finder steps in the guide, no restore in the app | `catalog-backup/` (#395); `Catalog/Backup/`; UG |
 | Data directory migration on rename | Moves the Application Support folder after a product rename | CL Naming rules; `RENAMING.md` |
 
 ## Import

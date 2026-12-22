@@ -64,7 +64,7 @@ library). The how-to and its pitfalls are in `.claude/rules/ui-checks.md`; read
 it before any scripted launch. Scripts wait with `await <condition>` and check
 with `expect <query> <value>`; a failed check, a timed-out wait or an unknown
 command ends the run non-zero (1, 2, 64), and `print` never ends it.
-`Scripts/test-app.sh` runs the scripted app checks (six scenarios) against a
+`Scripts/test-app.sh` runs the scripted app checks (nine scenarios) against a
 scratch copy of the bundle on scratch libraries; the pre-push hook runs it
 after the tests and skips it without a window server session.
 `docs/PROFILING.md` has the benchmark commands.

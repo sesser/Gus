@@ -29,7 +29,7 @@ public struct CommandRegistry: Sendable {
         let writes = command.access.writes(arguments)
         var lock: LibraryLock?
         if writes {
-            lock = try environment.lockLibrary(arguments)
+            lock = try environment.lockLibrary(arguments, needsCatalog: command.needsCatalog)
         }
         defer { lock?.release() }
         do {
@@ -71,14 +71,18 @@ public struct CommandSpec: Sendable {
     public var id: String
     public var summary: String
     public var access: Access
+    /// A write that works without a catalog: it puts one there. Every other
+    /// write refuses with `libraryNotFound` before it takes the lock.
+    public var needsCatalog = true
     public var parameters: [CommandParameter]
     public var run: @Sendable (CommandInvocation) async throws -> JSONValue
 
-    public init(id: String, summary: String, access: Access, parameters: [CommandParameter],
+    public init(id: String, summary: String, access: Access, needsCatalog: Bool = true, parameters: [CommandParameter],
                 run: @escaping @Sendable (CommandInvocation) async throws -> JSONValue) {
         self.id = id
         self.summary = summary
         self.access = access
+        self.needsCatalog = needsCatalog
         self.parameters = parameters
         self.run = run
     }
@@ -235,7 +239,9 @@ public struct CommandEnvironment: Sendable {
     /// (`forWriting`, only under the library lock) migrates an older catalog;
     /// a reader opens it read-only and refuses one that isn't at this build's
     /// migrations. Both refuse a catalog a newer build migrated, with
-    /// `incompatibleCatalog`, before anything is written.
+    /// `incompatibleCatalog`, before anything is written. A writer refuses a
+    /// damaged catalog, and one it would migrate but can't copy first
+    /// (`Catalog.open`, issue #395).
     public func openLibrary(_ arguments: CommandArguments, forWriting: Bool) throws(CommandError) -> OpenLibrary {
         let locations = try libraryLocations(arguments)
         guard FileManager.default.fileExists(atPath: locations.catalogFileURL.path) else {
@@ -247,6 +253,13 @@ public struct CommandEnvironment: Sendable {
             return OpenLibrary(locations: locations, catalog: catalog)
         } catch let mismatch as Catalog.IncompatibleSchema {
             throw CommandError(.incompatibleCatalog, mismatch.description)
+        } catch let damage as DamagedCatalog {
+            throw CommandError(.damagedCatalog, damage.description)
+        } catch let failure as CatalogBackupFailure {
+            throw CommandError(.backupFailed, """
+                The catalog has to be updated first, and a backup copy could not be made (\(failure.reasonText)). \
+                Nothing was changed. Check the free space and the permissions of \(failure.folder.path).
+                """)
         } catch let unwritable as Catalog.UnwritableFolder {
             throw CommandError(.failed, unwritable.description)
         } catch {
@@ -254,9 +267,10 @@ public struct CommandEnvironment: Sendable {
         }
     }
 
-    func lockLibrary(_ arguments: CommandArguments) throws(CommandError) -> LibraryLock {
+    func lockLibrary(_ arguments: CommandArguments, needsCatalog: Bool) throws(CommandError) -> LibraryLock {
         let locations = try libraryLocations(arguments)
-        guard FileManager.default.fileExists(atPath: locations.catalogFileURL.path) else {
+        let required = needsCatalog ? locations.catalogFileURL : locations.catalogDirectory
+        guard FileManager.default.fileExists(atPath: required.path) else {
             throw CommandError(.libraryNotFound, "No library at \(locations.catalogDirectory.deletingLastPathComponent().path)")
         }
         do throws(LibraryLock.Failure) {
@@ -292,6 +306,12 @@ public struct CommandError: Error, Equatable, Sendable {
         /// The catalog's schema is newer than this build's, or (for a read)
         /// older; nothing was changed (issue #392).
         case incompatibleCatalog
+        /// SQLite can't read the catalog, or it failed the check before a migration (issue #395).
+        case damagedCatalog
+        /// The copy that comes before a migration could not be made; it did not run.
+        case backupFailed
+        /// The copy to restore is damaged, a newer build's, or not there; the catalog is as it was.
+        case damagedBackup, incompatibleBackup, backupNotFound
         case versionNotFound, fileNotFound, presetNotFound
         case invalidEdit
         /// The version's stored stack cannot be read (a newer build's, or damaged); it is left unchanged.
