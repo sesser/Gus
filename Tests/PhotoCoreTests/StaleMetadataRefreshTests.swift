@@ -12,22 +12,27 @@ struct StaleMetadataRefreshTests {
     /// it dies on a file; gives every other file an artist.
     final class CrashingReader: MetadataReader {
         let crashing: Set<String>
+        /// Fails every read, as a broken ExifTool does.
+        let isBroken: Bool
         private let reads = Mutex<[[String]]>([])
         /// Runs before each read answers.
         let onRead: @Sendable () throws -> Void
 
-        init(crashing: Set<String>, onRead: @escaping @Sendable () throws -> Void = {}) {
+        init(crashing: Set<String> = [], isBroken: Bool = false, onRead: @escaping @Sendable () throws -> Void = {}) {
             self.crashing = crashing
+            self.isBroken = isBroken
             self.onRead = onRead
         }
 
         var readNames: [[String]] { reads.withLock { $0 } }
 
         func metadata(for urls: [URL]) async throws -> [URL: ImageMetadata] {
+            // As the ExifTool reader does when a batch holds only videos.
+            guard !urls.isEmpty else { return [:] }
             let names = urls.map(\.lastPathComponent)
             reads.withLock { $0.append(names) }
             try onRead()
-            if !crashing.isDisjoint(with: names) { throw ExifToolMetadataReader.Failure.processExited }
+            if isBroken || !crashing.isDisjoint(with: names) { throw ExifToolMetadataReader.Failure.processExited }
             var fresh = ImageMetadata()
             fresh.artist = "Read"
             return Dictionary(uniqueKeysWithValues: urls.filter { !$0.lastPathComponent.hasPrefix("unreadable") }.map { ($0, fresh) })
@@ -85,31 +90,43 @@ struct StaleMetadataRefreshTests {
         }
     }
 
-    @Test("A reader that always fails ends the run after one batch, with every master still due")
+    @Test("A broken reader ends the run after one batch, with every master still due, a video and a locked file among them")
     func aBrokenReaderEndsTheRun() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
-            let names = (1...6).map { "\($0).jpg" }
-            let fixture = try await Self.fixture(root, names: names)
-            let reader = CrashingReader(crashing: Set(names))
-            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: reader, batchSize: 3)
+            let fixture = try await Self.fixture(root, names: (1...8).map { "\($0).jpg" })
+            let first = try #require(try await fixture.catalog.staleMetadata(onVolumes: fixture.volumes, limit: 1).first)
+            try Self.setPermissions(0o000, first.url)
+            let photos = CrashingReader(isBroken: true)
+            // The second is taken for a video: another reader answers for it.
+            let second = try await fixture.catalog.staleMetadata(onVolumes: fixture.volumes, limit: 2)[1]
+            let clip = second.url.deletingPathExtension().appendingPathExtension("mov")
+            try FileManager.default.moveItem(at: second.url, to: clip)
+            let path = clip.lastPathComponent
+            try await fixture.catalog.database.write { db in
+                try db.execute(sql: "UPDATE image SET relativePath = replace(relativePath, ?, ?) WHERE id = ?",
+                               arguments: [second.url.lastPathComponent, path, second.imageID])
+            }
+            let report = try await StaleMetadataRefresh(catalog: fixture.catalog,
+                                                        reader: MediaMetadataReader(photos: photos, videos: CrashingReader()),
+                                                        batchSize: 4)
                 .run(onVolumes: fixture.volumes)
-            #expect(report == .init(checked: 0, leftDue: 3, readerFailed: true))
-            #expect(reader.readNames.count == 4)
-            #expect(try await fixture.due().count == 6)
+            #expect(report == .init(checked: 0, leftDue: 4, readerFailed: true))
+            // The batch, and the question whether the reader works at all.
+            #expect(photos.readNames.count == 2)
+            #expect(try await fixture.due().count == 8)
         }
     }
 
-    @Test("A broken reader ends the run too when a file of the batch doesn't open")
-    func aBrokenReaderEndsTheRunPastALockedFile() async throws {
+    @Test("Files that all fail don't keep the run from the photos after them")
+    func failingFilesDoNotEndTheRun() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
-            let names = (1...8).map { "\($0).jpg" }
-            let fixture = try await Self.fixture(root, names: names)
-            let first = try #require(try await fixture.catalog.staleMetadata(onVolumes: fixture.volumes, after: 0, limit: 1).first)
-            try Self.setPermissions(0o000, first.url)
-            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: CrashingReader(crashing: Set(names)), batchSize: 4)
+            let fixture = try await Self.fixture(root, names: (1...8).map { "\($0).jpg" })
+            let order = try await fixture.due()
+            let reader = CrashingReader(crashing: Set(order.prefix(4)))
+            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: reader, batchSize: 4)
                 .run(onVolumes: fixture.volumes)
-            #expect(report == .init(checked: 0, leftDue: 4, readerFailed: true))
-            #expect(try await fixture.due().count == 8)
+            #expect(report == .init(checked: 4, leftDue: 4))
+            #expect(try await fixture.due() == Array(order.prefix(4)))
         }
     }
 
@@ -237,6 +254,55 @@ struct StaleMetadataRefreshTests {
             #expect(report == .init(checked: 0, leftDue: 2))
             #expect(try await fixture.due() == ["a.jpg", "b.jpg"])
             #expect(try await Self.keeping(fixture) == ["a.jpg", "b.jpg"])
+        }
+    }
+
+    @Test("A file that opens but holds nothing keeps its stored values and stays due until it can be read", arguments: readers)
+    func damagedFilesKeepTheirValues(reader: String) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let damaged = ["cut.jpg", "empty.jpg", "zeros.jpg"]
+            let fixture = try await Self.fixture(root, names: damaged + ["whole.jpg"])
+            try await Self.store(fixture)
+            func url(_ name: String) -> URL { fixture.folder.appending(path: name) }
+            let whole = try Dictionary(uniqueKeysWithValues: damaged.map { ($0, try Data(contentsOf: url($0))) })
+            try whole["cut.jpg"]?.prefix(60).write(to: url("cut.jpg"))
+            try Data().write(to: url("empty.jpg"))
+            try Data(count: 5000).write(to: url("zeros.jpg"))
+            let refresh = StaleMetadataRefresh(catalog: fixture.catalog, reader: try Self.reader(reader))
+            #expect(try await refresh.run(onVolumes: fixture.volumes) == .init(checked: 1, leftDue: 3))
+            #expect(try await fixture.due().sorted() == damaged)
+            #expect(try await Self.keeping(fixture) == damaged)
+
+            // The good files are back: read, though they hold none of the values.
+            for (name, data) in whole { try data.write(to: url(name)) }
+            #expect(try await refresh.run(onVolumes: fixture.volumes) == .init(checked: 3, leftDue: 0))
+            #expect(try await Self.keeping(fixture).isEmpty)
+        }
+    }
+
+    @Test("A photo without metadata is read once: with nothing stored there is nothing to lose", arguments: readers)
+    func noMetadataIsDone(reader: String) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let fixture = try await Self.fixture(root, names: ["screenshot.jpg", "empty.jpg"])
+            // Nor does one whose answer is wholly empty come back every launch.
+            try Data().write(to: fixture.folder.appending(path: "empty.jpg"))
+            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: try Self.reader(reader))
+                .run(onVolumes: fixture.volumes)
+            #expect(report == .init(checked: 2, leftDue: 0))
+            #expect(try await fixture.due().isEmpty)
+        }
+    }
+
+    @Test("A deleted photo is done with, its values kept")
+    func deletedKeepsItsValues() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let fixture = try await Self.fixture(root, names: ["gone.jpg"])
+            try await Self.store(fixture)
+            try FileManager.default.removeItem(at: fixture.folder.appending(path: "gone.jpg"))
+            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: try Self.reader("ImageIO"))
+                .run(onVolumes: fixture.volumes)
+            #expect(report == .init(checked: 1, leftDue: 0))
+            #expect(try await Self.keeping(fixture) == ["gone.jpg"])
         }
     }
 

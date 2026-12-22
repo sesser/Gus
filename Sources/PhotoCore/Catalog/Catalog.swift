@@ -585,19 +585,32 @@ extension Catalog {
     }
 
     /// Stores freshly read metadata columns. Masters missing from `metadata`
-    /// (unreadable) are marked as read too, so they are not retried forever;
-    /// `imageIDs` must leave out those whose read failed (`StaleMetadataRefresh`).
-    public func refreshMetadata(_ metadata: [Int64: ImageMetadata], checked imageIDs: [Int64]) async throws {
+    /// (deleted files) are marked as read with their values kept; `imageIDs`
+    /// must leave out those whose read failed (`StaleMetadataRefresh`).
+    ///
+    /// An empty answer never removes stored values: the file held them once, so
+    /// it is damaged. Those masters are left as they are, still due, and
+    /// returned. With nothing to lose, an empty answer is stored like any other.
+    @discardableResult
+    public func refreshMetadata(_ metadata: [Int64: ImageMetadata], checked imageIDs: [Int64]) async throws -> [Int64] {
         try await database.write { db in
+            var leftDue: [Int64] = []
             for imageID in imageIDs {
                 guard var image = try ImageRecord.fetchOne(db, key: imageID) else { continue }
                 if let values = metadata[imageID] {
+                    var unchanged = image
+                    unchanged.metadataRevision = ImageMetadata.revision
                     image.applyExtendedMetadata(values)
+                    if values == .empty, image != unchanged {
+                        leftDue.append(imageID)
+                        continue
+                    }
                 } else {
                     image.metadataRevision = ImageMetadata.revision
                 }
                 try image.update(db)
             }
+            return leftDue
         }
     }
 }
