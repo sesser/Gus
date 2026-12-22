@@ -90,4 +90,99 @@ the claim that they are deterministic holds by structure.
 
 ## Follow-up
 
-None yet.
+See Second pass.
+
+## Second pass
+
+Date: 2026-12-22. Reviewed: `9cd7be93` (`git diff 17f36740..HEAD`), with the
+whole branch for context.
+
+### Verdict
+
+Back to the engineer for one small fix (C4), then QA. C2 and C3 are fixed. C1
+is fixed for the case it named, but the same split still happens when the
+later build left the look's own operation at version 1.
+
+### C1 to C3
+
+| # | State | Notes |
+|---|---|---|
+| C1 | Fixed in `9cd7be93` for a `videoLook` of a newer version | The look and every adjustment stay with the same values, and this build's trim and sound go. The rest of the case is C4 |
+| C2 | Fixed in `9cd7be93` | Right on photos without unknown parameters too. One corner got worse: C5 |
+| C3 | Fixed in `9cd7be93` | The rule test fails for `size` falling back to `scale`, and for my own case, a second name read only when `strength` is missing |
+
+- **C1 and the app.** The app has no Reset All for videos: the batch command
+  leaves them unchanged. So there is no app behavior to match.
+- **C1, what is left.** This build can't read the stack for videos, before or
+  after, so the app keeps editing off. A later build with this build's rule
+  could read it.
+- **C2, the case left as is.** Acceptable. After `--reset all` on a later
+  look, setting a turned-off adjustment to the value it has changes nothing.
+  No build writes a look with a turned-off adjustment.
+
+### New findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C4 | Should | `Sources/PhotoCore/Edits/AdjustmentEdits.swift:213` (`hasLaterLook`) | A later build's look is recognized only by a newer `videoLook` version. A later build can also extend a look without that, by adding an adjustment this build doesn't know or a newer version of one it does. `--reset all` then removes the look's own operation and its known adjustments, and keeps the unknown one alone. | `videoLook` 1, `tone` 1 and `presence` 2, or `videoLook` 1, `tone` 1 and an unknown `haze`: `photocli develop --reset all` stores only `presence` 2, or only `haze`, and reports success. By the rule in `VideoTrim.swift:175` an adjustment without a look is invalid, so the later build can't edit the video either. On `develop` the result was the empty stack, which both can edit. | Owner's ruling; same fault as C1 |
+| C5 | Nit | `Sources/PhotoCore/Edits/AdjustmentEdits.swift:153` | The reset baseline is a stack, and reading a stack with an old machine learning decoder choice turns `noiseReduction.machineLearning` on again. Setting it after the reset then counts as no change. | `rawDecode.decoderVersion` 9 with Noise Reduction off (`color` 37.5): `--reset noiseReduction --set noiseReduction.machineLearning=true` stores it turned off and reports success. `develop` turned it on. | As C2 |
+
+For C4, the rule C1 uses fits here too: when a video has a look and any
+operation this build doesn't understand other than a trim or sound, keep the
+look and all its adjustments. The cost is that an unknown operation unrelated
+to the look also keeps the look. For C5, comparing with typed values
+(`Adjustments`, the module reset there) instead of a stack avoids it.
+
+### `photocli` on videos
+
+Run as the built executable on a scratch library of six synthetic videos.
+
+| Stack | `develop --reset all` |
+|---|---|
+| Later look (version 2), two adjustments, trim, sound | Exit 0, `written` true. Look and adjustments stored, trim and sound gone |
+| Later look and one adjustment, nothing to reset | Exit 0, `written` true. Same content, the look's operation now last, so the render hash changes |
+| Version 1 look, `tone`, and `haze` or `presence` 2 | Exit 0, `written` true. Split: C4 |
+| Version 1 look, `tone` with an unknown parameter, trim | Empty stack |
+| Version 1 look with an unknown parameter of its own | Exit 1, `unreadableEditStack`, "Version 6's edits cannot be read; they are left unchanged." Nothing written |
+
+The command doesn't say that something was kept; the `editStack` it prints
+shows it. That is also how it treats a photo with unknown operations.
+
+### What I ran
+
+| Check | Result |
+|---|---|
+| `swift test`, whole suite, once | 2247 tests in 279 suites: 1 failed, plus the known issue (#346). 101 tests in 17 suites passed |
+| The failing suite alone (`PublishRules`) | Passed 5 of 5 runs. See Not filed |
+| `UnknownParameter` suites on `17f36740`'s `AdjustmentEdits.swift` | Both new tests fail, 4 issues, as `status.md` says |
+| The same `applying` calls on `develop` and on the branch, 40,000 random stacks and edits without unknown parameters | Stored-stack render hashes equal in all. 178 results differ, all only in whether an adjustment is on |
+| The same with unknown parameters, 20,000 cases | None lost; known values and on/off as without them; `--reset all` equals Reset All Adjustments in every case applied |
+
+Of the 178 differences, 168 are C2's fix. The other 10 have an old machine
+learning decoder choice: one is C5, one is C2's fix through that choice, and
+in 8 `develop` turned Noise Reduction on because `rawDecode` was reset, and
+the branch leaves it off. That is better, and `status.md` doesn't mention it.
+In 41 more cases both refuse the edit but name a different parameter, because
+the check goes through a dictionary; that is the same code on both.
+
+No golden, pipeline version or `EditStack.swift` change. The new tests call
+pure functions with no timing or shared state, so they are deterministic by
+structure.
+
+### Not verified
+
+- A real later build: C4 was judged by this build's own rule, with the
+  unknown operation replaced by one it knows.
+- The app bundle, `Scripts/test-app.sh` and the Xcode 26.3 build.
+
+### Not filed (second pass)
+
+- "A launch removes only the temporary folders of launches that have ended"
+  (`PublishRulesTests.swift:543`) failed once in my full run. The branch
+  touches nothing it uses. A subprocess started by another test may briefly
+  hold the lock it checks; I did not prove that. One failure is too little to
+  call it flaky, but it would stop a push.
+- `develop` reports `changed` and `written` true even when only operation ids
+  or their order changed: it compares ids. Same on `develop`.
+- The rule test can't see a parameter read only for one value of another (I
+  tried one: it passes). No module does this today.
