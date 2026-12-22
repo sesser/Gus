@@ -169,3 +169,77 @@ engineer's summary), a real power cut, the Xcode 26.3 build, the app and Publish
   cleanup for a moment in the test would close it.
 - An attempt with no account that was account A's goes if account B already has the same file on record. It needs a key
   without `user.read`, two accounts and identical bytes.
+
+# Third pass
+
+Date: 2026-12-22. A fresh reviewer. Reviewed: `42f03c38`..`9b0034a1` closely, the whole branch for context. Build and tests:
+clean; full `swift test` 2,258 + 105 passed, 1 known issue (#346).
+
+## Verdict
+
+**Ready for QA.** C8 to C11 are fixed, and D6 to D9 are built as the designer wrote them. No Must or Should finding. Two Nits
+(C12, C13), one in a test and one in `status.md`, which the engineer can fix or drop without holding QA.
+
+## Second-pass findings
+
+All fixed in `fae33e0d`.
+
+| # | State | Checked |
+|---|---|---|
+| C8 | Fixed | See **The account read**. With the retries taken out, `accountReadTriedAgain` fails |
+| C9 | Fixed | The undecodable row gives only `GRDB.RowDecodingError` in public. With the whole error made public, `whatTheLogMaySay` fails. See **The open log** and C12 |
+| C10 | Fixed | See **The 500-request cap**. With the cap taken out, `longLists` fails |
+| C11 | Fixed | With the rule taken out, `attemptWithoutAccountStays` fails |
+
+## New findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C12 | Nit | `PublishInterruptionTests.swift`, `whatTheLogMaySay` | The database-error half proves nothing about values. `SELECT … FROM nowhere` fails before its arguments are attached to the error, so "At home" could not have been in it. | With `openText` changed to GRDB's `expandedDescription`, which includes the values, all 28 tests still pass. The code itself is right: a probe with a failing `INSERT` (a CHECK constraint) gives the statement with `?` and no value. An error of that kind in the test would close the gap. | Tests |
+| C13 | Nit | `status.md`, "The opposite limits" | It names only the limit of 50,000 photos within about an hour. The cap adds a second one, and starts again with each try. | A lookup among 101,000 photos dated within three hours is now "too many", though no hour has 50,000. Add a sentence; no code change needed. | |
+
+## What was pressed on
+
+- **The account read.** One `GET /users/me` for a run of three photos, and none for a retry with only an album step left. A
+  403 is asked once, never repeated, and the three uploads go as before. A server answering 503 throughout: four account
+  reads, then four tries of the first upload, then the run stops as unreachable, 14.5 s in all against about 7 s before. That
+  is fine: Activity shows it is waiting, and a Stop during the wait ended the run in 0.04 s with nothing else sent. A server that
+  accepts connections and never answers costs more, up to 30 s for each of the three extra tries (by reading).
+- **The 500-request cap.** It counts search requests in one lookup, that is one earlier upload of one photo. Retries are not
+  counted together: a page that fails for a temporary reason starts the lookup again from its first page with a new 500, so
+  the most is 2,000. Reaching the cap is not itself retried. By simulation of the halving, a lookup completes with up to
+  200,000 photos spread over the 52 hours, about 184,000 in one day, or 100,000 within two or three hours, and always with
+  up to 50,000. No ordinary library comes near this. At the cap nothing is sent, the attempt stays and the
+  "too many photos" line shows (probe: exactly 7 requests at a cap of 7).
+- **The open log.** The branch has two public fields: a catalog error's `openText` and a failed lookup's kind and
+  status. Neither can hold a path, file name, caption, location, address or account id. Publishing's SQL binds its values,
+  and GRDB leaves them out of `description`. The other new line with details (`PublishModel.retryJob`) is private by default.
+- **On screen, a damaged row** reads "not published: the library's catalog couldn't be read. The operation couldn’t be
+  completed. (GRDB.RowDecodingError error 1.)." Acceptable: the first sentence is plain and true, no value shows, and it needs a
+  damaged catalog.
+- **The location sentence.** It shows only when the copy was sent with All metadata and this publish uses another level, or
+  when what changed isn't known and this publish leaves location out. All three other levels do leave it out. Both forms say
+  "any location it had", so neither claims there is one. Naming it at every level makes a test fail.
+- **D7 and D8 without a test: acceptable.** The number is tested (`leftAsSent`), and so is Activity's line. The row and the
+  footer are one line of layout each. In a small grouped form built the same way, a zero count adds no blank row.
+- **Strings.** Read in the built bundle: every new key is there, with positional arguments and both plural forms.
+- **An ordinary publish** sends what `develop` sends, plus the one account read. `ImmichAPI.swift` and
+  `RemoteHTTPSession.swift` are unchanged against `origin/develop`.
+
+## What was run
+
+| Run | Result |
+|---|---|
+| Publishing, Apple Photos, catalog, localization, branding and Help Book suites | 278 + 22 passed |
+| Full `swift test`, once | 2,258 + 105 passed, 1 known issue (#346); no hang, and the temporary-folder test passed |
+| Seven changes, one at a time (scratch copy), the two suites of this fix | C8, C9 (whole error), C10, C11, D6 and D9: each fails, as `status.md` claims. C9 with a statement's values: passes (C12) |
+| Seven probe tests (scratch copy, not committed) | The account read, a server that is down, a Stop while waiting, the cap, the damaged row, the failing `INSERT` |
+
+Not verified: a real Immich server (the live test was not run; M4 is open), a real power cut, the Xcode 26.3 build, the app
+itself and Publish Results on screen (M1 to M3).
+
+## Not filed (third pass)
+
+- After a retried account read, progress says "rendering 0 of N" once before the first photo's step follows with nothing
+  waited for in between. Too brief to be seen.
+- One damaged row holds every photo of the run, since the photos are read together. Nothing is sent, which is the safe side.
