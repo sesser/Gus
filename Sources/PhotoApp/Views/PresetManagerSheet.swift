@@ -133,6 +133,8 @@ private struct PresetCollectionHeader: View {
         }
         .onAppear { name = collection.name }
         .onChange(of: collection.name) { name = collection.name }
+        // A rename that couldn't be saved: the saved name again.
+        .onChange(of: model.failedSaveRestores) { name = collection.name }
     }
 }
 
@@ -197,6 +199,8 @@ private struct PresetRow: View {
         }
         .onAppear { name = preset.name }
         .onChange(of: preset.name) { name = preset.name }
+        // A rename that couldn't be saved: the saved name again.
+        .onChange(of: model.failedSaveRestores) { name = preset.name }
     }
 
     private func move(to collection: String) {

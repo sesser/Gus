@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import OSLog
 import PhotoCore
 import PhotoUI
 import UniformTypeIdentifiers
@@ -17,6 +18,7 @@ import UniformTypeIdentifiers
 @Observable
 final class PresetLibraryModel {
     @ObservationIgnored weak var library: LibraryModel?
+    private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "library")
 
     /// Every preset, by collection and name (`Catalog.adjustmentPresets`).
     var presets: [AdjustmentPreset] = []
@@ -32,9 +34,18 @@ final class PresetLibraryModel {
 
     // MARK: Listing
 
+    /// Lists the presets as saved once no write is left, so a change still on
+    /// its way is never followed by a list from before it. A list that can't
+    /// be read leaves the one shown.
     func refresh() async {
-        guard let catalog = library?.catalog else { return }
-        presets = (try? await catalog.adjustmentPresets()) ?? []
+        guard let library else { return }
+        let catalog = library.catalog
+        do {
+            try await library.writes.read { try await catalog.adjustmentPresets() } apply: { presets = $0 }
+        } catch is CancellationError {
+        } catch {
+            Self.log.error("Loading presets failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Presets in no collection first, then each collection.
@@ -85,39 +96,36 @@ final class PresetLibraryModel {
 
     // MARK: Managing
 
+    /// Saves a change to the presets in its turn among the window's writes,
+    /// then lists them again. A failure is said as every failed save is
+    /// (`LibraryModel.persist`, issue #399), and the list then shows what is
+    /// saved.
+    private func change(_ write: @escaping @Sendable (Catalog) async throws -> Void) {
+        guard let library else { return }
+        let catalog = library.catalog
+        library.persist { try await write(catalog) }
+        Task { await refresh() }
+    }
+
     /// Writes a changed preset (name, collection or groups) in place.
     func update(_ preset: AdjustmentPreset) {
-        guard preset.id != nil, !preset.name.trimmingCharacters(in: .whitespaces).isEmpty,
-              let catalog = library?.catalog else { return }
-        Task {
-            _ = try? await catalog.saveAdjustmentPresets([preset])
-            await refresh()
-        }
+        guard preset.id != nil, !preset.name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        change { _ = try await $0.saveAdjustmentPresets([preset]) }
     }
 
     func delete(_ preset: AdjustmentPreset) {
-        guard let id = preset.id, let catalog = library?.catalog else { return }
-        Task {
-            try? await catalog.deleteAdjustmentPreset(id: id)
-            await refresh()
-        }
+        guard let id = preset.id else { return }
+        change { try await $0.deleteAdjustmentPreset(id: id) }
     }
 
     func renameCollection(_ collection: String, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard name != collection, let catalog = library?.catalog else { return }
-        Task {
-            try? await catalog.renameAdjustmentPresetCollection(collection, to: name)
-            await refresh()
-        }
+        guard name != collection else { return }
+        change { try await $0.renameAdjustmentPresetCollection(collection, to: name) }
     }
 
     func deleteCollection(_ collection: String) {
-        guard let catalog = library?.catalog else { return }
-        Task {
-            try? await catalog.deleteAdjustmentPresets(inCollection: collection)
-            await refresh()
-        }
+        change { try await $0.deleteAdjustmentPresets(inCollection: collection) }
     }
 
     // MARK: Importing
