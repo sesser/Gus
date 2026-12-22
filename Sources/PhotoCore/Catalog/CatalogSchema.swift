@@ -489,8 +489,10 @@ enum CatalogSchema {
     /// knowing (a crash, a quit, a lost answer): the next publish of that
     /// version to that address asks the server before it sends anything.
     /// `checksum` is the file's as the server lists it (Immich: base64
-    /// SHA-1) and `fileDate` the date sent with it: what finds it there. The
-    /// digests are the record's to be. Rows go with their version.
+    /// SHA-1) and `fileDate` the date sent with it: what finds it there.
+    /// `account` is the server's id for the account it was sent to, null when
+    /// the key may not read it: two accounts of one server share an address.
+    /// The digests are the record's to be. Rows go with their version.
     private static func addUploadAttempts(_ db: Database) throws {
         try db.create(table: "remoteUploadAttempt") { t in
             t.autoIncrementedPrimaryKey("id")
@@ -498,6 +500,7 @@ enum CatalogSchema {
             t.column("address", .text).notNull()
             t.column("versionId", .integer).notNull().indexed()
                 .references("version", onDelete: .cascade)
+            t.column("account", .text)
             t.column("pictureDigest", .text).notNull()
             t.column("metadataDigest", .text).notNull()
             t.column("fileDigest", .text).notNull()

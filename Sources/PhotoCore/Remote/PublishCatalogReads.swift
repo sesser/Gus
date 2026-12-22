@@ -1,4 +1,6 @@
 import Foundation
+import GRDB
+import os
 
 /// What a run reads from the catalog before its first photo, for either
 /// destination (R2, R23). A failed read is kept, never taken for an empty
@@ -22,7 +24,7 @@ struct PublishCatalogReads: Sendable {
             do {
                 later = try await exportJob.catalog.laterPublications(of: run)
             } catch {
-                failure = error.localizedDescription
+                failure = CatalogReason.text(error)
             }
         }
         versionIDs = retrying ? run.retryVersionIDs(laterPublished: later) : run.items.map(\.versionID)
@@ -30,7 +32,7 @@ struct PublishCatalogReads: Sendable {
             exportItems = Dictionary(try await exportJob.items(for: versionIDs).map { ($0.versionID, $0) },
                                      uniquingKeysWith: { first, _ in first })
         } catch {
-            failure = error.localizedDescription
+            failure = CatalogReason.text(error)
         }
     }
 
@@ -51,11 +53,27 @@ struct PublishCatalogReads: Sendable {
         do {
             isInLibrary = try await catalog.version(id: versionID) != nil
         } catch {
-            return Task.isCancelled ? .cancelled : .failed(.catalogUnreadable(error.localizedDescription))
+            return Task.isCancelled ? .cancelled : .failed(.catalogUnreadable(CatalogReason.text(error)))
         }
         if Task.isCancelled { return .cancelled }
         guard let exportItem, isInLibrary else { return .failed(.removedFromLibrary) }
         guard exportItem.isOnline else { return .failed(.offline(volumeName: exportItem.details.volume.name)) }
         return .ready(exportItem)
+    }
+}
+
+/// Why the catalog failed, as Publish Results shows it (issue #400, review
+/// D1): SQLite's own words as a sentence. GRDB's description also has the
+/// statement and its tables, which go to the log.
+enum CatalogReason {
+    private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "publish")
+
+    static func text(_ error: any Error) -> String {
+        log.error("The catalog failed while publishing: \(String(describing: error), privacy: .public)")
+        var text = (error as? DatabaseError).map { $0.message ?? "SQLite error \($0.resultCode.rawValue)" }
+            ?? error.localizedDescription
+        if let first = text.first { text = first.uppercased() + text.dropFirst() }
+        if let last = text.last, !".!?".contains(last) { text += "." }
+        return text
     }
 }

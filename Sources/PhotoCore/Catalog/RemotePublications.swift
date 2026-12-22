@@ -66,18 +66,17 @@ extension Catalog {
     // MARK: Records (R17)
 
     /// Records an accepted upload at once (R17), and in the same transaction
-    /// removes the attempt written before it was sent (issue #400), so the
-    /// catalog always holds one or the other. A connection removed while the
-    /// run went is no longer named.
+    /// removes the attempt written before it was sent (`attemptID`, issue
+    /// #400), so the catalog always holds one or the other. A connection
+    /// removed while the run went is no longer named.
     @discardableResult
-    public func recordPublication(_ record: RemotePublicationRecord) async throws -> RemotePublicationRecord {
+    public func recordPublication(_ record: RemotePublicationRecord, answering attemptID: Int64? = nil) async throws
+        -> RemotePublicationRecord {
         try await database.write { db in
             var record = record
             record.serviceId = try record.serviceId.flatMap { try RemoteServiceRecord.exists(db, key: $0) ? $0 : nil }
             try record.insert(db)
-            try db.execute(sql: """
-                DELETE FROM remoteUploadAttempt WHERE versionId = ? AND provider = ? AND address = ? AND fileDigest = ?
-                """, arguments: [record.versionId, record.provider.rawValue, record.address, record.fileDigest])
+            if let attemptID { try RemoteUploadAttempt.deleteOne(db, key: attemptID) }
             return record
         }
     }
@@ -143,14 +142,16 @@ extension Catalog {
                                     among: run.notUploadedVersionIDs)
     }
 
-    /// The library holds publish records or import links for the server at
-    /// `address` (R26: changing the address warns).
+    /// The library holds publish records, uploads not yet answered (issue
+    /// #400) or import links for the server at `address` (R26: changing the
+    /// address warns).
     public func hasRecordsOrLinks(provider: RemoteProvider = .immich, address: String) async throws -> Bool {
         try await database.read { db in
             let records = try Bool.fetchOne(db, sql: """
                 SELECT EXISTS(SELECT 1 FROM remotePublication WHERE provider = ? AND address = ?)
                 OR EXISTS(SELECT 1 FROM remoteLink WHERE provider = ? AND address = ?)
-                """, arguments: [provider.rawValue, address, provider.rawValue, address])
+                OR EXISTS(SELECT 1 FROM remoteUploadAttempt WHERE provider = ? AND address = ?)
+                """, arguments: [provider.rawValue, address, provider.rawValue, address, provider.rawValue, address])
             return records ?? false
         }
     }

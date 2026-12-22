@@ -14,6 +14,9 @@ public struct RemoteUploadAttempt: Codable, Hashable, Sendable, Identifiable, Fe
     /// The server's normalized address.
     public var address: String
     public var versionId: Int64
+    /// The server's id for the account it was sent to; nil when the key may
+    /// not read it (`user.read`).
+    public var account: String?
     /// As the publication's (`RemotePublicationRecord`), for its record.
     public var pictureDigest: String
     public var metadataDigest: String
@@ -25,12 +28,13 @@ public struct RemoteUploadAttempt: Codable, Hashable, Sendable, Identifiable, Fe
     public var startedAt: Date
 
     public init(id: Int64? = nil, provider: RemoteProvider = .immich, address: String, versionId: Int64,
-                pictureDigest: String, metadataDigest: String, fileDigest: String, checksum: String, fileDate: Date,
-                startedAt: Date = Date()) {
+                account: String?, pictureDigest: String, metadataDigest: String, fileDigest: String, checksum: String,
+                fileDate: Date, startedAt: Date = Date()) {
         self.id = id
         self.provider = provider
         self.address = address
         self.versionId = versionId
+        self.account = account
         self.pictureDigest = pictureDigest
         self.metadataDigest = metadataDigest
         self.fileDigest = fileDigest
@@ -43,26 +47,41 @@ public struct RemoteUploadAttempt: Codable, Hashable, Sendable, Identifiable, Fe
 }
 
 extension Catalog {
-    /// Writes `attempt` before its file is sent. `settled`: earlier attempts
-    /// the server was asked about and does not have, removed with it.
+    /// Writes `attempt` before its file is sent, and returns its id.
+    /// `settled`: earlier attempts that are answered, removed with it.
     ///
-    /// Committed with a sync to the disk, which the catalog's other writes
-    /// leave to the next checkpoint (`synchronous = NORMAL`): those can be
-    /// lost to a power cut or a kernel panic, though not to a crash of the
-    /// app. This one row is enough: if the answer's record is lost and it
-    /// isn't, the next publish finds the upload on the server.
-    public func beginUploadAttempt(_ attempt: RemoteUploadAttempt, removing settled: [Int64] = []) async throws {
-        try await database.writeWithoutTransaction { db in
-            let synchronous = try Int.fetchOne(db, sql: "PRAGMA synchronous") ?? 1
-            try db.execute(sql: "PRAGMA synchronous = FULL")
-            defer { try? db.execute(sql: "PRAGMA synchronous = \(synchronous)") }
-            try db.inTransaction {
-                _ = try RemoteUploadAttempt.deleteAll(db, keys: settled)
+    /// Committed through to the disk itself, which the catalog's other writes
+    /// leave to the next checkpoint: those can be lost to a power cut or a
+    /// kernel panic, though not to a crash of the app. This one row is
+    /// enough: if the answer's record is lost and it isn't, the next publish
+    /// finds the upload on the server. It costs about 5 ms.
+    ///
+    /// Made outside the caller's task: GRDB refuses every statement of a
+    /// cancelled one, the ones that put the connection's settings back
+    /// included, and every later write would then be synced too.
+    @discardableResult
+    public func beginUploadAttempt(_ attempt: RemoteUploadAttempt, removing settled: [Int64] = []) async throws -> Int64 {
+        try await Task.detached { [database] in
+            try await database.writeWithoutTransaction { db in
+                try db.execute(sql: "PRAGMA fullfsync = 1; PRAGMA synchronous = FULL")
+                defer { try? db.execute(sql: "PRAGMA fullfsync = 0; PRAGMA synchronous = \(Self.synchronous)") }
                 var attempt = attempt
-                try attempt.insert(db)
-                return .commit
+                try db.inTransaction {
+                    _ = try RemoteUploadAttempt.deleteAll(db, keys: settled)
+                    try attempt.insert(db)
+                    return .commit
+                }
+                return db.lastInsertedRowID
             }
-        }
+        }.value
+    }
+
+    /// Removes an attempt whose file the server is known not to have, whatever
+    /// the caller's cancellation.
+    public func removeUploadAttempt(id: Int64) async throws {
+        try await Task.detached { [database] in
+            _ = try await database.write { db in try RemoteUploadAttempt.deleteOne(db, key: id) }
+        }.value
     }
 
     /// The uploads of `versionID` to the server at `address` with no answer

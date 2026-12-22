@@ -21713,6 +21713,28 @@
         }
       }
     },
+    "not published: the app couldn't tell whether the server already has it, so nothing was sent." : {
+      "comment" : "Publish results (issue #400): the cause follows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the app couldn't tell whether the server already has it, so nothing was sent."
+          }
+        }
+      }
+    },
+    "not published: the server has too many photos from around this one's date to tell whether it already has it. Retry Failed can't get past this. Look for the photo in Immich, and if it isn't there, export it and upload it there." : {
+      "comment" : "Publish results (issue #400)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the server has too many photos from around this one's date to tell whether it already has it. Retry Failed can't get past this. Look for the photo in Immich, and if it isn't there, export it and upload it there."
+          }
+        }
+      }
+    },
     "not published: the upload didn't finish." : {
       "comment" : "Publishing (issue #28)",
       "localizations" : {

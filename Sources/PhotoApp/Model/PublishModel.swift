@@ -1332,7 +1332,8 @@ final class PublishModel: ServerSheetHost {
         laterReads += 1
         let read = laterReads
         Task {
-            // A catalog that can't be read leaves nothing out, as the job does.
+            // A catalog that can't be read leaves Retry Failed offered; the job
+            // reads it again and sends nothing while it can't (issue #400).
             let later = (try? await catalog.laterPublications(of: run)) ?? []
             // Only the newest read lands, so an older one never shows less.
             guard read == laterReads else { return }

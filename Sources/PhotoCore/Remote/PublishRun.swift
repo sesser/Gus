@@ -47,6 +47,12 @@ public enum PublishItemFailure: Hashable, Sendable {
     /// The upload couldn't be written down before it was sent (issue #400),
     /// so it wasn't sent. The system's sentence.
     case catalogUnwritable(String)
+    /// An earlier upload's answer was lost, and the server couldn't be asked
+    /// whether it has the file (issue #400): nothing was sent.
+    case lookupFailed(PublishCause)
+    /// The same, because the server has more photos from around the file's
+    /// date than the app reads. Trying again meets the same limit.
+    case lookupTooMany
     /// The read of an already-there photo failed for a temporary condition or a fault (R19).
     case checkFailed(PublishCause)
     case makeAlbum(album: String, PublishCause)
@@ -112,6 +118,8 @@ public struct PublishItem: Hashable, Sendable, Identifiable {
     public var stacking: Stacking?
     /// The record to write, kept when writing it failed (R17).
     public var unrecorded: RemotePublicationRecord?
+    /// The attempt that record answers (issue #400), removed with its writing.
+    public var attemptID: Int64?
     /// The step that met the fault which stopped the run, or failed on its own.
     public var recordFailure: String?
 

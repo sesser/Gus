@@ -236,7 +236,7 @@ struct PublishInterruptionTests {
             _ = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
             f.server.add(.answer(method: "POST", path: "/search/metadata", status: 500, times: 1))
             let refused = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
-            #expect(refused.items[0].upload == .failed(.uploadInterrupted))
+            #expect(refused.items[0].upload == .failed(.lookupFailed(.server(status: 500, message: "Status 500"))))
             #expect(refused.offersRetry)
             #expect(Self.uploadRequests(f) == 1)
             #expect(try await Self.attempts(f.catalog).count == 1)
@@ -258,7 +258,7 @@ struct PublishInterruptionTests {
                 Issue.record("\(ended.items[0].upload)")
                 return
             }
-            #expect(reason.contains("full"))
+            #expect(reason == "Database or disk is full.")
             #expect(Self.uploadRequests(f) == 0)
             #expect(ended.offersRetry)
             failures.stop()
@@ -266,7 +266,142 @@ struct PublishInterruptionTests {
         }
     }
 
+    @Test("A refused upload never arrived: its attempt goes, unless an earlier try may have")
+    func refusedUpload() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root)
+            let a = try await f.version("a.jpg"), b = try await f.version("b.jpg")
+            f.server.add(.answer(method: "POST", path: "/assets", status: 400, times: 1))
+            _ = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            #expect(try await Self.attempts(f.catalog).isEmpty)
+            // The next try needs nothing of the search.
+            f.server.clearRequests()
+            #expect(await f.job(stacking: false).run(try await f.makeRun([a], stacking: false)).counts.published == 1)
+            #expect(!f.server.requests.contains { $0.path == "/api/search/metadata" })
+
+            // b arrives, its answer is lost, and the same run's next try is refused.
+            f.server.add(.loseAnswer(method: "POST", path: "/assets", times: 1))
+            f.server.onUploadReceived { [server = f.server] _ in
+                server.add(.answer(method: "POST", path: "/assets", status: 413, times: 1))
+            }
+            let retry = RemoteRetryPolicy(delays: [.zero])
+            let run = await f.job(stacking: false, retry: retry).run(try await f.makeRun([b], stacking: false))
+            f.server.onUploadReceived(nil)
+            #expect(!run.items[0].isAccepted)
+            #expect(try await Self.attempts(f.catalog).map(\.versionId) == [b])
+        }
+    }
+
+    // MARK: Whose upload it is
+
+    @Test("Without stacking too, a partner's file with the same checksum is never taken for this account's: the photo is sent")
+    func partnersFile() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root, files: ["a.jpg"])
+            let a = try await f.version("a.jpg")
+            // Sent, and never arrived.
+            f.server.add(.answer(method: "POST", path: "/assets", status: 503, times: 1))
+            _ = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            let attempt = try #require(try await Self.attempts(f.catalog).first)
+            #expect(attempt.account == FakeImmichServer.ownerID)
+            let partners = FakeImmichServer.Asset(fileName: "a.jpg", data: Data("theirs".utf8), ownerID: "a-partner",
+                                                  takenAt: attempt.fileDate, checksumOverride: attempt.checksum)
+            f.server.addAssets([partners])
+            let next = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            #expect(next.counts.published == 1)
+            #expect(next.items[0].assetID != partners.id)
+            #expect(f.server.uploads.count == 1)
+        }
+    }
+
+    @Test("Publishing to another account of the server neither takes nor removes the first one's attempt")
+    func anotherAccount() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root, files: ["a.jpg"])
+            let a = try await f.version("a.jpg")
+            f.server.add(.loseAnswer(method: "POST", path: "/assets", times: 1))
+            _ = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            let first = try #require(f.server.uploads.first?.assetID)
+            let left = try await Self.attempts(f.catalog)
+            #expect(left.map(\.account) == [FakeImmichServer.ownerID])
+            // As other bytes: the fake has one account, and would answer duplicate.
+            try await Self.setCaption("For the other account", of: a, in: f.catalog)
+            let other = PublishJob(catalog: f.catalog, renderer: ExportRenderer(), destination: f.client,
+                                   accountID: "another-account", folderMap: [], retry: .none, concurrency: 1,
+                                   temporaryRoot: f.temporary, timeZone: .gmt)
+            #expect(await other.run(try await f.makeRun([a], stacking: false)).counts.published == 1)
+            #expect(f.server.uploads.count == 2)
+            #expect(try await Self.attempts(f.catalog) == left)
+            // The first account's next publish still finds its own.
+            let next = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            #expect(next.items[0].assetID == first)
+            #expect(f.server.uploads.count == 2)
+        }
+    }
+
+    @Test("A key that can't read its account holds a photo it can't place, says which permission is missing, and goes on once it has it")
+    func keyWithoutAccount() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root)
+            let a = try await f.version("a.jpg"), b = try await f.version("b.jpg")
+            f.server.setPermissions(["asset.upload", "asset.read"])
+            f.server.add(.loseAnswer(method: "POST", path: "/assets", times: 1))
+            _ = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            #expect(try await Self.attempts(f.catalog).map(\.account) == [nil])
+
+            // b has no attempt: such a key publishes as ever.
+            let held = await f.job(stacking: false).run(try await f.makeRun([a, b], stacking: false))
+            guard case .failed(.lookupFailed(.server(403, let message?))) = held.items[0].upload else {
+                Issue.record("\(held.items[0].upload)")
+                return
+            }
+            #expect(message.contains("user.read"))
+            #expect(held.items[1].isAccepted)
+            #expect(held.ending == .completed)
+            #expect(f.server.uploads.count == 2)
+
+            f.server.setPermissions(["asset.upload", "asset.read", "user.read"])
+            let retried = await f.job(stacking: false).run(held, retrying: true)
+            #expect(retried.items[0].assetID == f.server.uploads[0].assetID)
+            #expect(f.server.uploads.count == 2)
+            #expect(try await Self.attempts(f.catalog).isEmpty)
+        }
+    }
+
     // MARK: The question asked of the server
+
+    @Test("A list too long for one reading is read again in halves; photos all of one moment are said to be too many")
+    func longLists() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root, files: ["a.jpg"])
+            let a = try await f.version("a.jpg")
+            f.server.add(.loseAnswer(method: "POST", path: "/assets", times: 1))
+            _ = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+            let attempt = try #require(try await Self.attempts(f.catalog).first)
+            func others(_ offset: (Int) -> TimeInterval) -> [FakeImmichServer.Asset] {
+                (0..<100).map { FakeImmichServer.Asset(fileName: "\($0).jpg", data: Data("other \($0) \(offset($0))".utf8),
+                                                       takenAt: attempt.fileDate.addingTimeInterval(offset($0))) }
+            }
+            var limits = ImmichClient.UploadedSearchLimits()
+            limits.pageSize = 10
+            limits.pages = 2
+            // 100 photos over 50 hours: more than the 20 one reading takes.
+            f.server.addAssets(others { TimeInterval($0 - 50) * 1800 })
+            let uploads = f.server.uploads.count
+            try await ImmichClient.$uploadedSearchLimits.withValue(limits) {
+                let absent = try await f.client.uploadedAsset(checksum: "none", near: attempt.fileDate, ownerID: nil)
+                #expect(absent == .absent)
+                // 100 more in the same second: no halving helps, and nothing is sent.
+                f.server.addAssets(others { _ in 1 })
+                let run = await f.job(stacking: false).run(try await f.makeRun([a], stacking: false))
+                #expect(run.items[0].upload == .failed(.lookupTooMany))
+                #expect(run.ending == .completed)
+            }
+            #expect(f.server.uploads.count == uploads)
+            #expect(await f.job(stacking: false).run(try await f.makeRun([a], stacking: false)).items[0].isAccepted)
+            #expect(f.server.uploads.count == uploads)
+        }
+    }
 
     @Test("The lookup reads every page, takes only the account's own upload, and sends dates and nothing about the photo")
     func lookup() async throws {
@@ -286,7 +421,7 @@ struct PublishInterruptionTests {
         let distant = asset("distant.jpg", 3 * 24 * 3600)
         server.setAssets((0..<1000).map { asset("other-\($0).jpg", TimeInterval($0)) } + [wanted, partners, external, distant])
         let owner = FakeImmichServer.ownerID
-        #expect(try await client.uploadedAsset(checksum: wanted.checksum, near: date, ownerID: owner) == wanted.id)
+        #expect(try await client.uploadedAsset(checksum: wanted.checksum, near: date, ownerID: owner) == .found(wanted.id))
         #expect(server.requests.count == 2)
         for request in server.requests {
             #expect(request.method == "POST" && request.path == "/api/search/metadata")
@@ -294,9 +429,10 @@ struct PublishInterruptionTests {
             #expect(Set(body.keys).isSubset(of: ["filter", "orderBy", "size", "withExif", "cursor"]))
             #expect((body["filter"] as? [String: Any])?.keys.sorted() == ["takenAt"])
         }
-        #expect(try await client.uploadedAsset(checksum: wanted.checksum, near: date, ownerID: nil) == wanted.id)
+        // Whose it is can't be told without the account.
+        #expect(try await client.uploadedAsset(checksum: wanted.checksum, near: date, ownerID: nil) == .ownerUnknown(wanted.id))
         for other in [partners, external, distant] {
-            #expect(try await client.uploadedAsset(checksum: other.checksum, near: date, ownerID: owner) == nil)
+            #expect(try await client.uploadedAsset(checksum: other.checksum, near: date, ownerID: owner) == .absent)
         }
     }
 
@@ -316,7 +452,9 @@ struct PublishInterruptionTests {
             Issue.record("\(item.upload)", sourceLocation: sourceLocation)
             return
         }
-        #expect(!reason.isEmpty, sourceLocation: sourceLocation)
+        // SQLite's words as a sentence, never the statement.
+        #expect(reason.hasPrefix("No such table: ") && reason.hasSuffix(".") && !reason.contains("SELECT"),
+                "\(reason)", sourceLocation: sourceLocation)
     }
 
     /// When the catalog stops answering: before the run's own reads, or
@@ -340,7 +478,7 @@ struct PublishInterruptionTests {
             let ended = await job.run(run)
             for item in ended.items { Self.expectUnreadable(item) }
             #expect(ended.retryCandidates == ids)
-            #expect(f.server.requests.isEmpty)
+            #expect(Self.uploadRequests(f) == 0)
             try await Self.restore(table, in: f.catalog)
             let retried = await f.job(stacking: false).run(ended, retrying: true)
             #expect(retried.counts.published == 2)
@@ -437,6 +575,44 @@ struct PublishInterruptionTests {
         }
     }
 
+    @Test("A Stop during an attempt's write leaves the catalog syncing as before, and the attempt written")
+    func stoppedWhileWriting() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let f = try await Runs.fixture(root, files: ["a.jpg"])
+            let a = try await f.version("a.jpg")
+            let attempt = RemoteUploadAttempt(address: f.address, versionId: a, account: nil, pictureDigest: "p",
+                                              metadataDigest: "m", fileDigest: "f", checksum: "c", fileDate: Date())
+            // Stopped as the attempt's own row is written, between the two
+            // settings of the connection.
+            let running = Mutex<Task<Void, Never>?>(nil)
+            let seen = Mutex(false)
+            try await f.catalog.database.write { db in
+                db.trace { event in
+                    guard "\(event)".contains("INSERT INTO \"remoteUploadAttempt\"") else { return }
+                    seen.withLock { $0 = true }
+                    running.withLock { $0?.cancel() }
+                }
+            }
+            let start = AsyncStream<Void>.makeStream()
+            let task = Task { [catalog = f.catalog] in
+                for await _ in start.stream { break }
+                _ = try? await catalog.beginUploadAttempt(attempt)
+            }
+            running.withLock { $0 = task }
+            start.continuation.yield()
+            await task.value
+            #expect(seen.withLock { $0 })
+            let (synchronous, fullfsync) = try await f.catalog.database.write { db in
+                db.trace(options: [])
+                return (try Int.fetchOne(db, sql: "PRAGMA synchronous"), try Int.fetchOne(db, sql: "PRAGMA fullfsync"))
+            }
+            #expect(synchronous == 1 && fullfsync == 0)
+            #expect(try await Self.attempts(f.catalog).count == 1)
+            // An unanswered upload counts for the address warning (R26, review C6).
+            #expect(try await f.catalog.hasRecordsOrLinks(address: f.address))
+        }
+    }
+
     // MARK: Migration v19
 
     @Test("v18 to v19: the launch copies the catalog first, keeps its rows and adds the empty attempts table; attempts go with their photo")
@@ -478,7 +654,7 @@ struct PublishInterruptionTests {
             let violations = try await catalog.database.read { db in try Row.fetchAll(db, sql: "PRAGMA foreign_key_check").count }
             #expect(violations == 0)
 
-            let attempt = RemoteUploadAttempt(address: "https://s.example", versionId: 1, pictureDigest: "p", metadataDigest: "m",
+            let attempt = RemoteUploadAttempt(address: "https://s.example", versionId: 1, account: nil, pictureDigest: "p", metadataDigest: "m",
                                               fileDigest: "f2", checksum: "c", fileDate: BackupFixtures.now)
             func synchronous() async throws -> Int? {
                 try await catalog.database.write { db in try Int.fetchOne(db, sql: "PRAGMA synchronous") }

@@ -112,12 +112,13 @@ struct PublishLiveTests {
             // 2024-05-01 10:20:30, the wall clock labelled UTC.
             let date = Date(timeIntervalSince1970: 1_714_558_830)
             let checksum = try PublishJob.digests(file: file).sha1
-            #expect(try await client.uploadedAsset(checksum: checksum, near: date, ownerID: nil) == nil)
+            let account = try await client.account()
+            #expect(try await client.uploadedAsset(checksum: checksum, near: date, ownerID: account) == .absent)
             let body = root.appending(path: "a.multipart")
             let type = try PublishUploadBody.write(file: file, fields: .init(createdAt: date, fileName: "a.jpg", visibility: .archive),
                                                    to: body)
             let id = try await client.upload(bodyFile: body, contentType: type, ending: RemoteUploadEnding()).assetID
-            #expect(try await client.uploadedAsset(checksum: checksum, near: date, ownerID: nil) == id)
+            #expect(try await client.uploadedAsset(checksum: checksum, near: date, ownerID: account) == .found(id))
         }
     }
 }

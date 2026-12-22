@@ -537,6 +537,12 @@ enum PublishText {
         case .catalogUnwritable(let reason):
             return String(localized: "not published: the library's catalog couldn't be written to, so nothing was sent.",
                           comment: "Publish results: a sentence with the reason follows (issue #400)") + " " + reason
+        case .lookupFailed(let cause):
+            return String(localized: "not published: the app couldn't tell whether the server already has it, so nothing was sent.",
+                          comment: "Publish results: the cause follows (issue #400)") + " " + Self.cause(cause)
+        case .lookupTooMany:
+            return String(localized: "not published: the server has too many photos from around this one's date to tell whether it already has it. Retry Failed can't get past this. Look for the photo in Immich, and if it isn't there, export it and upload it there.",
+                          comment: "Publish results (issue #400)")
         case .removedFromLibrary:
             return String(localized: "it was removed from the library before it was published.", comment: "Publish results")
         case .checkFailed(let cause):
