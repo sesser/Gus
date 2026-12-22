@@ -5,8 +5,9 @@ Issue: #398 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/card-import-cancel-uncatalogued`,
 from `origin/develop` at `06ace366`.
 
-**Status: Done.** Next: qa-tester. The owner is deciding where C7, a bug already on
-`develop`, is fixed. No parser of outside
+**Status: Done.** Next: a short code review of C7 and the designer's check of its
+one string and one guide sentence (under Wording), then qa-tester. C7 was
+already on `develop`; fixing it here goes to the owner at sign-off. No parser of outside
 files, subprocess or network code.
 
 States: Not started · In progress · Done · Blocked · Deferred.
@@ -113,6 +114,13 @@ of #275 is in `RemoteImporter` and is untouched, so #275 stays open.
   question; when no question appears, after the summary in an alert.
 - The guide's text on files already at the destination, under Import options,
   with a variant for each book, is the designer's (D9).
+- **Not the designer's, to check (C7).** After Delete, in the alert: "1 file is
+  no longer the one that was copied and was not deleted." / "%lld files are no
+  longer the ones that were copied and were not deleted." It follows "%lld
+  files could not be deleted from %@." when both apply. In the guide, under
+  Import options: "Each one is checked again just before that: a file that has
+  changed since it was copied, or that is on another card put in its place, is
+  not deleted."
 
 ## Review findings
 
@@ -131,7 +139,7 @@ of #275 is in `RemoteImporter` and is untouched, so #275 stays open.
 | D6 | Say why files already in place are not deleted | As written: `CopyImportResult.keptInPlace`. `aFileKeptInPlaceIsNamedOnce`, `importingTheImportersFolderInPlaceOffersNothingForDeletion` |
 | D7 | The guide says so too | The designer's sentence |
 | D8 | No delete question after Stop and Quit | Fixed, and the same for the alerts, which D6 would have added to: they go to Activity only. `nothingIsAskedOrSaidWhileQuitting` |
-| C7 | The delete question holds paths only: after a card swap it can delete another card's files (already on `develop`) | Not started: the owner decides where it is fixed |
+| C7 | The delete question holds paths only: after a card swap it can delete another card's files (already on `develop`) | Fixed here. See below |
 | C8, D9 | The guide's sentence on network drives was too wide, and gave no next step | The designer's text, unchanged. Checked against the code: files on one network drive are compared, and in the library app photos already in the library are never offered |
 | D10 | The record put C5's price on both apps | The designer's paragraph; the open question and the SCOPE text follow it |
 
@@ -213,9 +221,68 @@ own file numbers are believed.
 kept. Deleting it would leave the other name, but there is no second copy, and
 the question says that everything in it was copied.
 
+### C7: another card in the imported one's place
+
+**What identifies a file** (`VerifiedSource`): its path, size, modification
+date and volume, taken just before its content is read. The volume is known by
+its UUID, or without one by the identifier of that mount. `deleteSources`
+takes only these, not paths, and reads all of it again right before each
+removal. Any difference keeps the file.
+
+- **Not hashed again.** That reads the whole card a second time (at 100 MB/s,
+  about 11 minutes for 64 GB) while the person waits for Delete.
+- **Why this is enough for a swap.** Two photos of one camera can share name
+  and size (uncompressed raws are all one size), and on FAT, which keeps dates
+  to 2 s, now and then the date. The volume UUID, which FAT derives from the
+  serial number written when a card is formatted, tells the cards apart. If a
+  camera gave two cards one serial number, size and date would have to match
+  as well.
+- **Not the file's identifier.** Two FAT32 images gave their first file the same
+  number, and one image gave its file another identifier at every mount.
+- **A card without a UUID** that is put back counts as another card and is kept.
+
+**When the card is pulled, the question stays.** Withdrawing it would leave
+someone whose card slipped out with no way to clear it: the library app never
+offers those photos again. The question keeps its own source, so its title
+names the card it was asked for (before, it took the name of whatever was
+chosen since, and with nothing chosen its buttons did nothing). The case of a
+closed import window is the same state: the question is kept until a window
+shows it.
+
+| At Delete | Result | Test |
+| --- | --- | --- |
+| Another card: same volume name, file names, sizes, dates | all kept, new sentence | `aCardPutInPlaceOfTheImportedOneIsNotTouched` (two FAT32 images) |
+| The same card, put back | deleted | the same test |
+| No card | "could not be deleted" | the same test |
+| A file edited, date kept, or replaced by one of the same size | kept, new sentence; the others deleted | `aSourceThatChangedAfterItsCopyIsNotDeleted` |
+| A file already gone | "could not be deleted"; the others deleted | the same test |
+| Each of the three cards, in the model, both apps' variants (the card is a folder that is swapped) | as above | `deleteAfterTheCardWasPulled` |
+| Nothing changed | deleted, no alert | the existing deletion tests |
+
+**Run in both bundled apps** with two FAT32 images named CAMERA, each with
+`DCIM/100TEST/DSC_0001` to `0003.JPG` and different pictures, "Delete
+originals" and "Eject" on; the images were changed while the import's question
+waited, and the question's own Delete button was pressed.
+
+| App | Card at Delete | Result |
+| --- | --- | --- |
+| Importer, library app | B in A's place | the new sentence for 3 files; all 3 of B's photos there, B not ejected |
+| Importer, library app | A, put back | A's 3 photos deleted, no alert, A ejected |
+
+In the library app no import window was open: no question was on screen until
+the second card went in and opened the window, as the reviewer had read. The
+fix covers it.
+
+These runs found a fault of this fix, now corrected: the kept source's URL
+still meant the mount from before the pull, so a card put back was not ejected
+(4 of 4 runs, none since). It has no unit test; ejecting needs a real volume.
+
+"Eject when done" now leaves a card alone that isn't the one imported, and a
+pulled card no longer gives "could not be ejected".
+
 ## Tests
 
-21 new tests in `CopyImportTests` and 8 in `CardImportModelTests` (new file).
+23 new tests in `CopyImportTests` and 9 in `CardImportModelTests` (new file).
 The first 14 were shown to fail by running them against `develop`'s `CopyImporter` and
 `SourceScanner` (behind a small wrapper so that they compile): all failed,
 41 issues. In `aPulledCardKeepsWhatWasCopied` only the name-clash case failed;
@@ -238,6 +305,12 @@ destination, and the case test on a volume that tells case apart, where it is
 skipped (it ran here). Answering "same" in `RenderCommands` fails 31
 expectations of the render tests, so its answer is pinned too.
 
+C7, with the check before deletion taken out: the card test, the edited and
+replaced files, and the model's swap in both apps' variants fail (10 issues).
+With only the volume left out of the comparison, the card test still fails.
+With the question depending on the chosen source, as before, the model test
+for a pulled card fails. A removed file and the card put back pass either way.
+
 C5, C6, D6 and D8 were taken out together: the two-mount test fails for its
 five combinations that keep the file (15 issues), and four model tests fail
 (two for D6, one each for C6 and D8). `oneFileIsNeverTwo` pins the helper and
@@ -254,10 +327,10 @@ file. No sleeps or clocks.
 | Run | Result |
 | --- | --- |
 | Baseline `swift build` at `06ace366` | clean |
-| `swift test`, full, with C5 to D8 (`6c9d4bfc`) | 2,249 tests in 277 suites and 108 in 18, passed, 1 known issue (#346) |
+| `swift test`, full, with C7 (`9982275d`) | 2,251 tests in 277 suites and 109 in 18, passed, 1 known issue (#346), no retry |
 | `Scripts/test-app.sh` | 9 passed, 0 failed |
 | Xcode 26.3 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) | Build complete, exit 0 |
-| `Scripts/build-app.sh all` | both bundles and their Help Books built, again after D9; each book holds only its own variant of the Import options text |
+| `Scripts/build-app.sh all` | both bundles and their Help Books built, again with C7 (`9982275d`); each book holds only its own variant of the Import options text |
 
 Bundles (copies with their own identifiers, scratch libraries, 60 files of
 25 MB, `{counter:4}`):
@@ -305,6 +378,10 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
   judgment: nothing is deleted then, and the next import copies what is
   missing and reports a failure that happens again.
 
+- An edit made while the question is up that keeps a file's size and its exact
+  date is not noticed, and the file is deleted; its copy is the version before
+  the edit (C7).
+
 ## Open manual checks
 
 - M1: the subtitle is not cut off at the window's default size.
@@ -316,6 +393,8 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 - M5: the longest question, in the library app: source and destination the same
   folder, no subfolder template, `{name}`, one photo, a second copy of it, and
   another photo in a subfolder.
+- M6: with a real card, pull it while the question is up, put another card of
+  the same camera in, and press Delete: nothing is deleted, and the alert says so.
 
 ## Open questions, for the owner
 
@@ -352,11 +431,14 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 > network drive after a Stop keeps the files copied the first time. (The library
 > app leaves those on the card on any drive, because they are in the library.)
 > The question before deleting, or an alert when there is nothing to delete,
-> gives the number of files already in place. The standalone importer treats
+> gives the number of files already in place. Before each deletion the file's size,
+> date and volume are compared with what was copied, so a changed file, or
+> another card in the imported one's place, is left alone. The standalone importer treats
 > duplicates the same way within one import.
 
 `CLAUDE.md`, "Copying imports", could add: "each shot is cataloged as soon as
-it is in place, outside the import's cancellation".
+it is in place, outside the import's cancellation; a source is deleted only
+while its size, date and volume are those of the file that was verified".
 
 ## README
 
