@@ -9,7 +9,8 @@ import Foundation
 /// original's cached previews). A module can be turned off without losing its
 /// values: its operation is kept with `isEnabled` false, and `effective` (what
 /// renders) leaves it out. Operations this build does not understand are kept
-/// as they are and written back after the modules.
+/// as they are and written back after the modules (`preserved`), and so are
+/// parameters it does not know inside a module it does (`unknownParameters`).
 public struct Adjustments: Hashable, Sendable {
     /// Turns, straightening and crop. Not one of the `Group`s: presets never
     /// carry it; Copy Adjustments does when it is checked (`CopyItem.crop`).
@@ -77,6 +78,13 @@ public struct Adjustments: Hashable, Sendable {
     public private(set) var disabled: Set<EditOperationKind> = []
     /// Operations of unknown kinds or newer kind versions, and repeated kinds.
     public var preserved: [EditOperation] = []
+    /// Parameters a later build stored inside a module this build knows, by
+    /// the module's kind (issue #396). They do not render here, and like
+    /// `preserved` they belong to the photo: every write puts them back as
+    /// they were, a reset leaves them, and a paste or a preset neither
+    /// brings them nor removes the target's. They follow their module's
+    /// on/off state. No kind has an empty entry.
+    public private(set) var unknownParameters: [EditOperationKind: [String: EditParameter]] = [:]
 
     public init() {}
 
@@ -105,8 +113,10 @@ public struct Adjustments: Hashable, Sendable {
                 continue
             }
             seen.insert(operation.kind)
+            let unknown = Self.unknownParameters(in: operation)
+            if !unknown.isEmpty { unknownParameters[operation.kind] = unknown }
             if operation.kind == RawDecode.kind { decoderIsEnabled = operation.isEnabled }
-            if !operation.isEnabled, !parameters(of: operation.kind).isEmpty {
+            if !operation.isEnabled, isStored(operation.kind) {
                 disabled.insert(operation.kind)
             }
         }
@@ -117,36 +127,29 @@ public struct Adjustments: Hashable, Sendable {
             // did not apply, so nothing is turned on.
             decode.legacyMachineLearningVersion = nil
             if decoderIsEnabled { noiseReduction.machineLearning = true }
-            if parameters(of: RawDecode.kind).isEmpty { disabled.remove(RawDecode.kind) }
+            if !isStored(RawDecode.kind) { disabled.remove(RawDecode.kind) }
         }
     }
 
-    /// The stack for these values, modules in render order, defaults omitted.
+    /// The stack for these values, modules in render order, defaults omitted,
+    /// each with the parameters of its operation this build does not know.
     public var editStack: EditStack {
         var operations: [EditOperation] = []
-        func add<Module: AdjustmentModule>(_ module: Module) {
-            let parameters = module.parameters
+        func add(_ kind: EditOperationKind, _ known: [String: EditParameter]) {
+            let parameters = unknownParameters[kind].map { known.merging($0) { known, _ in known } } ?? known
             if !parameters.isEmpty {
-                operations.append(EditOperation(kind: Module.kind, isEnabled: !disabled.contains(Module.kind),
-                                                parameters: parameters))
+                operations.append(EditOperation(kind: kind, isEnabled: !disabled.contains(kind), parameters: parameters))
             }
         }
+        func add<Module: AdjustmentModule>(_ module: Module) { add(Module.kind, module.parameters) }
         add(crop)
         add(decode)
-        if !cameraProfile.parameters.isEmpty {
-            operations.append(EditOperation(kind: CameraProfileReference.kind,
-                                            isEnabled: !disabled.contains(CameraProfileReference.kind),
-                                            parameters: cameraProfile.parameters))
-        }
+        add(CameraProfileReference.kind, cameraProfile.parameters)
         add(distortion)
         add(lensVignetting)
         add(colorAlignment)
         add(colorFringes)
-        let spotParameters = spots.parameters
-        if !spotParameters.isEmpty {
-            operations.append(EditOperation(kind: Spots.kind, isEnabled: !disabled.contains(Spots.kind),
-                                            parameters: spotParameters))
-        }
+        add(Spots.kind, spots.parameters)
         add(whiteBalance)
         add(exposure)
         add(tone)
@@ -155,11 +158,7 @@ public struct Adjustments: Hashable, Sendable {
         add(colorMixer)
         add(blackAndWhite)
         add(colorGrade)
-        let masks = local.parameters
-        if !masks.isEmpty {
-            operations.append(EditOperation(kind: LocalAdjustments.kind,
-                                            isEnabled: !disabled.contains(LocalAdjustments.kind), parameters: masks))
-        }
+        add(LocalAdjustments.kind, local.parameters)
         add(lookTable)
         add(vignette)
         add(noiseReduction)
@@ -169,7 +168,58 @@ public struct Adjustments: Hashable, Sendable {
         return EditStack(operations: operations + preserved)
     }
 
-    public var isDefault: Bool { self == .none }
+    /// Nothing this build knows is away from its default, and it keeps no
+    /// operation it does not understand. Unknown parameters alone do not
+    /// count: they render nothing here and no reset takes them away.
+    public var isDefault: Bool {
+        guard !unknownParameters.isEmpty else { return self == .none }
+        var known = self
+        known.unknownParameters = [:]
+        known.disabled = known.disabled.filter(known.isStored)
+        return known == .none
+    }
+
+    // MARK: Parameters of a later build
+
+    /// The parameters this build stores for each module it reads value by
+    /// value, under kind version 1. Anything else in such an operation is a
+    /// later build's (`unknownParameters`). `UnknownParameterRuleTests` fails when
+    /// a module reads a parameter that is not here, or a module is missing.
+    static let knownParameterNames: [EditOperationKind: Set<String>] = {
+        var names = Dictionary(uniqueKeysWithValues: moduleDescriptions.map { ($0.kind, Set($0.parameters.map(\.name))) })
+        // Stored, but not described to scripts (issue #219, R8).
+        names[RawDecode.kind]?.insert(RawDecode.storedLookParameter)
+        return names
+    }()
+
+    /// Kinds with no unknown parameters: masks and spots are read strictly
+    /// (an unknown key makes the stack unreadable, so it is never written
+    /// over), and a camera profile reference keeps its parameters whole.
+    static let kindsReadWhole: Set<EditOperationKind> = [LocalAdjustments.kind, Spots.kind, CameraProfileReference.kind]
+
+    /// The parameters of `operation`, of a module this build knows, that it does not.
+    static func unknownParameters(in operation: EditOperation) -> [String: EditParameter] {
+        guard operation.kindVersion == 1, let known = knownParameterNames[operation.kind],
+              !operation.parameters.keys.allSatisfy(known.contains) else { return [:] }
+        return operation.parameters.filter { !known.contains($0.key) }
+    }
+
+    /// The stack holds an operation for `kind`: values away from the
+    /// defaults, or a later build's parameters. Only such a module can be off.
+    private func isStored(_ kind: EditOperationKind) -> Bool {
+        unknownParameters[kind] != nil || !parameters(of: kind).isEmpty
+    }
+
+    /// Takes the unknown parameters of `kinds` from `source`, with their
+    /// on/off state: for a stored preset read to be saved again, never for a
+    /// copy from one photo to another.
+    mutating func keepUnknownParameters(_ kinds: some Sequence<EditOperationKind>, of source: Adjustments) {
+        for kind in kinds {
+            guard let unknown = source.unknownParameters[kind] else { continue }
+            unknownParameters[kind, default: [:]].merge(unknown) { _, kept in kept }
+            if source.disabled.contains(kind) { disabled.insert(kind) }
+        }
+    }
 
     /// Reads a known, enabled operation into its module. False for unknown kinds.
     private mutating func read(_ operation: EditOperation) -> Bool {
@@ -210,7 +260,8 @@ public struct Adjustments: Hashable, Sendable {
         return true
     }
 
-    /// The parameters a module writes (empty at its defaults, or for unknown kinds).
+    /// The parameters a module writes (empty at its defaults, or for unknown
+    /// kinds), without a later build's (`unknownParameters`).
     public func parameters(of kind: EditOperationKind) -> [String: EditParameter] {
         switch kind {
         case Crop.kind: crop.parameters
@@ -240,7 +291,9 @@ public struct Adjustments: Hashable, Sendable {
         }
     }
 
-    /// Puts one module back at its defaults (and on).
+    /// Puts one module back at its defaults (and on). A later build's
+    /// parameters stay, and stay off if the module was: turned on, they would
+    /// start to apply in that build.
     private mutating func resetModule(_ kind: EditOperationKind) {
         switch kind {
         case Crop.kind: crop = Crop()
@@ -268,10 +321,13 @@ public struct Adjustments: Hashable, Sendable {
         case HDRChoice.kind: hdr = HDRChoice()
         default: break
         }
-        disabled.remove(kind)
+        if unknownParameters[kind] == nil { disabled.remove(kind) }
     }
 
-    /// Takes one module's values, and whether it is on, from `source`.
+    /// Takes one module's values, and whether it is on, from `source`. A
+    /// later build's parameters are not copied and not replaced: `source`'s
+    /// stay behind and these adjustments keep their own. When `source` has no
+    /// values for the module this is a reset (`resetModule`).
     mutating func copyModule(_ kind: EditOperationKind, from source: Adjustments) {
         switch kind {
         case Crop.kind: crop = source.crop
@@ -299,7 +355,9 @@ public struct Adjustments: Hashable, Sendable {
         case HDRChoice.kind: hdr = source.hdr
         default: return
         }
-        if source.disabled.contains(kind) {
+        if source.parameters(of: kind).isEmpty {
+            if unknownParameters[kind] == nil { disabled.remove(kind) }
+        } else if source.disabled.contains(kind) {
             disabled.insert(kind)
         } else {
             disabled.remove(kind)
@@ -354,7 +412,10 @@ public struct Adjustments: Hashable, Sendable {
     public var effective: Adjustments {
         guard !disabled.isEmpty else { return self }
         var copy = self
-        for kind in disabled { copy.resetModule(kind) }
+        for kind in disabled {
+            copy.unknownParameters[kind] = nil
+            copy.resetModule(kind)
+        }
         if disabled.contains(Sharpen.kind) {
             for index in copy.local.masks.indices { copy.local.masks[index].adjustments.sharpen = 0 }
         }
@@ -440,9 +501,11 @@ public struct Adjustments: Hashable, Sendable {
         blackAndWhite.isOn && isEnabled(.blackAndWhite)
     }
 
-    /// False when a group's edits are turned off.
+    /// False when a group's edits are turned off. A module that is off but
+    /// holds only a later build's parameters does not count: there is
+    /// nothing here to turn on.
     public func isEnabled(_ group: Group) -> Bool {
-        !group.kinds.contains(where: disabled.contains)
+        !group.kinds.contains { disabled.contains($0) && !parameters(of: $0).isEmpty }
     }
 
     /// Turns a group's edits off (kept, not rendered) or back on. Turning
@@ -454,7 +517,7 @@ public struct Adjustments: Hashable, Sendable {
         if group == .distortion, isEnabled { distortion.isOn = true }
         if group == .lensVignetting, isEnabled { lensVignetting.isOn = true }
         for kind in group.kinds {
-            if isEnabled || parameters(of: kind).isEmpty {
+            if isEnabled || !isStored(kind) {
                 disabled.remove(kind)
             } else {
                 disabled.insert(kind)
@@ -477,11 +540,12 @@ public struct Adjustments: Hashable, Sendable {
         if !lensVignetting.isOn, !previous.lensVignetting.isOn, lensVignetting.valuesDiffer(from: previous.lensVignetting) {
             lensVignetting.isOn = true
         }
-        for kind in disabled where parameters(of: kind) != previous.parameters(of: kind) {
-            disabled.remove(kind)
-        }
-        for kind in disabled where parameters(of: kind).isEmpty {
-            disabled.remove(kind)
+        for kind in disabled {
+            let values = parameters(of: kind)
+            // Back at its defaults, a module is on, unless a later build's parameters are left in it (`resetModule`).
+            if values.isEmpty ? unknownParameters[kind] == nil : values != previous.parameters(of: kind) {
+                disabled.remove(kind)
+            }
         }
     }
 
@@ -493,10 +557,12 @@ public struct Adjustments: Hashable, Sendable {
     }
 
     /// Reset All Adjustments: every module back to its default, the stored
-    /// decode removed with them (issue #219, R3); only operations this build
-    /// does not understand stay.
+    /// decode removed with them (issue #219, R3); only what this build does
+    /// not understand stays: whole operations, and parameters inside a module.
     public func resettingAll() -> Adjustments {
-        Adjustments(stack: EditStack(operations: preserved))
+        var copy = Adjustments(stack: EditStack(operations: preserved))
+        copy.keepUnknownParameters(unknownParameters.keys, of: self)
+        return copy
     }
 
     /// True when a heading has anything away from its defaults.
@@ -1265,12 +1331,22 @@ public struct Sharpen: AdjustmentModule {
 
 /// Typed reads from an operation's parameters, tolerating missing or mistyped values.
 struct ParameterValues {
-    let raw: [String: EditParameter]
+    private let raw: [String: EditParameter]
+    /// Told every name a module asks for (`UnknownParameterRuleTests`).
+    private let onRead: ((String) -> Void)?
 
-    init(_ raw: [String: EditParameter]) { self.raw = raw }
+    init(_ raw: [String: EditParameter], onRead: ((String) -> Void)? = nil) {
+        self.raw = raw
+        self.onRead = onRead
+    }
+
+    subscript(key: String) -> EditParameter? {
+        onRead?(key)
+        return raw[key]
+    }
 
     func optionalNumber(_ key: String) -> Double? {
-        if case .number(let value)? = raw[key], value.isFinite { return value }
+        if case .number(let value)? = self[key], value.isFinite { return value }
         return nil
     }
 
@@ -1279,18 +1355,18 @@ struct ParameterValues {
     }
 
     func string(_ key: String) -> String? {
-        if case .string(let value)? = raw[key] { return value }
+        if case .string(let value)? = self[key] { return value }
         return nil
     }
 
     func bool(_ key: String, default value: Bool) -> Bool {
-        if case .bool(let stored)? = raw[key] { return stored }
+        if case .bool(let stored)? = self[key] { return stored }
         return value
     }
 
     /// A flat `[x0, y0, x1, y1, …]` list.
     func points(_ key: String) -> [CurvePoint]? {
-        guard case .list(let list)? = raw[key] else { return nil }
+        guard case .list(let list)? = self[key] else { return nil }
         let numbers = list.compactMap { item -> Double? in
             if case .number(let value) = item, value.isFinite { return value }
             return nil

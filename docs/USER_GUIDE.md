@@ -1495,6 +1495,12 @@ commands in [Saving and importing presets](#saving-and-importing-presets) and [M
 **Reset All Adjustments** are in the ⋯ menu at the top of the Adjust tab, next
 to **Original** (`\`) and, for a photo with a gain map, the **HDR** check box.
 
+A newer version of the app may have given an adjustment a setting this version
+doesn't have. This version shows the photo without that setting but keeps it, so it applies again
+when the newer version opens the photo. You can edit the photo as usual. Resetting
+an adjustment, or all of them, leaves such a setting on the photo; pasting adjustments
+or applying a preset neither removes it nor copies it to another photo.
+
 ### Copy and paste adjustments
 
 **Copy Adjustments…** (⇧⌘C; also in the Adjust menu, the context menus, the ⋯

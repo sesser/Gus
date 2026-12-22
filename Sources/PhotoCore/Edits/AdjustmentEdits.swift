@@ -6,9 +6,11 @@ import Foundation
 public enum AdjustmentEdit: Hashable, Sendable {
     /// `kind.parameter=value`, the value given as text.
     case set(kind: EditOperationKind, parameter: String, value: String)
-    /// One parameter back to its default, or the whole module when `parameter` is nil.
+    /// One parameter back to its default, or the whole module when
+    /// `parameter` is nil. A later build's parameters in the module stay.
     case reset(kind: EditOperationKind, parameter: String?)
-    /// Every module back to its default: the original.
+    /// Every module back to its default: the original. What this build does
+    /// not understand stays (`EditStack.unknownContent`), as in the app.
     case resetAll
 
     public enum Failure: Error, Hashable, Sendable {
@@ -128,7 +130,7 @@ extension EditStack {
         for edit in edits {
             switch edit {
             case .resetAll:
-                stack = .identity
+                stack = stack.unknownContent
                 expected = [:]
                 explicitOn = [:]
                 setsValue = []
@@ -142,7 +144,9 @@ extension EditStack {
                     expected["\(kind.rawValue).\(name)"] = nil
                     if Self.switchedKinds.keys.contains(kind), name == "on" { explicitOn[kind] = false }
                 } else {
-                    stack.changeOperation(kind) { $0 = [:] }
+                    stack.changeOperation(kind) { parameters in
+                        parameters = Adjustments.unknownParameters(in: EditOperation(kind: kind, parameters: parameters))
+                    }
                     expected = expected.filter { $0.value.kind != kind }
                     explicitOn[kind] = nil
                     setsValue.remove(kind)
@@ -186,6 +190,26 @@ extension EditStack {
             throw .noEffect(kind: kind.rawValue, parameter: name)
         }
         return after.editStack
+    }
+
+    /// What a reset of everything leaves: operations this build does not
+    /// understand, and inside the modules it does, the parameters it does not
+    /// know (`Adjustments.resettingAll`). A video's own operations go, and
+    /// its look goes whole: a module of a look is never stored without it.
+    var unknownContent: EditStack {
+        let videoKinds: [EditOperationKind: Int] = [VideoTrim.kind: VideoTrim.kindVersion,
+                                                    VideoLook.kind: VideoLook.kindVersion,
+                                                    VideoAudio.kind: VideoAudio.kindVersion]
+        let hasLook = operations.contains { $0.kind == VideoLook.kind && $0.kindVersion == VideoLook.kindVersion }
+        return EditStack(operations: operations.compactMap { operation in
+            if videoKinds[operation.kind] == operation.kindVersion { return nil }
+            guard operation.kindVersion == 1 else { return operation }
+            if Adjustments.kindsReadWhole.contains(operation.kind) { return nil }
+            guard Adjustments.knownParameterNames[operation.kind] != nil else { return operation }
+            var rest = operation
+            rest.parameters = Adjustments.unknownParameters(in: operation)
+            return hasLook || rest.parameters.isEmpty ? nil : rest
+        })
     }
 
     /// The modules with an explicit on state, and their groups.
