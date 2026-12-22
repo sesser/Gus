@@ -173,7 +173,12 @@ has none of its own, and then follow the usual sidecar rules. Of a Live
 Photo only the still is imported. **Stop** (⌘.) ends the downloads and keeps
 what finished. If the server stops responding (after three more tries,
 **Waiting for “‹name›”…**), rejects the key or presents another certificate,
-the import stops, keeps what finished, and one alert says why; a photo
+the import stops, keeps what finished, and one alert says why. A server that
+answers a download with an error that may pass (too many requests, 429; a
+timeout, 408; an internal error, 500) is asked for that photo three more
+times, after 2, 10 and 30 seconds, or as long as the server asks up to a
+minute each time; if it still fails, the import stops there too, names the
+photo, and asks for none of the rest. A photo
 deleted on the server during the import is listed and the rest go on.
 Activity in the library window lists what was imported, what was already in
 the library, the Live Photo videos left out and each photo that could not be

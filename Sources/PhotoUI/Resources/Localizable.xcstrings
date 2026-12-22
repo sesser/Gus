@@ -1433,6 +1433,29 @@
         }
       }
     },
+    "%lld photos were imported before the import stopped. The server could not send %@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, leave it out." : {
+      "comment" : "Server import alert: the server is too busy or keeps failing; the photo's file name",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld photo was imported before the import stopped. The server could not send %2$@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, leave it out."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld photos were imported before the import stopped. The server could not send %2$@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, leave it out."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld photos were left unchanged: their edits can't be changed in this version." : {
       "comment" : "Activity, after a batch adjustment: stacks this build cannot read",
       "localizations" : {
@@ -20007,6 +20030,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” rejected the API key"
+          }
+        }
+      }
+    },
+    "“%@” kept answering with an error (%@)" : {
+      "comment" : "Server import alert title: 408, 429 or 500 after every retry; the HTTP status",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” kept answering with an error (%2$@)"
           }
         }
       }

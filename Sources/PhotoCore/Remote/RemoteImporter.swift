@@ -68,6 +68,9 @@ public enum RemoteImportStop: Hashable, Sendable {
     case keyRejected
     case missingPermission(String)
     case certificateChanged
+    /// The server kept answering this photo's download with 408, 429 or 500
+    /// (issue #401). The photo is among the failures too.
+    case serverBusy(status: Int, photo: String)
 }
 
 public struct RemoteImportResult: Sendable {
@@ -97,13 +100,25 @@ public struct RemoteImportResult: Sendable {
 /// "Retries and timeouts").
 public struct RemoteRetryPolicy: Sendable {
     public var delays: [Duration]
+    /// An import's waits when the server answers a download with 408, 429 or
+    /// 500 (`RemoteBusy`): longer ones, since the server is there and asks
+    /// for less. Publishing doesn't read them.
+    public var busyDelays: [Duration]
+    /// The longest one wait a server's `Retry-After` can ask for.
+    public var longestBusyWait: Duration
 
-    public init(delays: [Duration]) {
+    /// - Parameter busyDelays: `delays` when not given.
+    public init(delays: [Duration], busyDelays: [Duration]? = nil, longestBusyWait: Duration = .seconds(60)) {
         self.delays = delays
+        self.busyDelays = busyDelays ?? delays
+        self.longestBusyWait = longestBusyWait
     }
 
-    /// Three more tries, after 1, 2 and 4 seconds.
-    public static let standard = RemoteRetryPolicy(delays: [.seconds(1), .seconds(2), .seconds(4)])
+    /// Three more tries, after 1, 2 and 4 seconds; on a busy server after 2,
+    /// 10 and 30 seconds, or as long as it asks up to a minute each time, so
+    /// one photo waits three minutes at most.
+    public static let standard = RemoteRetryPolicy(delays: [.seconds(1), .seconds(2), .seconds(4)],
+                                                   busyDelays: [.seconds(2), .seconds(10), .seconds(30)])
     public static let none = RemoteRetryPolicy(delays: [])
 }
 
@@ -120,18 +135,22 @@ public final class RemoteImporter: Sendable {
     private let source: any RemotePhotoSource
     private let metadataReader: any MetadataReader
     private let retry: RemoteRetryPolicy
+    /// Waits before a photo is asked for again; ends at once when cancelled (tests don't wait).
+    private let wait: @Sendable (Duration) async throws -> Void
     /// The clock the sweep of left-over downloads reads (tests move it a day on).
     private let now: @Sendable () -> Date
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "remote-import")
 
     public init(catalog: Catalog, sidecars: SidecarSync?, source: any RemotePhotoSource,
                 metadataReader: any MetadataReader, retry: RemoteRetryPolicy = .standard,
+                wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.catalog = catalog
         self.sidecars = sidecars
         self.source = source
         self.metadataReader = metadataReader
         self.retry = retry
+        self.wait = wait
         self.now = now
     }
 
@@ -147,7 +166,8 @@ public final class RemoteImporter: Sendable {
 
     /// Imports `assets` in order. Never throws for one photo: failures are
     /// counted, and a failure of the server, the key or the certificate ends
-    /// the run with what finished kept (`stop`). A cancelled task ends it as
+    /// the run with what finished kept (`stop`), so does a server still busy
+    /// after the retries, with the rest never asked for. A cancelled task ends it as
     /// `.stopped`.
     public func run(_ assets: [RemoteAsset], options: RemoteImportOptions,
                     progress report: @escaping @Sendable (CopyImportProgress) -> Void = { _ in }) async
@@ -205,10 +225,11 @@ public final class RemoteImporter: Sendable {
                         result.stop = .stopped
                         break assets
                     }
-                    if error.isTransient, attempt < retry.delays.count {
+                    if let delay = delay(after: error, attempt: attempt) {
                         tally.waiting(true)
                         do {
-                            try await Task.sleep(for: retry.delays[attempt])
+                            try await wait(delay)
+                            try Task.checkCancellation()
                         } catch {
                             result.stop = .stopped
                             break assets
@@ -225,6 +246,10 @@ public final class RemoteImporter: Sendable {
                         break assets
                     case .status(403):
                         result.stop = .missingPermission(ImmichEndpoint.original(assetID: asset.id).permission ?? "")
+                        break assets
+                    case .busy(let status, _):
+                        result.failures.append(RemoteImportFailure(name: asset.fileName, kind: .serverError(status)))
+                        result.stop = .serverBusy(status: status, photo: asset.fileName)
                         break assets
                     case .status(let code) where !error.isTransient:
                         result.failures.append(RemoteImportFailure(name: asset.fileName, kind: .serverError(code)))
@@ -301,6 +326,12 @@ public final class RemoteImporter: Sendable {
             _ = try? await sidecars.writeSidecars(forImages: forcedSidecars, mountedVolumes: [target.volumeID])
         }
         return result
+    }
+
+    /// How long to wait before asking for the same photo again; nil to give up.
+    private func delay(after error: RemoteError, attempt: Int) -> Duration? {
+        if case .busy(_, let retryAfter) = error { return retry.busyWait(attempt: attempt, retryAfter: retryAfter) }
+        return error.isTransient && retry.delays.indices.contains(attempt) ? retry.delays[attempt] : nil
     }
 
     /// What one verified photo needs to be finished.
