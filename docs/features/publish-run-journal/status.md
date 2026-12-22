@@ -80,6 +80,15 @@ The opposite limits, where a photo is not sent though the server may lack it: mo
 hour of the photo's date (its own line in the results; Retry Failed can't get past it), and a key without `user.read`
 when someone's file with that checksum is listed (giving the key `user.read` gets past it).
 
+One lookup also stops at 500 search requests. That covers up to about 200,000 photos spread over the 52 hours, or about
+100,000 dated within two to three hours of the photo, so a lookup can end there though no single hour has 50,000. A
+temporary failure starts the lookup again with a new 500, so at most 2,000. Past the cap nothing is sent, the attempt is
+kept, and the results show the "too many photos" line.
+
+**A server that can't be reached.** The account's read is tried again before the first photo, so with stacking off and
+the server answering 503 throughout, a run stops after about 14.5 s (measured in the third code review), against about
+7 s before that read was retried.
+
 An attempt written while the key lacked `user.read` names no account. If the server doesn't have its file it is kept, not
 removed, so each later publish of that photo asks the server once more.
 
