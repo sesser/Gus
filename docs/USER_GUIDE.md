@@ -81,12 +81,25 @@ It also sets the project: a new one named from a template, or an existing one.
 <!-- /book -->
 Optionally, the originals that were copied and checked
 are deleted from the card (after a confirmation) and the card is ejected.
-A file that was already where the import would put it, as can happen when you
-import a folder inside the destination, is not deleted. When the source or the
-destination is on a network drive, the app can't always tell whether a file
-already there is the same one, so it is not deleted either: importing a card to
-a network drive again after **Stop**, for example, can leave photos on the card
-that are already copied.
+A file you are importing that already lies where the import would put it, as
+can happen when you import a folder inside the destination, is not deleted,
+because it and the imported photo are one file. When the source and the
+destination are on different drives and one of them is a network drive, the app
+can't always tell a second copy at the destination from the same file reached
+another way, so when it finds a file already there it does not delete the one
+on the source.
+<!-- book: library-only -->
+Photos already in the library are not imported again, so they are not deleted
+either: after **Stop**, importing the card again leaves on the card the photos
+that the first import copied.
+<!-- /book -->
+<!-- book: importer-only -->
+If you **Stop** an import from a card to a network drive and run it again, the
+photos copied the first time stay on the card. Once you have opened them on the
+drive, you can delete them from the card yourself. If the source is a folder
+rather than a card, first make sure that it and the destination really are two
+folders: a network drive can show one folder in two places.
+<!-- /book -->
 
 <!-- book: library-only -->
 

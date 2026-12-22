@@ -5,8 +5,8 @@ Issue: #398 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/card-import-cancel-uncatalogued`,
 from `origin/develop` at `06ace366`.
 
-**Status: Done.** Next: a short code review of C5 and C6, the designer's look at
-one guide sentence (under Wording), then qa-tester. No parser of outside
+**Status: Done.** Next: qa-tester. The owner is deciding where C7, a bug already on
+`develop`, is fixed. No parser of outside
 files, subprocess or network code.
 
 States: Not started · In progress · Done · Blocked · Deferred.
@@ -111,12 +111,8 @@ of #275 is in `RemoteImporter` and is untouched, so #275 stays open.
   file was already in the destination folder and is not deleted." / "%lld files
   were already in the destination folder and are not deleted." Last in the
   question; when no question appears, after the summary in an alert.
-- **Not the designer's, to check:** the guide's sentence on network drives,
-  under Import options: "When the source or the destination is on a network
-  drive, the app can't always tell whether a file already there is the same
-  one, so it is not deleted either: importing a card to a network drive again
-  after **Stop**, for example, can leave photos on the card that are already
-  copied."
+- The guide's text on files already at the destination, under Import options,
+  with a variant for each book, is the designer's (D9).
 
 ## Review findings
 
@@ -135,6 +131,9 @@ of #275 is in `RemoteImporter` and is untouched, so #275 stays open.
 | D6 | Say why files already in place are not deleted | As written: `CopyImportResult.keptInPlace`. `aFileKeptInPlaceIsNamedOnce`, `importingTheImportersFolderInPlaceOffersNothingForDeletion` |
 | D7 | The guide says so too | The designer's sentence |
 | D8 | No delete question after Stop and Quit | Fixed, and the same for the alerts, which D6 would have added to: they go to Activity only. `nothingIsAskedOrSaidWhileQuitting` |
+| C7 | The delete question holds paths only: after a card swap it can delete another card's files (already on `develop`) | Not started: the owner decides where it is fixed |
+| C8, D9 | The guide's sentence on network drives was too wide, and gave no next step | The designer's text, unchanged. Checked against the code: files on one network drive are compared, and in the library app photos already in the library are never offered |
+| D10 | The record put C5's price on both apps | The designer's paragraph; the open question and the SCOPE text follow it |
 
 **`{seq}` and C2.** In the importer `{seq}` is safe: it starts at 1 in every
 import, so the next one finds the same names, before and after this fix (same
@@ -187,9 +186,10 @@ place with "Delete originals" on, once from the mount to the local path and
 once the other way: 3 imported, no question, the alert of D6, all 3 still there.
 A real SMB or NFS server was not tried.
 
-**The price:** when a stopped import from a card to a network drive is run
-again, the files already there stay on the card. Files copied in that run are
-offered as usual.
+**The price** falls mostly on the standalone importer: when a stopped import
+from a card to a network drive is run again, the files already there stay on
+the card. The library app leaves them there on any drive, because they are In
+Library and are not imported again.
 
 **Narrower rules looked at, and not taken:**
 - *A source on a removable or ejectable local volume can't be the network
@@ -257,7 +257,7 @@ file. No sleeps or clocks.
 | `swift test`, full, with C5 to D8 (`6c9d4bfc`) | 2,249 tests in 277 suites and 108 in 18, passed, 1 known issue (#346) |
 | `Scripts/test-app.sh` | 9 passed, 0 failed |
 | Xcode 26.3 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) | Build complete, exit 0 |
-| `Scripts/build-app.sh all` | both bundles and their Help Books built (`6c9d4bfc`) |
+| `Scripts/build-app.sh all` | both bundles and their Help Books built, again after D9; each book holds only its own variant of the Import options text |
 
 Bundles (copies with their own identifiers, scratch libraries, 60 files of
 25 MB, `{counter:4}`):
@@ -298,14 +298,19 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
   in the folder) leaves that folder empty.
 - A file that conflicts with a path the library knows is reported as not
   copied each time, until the naming changes or that photo is removed.
-- Importing a card to a network drive again leaves the files already there on
-  the card (C5).
+- In the standalone importer, importing a card to a network drive again leaves
+  the files already there on the card (C5).
+- In the standalone importer, an error at the moment of Stop and Quit is shown
+  nowhere; single files that failed are only in the system log. The designer's
+  judgment: nothing is deleted then, and the next import copies what is
+  missing and reports a failure that happens again.
 
 ## Open manual checks
 
 - M1: the subtitle is not cut off at the window's default size.
 - M2: the question before deleting reads as one message.
-- M3: the two Help Books show their own variant of the text.
+- M3: the two Help Books show their own variant of the text, also at the end of
+  the Import options paragraph, never both.
 - M4: nothing to delete, in both apps: one alert with both sentences, no
   question, the subtitle "Imported 3 files", the files still there.
 - M5: the longest question, in the library app: source and destination the same
@@ -314,8 +319,10 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 
 ## Open questions, for the owner
 
-- **C5's price** (above): files already on a network drive stay on the card.
-
+- **Is C5's price acceptable?** Mostly the standalone importer's: after a
+  stopped import from a card to a network drive, the files already there stay
+  on the card when it is run again. In the library app they stay on any drive,
+  as before.
 - **May a left-out duplicate be deleted with the originals?** It is kept, and
   both reviewers agree: when the content came from the library, nothing checks
   that the library's file still exists, so the card's may be the only one.
@@ -339,11 +346,14 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 > import, or came into the library since the scan, is not copied: the summary
 > counts it apart and its original is never deleted. Nor is a source that
 > already lies where the import would put it, or that can't be compared with
-> the file found there. With a network drive on either side and two different
-> volumes that can't be told, so a card imported to a network drive a second time keeps the
-> files that were already there. The question before deleting, or an alert when
-> there is nothing to delete, gives their number. The standalone importer does
-> the same within one import.
+> the file found there: when the two are on different volumes and at least one
+> is a network drive, a file already at the destination is taken for the source.
+> The cost is mostly the standalone importer's: a card imported again to a
+> network drive after a Stop keeps the files copied the first time. (The library
+> app leaves those on the card on any drive, because they are in the library.)
+> The question before deleting, or an alert when there is nothing to delete,
+> gives the number of files already in place. The standalone importer treats
+> duplicates the same way within one import.
 
 `CLAUDE.md`, "Copying imports", could add: "each shot is cataloged as soon as
 it is in place, outside the import's cancellation".
