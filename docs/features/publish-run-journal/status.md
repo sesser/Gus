@@ -53,7 +53,8 @@ checksum among those of the key's own account. An attempt made for another accou
 
 - *There, and the picture is what this run would send:* it is recorded and treated as the server's own "duplicate"
   answer, so it is checked for trash and hidden, then filed and stacked. Nothing is sent.
-  A caption, title, keywords or metadata level changed since does not reach that copy (review C3).
+  A caption, title, keywords or metadata level changed since does not reach that copy, and the results say so (owner's
+  ruling, 2026-12-22; review C3).
 - *There, but the picture was edited, or the size, format or quality changed, since:* the earlier upload is recorded; the photo goes as it is now.
 - *Not there:* the photo is sent; the old attempt goes as the new one is written, if both are known to be of one account.
 - *The server can't say:* nothing is sent, the photo fails with "the app couldn't tell whether the server already has
@@ -72,7 +73,8 @@ The window is closed for a crash, a quit, a lost answer and a failed record. A p
 3. **The picture is edited, its size, format or quality changes, or an update changes the rendering** between the two
    publishes: it is a different picture and is sent, without the Skip or New Copy question. A changed caption, title,
    keywords or **metadata level** does not count: the copy already there is kept as it was sent. Someone who changed All
-   to No Location in between still has the location in the server's copy (kept as built; with the owner, question 1).
+   metadata to All except location in between still has any location that was sent. **Owner's ruling, 2026-12-22: keep
+   it, send no second copy, and say so in the results and the guide.**
 
 The opposite limits, where a photo is not sent though the server may lack it: more than 50,000 photos within about an
 hour of the photo's date (its own line in the results; Retry Failed can't get past it), and a key without `user.read`
@@ -86,6 +88,13 @@ written has sent nothing.
 
 ## Decisions
 
+- **What the results say of a kept upload** (`PublishItem.kept`, from the stored `metadataDigest`; no new column or
+  request). The digest is a hash of the metadata level, the descriptive values, the file name, the date and the
+  visibility, so a mismatch alone doesn't say which changed. There are four levels: when one of them gives the stored
+  digest with everything else as it is now, the level is the only difference and both are named. Otherwise the line
+  claims no change, only that any change wasn't applied: the name may hold the photo's number in the run, and a caption
+  is not in a file sent at None. When the level and something else both changed, that second line is what shows. An
+  equal digest says nothing. A location is never mentioned: the catalog doesn't know whether the sent file had one.
 - **No new request; the lookup is approved by the owner (2026-12-22).** It is `POST /search/metadata`, already on the
   allowlist, with the import listing's date filter and order (`asset.read`, which publishing already requires). `RemoteRequestAllowlist` is unchanged. It is a new
   *use* of that request by publishing, and its body leaves out the listing's type, visibility and trash filters, so
@@ -125,7 +134,7 @@ copy is made first and is at v18, the rows are kept, foreign keys check clean.
 
 ## Tests
 
-`Tests/PhotoCoreTests/PublishInterruptionTests.swift`, 23 tests. In the first pass (17 tests), with both job files put
+`Tests/PhotoCoreTests/PublishInterruptionTests.swift`, 25 tests. In the first pass (17 tests), with both job files put
 back to their `develop` versions (everything else kept), 13 failed. In `crashAfterUpload` the third photo is then sent a second time.
 
 | Test | Without the fix |
@@ -151,8 +160,11 @@ After the review, each fix was broken alone in the source, the suite run, and th
 | D1: GRDB's full description | `attemptNotWritten`, `unreadableForPhotos`, `unreadableForServer`, `retryWithUnreadableRecords` |
 | D2: the old failure case | `serverCannotSay`, `keyWithoutAccount` |
 | C6: attempts not counted | `stoppedWhileWriting` |
+| C3 ruling: nothing said of a kept upload | `keptWithItsSetting`, `keptOtherwise` |
+| C3 ruling: the setting not told apart from other changes | `keptWithItsSetting` |
+| C3 ruling: every difference put down to the setting | `keptOtherwise` |
 
-`PublishLookupTextTests` (PhotoAppTests, 2 tests) pins the new lines as Publish Results shows them. `fullfsync` (C5) has
+`PublishLookupTextTests` (PhotoAppTests, 3 tests) pins the new lines as Publish Results shows them. `fullfsync` (C5) has
 no test that fails without it; the test only checks it is off again afterwards.
 
 The upload tests change the caption between the two publishes, so the server's check for identical bytes can't hide a
@@ -165,11 +177,11 @@ Not covered by a test: `PublishModel.retryJob`'s read failure (the app's publish
 | Run | Result |
 |---|---|
 | Baseline `swift build --build-tests` | Clean |
-| `swift test` (full), after the review fixes | 2,253 + 102 tests passed, 1 known issue (#346) |
-| `PublishInterruptionTests`, 5 more times | 23 of 23 each time |
+| `swift test` (full), after the C3 ruling | 2,255 + 103 tests passed, 1 known issue (#346) |
+| `PublishInterruptionTests`, 5 more times | 25 of 25 each time |
 | `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Exit 0; two warnings, in test files this branch does not touch (`SmartAlbumTests`, `VirtualCopiesTests`) |
 | `Scripts/build-app.sh all` | Both apps and both Help Books built, exit 0 |
-| `Scripts/test-app.sh backup refusal launch` | 3 passed, 0 failed (run again after the review fixes) |
+| `Scripts/test-app.sh backup refusal launch` | 3 passed, 0 failed (run again after the C3 ruling) |
 
 ## Not verified
 
@@ -177,7 +189,8 @@ Not covered by a test: `PublishModel.retryJob`'s read failure (the app's publish
   and `FakeImmichServer` answers as recorded there. `PublishLiveTests.findsAnUpload` checks it on a throwaway server
   (opt-in, as the other live test); it has not been run.
 - A real power cut.
-- Publish Results on screen (design review, M1): a catalog line and a lookup line should wrap without clipping.
+- Publish Results on screen (design review, M1): a catalog line, a lookup line and the new
+  section's lines should wrap without clipping.
 - Two real accounts on one server: the fake has one account, so the test gives the job a second account id.
 
 ## Review findings
@@ -186,7 +199,7 @@ Not covered by a test: `PublishModel.retryJob`'s read failure (the app's publish
 |---|---|
 | C1 | Fixed, both halves: the owner is always checked, and attempts carry their account. `partnersFile`, `anotherAccount`, `keyWithoutAccount` |
 | C2 | Fixed: the write runs outside the run's task and puts back the catalog's own setting. `stoppedWhileWriting` |
-| C3 | Behaviour kept; this file and the guide corrected. Sending again is question 1 |
+| C3 | Behaviour kept by the owner's ruling (2026-12-22), and now said in the results and the guide. `keptWithItsSetting`, `keptOtherwise`, `aKeptUploadSaysWhatWasNotApplied` |
 | C4, D2 | Fixed: the cause is shown and logged (kind and status only in the open log), a refused upload drops its attempt, a long list is read in halves, and past that it has its own line. `serverCannotSay`, `refusedUpload`, `longLists`, `PublishLookupTextTests` |
 | C5 | Fixed: `fullfsync` for that write |
 | C6 | Fixed: unanswered uploads count for the address warning. Checked in `stoppedWhileWriting` |
@@ -201,12 +214,24 @@ From the design review: the two lookup lines and the guide's paragraph. **Added 
 read:** in the guide's list of permissions, "Without **user.read** the app can't tell your photos on the server from a
 partner's, so a photo whose upload was interrupted may wait, unsent, until the key has it."
 
+**Also by the engineer, for the designer to read** (the C3 ruling), in Publish Results:
+
+- A section after the others, "Already There, Left as Sent". Such a photo had no line before, only the count.
+- "already on the server from an earlier publish, and left as it was sent, with Metadata set to “‹All metadata›”. This
+  publish's setting, “‹All except location›”, wasn't applied to it."
+- "already on the server from an earlier publish, and left as it was sent. Any change since then to its details, the
+  Metadata setting or Show in wasn't applied to it."
+- In the guide's paragraph (D3, D4), after "adds a second photo.": "This goes for a stricter **Metadata** choice too: a
+  copy first sent with **All metadata** keeps the location sent with it, if there was one, even when you publish again
+  with **All except location** or **None**. New Copy doesn't change that copy; to remove it, delete it in Immich.
+  The results list these photos under **Already There, Left as Sent**, and name both **Metadata** choices when that is
+  all that changed."
+
+Activity's message still only counts these photos as already on the server; the ruling names the results and the guide.
+
 ## Open questions for the owner
 
-1. **Send again when the new metadata level holds less than what was sent?** (C3.) Now the server's copy is kept. Small:
-   a level column in v19, one comparison in `settleEarlierUploads`, a test and a guide sentence. After v19 ships it needs
-   a migration of its own. It leaves two copies on the server, the first still with its location: the app deletes nothing.
-2. An alternative that needs approval: Immich can be asked for a checksum directly, with a request that is not on the
+1. An alternative that needs approval: Immich can be asked for a checksum directly, with a request that is not on the
    allowlist. It would close remaining case 1 and part of 2, and read one answer instead of a day's list. Its exact
    shape was not checked.
 
@@ -224,7 +249,8 @@ still publishes, but a photo whose lost upload can't be told from a partner's fi
 **docs/SCOPE.md**, Publish to Immich: replace "an upload whose answer is lost as a run ends leaves a photo with no
 record" with "an upload whose answer is lost (a crash, a Stop, a lost connection) is found on the server and recorded by
 the next publish of that photo, unless its date was changed there or it was locked; one edited since is sent as a new
-photo without being asked about (#400)". Publish to Apple Photos: remove "an Immich publish stopped during a photo's
+photo without being asked about; one whose metadata or Metadata setting changed is left as sent, and Publish Results
+says so (#400)". Publish to Apple Photos: remove "an Immich publish stopped during a photo's
 catalog read reports it removed from the library"; "`PublishJob`, … otherwise untouched" is no longer true.
 
 ## Not filed
