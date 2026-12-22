@@ -242,3 +242,112 @@ argument. No run count was made.
 
 - `status.md`, **Runs**: a blank line splits the table, so its last four rows don't
   show as a table.
+
+## Third pass
+
+Date: 2026-12-22, by a fresh reviewer. Reviewed: `8ceae06d`..`742f41e5` (5 code
+commits and a status commit, all signed), with the whole diff from `develop` as
+context.
+
+### Verdict
+
+**Back to the engineer**, for one Must (C9) and one Should (C10). C5 to C8 and D8
+to D11 are closed. Both new findings are on `develop` too, and both are in part
+2's own subject: when ExifTool crashes the app is killed, so part 2's fix never
+runs with the real reader; and a file that opens but holds nothing still has its
+stored values emptied. Each has a fix of a line or two that I tried.
+
+### C5 to C8
+
+| # | State |
+|---|---|
+| C5 | Fixed, `c9cfdc68`. Both cases keep the preset; with the two waits removed both tests fail. A save and an import waiting together behind a held write that then **fails** both land. The main actor stays free meanwhile (longest turn 18 ms for a 10 ms sleep). No deadlock: nothing on the write chain calls either. A write that never ends holds them for good, as it holds every other change in the window |
+| C6 | Fixed as written, `b54c66e6`. With the two checks undone, all five new tests fail (18 issues). What is left of the same loss: C10 |
+| C7 | Fixed, `c9cfdc68`; its test fails without the fix |
+| C8 | Done |
+
+### New findings
+
+| # | Severity | Where | Finding | Failure |
+|---|---|---|---|---|
+| C9 | Must | `Sources/PhotoCore/Metadata/ExifToolMetadataReader.swift:322` (`close`) | When ExifTool dies, the reader drops the session, whose `deinit` writes to the dead process's pipe. That raises SIGPIPE, which nothing in the app ignores, so the whole process is killed at once. `try?` doesn't catch a signal. The file is the same on `develop`. | ExifTool killed while reading: the test process ended with signal 13 in 5 of 5 runs of the reader alone, and in the run of `StaleMetadataRefresh` with the app's readers. So "read again file by file" is never reached. The photo stays due, so the app would be killed again at each launch. Imports use the same reader. The branch's tests miss it because `CrashingReader` only throws |
+| C10 | Should | `Sources/PhotoCore/Metadata/StaleMetadataRefresh.swift:99` | A file that opens but has no readable content counts as read. ExifTool answers with only the file's name, and that is stored: C6 (b) by another way. | Empty file, a file of zeros (a failed copy or sync), a JPEG cut to 60 bytes: with ExifTool, latitude, longitude, camera serial and 35 mm focal length are emptied and the photo is done. If the good file comes back they stay empty until the next reader revision. ImageIO loses them for the cut file only. As on `develop` |
+| C11 | Nit | `Sources/PhotoCore/Metadata/StaleMetadataRefresh.swift:85` | The rule that ends a run looks at one batch, and counts videos, which ExifTool doesn't read. | (a) ExifTool installed but broken, one video in each batch: the run never ends early. Each photo costs a start and about 2 s (9 photos: 12 starts, 24 s), at every launch. C9 hides this today. (b) A batch where only two files open and ExifTool crashes on both ends every run there, so later photos are not reached until the others open |
+
+**C9, fix tried:** `fcntl(fd, F_SETNOSIGPIPE, 1)` on the write end of the input
+pipe in `Session.init`. The write then throws, which the code already handles. The
+real reader with a crash on one of three files: 2 read, 1 left due, no early end.
+The ExifTool and refresh suites pass. It needs a test with a small script in
+ExifTool's place that dies on input. It touches a subprocess, a risk area, but
+part 2 doesn't work in the app without it.
+
+**C9, how sure for the app:** I did not launch the app. No source sets a SIGPIPE
+handler, and a small AppKit program has the default action (terminate) at start,
+after launch and 2 s later.
+
+**C10, fix tried:** don't store an answer equal to `ImageMetadata.empty`. All
+three files then keep their values with both readers, and the suite passes. It also
+covers a file that fails during the read but opens before and after it.
+
+**C11, possible fix:** leave videos out of the count, and end only after several
+reader failures in a row with no photo read between them.
+
+### What was asked
+
+- **The open.** Read-only, never creates, closed on every path (30 descriptors
+  before and after 200 runs). Modification, status change and access times are
+  unchanged. A named pipe, a folder in the file's place and a dangling link don't
+  hang: the first two stay due, the link counts as deleted.
+- **Cloud-only files** (by reading, not tried). Reading the first byte may start a
+  download and wait for it, on a background thread, never the main one. The
+  readers did the same before. If the download fails, the photo now stays due.
+- **A file replaced between the two opens:** the answer is of one or the other, as
+  on `develop`; the refresh never compared content.
+- **Always unreadable files:** one failed open each per run and one log line per
+  run. Ids only go up, so they don't hold up the rest, except C11 (b).
+- **Two damaged files at the head of a batch** don't end a run while any other
+  file of the batch is read. **ExifTool dead with one file** doesn't end it early,
+  but there is nothing more to do. `develop` had no such rule: it marked every
+  batch done.
+- **Values emptied by an earlier version** are recorded under **Known limits**.
+  Acceptable: the right values are not in the catalog any more.
+- **D8 to D11.** Texts as the designer wrote them. One new key with plural forms;
+  408 and 429 keep their message; the test fails without the change.
+- **`fallbackOnFailure`.** Not affected by this branch: it changes no decoding,
+  preview or `decode` log code. The test waits for the log daemon to show a line
+  and gives up after 60 s, so load is the likely cause, not a proven one.
+- **`temporaryFoldersPerLaunch`.** The branch doesn't touch that code. Its lock can
+  be shared for an instant by a process started at that moment, and the new
+  ExifTool tests start two more, so they could add slightly to the odds.
+- **The two other callers.** Both readings are right, and this branch makes neither
+  worse. One correction: until C9 is fixed, an ExifTool crash during a server
+  import kills the app instead of storing the photo without metadata. After the
+  fix, the proposed issue describes what happens. It clears the bar (missing
+  catalog data).
+
+### What I ran
+
+| What | Result |
+|---|---|
+| `swift build --build-tests` | Passes |
+| Full `swift test`, once | 2267 tests in 282 suites (176.9 s) and 110 in 20 suites (10.6 s): 0 failed, 1 known issue (#346). Neither of the two earlier failures came back; no #376 hang |
+| C5, C6, C7 and D8 undone in a scratch copy | 10 tests fail |
+| Probe tests in the copy | C9, C10 and C11 as described; the rest as above |
+
+**Determinism.** I accept `status.md`'s structural argument for the new tests, C5's
+two included. No run count was made. C9 is not a matter of chance: the reader sees
+the end of the output only after every process holding the pipe has gone.
+
+### Not verified
+
+- The app was not launched: C9 in the app itself, the alerts and Activity rows.
+- A real iCloud file, a network volume, macOS privacy refusals, a real server.
+- The Xcode 26.3 build, the bundles and `Scripts/test-app.sh` were not repeated.
+
+### Not filed
+
+- A photo cut in the middle of its metadata can give a partial answer, which is
+  stored over fuller values. As on `develop`; the file really says no more. By
+  reading only.
+- Without ExifTool installed, the C6 tests run with ImageIO alone, so the emptied
+  values are then not covered.
