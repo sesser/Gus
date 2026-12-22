@@ -5,14 +5,14 @@ Issue: #401 · Complexity: Hard
 Bug fix, branch `bug/audit-smaller-integrity`, cut from `develop` at `06ace366`.
 One signed commit per part.
 
-**Status: Done**; the findings of both review passes are fixed (below). One
+**Status: Done**; the findings of all three review passes are fixed (below). One
 remainder is not this branch's: the writes in `PublishModel.swift` (part 5; #400
 has the file).
 
 | Part | Commits | State |
 |---|---|---|
 | 1 Sidecar overwritten after a failed re-read | `8e4290c5` | Done |
-| 2 Metadata refresh marks a failed batch as done | `6fdd7a2f`, `a12491ef`, `b54c66e6`, `88007a22` | Done |
+| 2 Metadata refresh marks a failed batch as done | `6fdd7a2f`, `a12491ef`, `b54c66e6`, `88007a22`, `ec5454eb`, `77b73067` | Done |
 | 3 Left-over `.download-…` files | `561055e9`, `4311b45d` | Done |
 | 4 429, 500 and 408 during a server import | `038c3258`, `0d6ffb98`, `20455eff` | Done |
 | 5 Preset writes beside the write chain | `ec500659`, `787c15d7`, `c9cfdc68` | Done for presets; `PublishModel.swift` remains |
@@ -59,6 +59,25 @@ network allowlist, no dependency (part 7 uses Apple's Compression framework).
 | D9 | Fixed, `20455eff`, as written |
 | D10, D11 | Fixed, `c3385dce`, as written |
 
+## Review findings, third pass
+
+| # | Outcome |
+|---|---|
+| C9 | Fixed, `ec5454eb`: `F_SETNOSIGPIPE` on ExifTool's input pipe, so the write throws. The signal's own disposition is untouched. Test: `exifToolDies`, with a script in ExifTool's place that dies on one of three files: the other two are read, that one stays due. On the unfixed reader the test process ended with signal 13 in 3 of 3 runs. Other subprocess pipes: below |
+| C10 | Fixed, `77b73067`: an empty answer (ExifTool's name-only entry, or none from ImageIO or AVFoundation) for a file that opens never removes stored values. The photo stays due. If it would remove nothing, the photo is done, so one without metadata is read once. "Remove" is found by applying the answer to a copy of the row, not from a list of fields. Tests, with both readers: `damagedFilesKeepTheirValues` (empty, zeros, cut to 60 bytes; read once the good files are back), failed on the unfixed code (9 issues); `noMetadataIsDone`; also `deletedKeepsItsValues`. These last two hold what was already right |
+| C11 | Changed, `77b73067`: failures are no longer counted. After a failed batch the reader is asked for a photo that doesn't exist. One that works has no answer; a broken one fails, and the run ends there. Videos don't matter, and files that kill ExifTool never keep the run from later photos. No rule at all would cost about 2 s for each stale photo at every launch while ExifTool is broken. `develop` had no rule: it marked every failed batch done. Tests: `aBrokenReaderEndsTheRun` (now with a video and a locked file in the batch; 3 issues on the unfixed code), `failingFilesDoNotEndTheRun` (2 issues) |
+
+**Subprocess pipes in the repository** (every use of `Process` and `Pipe`):
+
+| Where | Writes to a pipe? |
+|---|---|
+| `ExifToolMetadataReader` | Yes, in two places (the command, `close`), one pipe: fixed |
+| `HelpBookWriter`, twice (`hiutil`; build tool and tests, not the app) | No, reads only |
+| Tests: `MergeSafetyTests`, `HDRExportJobTests`, `InAppHelpTests`, `Deadline` | No |
+
+Cloud-only files were judged by reading only, by the reviewer: opening one may
+start its download, off the main thread, as the readers did before.
+
 ## Bug
 
 Each part: how to reproduce, what happened, the cause, what was built, and the
@@ -91,7 +110,9 @@ test with how it was shown to fail without the fix.
   what reads is saved, and only the files that fail alone stay due.
 - **When a photo is done (C3, C6).** Each file is opened and its first byte read,
   before and after the reader runs:
-  - it opens both times and the reader didn't fail: read, its answer is stored;
+  - it opens both times and the reader didn't fail: read, its answer is stored,
+    unless the answer is empty and would remove stored values: then the file is
+    damaged, and the photo stays due with its values (C10);
   - "no such file" with the volume mounted: deleted, done, nothing stored;
   - anything else (no permission, an I/O error, a share that dropped, the volume
     gone): still due, its answer is dropped and the stored values stay.
@@ -100,13 +121,14 @@ test with how it was shown to fail without the fix.
   35 mm focal length when stored (on `develop` too). ImageIO gives no answer.
   AVFoundation, for videos, gives none either (tested).
 - **Chosen, so it can't loop:** one run walks the ids once and never goes back.
-  When the reader fails on every file of a batch that opens, and that is more
-  than one, the run ends (the reader is broken, not the files). What is still due
-  is tried at the next run: a launch, or a volume change. A cancelled run marks
-  nothing.
-- **Tests:** `StaleMetadataRefreshTests` (10; C3's and C6's above). With the old
-  logic put back in the new type (the error swallowed) the first 4 failed (12
-  issues).
+  It ends early only when the reader fails even for a photo that doesn't exist
+  (C11). What is still due is tried at the next run: a launch, or a volume
+  change. A cancelled run marks nothing.
+- **ExifTool dying** ended the whole app before C9's fix, so none of this was
+  reached with the real reader.
+- **Tests:** `StaleMetadataRefreshTests` (14; those of C3, C6 and C9 to C11
+  above). With the old logic put back in the new type (the error swallowed) the
+  first 4 failed (12 issues).
 
 ### 3. Crashed server imports left hidden files
 
@@ -240,6 +262,10 @@ test with how it was shown to fail without the fix.
 | Second pass, CI toolchain | as above | Failed at `c3385dce` (a test's list needed its type written out); at `88007a22` Build complete, 17.84 s (incremental) |
 | Second pass, `c3385dce` | `Scripts/build-app.sh all` | Both bundles built, both Help Books accepted. `Sources/` is the same at `88007a22` |
 | Second pass, `c3385dce` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 48 s |
+| Third pass, `77b73067` | `swift test` | 2381 tests passed (2271 in 282 suites, 196.1 s; 110 in 20 suites, 10.3 s), 0 failed, 1 known issue (#346). Neither earlier failure came back |
+| Third pass, `77b73067`, CI toolchain | as above | Build complete, 58.52 s; no warning in a source file this pass changes |
+| Third pass, `77b73067` | `Scripts/build-app.sh all` | Both bundles built, both Help Books accepted |
+| Third pass, `77b73067` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 45 s |
 
 The new alerts have not been looked at.
 
@@ -285,10 +311,12 @@ warning, "too large".
   its waits (42 s), and the import goes on.
 - Reading the largest allowed preset file (1 GiB decompressed) can take about
   2 GB of memory. The Compression framework has no memory limit to set.
-- A photo that never opens stays due for good. It is tried at each launch and
-  volume change, which costs opening the file. The log counts such photos;
-  nothing is shown.
-- What an earlier version already emptied for a file it couldn't open (C6) is not
+- A photo that never opens, or that is damaged where the catalog has values,
+  stays due for good. It is tried at each launch and volume change. The log
+  counts such photos; nothing is shown.
+- A photo that kills ExifTool costs about 4 s at each of those runs (once in its
+  batch, once alone), in the background.
+- What an earlier version already emptied for a file it couldn't open or read (C6, C10) is not
   brought back: those photos are marked as read until the next reader revision.
 - An unreadable folder is named in an alert, but the import can still be
   started and the card ejected.
@@ -299,26 +327,36 @@ None. Q1 and Q2 are ruled (**Owner's rulings**).
 
 ## Other callers of the metadata reader
 
-Checked for C6's fault, by reading only; nothing changed. Every insert marks the
+Checked for C6's fault; nothing changed. What happens when ExifTool dies was
+tried with a script in its place (a throwaway test); the rest is by reading. Every insert marks the
 photo as read, whatever the reader said.
 
 | Caller | Result |
 |---|---|
-| `Importer` (folder import) | A file that can't be opened fails while it is hashed, is counted as a failure and never reaches the reader. Only one that stops opening between the two is stored without metadata |
-| `RemoteImporter` (Immich) | The file is the app's own download, so it opens. But a reader's failure is dropped (`try?`): if ExifTool crashes on it, the photo is imported without metadata, named from what the server says, and never read again |
-| `SourceScanner`, then `CopyImporter` (card) | An unreadable file scans without metadata, and its copy fails later. One that is unreadable during the scan only is copied, named by its file date, and stored without metadata |
+| `Importer` (folder import) | A file that can't be opened fails while it is hashed, is counted as a failure and never reaches the reader. Only one that stops opening between the two is stored without metadata. **ExifTool dies:** the whole folder's import fails |
+| `RemoteImporter` (Immich) | The file is the app's own download, so it opens. But a reader's failure is dropped (`try?`): if ExifTool crashes on it, the photo is imported without metadata, named from what the server says, marked as read and never read again (tried: 2 imported, no failure listed, no camera or date) |
+| `SourceScanner`, then `CopyImporter` (card) | An unreadable file scans without metadata, and its copy fails later. One that is unreadable during the scan only is copied, named by its file date, and stored without metadata. **ExifTool dies:** the scan of the whole card fails ("Could not read ‹card›: …"), so one such file keeps the card from being imported |
 | `SidecarSync` (a changed original) | The file was hashed just before. If it stops opening in between, empty values are flagged for review; nothing is overwritten |
 | `HDRMergeJob` | Reads the file it has just written |
 
 ## Proposed issue
 
-**Photos imported without a metadata answer are marked as read** (Type `Bug`). An
-import from Immich drops a reader's error, and a card import keeps the empty
-answer of a file that couldn't be read during the scan. Both store the photo
-without date, camera and location, marked as read, so no later run repairs it.
-Expected: such a photo stays due, and the refresh also fills the fields it leaves
-out today (capture date, camera, size). *Reason:* metadata is missing from the
-catalog for good, in silence. It needs an ExifTool crash or a passing read error.
+The reviewer agrees that it clears the filing bar.
+
+**One file that ExifTool dies on costs an import its metadata, or the whole
+import** (Type `Bug`). Until C9's fix these ended the app.
+
+- From Immich: the error is dropped, and the photo is stored without date, camera
+  and location, marked as read, with no failure listed. No later run repairs it.
+- From a card or a folder: the error fails the whole scan or import, with a
+  message that names no file ("ExifToolMetadataReader.Failure error 0").
+- From a card, also without a crash: a file that can't be read during the scan but
+  can when it is copied is stored without metadata, marked as read.
+
+Expected: the other photos are imported with their metadata; one without an answer
+is imported, said, and stays due; and the refresh also fills the fields it leaves
+out today (capture date, camera, size). *Reason:* metadata missing from the
+catalog for good, in silence, or a card that can't be imported.
 
 ## Remains
 
@@ -328,8 +366,8 @@ catalog for good, in silence. It needs an ExifTool crash or a passing read error
 
 ## Not filed
 
-- `temporaryFoldersPerLaunch` and `fallbackOnFailure` failed once in two full
-  runs, under load (**Runs**). Below the bar unless they fail again. A guess for
+- `temporaryFoldersPerLaunch` and `fallbackOnFailure` failed once, in one of
+  three full runs, under load (**Runs**). Below the bar unless they fail again. A guess for
   the first: a process started at that moment shares the lock for an instant.
 - `ExportModel` (deleting an export preset), `KeywordSuggestionModel` (storing
   suggestions) and `CardImportModel` (saving and deleting a metadata preset)
@@ -353,8 +391,9 @@ For the product manager at Ship; `docs/SCOPE.md` is not edited here.
 - **XMP sidecars**: "A sidecar that exists but can't be read is never replaced;
   the write is reported and stays queued (#401)."
 - **Metadata**: "A failed refresh batch is read again file by file; files that
-  still fail, that can't be opened, or whose volume went away keep their stored
-  values and stay due for the next launch or volume change (#401)."
+  still fail, that can't be opened, that hold nothing where the catalog has
+  values, or whose volume went away keep their stored values and stay due for the
+  next launch or volume change. ExifTool dying doesn't end the app (#401)."
 - **Import**: "Folders that can't be read are counted as failures in a folder
   import and named in Activity, and named by the import window in an alert before
   the import (#401)."
