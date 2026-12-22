@@ -306,7 +306,7 @@ public struct OriginalFinder: Sendable {
         do {
             return try await catalog.publishedRemoteIDs(address: address, among: ids)
         } catch {
-            throw .remote(.disk(error.localizedDescription))
+            throw .remote(.disk(CatalogReason.text(error)))
         }
     }
 }

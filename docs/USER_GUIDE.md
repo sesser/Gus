@@ -2053,6 +2053,13 @@ server needs import's permissions). An album also needs **album.read** and
 A missing permission is named under the option that needs it, and **Publish** stays dimmed until you add it in Immich
 and choose **Check Again**, or turn the option off.
 
+The sheet asks for **user.read** only when **Stack with original** is on, but
+the app also uses it to tell your photos on the server from a partner's.
+Without it, a photo whose upload was interrupted may be held back, and the
+results say the app couldn't tell whether the server already has it. To send
+it, add **user.read** to the key in Immich, then choose **Retry Failed** or
+publish the photo again.
+
 The run goes in the background, in Activity, with **Stop** (and **File ▸ Stop
 Publishing**, ⌘.). Each photo is filed in its album and stacked right after its
 own upload, so stopping leaves only the photos in progress without their album
@@ -2062,11 +2069,30 @@ ends while a file is being uploaded, a file not yet fully sent is abandoned at
 once; for one fully sent the app waits up to 10 seconds for the answer and
 records the photo if it was accepted. Until the run has ended, Activity says
 **Stopping…** (**Stopping. Waiting for “‹name›” to answer…** while an answer
-is awaited), **Stop** is dimmed, and no other publish can start. If publishing ends just after a file has
-been sent, because you stop, quit or lose the server, the server may keep a
-photo the app has no record of. It isn't marked In Library. Publishing it again
-reports it as already on the server only if the file is identical; otherwise
-you get a second copy. Quitting while publishing asks first.
+is awaited), **Stop** is dimmed, and no other publish can start.
+
+If publishing ends just after a file has been sent, because you stop or quit,
+the server is lost or the app crashes, the server may have a photo the app hasn't recorded. It isn't marked In Library
+yet. When you next publish it, the app first looks for that file on the server.
+If it is there, the app records it, reports it as already on the server and
+sends nothing. The server's copy stays as it was first sent: a title, caption,
+keywords, **Metadata** or **Show in** choice you changed in between doesn't
+reach it. Take care with location: a copy first sent with **All metadata** keeps
+any location it had, even if you have since chosen a **Metadata** setting that
+leaves location out, and a share link made by this publish includes that copy,
+so with **Show metadata** on, visitors can see the location. The results list
+such photos under **Already There, Left as Sent**, and name both **Metadata**
+choices when that is all that changed. To replace a copy, delete it in Immich,
+then publish the photo again and choose **New Copy**; without deleting it, New
+Copy adds a second photo and the first stays. Immich may keep a deleted photo,
+location included, in its trash until the trash is emptied.
+If you edited the picture or changed the file settings in between, or an update
+of the app draws it differently, it is sent as a new photo, without the Skip or New Copy
+question. While the server can't say whether it has the file, the photo isn't
+sent and the results say the app couldn't tell. A photo can still end up on the
+server twice if you changed its date or moved it to the locked folder in Immich,
+or publish it again while the server is still taking in the first upload.
+Quitting while publishing asks first.
 
 When a run ends, Activity says what happened (published, already on the server,
 skipped, stacked, not stacked, videos left out, failed, not finished, not
@@ -2078,8 +2104,7 @@ link also opens **Publish Results** on the library window by itself when it ends
 so **Copy Link** is in front of you (see [Share links](#share-links)); every other ending, and
 a Retry Failed, only posts to Activity. The results list every failed, unfinished and unstacked photo
 with its reason. **Retry Failed** repeats only what did not succeed, with the
-run's server, settings and choices: it uploads no photo twice (except after a
-lost answer, described above), makes no second album or stack, and finishes
+run's server, settings and choices: it uploads no photo twice, makes no second album or stack, and finishes
 the album and stacking of photos already uploaded. It first checks the server,
 as part of the run (Activity says **Checking “‹name›”…**, with **Stop**); if the
 check fails, the run reports what it found and sends nothing. Pressing **Stop**
@@ -2288,7 +2313,8 @@ recorded as soon as Photos accepts it, before the next is handed over. Photos
 can't cancel a photo it has started adding, so **Stop** waits for it (Activity
 says **Stopping. Waiting for Photos to finish adding…**) for at most 10
 seconds; a photo Photos accepts in that time is recorded and counted. If
-Photos answers later than that, the photo may be in Photos with no record: a
+Photos answers later than that, or the app crashes just after handing a photo
+over, the photo may be in Photos with no record: a
 later publish doesn't ask about it and simply adds a second copy. Access turned off or
 restricted during a run, or the Photos library becoming unavailable or
 switched, stops the run; the results say which, and how to turn access on

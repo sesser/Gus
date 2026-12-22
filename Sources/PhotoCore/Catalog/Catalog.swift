@@ -187,6 +187,10 @@ public final class Catalog: Sendable {
         self.database = database
     }
 
+    /// How the catalog's connections sync their commits; one write asks for
+    /// more and puts this back (`beginUploadAttempt`).
+    static let synchronous = "NORMAL"
+
     private static func makeConfiguration() -> Configuration {
         var configuration = Configuration()
         configuration.foreignKeysEnabled = true
@@ -198,7 +202,7 @@ public final class Catalog: Sendable {
         configuration.prepareDatabase { db in
             // WAL with NORMAL sync is durable across app crashes; only a power loss
             // can drop the last few transactions.
-            try db.execute(sql: "PRAGMA synchronous = NORMAL")
+            try db.execute(sql: "PRAGMA synchronous = \(Self.synchronous)")
         }
         return configuration
     }
