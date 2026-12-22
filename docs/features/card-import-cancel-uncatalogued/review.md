@@ -180,3 +180,123 @@ second copy of one of them.
 - A folder add and a server import report same-content files within one run
   as "already in the library" too. Outside this fix.
 - Stop inside a pair shows no "Stopping…" state: the wait is one file.
+
+## Second pass
+
+By reading the files on the branch, C1 included; no shell for
+`git diff cc8f4fcd..HEAD`, and the app was not launched.
+
+**Verdict: pass with changes.** D1 to D5 are done. One Should (D6) and two
+Nits (D7, D8). No Must: every gap left errs toward keeping the file.
+
+| Finding | State |
+| --- | --- |
+| D1 | Done. "%lld duplicates were not copied." with `one` and `other` in both apps' card and folder summary; "already in the library" is the server import's only, comment updated |
+| D2 | Done. `deletionMessage` and the plural key as written, tested with and without a duplicate |
+| D3 | Done. Hidden comments end the paragraph in raw Markdown, so each variant shows as its own whole sentence, and the two do not contradict each other |
+| D4 | Done. The guide has the replacement text word for word |
+| D5 | Done. The importer's quit question uses `filesImported`: in place and verified, without failures or duplicates |
+
+**Stop and Quit no longer raises "Import cancelled": right.** It is what
+`QuitGuard` already promises ("After Stop and Quit nothing more is said"). The
+person has just read what stopping means and confirmed it; an alert raised into
+a terminating app reports their own choice back and cannot be read. The
+Activity row lost with it is not kept between launches anyway. A plain Stop and
+a real failure still alert.
+
+### D6 (Should, this branch): say why originals that were asked for stay
+
+Not silent. "Delete originals" is chosen for each import, so the person has
+just asked for it, and C1 (this branch) now declines for some files. Nothing is
+lost by the refusal, but silence invites a loss: someone who sees the files
+still there may delete the folder by hand, and here those files are the only
+copies, in the library app the masters. An app should report the outcome of
+what it was asked to do (feedback).
+
+**Wording.** One change to the proposal: "was already", not "is already". After
+an import every file is in the destination folder, so the present tense does
+not tell these apart; the past tense does, and matches "1 duplicate was not
+copied and is not deleted."
+
+- "1 file was already in the destination folder and is not deleted."
+- "%lld files were already in the destination folder and are not deleted."
+
+**Where: one place per import, never both.**
+
+1. **A question appears** (some files can be deleted): the last sentence of its
+   message, after the duplicate sentence. The summary afterwards does not
+   repeat it: after **Keep Them**, "2 files … are not deleted" would suggest
+   the others were.
+2. **No question appears** (delete on, nothing to delete, at least one kept in
+   place): the summary plus the sentence, **as an alert**, and in Activity. The
+   subtitle keeps today's short text. The person expects a confirmation here; a
+   subtitle change is easy to miss, this text would truncate there, and the
+   importer has no Activity item. HIG, Alerts, warns against alerts that only
+   inform; this one reports that a requested action did not happen, as "could
+   not be ejected" does (my judgment).
+
+Result: "Imported 3 files. 3 files were already in the destination folder and
+are not deleted."
+
+**With duplicates.** Keep the two sentences; no combined string. It would need
+two plural counts in one key, for a case that needs a folder that is its own
+destination, holds a second copy and has delete on. The longest message is
+then, in the library app: "Every one of them was copied and checked. Photos
+that were already in the library are not deleted. 1 duplicate was not copied
+and is not deleted. 1 file was already in the destination folder and is not
+deleted." Four short sentences, only in that corner.
+
+**"Imported 3 files" stays.** In the library app it is true: import adds to the
+library, and they were added. In the importer it means the files are in the
+destination, checked, which is also true and is what a second run of a card
+already says. The added sentence carries the difference.
+
+**Sketch.** `CopyImportResult.keptInPlace`, counted in the `else` of the
+`SameFile.check` branch in `CopyImporter.copy`. In `CardImportModel`:
+
+```swift
+private static func keptInPlaceSentence(_ count: Int) -> String {
+    String(localized: "\(count) files were already in the destination folder and are not deleted.",
+           comment: "Delete originals: files left alone because each is already where the import puts it")
+}
+```
+
+`deletionMessage` appends it when `keptInPlace > 0`. In `finish`, when
+`deletesOriginals && result.verifiedSources.isEmpty && result.keptInPlace > 0`,
+call `alert(summary + " " + sentence, …)` with `warning` only if there are
+failures, in place of the plain `report` or failure alert; `doneText` is set as
+today. Tests: `importingTheImportersFolderInPlaceOffersNothingForDeletion` also
+expects the alert; one file in place beside one copied puts the sentence in the
+question and not in the summary; with delete off there is no alert.
+
+### D7 (Nit): the guide does not say it
+
+Under **Import options**, after "…are deleted from the card (after a
+confirmation) and the card is ejected.", add:
+
+> A file that was already where the import would put it, as can happen when you
+> import a folder inside the destination, is not deleted.
+
+### D8 (Nit): the deletion question can still flash during Stop and Quit
+
+If Stop and Quit is confirmed while the last shot is being copied, the import
+ends normally, so with delete on the question is raised while the app waits to
+quit. Nothing is deleted. The same rule as for the alert applies:
+
+```swift
+if deletesOriginals, !result.verifiedSources.isEmpty, !QuitGuard.allowsQuit {
+```
+
+### Manual checks
+
+M1 to M3 stand (the library app's deletion question has not been seen in the
+app). Added, after D6:
+
+- **M4. Nothing to delete, both apps.** Import a folder in place with delete
+  on: one alert with both sentences, on the import window and in front, no
+  confirmation, the subtitle "Imported 3 files", and the files still there.
+- **M5. Longest question, library app.** Destination and source the same
+  folder, no subfolder template, file name `{name}`, delete on. In it: one
+  photo, a second copy of it under another name, and another photo in a
+  subfolder (that one is copied). The four sentences wrap cleanly and read as
+  one message.
