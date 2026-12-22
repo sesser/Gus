@@ -265,4 +265,20 @@ build/Gus.app/Contents/MacOS/Gus --library-root /tmp/issue402/library
 
 ## Follow-up
 
-(Confirmations of fixes and the owner's sign-off.)
+**Owner sign-off (step 5), 2026-12-22.** The owner signed off issue #402 on
+`feature/debug-code-out-of-release` at `448d2b80` (the QA commit; the code tested was `599fb0ca`, and
+the only change between the two is this file). No findings were sent back.
+
+- **Left open by the owner's choice:** P1, the Release workflow on the next tag. It stays under **For a
+  person**, is to be named in the pull request and added to the standing manual-checks issue (#82).
+- The optional look at a release bundle (under M1 above) is not a check, and the owner did not say
+  whether they ran it.
+
+**After the sign-off**, on the same day:
+
+- `49632b50` merged `develop` into the branch with no conflicts, bringing in the catalog backup feature
+  (#395). The results above were taken before that merge. The pre-Ship full run on the merged branch is
+  not recorded here.
+- `5df5b0ca` updated `CLAUDE.md` on the owner's instruction: the `RELEASE_BUNDLE=1` command and what the
+  two kinds of bundle are, "the development bundle's executable" for UI checks, and the `PhotoFixtures`
+  line under Layout.
