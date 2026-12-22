@@ -113,6 +113,41 @@ struct StaleMetadataRefreshTests {
         }
     }
 
+    /// Stands in for ExifTool: answers its commands with a serial number, and
+    /// dies when asked for a file named crash.jpg, before it answers.
+    static func dyingExifTool(in folder: URL) throws -> any MetadataReader {
+        let tool = folder.appending(path: "exiftool")
+        try Data(#"""
+        #!/bin/sh
+        files=
+        while IFS= read -r line; do
+          case "$line" in
+            */crash.jpg) kill -9 $$ ;;
+            /*) files="$files,{\"SourceFile\":\"$line\",\"SerialNumber\":\"S2\"}" ;;
+            -execute*) printf '[%s]\n{ready%s}\n' "${files#,}" "${line#-execute}"; files= ;;
+          esac
+        done
+        """#.utf8).write(to: tool)
+        try setPermissions(0o755, tool)
+        return MediaMetadataReader(photos: FallbackMetadataReader(primary: ExifToolMetadataReader(executableURL: tool, processCount: 1),
+                                                                  fallback: ImageIOMetadataReader()))
+    }
+
+    /// Without `F_SETNOSIGPIPE` this ends the whole test process (signal 13):
+    /// the reader drops the dead process's session, which writes to its pipe.
+    @Test("ExifTool dying on a file doesn't take the app along: the others are read, that file stays due")
+    func exifToolDies() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let fixture = try await Self.fixture(root, names: ["a.jpg", "crash.jpg", "b.jpg"])
+            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: try Self.dyingExifTool(in: root))
+                .run(onVolumes: fixture.volumes)
+            #expect(report == .init(checked: 2, leftDue: 1))
+            #expect(try await fixture.due() == ["crash.jpg"])
+            let read = try await fixture.catalog.allImages().filter { $0.cameraSerial == "S2" }.map(\.fileName).sorted()
+            #expect(read == ["a.jpg", "b.jpg"])
+        }
+    }
+
     @Test("A file nothing can read, or that is gone from a mounted disk, is done with")
     func unreadableIsDoneWith() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in

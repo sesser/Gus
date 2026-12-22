@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import os
 
@@ -278,6 +279,12 @@ extension ExifToolMetadataReader {
                                  String(ProcessInfo.processInfo.processIdentifier)]
             let inputPipe = Pipe()
             let outputPipe = Pipe()
+            // Writing to an exiftool that died, as `close` does, then throws
+            // instead of ending this process with SIGPIPE. For this pipe only:
+            // child processes inherit a change to the signal itself.
+            guard fcntl(inputPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
             process.standardInput = inputPipe
             process.standardOutput = outputPipe
             // Warnings go to stderr; an undrained pipe would eventually block exiftool.
