@@ -637,7 +637,9 @@ public final class CardImportModel {
         await library?.didFinishCopyImport(result)
         // Not a card that was pulled, nor another one in its place by now.
         if ejectsWhenDone, source.isEjectable, SourceVolume.of(source.url) == volume {
-            let url = source.url
+            // A new URL: the one from before a card was put back still means
+            // the mount that is gone, and doesn't eject.
+            let url = URL(fileURLWithPath: source.url.path, isDirectory: true)
             let ejected = await Task.detached { (try? NSWorkspace.shared.unmountAndEjectDevice(at: url)) != nil }.value
             if ejected {
                 self.source = nil
