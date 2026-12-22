@@ -121,6 +121,9 @@ final class PublishModel: ServerSheetHost {
         }
     }
     var presetID: Int64?
+    /// Counts what chooses a preset (a pick, a save, a load of the form), so
+    /// a save that lands later selects its preset only if nothing did since.
+    @ObservationIgnored private var presetChoices = 0
     /// Typed for this run, never remembered (R5, R7).
     var description = ""
     /// The Share Link section (issue #297, design §2, §4): the option, the
@@ -134,6 +137,8 @@ final class PublishModel: ServerSheetHost {
     private(set) var folderMap: [PublishFolderMapping] = []
     /// The folder map page's copy, saved on Done.
     var editingMap: [PublishFolderMapping] = []
+    /// The server the page was opened for: Done saves to no other.
+    @ObservationIgnored private var editingMapServiceID: Int64?
     /// The settings as they were on entering File Settings (Cancel restores them).
     @ObservationIgnored private var settingsOnEntry: ExportSettings?
     let editor: ExportSettingsEditor
@@ -154,8 +159,25 @@ final class PublishModel: ServerSheetHost {
     @ObservationIgnored private var originalsTask: Task<Void, Never>?
     /// Publish was pressed: permissions confirmed again and records looked up.
     var isConfirming: Bool { confirmingSession != nil && confirmingSession == session }
-    /// The sheet is reading its servers (its empty state waits for them, review F9).
+    /// The sheet is reading its servers, or the chosen server's saved choices
+    /// and folder map (issue #401, code review C14).
     private(set) var isLoading = false
+    /// Nothing in the form can be changed (Cancel stays on): Publish is being
+    /// confirmed, or saved choices are on their way into the form and would
+    /// replace what the person chose meanwhile.
+    var formIsOff: Bool { isConfirming || isLoading }
+    /// The newest load of the form. An older one that lands later changes
+    /// nothing: only the newest says what the form holds.
+    @ObservationIgnored private var loadNumber = 0
+    /// The load that opens the sheet, until it has chosen a destination.
+    @ObservationIgnored private var openingLoad: Int?
+    /// The server whose remembered choices the form was filled from.
+    @ObservationIgnored private var choicesServiceID: Int64?
+    /// The server `folderMap` was read for; nil while it isn't loaded.
+    private var folderMapServiceID: Int64?
+    /// Edit Folder Map…: only a map that is loaded can be edited, so none is
+    /// saved over another server's, or over one that couldn't be read.
+    var canEditFolderMap: Bool { !isLoading && serviceID != nil && folderMapServiceID == serviceID }
     var question: Question?
     /// A problem found when Publish was pressed, shown in the sheet.
     private(set) var startIssue: String?
@@ -294,12 +316,14 @@ final class PublishModel: ServerSheetHost {
         albumsState = .notLoaded
         editor.library = library
         editor.show(first: targets.first { !$0.isVideo }, versionID: versionIDs.first)
-        isLoading = true
+        let load = startLoading()
+        openingLoad = load
+        choicesServiceID = nil
         Task {
             await refreshPresets()
             await loadServers()
-            guard session == opened else { return }
-            isLoading = false
+            guard session == opened, load == loadNumber else { return }
+            openingLoad = nil
             // The destination last published to, else the first server by
             // name, else Apple Photos (design §3.1).
             let remembered = defaults.string(forKey: Self.lastServerKey)
@@ -312,9 +336,25 @@ final class PublishModel: ServerSheetHost {
             } else {
                 serviceID = nil
                 check = .idle
+                isLoading = false
             }
         }
         library.showsPublishSheet = true
+    }
+
+    /// The form is about to be filled: it is off until this load, or a newer
+    /// one, has landed (`formIsOff`).
+    private func startLoading() -> Int {
+        loadNumber += 1
+        isLoading = true
+        return loadNumber
+    }
+
+    /// No load on its way may land any more.
+    private func stopLoading() {
+        loadNumber += 1
+        openingLoad = nil
+        isLoading = false
     }
 
     func loadServers() async {
@@ -331,6 +371,9 @@ final class PublishModel: ServerSheetHost {
         Task {
             let before = service
             await loadServers()
+            // An opening sheet has chosen nothing yet; it reads the servers
+            // again and chooses then.
+            if openingLoad != nil, openingLoad == loadNumber { return }
             switch PublishServerChange.after(reload: servers, chosenID: serviceID, before: before) {
             case .unchanged:
                 break
@@ -360,7 +403,10 @@ final class PublishModel: ServerSheetHost {
     /// description stay.
     private func chosenServerWasRemoved() {
         cancelSheetWork()
+        stopLoading()
         serviceID = nil
+        folderMapServiceID = nil
+        choicesServiceID = nil
         check = .idle
         client = nil
         albums = []
@@ -390,8 +436,19 @@ final class PublishModel: ServerSheetHost {
     /// `keepingLine` (the recheck after the change it reports).
     func choose(_ service: RemoteServiceRecord, keepingChoices: Bool = false, keepingLine: Bool = false) async {
         guard let library, let id = service.id else { return }
-        let opened = session
+        let load = startLoading()
+        // The server and its map change together (code review C15): none of
+        // the previous server's until this one's is read.
+        if serviceID != id {
+            folderMap = []
+            folderMapServiceID = nil
+            savedChoices = nil
+        }
         serviceID = id
+        // Choices are kept only once they are this server's: a load of them
+        // that this one overtakes would never fill the form.
+        let keepingChoices = keepingChoices && choicesServiceID == id
+        if !keepingChoices { choicesServiceID = nil }
         photoLibraryChosen = false
         photoAccess = nil
         chosenServerRemoved = false
@@ -405,30 +462,45 @@ final class PublishModel: ServerSheetHost {
         albums = []
         albumsState = .notLoaded
         resetOriginals()
-        // After the changes still on their way: a folder map just kept, the
-        // last run's choices and album.
-        await library.writes.settled()
-        let saved = (try? await library.catalog.publishSettings(serviceID: id)) ?? RemotePublishSettings()
-        guard session == opened, serviceID == id else { return }
-        savedChoices = saved.choices
-        if !keepingChoices {
-            let choices = saved.choices ?? .firstRun(exportSettings: library.export.settings)
-            editor.settings = choices.settings
-            presetID = choices.presetID
-            album = choices.album
-            newAlbumName = album.name ?? ""
-            if case .new = album { album = .none }
-            visibility = choices.visibility
-            stacking = choices.stacking
-            // The remembered pair only; the option, expiry and password stay
-            // as typed: they are this run's (design §4.1).
-            shareLink.load(choices)
+        let catalog = library.catalog
+        /// Fills the form and turns it on, in one step.
+        func show(_ saved: RemotePublishSettings, mapIsLoaded: Bool) {
+            guard load == loadNumber else { return }
+            savedChoices = saved.choices
+            if !keepingChoices {
+                let choices = saved.choices ?? .firstRun(exportSettings: library.export.settings)
+                editor.settings = choices.settings
+                choosePreset(choices.presetID)
+                album = choices.album
+                newAlbumName = album.name ?? ""
+                if case .new = album { album = .none }
+                visibility = choices.visibility
+                stacking = choices.stacking
+                // The remembered pair only; the option, expiry and password stay
+                // as typed: they are this run's (design §4.1).
+                shareLink.load(choices)
+                choicesServiceID = id
+            }
+            folderMap = saved.folderMap
+            folderMapServiceID = mapIsLoaded ? id : nil
+            isLoading = false
         }
-        folderMap = saved.folderMap
+        do {
+            // After the changes still on their way (a folder map just kept,
+            // the last run's choices and album), and again if one is made
+            // while it reads.
+            try await library.writes.read { try await catalog.publishSettings(serviceID: id) } apply: {
+                show($0, mapIsLoaded: true)
+            }
+        } catch {
+            Self.log.error("Reading a server's saved settings failed: \(error.localizedDescription, privacy: .public)")
+            show(RemotePublishSettings(), mapIsLoaded: false)
+        }
+        guard load == loadNumber else { return }
         let sources = (try? await library.catalog.publishSources(versionIDs: versionIDs, address: service.address)) ?? [:]
         let details = (try? await ExportJob(catalog: library.catalog, renderer: ExportRenderer(), copyNaming: PhotoName.naming)
             .items(for: versionIDs)) ?? []
-        guard session == opened, serviceID == id else { return }
+        guard load == loadNumber else { return }
         self.sources = sources
         noneLinked = !sources.values.contains { !$0.linkedAssetIDs.isEmpty }
         names = Dictionary(details.map { ($0.versionID, $0.reportName) }, uniquingKeysWith: { first, _ in first })
@@ -441,7 +513,9 @@ final class PublishModel: ServerSheetHost {
     /// read, never requested (AP3).
     func choosePhotoLibrary() async {
         guard let library, photoLibrary != nil else { return }
-        let opened = session
+        // Its choices are at hand: the form is filled now.
+        stopLoading()
+        let load = loadNumber
         checkTask?.cancel()
         albumsTask?.cancel()
         resetOriginals()
@@ -457,16 +531,18 @@ final class PublishModel: ServerSheetHost {
         folderMap = []
         sources = [:]
         noneLinked = true
+        folderMapServiceID = nil
+        choicesServiceID = nil
         savedChoices = nil
         shareLink.isOn = false
         photoAccessUnchanged = false
         let choices = rememberedPhotoLibraryChoices() ?? .firstRun(exportSettings: library.export.settings)
         editor.settings = choices.settings
-        presetID = choices.presetID
+        choosePreset(choices.presetID)
         readPhotoAccess()
         let details = (try? await ExportJob(catalog: library.catalog, renderer: ExportRenderer(), copyNaming: PhotoName.naming)
             .items(for: versionIDs)) ?? []
-        guard session == opened, photoLibraryChosen else { return }
+        guard load == loadNumber else { return }
         names = Dictionary(details.map { ($0.versionID, $0.reportName) }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -706,8 +782,9 @@ final class PublishModel: ServerSheetHost {
 
     func showFolderMapPage() {
         // The map is the chosen server's (review D-13).
-        guard service != nil else { return }
+        guard service != nil, canEditFolderMap else { return }
         editingMap = folderMap
+        editingMapServiceID = serviceID
         page = .folderMap
     }
 
@@ -720,7 +797,8 @@ final class PublishModel: ServerSheetHost {
     /// review F6).
     func closeFolderMapPage(saving: Bool) {
         defer { page = .main }
-        guard saving, folderMapCanSave, let id = serviceID else { return }
+        guard page == .folderMap, saving, folderMapCanSave, let id = serviceID, id == editingMapServiceID,
+              id == folderMapServiceID else { return }
         let map = editingMap.map(\.kept)
         if map != folderMap { resetOriginals() }
         folderMap = map
@@ -754,6 +832,7 @@ final class PublishModel: ServerSheetHost {
             try await library.writes.read { try await catalog.publishSettings(serviceID: id) } apply: { saved in
                 guard serviceID == id else { return }
                 savedChoices = saved.choices
+                folderMapServiceID = id
                 guard folderMap != saved.folderMap else { return }
                 resetOriginals()
                 folderMap = saved.folderMap
@@ -847,8 +926,13 @@ final class PublishModel: ServerSheetHost {
         if let presetID, !presets.contains(where: { $0.id == presetID }) { self.presetID = nil }
     }
 
-    func applyPreset(id: Int64?) {
+    private func choosePreset(_ id: Int64?) {
+        presetChoices += 1
         presetID = id
+    }
+
+    func applyPreset(id: Int64?) {
+        choosePreset(id)
         guard let id, let preset = presets.first(where: { $0.id == id }) else { return }
         editor.settings = preset.settings
     }
@@ -863,6 +947,8 @@ final class PublishModel: ServerSheetHost {
         guard let library, !trimmed.isEmpty else { return }
         let settings = editor.settings
         let catalog = library.catalog
+        presetChoices += 1
+        let choice = presetChoices
         library.persist { [weak self] in
             // Looked up in its turn: a save just before may have made it.
             let existing = try await catalog.exportPresets()
@@ -871,7 +957,8 @@ final class PublishModel: ServerSheetHost {
             preset.settings = settings
             let saved = try await catalog.saveExportPreset(preset)
             await self?.listPresets()
-            self?.presetID = saved.id
+            // Unless another was picked, saved or loaded since (code review C16).
+            if self?.presetChoices == choice { self?.presetID = saved.id }
             await library.export.refreshPresets()
         }
     }
@@ -959,6 +1046,7 @@ final class PublishModel: ServerSheetHost {
         resetOriginals()
         guard pendingServerSheet == nil, !returnsAfterServerSheet else { return }
         session += 1
+        stopLoading()
         cancelSheetWork()
         question = nil
         // Cancel, Esc or a run started: the password goes (design §4.2); the
@@ -1481,11 +1569,14 @@ final class PublishModel: ServerSheetHost {
     /// catalog (issue #400).
     private func retryJob(service: RemoteServiceRecord, client: ImmichClient, info: PublishServerInfo) async -> PublishJob? {
         guard let library else { return nil }
-        // A map just kept may still be on its way.
-        await library.writes.settled()
         do {
+            // A map just kept may still be on its way. Stop ends the wait:
+            // nothing has been sent (code review C17).
+            try await library.writes.settledUnlessCancelled()
             let map = try await library.catalog.publishSettings(serviceID: service.id ?? -1).folderMap
             return job(client: client, accountID: info.ownerID, folderMap: map)
+        } catch is CancellationError {
+            return nil
         } catch {
             Self.log.error("The folder map couldn't be read; the retry was called off: \(error.localizedDescription)")
             return nil

@@ -66,7 +66,7 @@ private struct PublishMainPage: View {
                 .padding(.horizontal, PublishSheetMetrics.padding)
                 .padding(.vertical, 14)
             Divider()
-            if publish.servers.isEmpty, publish.isLoading {
+            if publish.isLoading, publish.service == nil {
                 // The servers are being read: nothing chosen yet (review F9).
                 ProgressView()
                     .controlSize(.small)
@@ -75,9 +75,10 @@ private struct PublishMainPage: View {
                 // No empty state: Apple Photos is always a destination
                 // (issue #299, design §3.1), and Add Server… is in the pop-up.
                 // Nothing in the form changes while Publish is being
-                // confirmed; Cancel stays on (review F1).
+                // confirmed, or before the saved choices are in it (issue
+                // #401, code review C14); Cancel stays on (review F1).
                 PublishForm(model: model)
-                    .disabled(publish.isConfirming)
+                    .disabled(publish.formIsOff)
             }
             Divider()
             buttons
@@ -522,6 +523,7 @@ private struct PublishForm: View {
                         HStack {
                             Text(PublishText.folderCount(publish.folderMap.count)).foregroundStyle(.secondary)
                             Button("Edit Folder Map…") { publish.showFolderMapPage() }
+                                .disabled(!publish.canEditFolderMap)
                         }
                     }
                     if publish.folderMap.isEmpty, publish.noneLinked {
