@@ -91,6 +91,15 @@ Baseline on the untouched branch: `swift build` clean.
 and its two `debug-script:` lines). The guard is back. The tests read source
 files and call a pure function; no timing, shared state or order.
 
+## Review findings
+
+`code-review.md` (e9599b35).
+
+| # | State |
+|---|---|
+| C1 (Should fix): nothing compiles the release configuration before a tag | Open, awaiting the owner's choice of where the check goes (see **Open question**). `build.yml` and the pre-push hook are unchanged. |
+| C2 (Nit): `entryPointsRefuse` pinned the library app's refusal only before `PhotoApplication.main()` | Fixed. It must now also come before `LibraryLaunchGuard.current` and `prepareLibrary(options:`. The importer has neither, so `ImporterApplication.main()` stays its one bound. With the call moved below `prepareLibrary` the suite failed (2 issues, the two new bounds); the call is back. After the fix the two suites pass (10 tests). |
+
 ## Evidence
 
 Launches ran copies of the bundles, each with its own bundle identifier, on
@@ -180,7 +189,7 @@ For the product manager at Ship (build commands and layout):
 
 ## Open question
 
-- Nothing compiles the release configuration until a tag: CI, the pre-push hook
+- (C1) Nothing compiles the release configuration until a tag: CI, the pre-push hook
   and `test-app.sh` build the development one, so a change that breaks the
   release build (app code calling into a script file, say) shows only when
   releasing. Proposed to the owner: a step in `build.yml`'s bundles job
@@ -193,5 +202,5 @@ Model: claude-sonnet-5-6 · tier: routine
 `RELEASE_BUNDLE=1` builds bundles with no debug script, fake server or fake Photos library; a plain build is unchanged.
 A release bundle given `--debug-script` exits 64 with one line; `package-release.sh` refuses development bundles.
 `swift test` (2179 + 94), Xcode 26.3 build and `test-app.sh` (8/8) pass. Library executable 3.1 MB smaller.
-Open: a release-mode build in CI (owner's call); M1, M2 in `status.md`.
+Open: C1, a release-mode build before a tag (awaiting the owner); M1, M2 in `status.md`.
 docs/features/debug-code-out-of-release/status.md

@@ -144,12 +144,18 @@ struct ReleaseBundleBoundaryTests {
 
     @Test("Both apps refuse before anything else starts")
     func entryPointsRefuse() throws {
-        for (path, start) in [("Sources/PhotoApp/AppLauncher.swift", "PhotoApplication.main()"),
-                              ("Sources/PhotoImporter/ImporterApplication.swift", "ImporterApplication.main()")] {
+        // The first mention of each is its call in `main`. The library app must refuse
+        // before the guard and before the library is locked, opened and migrated; the
+        // importer has no library, so building its app is the first thing it does.
+        for (path, starts) in [("Sources/PhotoApp/AppLauncher.swift",
+                                ["LibraryLaunchGuard.current", "prepareLibrary(options:", "PhotoApplication.main()"]),
+                               ("Sources/PhotoImporter/ImporterApplication.swift", ["ImporterApplication.main()"])] {
             let code = Self.code(try Self.source(path)).joined(separator: "\n")
             let refusal = try #require(code.range(of: "DebugScriptAvailability.refuseLaunchIfNeeded"), "\(path)")
-            let launch = try #require(code.range(of: start), "\(path)")
-            #expect(refusal.upperBound < launch.lowerBound, "\(path)")
+            for start in starts {
+                let launch = try #require(code.range(of: start), "\(path): \(start)")
+                #expect(refusal.upperBound < launch.lowerBound, "\(path): the refusal comes after \(start)")
+            }
         }
     }
 
