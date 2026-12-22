@@ -351,3 +351,137 @@ the end of the output only after every process holding the pipe has gone.
   reading only.
 - Without ExifTool installed, the C6 tests run with ImageIO alone, so the emptied
   values are then not covered.
+
+## Fourth pass
+
+Date: 2026-12-22, by a fresh reviewer. Reviewed: `b155738b`..`f74421f7` (2 code
+commits and a status commit), with the diff from `develop` as context.
+
+### Verdict
+
+**Ready for QA.** C9, C10 and C11 are fixed. Two new Nits, neither blocking.
+
+### C9 to C11
+
+| # | State |
+|---|---|
+| C9 | Fixed, `ec5454eb`. With the `fcntl` removed, `exifToolDies` ends the test process with signal 13 in 3 of 3 runs |
+| C10 | Fixed, `77b73067`, for an empty answer. A partial answer still overwrites: acceptable, see below |
+| C11 | Fixed, `77b73067`. Both cases of the third pass now end as they should |
+
+With C10 and C11 undone and C9 kept, 3 of the 14 refresh tests fail (14 issues).
+
+### New findings
+
+| # | Severity | Where | Finding | Failure |
+|---|---|---|---|---|
+| C12 | Nit | `Sources/PhotoCore/Metadata/ExifToolMetadataReader.swift:333` (`deinit`) | The read end of ExifTool's output pipe is never closed, so every ended session leaves one open file descriptor. The same code is on `develop`, where a crash ended the app first. | 25 crashes: 12 descriptors grew to 36. A photo that kills ExifTool costs two per run, a broken ExifTool two. The usual limit for an app is 256, so it takes about 100 crashes in one session to matter. `try? output.close()` in `deinit`, tried in a copy: the count stays at 11 and the reader and refresh suites pass |
+| C13 | Nit | `docs/features/audit-smaller-integrity/status.md`, **Known limits** | The limit on partial answers is not recorded. | A reader of `status.md` or the proposed SCOPE text takes stored values to be safe from any damaged file. They are safe from an unreadable or empty one only |
+
+### C9: what was asked
+
+- **Where it is set.** On the write end the app holds, in `Session.init`, before
+  the process starts and before any write. Every session is made there, so one
+  made after a crash has it too. The signal's own action is still the default.
+- **Both write sites.** A write to a dead process's pipe throws "Broken pipe".
+  The command write turns that into `processExited`; `close` ignores it. Closing
+  twice is harmless. A command larger than the pipe's buffer, to a tool that dies
+  without reading, fails after 2 s and doesn't hang.
+- **No hang after a crash.** The blocked read ends when the watchdog shell exits,
+  2 s at most. There is no timeout for an ExifTool that hangs without dying, as
+  on `develop`.
+- **No leaked process.** After six crashes: one live session and no zombie. Four
+  seconds after `shutdown`: none.
+- **New session, no tight loop.** The next file gets a new process. A file that
+  always kills it is tried twice per run, about 2 s each.
+- **Other pipe writers.** None, confirmed by a search of `Sources` and `Tests`.
+
+### C10: partial answers
+
+"Empty" means the whole answer equals `ImageMetadata.empty`. If it holds
+anything, even only the pixel size, all of it is applied and the photo is done.
+Field by field, when the new answer lacks a value the catalog has:
+
+| Fields | Result |
+|---|---|
+| Latitude, longitude, camera serial, 35 mm focal length, flash fired, exposure and flash compensation, white balance, exposure program, metering mode | **Emptied** |
+| Lens | Kept (a new value replaces it) |
+| Artist, copyright, caption, usage terms, creator contact, title, alt text, extended description, job title | Kept (the catalog's value always wins) |
+| Capture date, camera make and model, size, ISO, shutter speed, aperture, focal length | Never touched by the refresh |
+
+`develop` does the same for these fields. **I judge it acceptable**, for three
+reasons:
+
+- **It can't be told from a deliberate edit.** A photo whose location the person
+  removed gives exactly such an answer, and its old location must go. Checked with
+  `exiftool -gps:all=` and `-all=`, with both readers: the stored values go and
+  the photo is done.
+- **Real damage rarely gives one.** I cut a JPEG, a HEIC and a PNG every 32 bytes
+  up to 16 KB, and blanked single 4 KB blocks. The JPEG was always empty or
+  complete. The HEIC was partial only when cut between about 1.7 and 2 KB, the PNG
+  between 64 and 384 bytes. No blanked block gave a partial answer. Cut or
+  zero-filled at 10 to 99 % of its length, each was complete; a TIFF was empty.
+- Telling them apart needs a new rule (the file's size, or ExifTool's warnings),
+  which is more than this fix.
+
+These were synthetic files; no camera raw was tried.
+
+### C11: the question to the reader
+
+- The path is `/<random UUID>/none.jpg`: at the root, never in a library, and
+  nothing is created. The name is a photo's, so it goes to ExifTool, not to
+  AVFoundation, also for a batch with videos.
+- Real ExifTool: no answer, no failure, 0.08 s. ImageIO: the same, at once.
+  ExifTool missing, or exiting at once: fails after 2 s.
+- A broken ExifTool with 9 photos in batches of 3: 2 starts, 4 s, the run ends.
+- A batch where both photos kill ExifTool: both stay due and the photo after them
+  is read (6 s).
+- If an import crashes the shared ExifTool at that moment, the question can fail
+  and the run ends early. Nothing is lost; the next run goes on.
+
+### Imports when ExifTool dies: is C9's fix strictly better?
+
+Better overall, with one exception the owner should know.
+
+| Import | `develop` | Now |
+|---|---|---|
+| Folder, card | The app is killed | The import or scan fails with a message; the app lives |
+| Immich server | The app is killed before the photo is stored | The photo is stored **without metadata, in silence, marked as read**, and the import goes on |
+
+For that one photo a loud failure became a silent, lasting one. The app dying on
+every attempt was still worse. The proposed issue covers it. Add one fact to it:
+all of the app's reads share one reader. A call that is waiting on the same
+ExifTool process when another call's file kills it fails too (shown with the
+reader). So a photo that kills ExifTool in a refresh can also cost an innocent
+photo its metadata in a server import running at that moment, or fail a card's
+scan.
+
+### What I ran
+
+| What | Result |
+|---|---|
+| Metadata, ExifTool and refresh suites | 40 tests passed |
+| Full `swift test`, once | 2271 tests in 282 suites (133.2 s) and 110 in 20 suites (10.5 s): 0 failed, 1 known issue (#346). No #376 hang; neither `temporaryFoldersPerLaunch` nor `fallbackOnFailure` failed |
+| `exifToolDies` without the fix, in a copy | Signal 13, 3 of 3 |
+| C10 and C11 undone, in a copy | 3 tests fail, 14 issues |
+| Probe tests, in a copy | As described above |
+
+**Determinism.** `exifToolDies` has a structural argument: the script dies before
+it answers, and the reader sees the end only after every process holding the pipe
+has gone. It takes about 4 s and uses no clock of its own. The other new tests
+share no state and wait on nothing.
+
+### Not verified
+
+- The app was not launched. The import results are from reading, the engineer's
+  trial and the reader alone, not from a server or card import.
+- A photo that really crashes ExifTool: a script stood in for it.
+- Partial answers from camera raws or videos.
+- The Xcode 26.3 build, the bundles and `Scripts/test-app.sh` were not repeated.
+
+### Not filed
+
+- A healthy photo can give a partial answer when ExifTool was used before and is
+  no longer installed: ImageIO reads fewer maker notes, so the next refresh after
+  a reader revision empties a serial number or flash compensation only ExifTool
+  can read. As on `develop`; by reading only.
