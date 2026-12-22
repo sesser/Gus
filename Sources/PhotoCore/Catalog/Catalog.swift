@@ -557,6 +557,8 @@ extension Catalog {
 public struct StaleMetadata: Hashable, Sendable {
     public var imageID: Int64
     public var url: URL
+    /// Its volume's mount point.
+    public var volumeURL: URL
 }
 
 extension Catalog {
@@ -576,7 +578,8 @@ extension Catalog {
                                                     + volumeIDs.map { $0 } + [limit]))
             return rows.compactMap { row in
                 guard let volume = mountPaths[row["volumeId"]] else { return nil }
-                return StaleMetadata(imageID: row["id"], url: volume.url(forRelativePath: row["relativePath"]))
+                return StaleMetadata(imageID: row["id"], url: volume.url(forRelativePath: row["relativePath"]),
+                                     volumeURL: URL(fileURLWithPath: volume.mountPath, isDirectory: true))
             }
         }
     }

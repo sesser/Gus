@@ -99,16 +99,32 @@ struct StaleMetadataRefreshTests {
         }
     }
 
-    @Test("A file nothing can read is done with, one that is out of reach stays due")
-    func unreadableIsNotOutOfReach() async throws {
+    @Test("A file nothing can read, or that is gone from a mounted disk, is done with")
+    func unreadableIsDoneWith() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let fixture = try await Self.fixture(root, names: ["a.jpg", "unreadable-here.jpg", "unreadable-gone.jpg"])
-            // As when its disk is unplugged during the run.
+            // As when it was deleted in the Finder.
             try FileManager.default.removeItem(at: fixture.folder.appending(path: "unreadable-gone.jpg"))
             let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: CrashingReader(crashing: []))
                 .run(onVolumes: fixture.volumes)
-            #expect(report == .init(checked: 2, leftDue: 1))
+            #expect(report == .init(checked: 3, leftDue: 0))
+            #expect(try await fixture.due().isEmpty)
+        }
+    }
+
+    @Test("A file whose disk went away during the run stays due")
+    func unpluggedStaysDue() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let fixture = try await Self.fixture(root, names: ["a.jpg", "unreadable-gone.jpg"])
+            try FileManager.default.removeItem(at: fixture.folder.appending(path: "unreadable-gone.jpg"))
+            let asked = Mutex<Set<URL>>([])
+            let report = try await StaleMetadataRefresh(catalog: fixture.catalog, reader: CrashingReader(crashing: []),
+                                                        isMounted: { volume in asked.withLock { _ = $0.insert(volume) }; return false })
+                .run(onVolumes: fixture.volumes)
+            #expect(report == .init(checked: 1, leftDue: 1))
             #expect(try await fixture.due() == ["unreadable-gone.jpg"])
+            let mountPaths = try await fixture.catalog.volumes().map(\.mountPath)
+            #expect(asked.withLock { $0.map(\.path) } == mountPaths)
         }
     }
 

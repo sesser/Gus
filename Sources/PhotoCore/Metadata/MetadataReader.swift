@@ -3,7 +3,10 @@ import Foundation
 /// Reads embedded metadata from master files.
 ///
 /// Implementations are free to batch; files they cannot read are simply missing
-/// from the result. Only cancellation is thrown.
+/// from the result. They throw when cancelled, and when the reader itself fails
+/// (`ExifToolMetadataReader.Failure`: its process crashed on some file of the
+/// batch): then nothing is known about any of `urls`, and a caller must not
+/// take them for read (`StaleMetadataRefresh`).
 public protocol MetadataReader: Sendable {
     func metadata(for urls: [URL]) async throws -> [URL: ImageMetadata]
 }

@@ -14,7 +14,7 @@ public struct StaleMetadataRefresh: Sendable {
     public struct Report: Equatable, Sendable {
         /// Masters a reader answered for: no longer due.
         public var checked = 0
-        /// Masters whose read failed, or whose file was out of reach: still due.
+        /// Masters whose read failed, or whose volume went away: still due.
         public var leftDue = 0
         /// The run ended early because no file of a batch could be read.
         public var readerFailed = false
@@ -29,12 +29,18 @@ public struct StaleMetadataRefresh: Sendable {
     private let catalog: Catalog
     private let reader: any MetadataReader
     private let batchSize: Int
+    /// Whether a volume is still mounted at this mount point (tests unplug it).
+    private let isMounted: @Sendable (URL) -> Bool
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "metadata-refresh")
 
-    public init(catalog: Catalog, reader: any MetadataReader, batchSize: Int = 64) {
+    public init(catalog: Catalog, reader: any MetadataReader, batchSize: Int = 64,
+                isMounted: @escaping @Sendable (URL) -> Bool = {
+                    (try? $0.resourceValues(forKeys: [.isVolumeKey]).isVolume) == true
+                }) {
         self.catalog = catalog
         self.reader = reader
         self.batchSize = max(1, batchSize)
+        self.isMounted = isMounted
     }
 
     /// Throws only when cancelled or when the catalog fails.
@@ -47,11 +53,14 @@ public struct StaleMetadataRefresh: Sendable {
             guard let last = stale.last else { return report }
             lastID = last.imageID
             let batch = try await read(stale)
-            // A master the reader had nothing for is done with, unless its
-            // file is out of reach: its volume may have gone away meanwhile.
+            // A master the reader had nothing for is done with, a file deleted
+            // in the Finder too, unless its volume went away meanwhile. The
+            // file is looked at first: a disk unplugged between the two
+            // questions leaves its masters due.
             let checked = stale.filter { master in
                 !batch.failed.contains(master.imageID)
-                    && (batch.metadata[master.imageID] != nil || (try? master.url.checkResourceIsReachable()) == true)
+                    && (batch.metadata[master.imageID] != nil || (try? master.url.checkResourceIsReachable()) == true
+                        || isMounted(master.volumeURL))
             }
             try await catalog.refreshMetadata(batch.metadata, checked: checked.map(\.imageID))
             report.checked += checked.count
