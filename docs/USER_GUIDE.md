@@ -2572,7 +2572,8 @@ and when the catalog is damaged or missing. It gives the `folder` and, for each
 of the `backups`, its `name`, `date`, `size` in bytes, `kind` (`weekly`,
 `before-update`, or `replaced` for a catalog that a restore replaced), `schema`
 (`current`, `older`, `newer`, or `unreadable`) and `usable`: whether this
-`photocli` can restore it.
+`photocli` can restore a copy of that `schema`; damage is found only when it is
+restored.
 
 `backup restore <name>` puts a copy in the catalog's place, and works when the
 catalog is damaged or missing. It checks the copy first, and keeps the replaced

@@ -8,7 +8,8 @@ enum BackupCommands {
         summary: """
             Lists the backup copies of the library's catalog, newest first, and the catalogs that restores replaced. \
             Each has its name, date, size in bytes, kind (weekly, before-update or replaced), schema (current, older, \
-            newer or unreadable) and whether backup restore can use it. Reads only, also while the app is open.
+            newer or unreadable) and whether backup restore can use a copy of that schema (damage is found only then). \
+            Reads only, also while the app is open.
             """,
         access: .read,
         parameters: [LibraryCommands.libraryRoot],
