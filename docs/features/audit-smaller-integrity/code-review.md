@@ -485,3 +485,111 @@ share no state and wait on nothing.
   no longer installed: ImageIO reads fewer maker notes, so the next refresh after
   a reader revision empties a serial number or flash compensation only ExifTool
   can read. As on `develop`; by reading only.
+
+## Fifth pass
+
+Date: 2026-12-22, by a fresh reviewer. Reviewed: `7767fbeb`..`7ff872d2` (2 code
+commits and a status commit), and the merge `7767fbeb` for conflicts that compile.
+
+### Verdict
+
+**Back to the engineer.** The merge is sound and #400's guarantee holds. The five
+writes are in order and a failed one is said. But the reads that now wait for the
+write chain leave the Publish form usable meanwhile, and what comes after the wait
+undoes or misplaces what the person did (C14, C15). Both are new with `0c06eb00`.
+
+### New findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C14 | Should fix | `Sources/PhotoApp/Model/PublishModel.swift:299`, `:410`, `:838`; `Sources/PhotoApp/Views/PublishSheet.swift:80` | `begin()` and `choose()` wait for the whole window's write chain, then set the server and the form. The form is off only while Publish is confirmed, not while it loads, so from the second opening in a launch it can be used during the wait. | Chain busy, sheet opened, the person picks server B and Archive. When the chain ends the sheet shows server A and Timeline, and Publish becomes available: the photos can go to another server, or be more visible, than was picked, and a publish can't be taken back. With the model before `0c06eb00` the same steps end on B and Archive | State that drifts between two sources |
+| C15 | Should fix | `PublishModel.swift:394`, `:410`, `:707` | `choose()` sets the new server's id before the wait and its folder map after it. **Edit Folder Map…** stays on, so the page opens with the previous server's map under the new server. | Server A to B while the chain is busy, open the folder map, **Done** at any later time: A's map is saved over B's (B's `/srv/b` became `/srv/a`), with no warning. Before `0c06eb00` the same steps kept B's map; the gap was one catalog read | Same |
+| C16 | Nit | `PublishModel.swift:874` | The saved preset is selected when its write lands, whatever was picked since. | Save as "Web" behind a busy chain, then pick "Print": the pop-up ends on Web, shown as modified, with Print's settings. **Update** would then write Print's settings into Web. Select it only if the selection is still what it was at the save | Same |
+| C17 | Nit | `PublishModel.swift:1485` | Stop on a Retry Failed doesn't end the wait for the chain (`settled()` ignores cancellation). | The run stays at Stopping until the chain is empty. Nothing is sent, and a quit gives up after 15 s | Stop ends a run at once |
+| C18 | Nit | `docs/features/audit-smaller-integrity/status.md`, failure table | Two rows are inexact. | After a failed album save the next opening shows **no album**, not "the album remembered before": the run's own choices were saved first, without the new album (the test expects `.none`). After a failed folder map, Check Originals' result is cleared; it doesn't start again | |
+
+**How long the chain can be busy.** Usually milliseconds, so C14 and C15 are rare.
+But some of its work is slow enough that the app shows an Activity job for it after
+half a second: removing photos from the library (which also waits for the sidecar
+being written) and duplicating. Writing a merged photo's sidecar to a slow share is
+on it too. Publish… can be opened during all of these.
+
+**A fix for both:** keep the form off, with Cancel on, until the chosen server's
+settings are loaded (`isLoading`, and the same for `choose()`). Each needs a test
+with a held chain, as `folderMapsAreSavedInOrder` has.
+
+### The merge
+
+- **`RemoteError.busy` never reaches publishing.** Only `DownloadSink` makes it,
+  and only the import downloads. Publishing's requests go through `MemorySink` and
+  see 408, 429 and 500 as `PublishFailure.refused` with the status.
+- **#400's lookup.** "Not there" comes only from a 2xx answer that was read to its
+  end. Tried with a lost upload and the lookup answering 400, 404, 408, 429, 500
+  and 503, with no retries and with three: 12 of 12 sent nothing again and kept the
+  attempt. 429 and 503 are asked again, the others once, as on `develop`.
+- **Back-off.** `busyDelays` and `Retry-After` are read by the import only.
+  Publishing keeps 1, 2 and 4 s. That is right: this issue's rulings are about
+  downloads.
+- **The sweep** takes only `.download-<UUID>.<ext>` files in an import's
+  destination. Publishing's files are in the temporary folder under other names.
+- **`Catalog.swift`**, changed on both sides: both changes are there and
+  independent.
+- **String catalog:** 2116 keys at the base, 2123 and 2128 on the two sides, 2135
+  merged. No duplicate key, none lost, none changed on both sides.
+- **Guide:** both Help Books build (59 and 3 topics).
+- **Import path:** `SourceScanner.swift`, `CardImportModel.swift`,
+  `RemoteImporter.swift` and `RemoteHTTPSession.swift` are as they were before the
+  merge.
+
+### The write chain: what was asked
+
+- **Clearing Undo and reloading after a failed save.** Harmless to the photos: the
+  values stay (a rating of 3 was still 3), but the unrelated Undo step is lost. The
+  cause is usually the whole catalog (a full disk), and the preset manager does the
+  same. A chain of its own for publishing would keep Undo, and its waits would
+  never depend on photo edits, but it needs its own warning text. I would keep
+  `persist` and fix C14 and C15; the wording is the designer's open question.
+- **Can the reload disturb a run?** No. A run works from its own copy of the
+  photos, choices and folder map, and writes its records beside the chain.
+- **Deadlock.** None found. Nothing on the chain waits for a run or for
+  `settled()`: the preset writes list with `listPresets`, which doesn't wait, and
+  the read after a failure is started outside the chain.
+- **Waiting forever.** Only if a write never ends. While the chain is busy the
+  sheet opens at once but can't publish.
+
+| After a failure | Checked |
+|---|---|
+| Folder map | Goes back to the saved one: test. A later map queued behind the failed one wins: by reading |
+| Choices | Saved ones kept, the run completes: test |
+| Made album | The open form isn't touched: by reading. The catalog has no album: test; see C18 |
+| Save a preset | Not listed, not selected, settings kept: test |
+| Delete a preset | Still listed and selected: test |
+
+### What I ran
+
+| What | Result |
+|---|---|
+| Publish, remote, server import, preset, failed-save, guide and localization suites | 271 and 47 tests passed, #400's suites and `PublishWriteTests` among them |
+| Full `swift test`, once | 2300 tests in 283 suites (123.9 s) and 124 in 22 suites (11.5 s): 0 failed, 1 known issue (#346). No #376 hang |
+| `PublishWriteTests` on the model before `0c06eb00`, in a copy | All 9 fail, 35 issues (`status.md` says 38). The 3 order tests for the map, the choices and the deletion fail on order alone; 6 reach the time limit |
+| Probe tests in the copy, on both models | C14, C15 and C17 as described; C16 on the new model only |
+
+**Determinism.** I accept `status.md`'s structural argument for `PublishWriteTests`:
+the held chain fixes the order. No run count was made.
+
+### Not verified
+
+- The app was not launched. That the form can be used while it loads is from
+  `PublishSheet.swift`, and the probes drive the model, not the controls.
+- C14 and C15 with a real slow write: the chain was held by the test.
+- A real server, the real Photos library, the Xcode 26.3 build, the bundles and
+  `Scripts/test-app.sh`.
+
+### Not filed
+
+- `PublishCause` would call a `busy` answer unreadable. It can't get one today.
+- If the presets can't be read right after a save or deletion, the list shows
+  empty. As before.
+
+`/security-review` need not run again for this diff: no request, parser, file
+writing or key handling changes; in `Remote/` only a log word does.
