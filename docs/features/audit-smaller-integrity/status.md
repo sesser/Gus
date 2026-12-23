@@ -9,8 +9,9 @@ One signed commit per part.
 are fixed, and the fourth passed it for QA (below). Part 5's writes in
 `PublishModel.swift`, which waited for #400, were added after that review
 (`0c06eb00`). The fifth pass sent them back (fixed in `ab67aef5`), and so did
-the sixth and the designer's third; their findings are fixed in `8045fce2`,
-which has not been reviewed yet.
+the sixth and the designer's third (`8045fce2`), and the seventh and the
+designer's fourth; their findings are fixed in `8c49f47e`, which has not been
+reviewed yet.
 
 | Part | Commits | State |
 |---|---|---|
@@ -18,7 +19,7 @@ which has not been reviewed yet.
 | 2 Metadata refresh marks a failed batch as done | `6fdd7a2f`, `a12491ef`, `b54c66e6`, `88007a22`, `ec5454eb`, `77b73067` | Done |
 | 3 Left-over `.download-…` files | `561055e9`, `4311b45d` | Done |
 | 4 429, 500 and 408 during a server import | `038c3258`, `0d6ffb98`, `20455eff` | Done |
-| 5 Preset writes beside the write chain | `ec500659`, `787c15d7`, `c9cfdc68`, `0c06eb00`, `ab67aef5`, `8045fce2` | Done |
+| 5 Preset writes beside the write chain | `ec500659`, `787c15d7`, `c9cfdc68`, `0c06eb00`, `ab67aef5`, `8045fce2`, `8c49f47e` | Done |
 | 6 Unreadable folders left out in silence | `bfe71995`, `013f5b2d`, `c3385dce` | Done |
 | 7 Preset file limits and ranges | `e6e6cc89` | Done, for preset files only, by ruling Q2 |
 
@@ -136,7 +137,7 @@ setting and folder map the form showed when **Publish** was pressed. All in
 | When | What happens |
 |---|---|
 | The map's save is still on its way at the press | Publish waits for it, showing Checking…, before it contacts the server. **Cancel** ends the wait. Only with **Stack with original** on: a run without it uses no map |
-| That save fails | The Publish is given up: no request, no question, no run. The one report is the existing failed-save warning in Activity; the form shows the saved map |
+| That save fails | The Publish is given up: no request, no question, no run. The sheet says so beside the buttons (D16), Activity has the existing failed-save warning, and the form shows the saved map |
 | The save fails before the press | The map shown is then unknown until the saved one is read: **Publish** is off for that moment |
 | The question is up | No map save can be on its way: the question comes only after the wait |
 | The run has started | It keeps the values of the press, whatever fails later |
@@ -145,6 +146,24 @@ setting and folder map the form showed when **Publish** was pressed. All in
 names answering as it behaved, every test in the first table but two. C22's holds what was
 right: see its row. `aMapThatIsNotSavedIsUnknownUntilRead` was written after
 and fails with its one line removed.
+
+## Review findings, code review's seventh and design's fourth pass
+
+All in `8c49f47e`.
+
+| # | Outcome |
+|---|---|
+| C23 | The destination (the server's record as shown, or Apple Photos) is part of `Pressed`, taken with everything else in the button's action, where `canPublish` must hold for it. Choosing a server or Apple Photos gives up a Publish being confirmed (`cancelSheetWork`). So a pick and a press in one moment publish nothing, whichever task runs first. Tests: `aServerPickedAtThePressGetsNothing`, `applePhotosPickedAtThePressGetsNothing` (both orders; to and from Apple Photos; what each destination received, and both servers' saved choices) |
+| C24 | After a failed read the form's choices count as the person's. A **Try Again** that fails leaves them; so does a change of the server in the import window, which also leaves the line, since those choices still aren't the saved ones. Only a **Try Again** that works (or picking the same server again in **Destination**, if that read works) fills the form. Test: `onlyATryAgainThatWorksReplacesTheChoices` |
+| C25, D15 | The line's second sentence, as the designer wrote it |
+| C26 | The retry of a run without stacking neither waits for nor reads the folder map. Test: `aRetryWithoutStackingNeedsNoMap` |
+| C27 | An album made by a run over unread settings isn't remembered, by its **Retry Failed** either. Test: `aRunOverUnreadSettingsRemembersNoAlbum` |
+| D16 | "The folder map couldn't be saved. Nothing was published." beside the buttons; not after **Cancel**; gone at the next press or when another destination is chosen. Tests: `aMapThatIsNotSavedIsSaidOnlyWhereItApplies`, `aMapThatIsNotSavedGivesThePublishUp` |
+| D17 | The line under **Folder map**, as written; no test of its own |
+| D18 | The guide's text, as written |
+
+**Shown to fail without the fix:** with `PublishModel.swift` as before, every test
+named here fails, in every order (32 issues).
 
 ## Bug
 
@@ -292,7 +311,7 @@ test with how it was shown to fail without the fix.
   | Save an export preset | Not listed, not selected; the form keeps its settings |
   | Delete an export preset | Still listed and selected (before, the selection went) |
 
-- **Tests:** `PublishWriteTests` (31; the reviews' are listed above). The first 9,
+- **Tests:** `PublishWriteTests` (37; the reviews' are listed above). The first 9,
   the sheet on a `FakeImmichServer`: order for
   each write behind a held one, and a failure of each, made by a database trigger
   on that table only, so a run's own records are saved meanwhile. They failed on
@@ -388,6 +407,13 @@ test with how it was shown to fail without the fix.
 | Sixth pass, `9805e49e` | `Scripts/build-app.sh all` | Both bundles and both Help Books built |
 | Sixth pass, `9805e49e` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 50 s. None opens the Publish sheet |
 | Sixth pass, `9805e49e` | One launch of a copy of the bundle on a scratch library with the fake server, the stored folder map damaged while it ran | D12's line and **Try Again** show under **Destination** (window picture looked at); with stacking on Publish is dimmed and refused, without it Publish is on; the damaged text was left as it was. **Try Again** was not pressed there |
+| Seventh pass, before the commit | `swift test --filter …` (publish, preset, remote, help and others) | **1 of 566 failed**, `temporaryFoldersPerLaunch` (2 issues); then 8 of 8 repeats passed, and `8c49f47e` was committed |
+| Seventh pass, `8c49f47e` | `swift test` | 2476 tests passed (2323 in 285 suites, 126.2 s; 153 in 22 suites, 14.5 s), 0 failed, 1 known issue (#346) |
+| Seventh pass, `8c49f47e` | `swift test --skip-build --filter "PublishWriteTests\|WriteChain"`, 10 times | 10 of 10 passed |
+| Seventh pass, `8c49f47e`, CI toolchain | as above | Build complete, 43.51 s; no warning in a file this pass changes |
+| Seventh pass, `8c49f47e` | `Scripts/build-app.sh all` | Both bundles and both Help Books built |
+| Seventh pass, `8c49f47e` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 45 s. None opens the Publish sheet |
+| Seventh pass, `8c49f47e` | One launch of a copy of the bundle on a scratch library with the fake server, the stored choices damaged while it ran | Window pictures looked at: D15's line wraps to two lines above **Try Again**; no folder count, D17's line, **Edit Folder Map…**, **Check Originals** and **Publish** dimmed. Publish was refused and the damaged text left as it was. D16's line was not looked at |
 
 The new alerts have not been looked at.
 
@@ -417,8 +443,45 @@ All open; none has been done. M1 to M4 are described in `review.md`.
 - **M5.** **File ▸ Add Folder Without Copying…** on the folder of M1: the Activity
   row shows the counts, the sentence and each path on lines of their own, none
   cut off.
-- **M6, M7.** The publish sheet while it loads (no visible blink), and the keyboard
-  focus after another server is chosen: the steps are in `review.md`, third pass.
+- **M6** (the dimmed form and the blink; step 2 as revised in the designer's fourth
+  pass). In the sign-off copy, on a throwaway library with a few thousand photos
+  and a server saved:
+  1. **File ▸ Publish…**, choose the server, **Cancel**.
+  2. **Edit ▸ Select All**, **File ▸ Duplicate** (⌘D), then at once ⌥⌘E. While the
+     copies are being saved, the sheet shows a spinner alone under **Publish ‹n›
+     Photos**, **Publish** is dimmed and Escape closes; the server and its form then
+     appear by themselves. If the copies are saved before you see it, that is a pass.
+  3. With the sheet open, switch **Destination** between **Apple Photos** and the
+     server a few times. The form should not visibly blink. Press **Cancel** (nothing
+     is published), then **Edit ▸ Undo** to remove the copies.
+- **M7** (keyboard). With **System Settings ▸ Keyboard ▸ Keyboard navigation** on,
+  Tab to **Destination**, choose another server from the keyboard, and after the
+  form comes on press Tab. The focus should carry on from the pop-up or near it, not
+  vanish.
+- **M8** (saved settings that can't be read). In the sign-off copy, on a throwaway
+  library with a server saved:
+  1. **File ▸ Publish…**, **Edit Folder Map…**, **Add Folder…**, pick any folder,
+     type `/mnt/test` under **On the server**, **Done**, **Cancel**. Nothing is
+     uploaded.
+  2. In Terminal, with the throwaway library's folder in place of `LIBRARY`:
+
+     ```
+     sqlite3 "LIBRARY/Library/catalog.sqlite" "UPDATE remotePublishSettings SET choices = 'x';"
+     ```
+
+  3. **File ▸ Publish…**. The line and **Try Again** are under **Destination** and
+     wrap cleanly; **Publish** is dimmed. Under **Stacking** there is no folder
+     count, and **Edit Folder Map…** and **Check Originals** are dimmed.
+  4. Turn **Stack with original** off: **Publish** comes on. Turn it on again:
+     dimmed.
+  5. With the sheet still open, run:
+
+     ```
+     sqlite3 "LIBRARY/Library/catalog.sqlite" "UPDATE remotePublishSettings SET choices = NULL;"
+     ```
+
+  6. **Try Again**. The line goes, the folder count is back and **Publish** comes
+     on. **Cancel**.
 
 ## New wording
 
@@ -427,10 +490,15 @@ message, the Activity row, both busy alerts' messages, and the guide's texts D6,
 D7 and D9 to D11. Passed as written before: the busy alert's title, the export
 warning, "too large".
 
-From the designer's D12, in the publish sheet (one new entry in the String Catalog;
-**Try Again** was there): "The saved choices and folder map for “‹server›”
-couldn't be read." The guide has two new sentences about it, under **Publishing to
-an Immich server**, for the designer to read.
+In the publish sheet, all the designer's (D15 to D17; three entries in the String
+Catalog, **Try Again** was there):
+
+- "The saved choices and folder map for “‹server›” couldn't be read. Check the
+  choices below before you publish."
+- "To publish without stacking, turn off Stack with original."
+- "The folder map couldn't be saved. Nothing was published."
+
+The guide has D18's text, under **Publishing to an Immich server**.
 
 ## Known limits
 
@@ -462,11 +530,11 @@ an Immich server**, for the designer to read.
   waits for the same saves.
 - Damaged saved settings stay damaged: **Try Again** can't mend them. Without
   stacking the server can be published to; with it, only after the server is
-  removed and added again, which drops what was saved for it.
-- After a failed read the form holds first-run choices. **Try Again**, or a change
-  of that server in the import window, replaces them with the saved ones, also
-  where the person changed one meanwhile. Nothing is published by that: what runs
-  is what the form shows at the next press.
+  removed and added again, which drops what was saved for it. The guide says so.
+- After a failed read the form shows first-run choices (Timeline, no album,
+  stacking on) and Export's current file settings, which may differ from the saved
+  ones, location included. **Publish** needs stacking turned off, and the line asks
+  for a check of the choices. What such a run used isn't remembered.
 - A single damaged value inside readable choices still reads as its default
   (`PublishChoices` decodes key by key, as before). The form shows it.
 - A photo that kills ExifTool costs about 4 s at each of those runs (once in its
@@ -478,14 +546,8 @@ an Immich server**, for the designer to read.
 
 ## Open questions
 
-Q1 and Q2 are ruled (**Owner's rulings**). The designer ruled on the
-failed save said only in Activity (left as it is) and on the dimmed form (D12 to
-D14). Two for the designer, not blocking:
-
-- A Publish given up because its folder map wasn't saved closes no sheet and says
-  nothing in it: the warning is in Activity, behind the sheet.
-- Saved settings that are damaged, not just unread: is "remove the server and add
-  it again" enough of a way out? The sheet doesn't say it.
+None. Q1 and Q2 are ruled (**Owner's rulings**), and the designer has ruled on the
+Publish sheet's (third and fourth pass).
 
 ## Other callers of the metadata reader
 
@@ -537,9 +599,11 @@ has already hidden a build failure once.
 
 ## Not filed
 
-- `temporaryFoldersPerLaunch` and `fallbackOnFailure` failed once, in one of
-  three full runs, under load (**Runs**). Below the bar unless they fail again. A guess for
-  the first: a process started at that moment shares the lock for an instant.
+- `fallbackOnFailure` failed once, in one of the full runs, under load (**Runs**).
+  Below the bar unless it fails again.
+- `temporaryFoldersPerLaunch` has now failed twice (**Runs**, second and seventh
+  pass), in code this branch doesn't touch. It is up to the owner whether to file it.
+  A guess: a process another test starts at that moment shares the lock for an instant.
 - `ExportModel` (deleting an export preset; saving one is said, but is not ordered), `KeywordSuggestionModel` (storing
   suggestions) and `CardImportModel` (saving and deleting a metadata preset)
   also drop write errors. Not named in the issue.
