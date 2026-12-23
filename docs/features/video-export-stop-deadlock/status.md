@@ -3,8 +3,9 @@ Issue: #376 · Complexity: Hard
 # A stopped video export can wait forever in `cancelReading`: status
 
 Status: Done (2026-12-22), on `bug/video-export-stop-deadlock`, cut from
-`develop` at `06ace366`. One decision to confirm, under **Questions**, and one
-finding to close before the pull request: C7, under **Review findings**.
+`develop` at `06ace366`. The owner signed off on commit `7ec33a18` on 2026-12-22
+and ruled to keep the 5 s limit (**Questions**). One finding to close before the
+pull request: C7, under **Review findings**.
 
 This is the third hang recorded on #376, and the only one fixed here:
 
@@ -274,6 +275,9 @@ included in the fix.
   app would keep running, but the same things would be held and the stuck
   export would never end.
 
+  **Answered: the owner ruled on 2026-12-22 to keep the 5 s limit**, and signed
+  off on commit `7ec33a18`.
+
 ## Review findings
 
 First pass (`code-review.md`), all fixed; for the reviewer to confirm.
@@ -320,6 +324,8 @@ unstopped hang is open. No change to requirements, build commands or layout.
 
 For the owner to pick at sign-off. Found while writing Q1's test; not caused by
 this branch, and not changed by it.
+
+At sign-off (2026-12-22) the owner said "not now" to filing it.
 
 - **A video with a damaged picture exports with frames missing and no error**
   (Bug). AVFoundation leaves out the frames it can't decode and its reader still

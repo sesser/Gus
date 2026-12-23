@@ -8,8 +8,9 @@ The Mac was shared with other sessions (load averages 5 to 58 during the test ru
 
 **Passes.** The new test fails with `develop`'s order (the thread waits on the cooperative pool, as on CI) and passes
 on the branch, and 100 Stops in the bundled app each ended at once, left nothing and were followed by a complete export.
-The one finding, a missing test (Q1), is fixed (**Follow-up**). Still open, neither a QA check: C7 (the two failure
-tests have not run on CI's macOS 26; to close before the pull request) and the owner's ruling on the 5 s limit.
+The one finding, a missing test (Q1), is fixed (**Follow-up**). The owner signed off on 2026-12-22, on `7ec33a18`,
+and kept the 5 s limit (**Follow-up**). Still open, not a QA check: C7 (the two failure tests have not run on CI's
+macOS 26; to close before the pull request).
 #376 stays open: an export stuck in `copyNextSampleBuffer` still never ends. Core Media's stall itself was not
 reproduced here, so nothing shows that it is gone.
 
@@ -163,19 +164,20 @@ build/Gus.app/Contents/MacOS/Gus --library-root $d/lib
 Export the video to the folder it printed, choose File ▸ Stop part-way, and look for: the job ends at once, the folder
 is empty, and a second export of the clip finishes and plays.
 
-**Open with the owner (decisions, not checks):**
-- Keep the 5 s limit, which leaves a stuck reader behind (a thread, memory and the source file held open until the app
-  quits), or have no limit, so the stuck export never ends.
-- C7: push the branch and run CI on it before the pull request, so that the two failure tests run on macOS 26
+**Decided at sign-off:** keep the 5 s limit. A reader that has not stopped 5 s after it was cancelled is left behind
+(a thread, memory and the source file held open until the app quits), so the export still ends.
+
+**Open before the pull request (not a check for a person):**
+- C7: push the branch and run CI on it, so that the two failure tests run on macOS 26
   (`gh workflow run build.yml --ref bug/video-export-stop-deadlock`, after the push).
 
 ## Not filed
 
-- No test pins the 5 s default of `ReaderTeardown.grace`: it is a choice the owner has still to confirm.
+- No test pins the 5 s default of `ReaderTeardown.grace`. The owner kept 5 s at sign-off.
 - `await loupe` never holds on a video's loupe (the debug script's condition); `wait` does the job.
 - Proposed follow-up issues from QA: none. The unstopped hang is already #376. `status.md`, **Proposed issue**, has one
-  from the engineer (a video with a damaged picture exports with frames missing and no error) for the owner to pick at
-  sign-off; code review checked it, QA did not rerun it.
+  from the engineer (a video with a damaged picture exports with frames missing and no error); code review checked it,
+  QA did not rerun it. It was put to the owner at sign-off, who said not now: not filed for now, not declined for good.
 
 ## Follow-up
 
@@ -217,7 +219,19 @@ The Mac was shared with another session's tests (load averages 6 to 41).
 
 - **C7:** neither failure test has run on CI's macOS 26. The branch is not on `origin`; the push and the CI run are
   with the owner. Both tests rest on how AVFoundation answers a broken clip, seen on macOS 27.3 only.
-- **The 5 s limit:** the owner's ruling.
+- **The 5 s limit:** the owner's ruling (given at sign-off, below).
 
 `develop` on `origin` is now `cd1043ec` (PR #427), past this branch's base `06ace366`. That merge changes none of the
 video export's source or tests; the runs above are of the branch without it.
+
+### 2026-12-22: the owner's sign-off
+
+- **Signed off:** 2026-12-22, on commit `7ec33a18`.
+- **Checks left open for a person:** none. The by-hand Stop under **For a person** was optional, and the owner did not
+  report doing it.
+- **The 5 s limit:** ruled to keep it. A reader that has not stopped 5 s after it was cancelled is left behind.
+- **Proposed follow-up issue** (a damaged picture exports with frames missing and no error): the owner said not now.
+  Not filed for now; not declined for good.
+- **Open before the pull request:** C7. The two failure tests have not run on CI's macOS 26, which needs a push and a
+  CI run.
+- **#376 stays open** for the hang in `copyNextSampleBuffer`.
