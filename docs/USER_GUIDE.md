@@ -1484,9 +1484,9 @@ Align automatically.
 ### LUTs
 
 A LUT (look-up table, a `.cube` file) gives a photo a ready-made color look.
-Under **Effects**, the **LUT** group's **Table** menu lists the LUTs by
-collection, starting with the app's own **Built-in** collection (Warm, Cool,
-Fade, Mono, Sepia, Teal and Orange, Cross Process and Bleach). In the loupe,
+Under **Effects**, the **LUT** menu lists the LUTs by collection, starting
+with the app's own **Built-in** collection (Warm, Cool, Fade, Mono, Sepia, Teal
+and Orange, Cross Process and Bleach). In the loupe,
 pointing at a LUT in the menu shows the photo with it, and choosing it applies
 it; **None** takes it off. **Intensity** (0 to 100) sets how strongly it
 applies, and **Color Space** is the color space the LUT was made for (most
@@ -1512,7 +1512,7 @@ removed LUT keep their look, and no file on disk is deleted. **Back** (Esc)
 returns to the LUTs.
 
 If the library's copy of a photo's LUT is gone, the photo is shown without it,
-and the **LUT** group says so under the **Table** menu, naming the LUT. To get
+and a note under the **LUT** menu says so, naming the LUT. To get
 the look back, import the LUT again (the same file gives the same LUT) or
 choose another. Until then the photo's preview is made again each time it is
 shown rather than kept, and exporting or publishing it fails with that reason.

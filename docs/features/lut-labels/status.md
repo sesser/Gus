@@ -7,8 +7,9 @@ at `9834e247`. The issue's body is the requirement; there is no PRD or
 `design.md`.
 
 **Status: Done** (criteria 1 to 4; criterion 5 is the product manager's, at
-Ship). Next: code-reviewer and the designer's terms check, then qa-tester. No
-risk area: wording only.
+Ship). The terms review's F1 to F3 are fixed; code review had no findings.
+Next: the designer confirms them and code-reviewer takes its second pass, then
+qa-tester. No risk area: wording only.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -16,19 +17,35 @@ States: Not started · In progress · Done · Blocked · Deferred.
 
 - `Localizable.xcstrings`: 34 keys renamed, with their English values (four of
   them plural), in place; no old key is left. The Swift literals that are those
-  keys changed with them (`Sources/PhotoApp`).
+  keys changed with them (`Sources/PhotoApp`). The `Table` key is deleted (F1):
+  its menu label now uses the `LUT` key.
 - `photocli`: the `render` command's summary and its `notRenderedAsEdited`
   message. Debug script: the "no LUT named …" lines, `lutwindow page`
   (`page LUTs`, `page import (N of M LUTs)`), and two `lutwindow` errors.
 - `docs/USER_GUIDE.md`: the topic is `### LUTs` (`#luts`), it opens "A LUT
   (look-up table, a `.cube` file) …", and every other mention says LUT.
 - Bare "table" meaning a LUT follows, button and placeholder titles included:
-  **Add LUTs…** (was Add Tables…), **LUT name**, **Not a readable LUT**. The
-  Adjust group's **Table** menu label is unchanged (Design questions).
+  **Add LUTs…** (was Add Tables…), **LUT name**, **Not a readable LUT**
+  (confirmed by the designer), and the Adjust group's menu label, **LUT** (was
+  Table).
 
 Not changed: identifiers, stored data, edit-stack keys, catalog, goldens,
-pipeline version, code and String Catalog comments, `Logger` messages, test and
-suite names.
+pipeline version, code comments, String Catalog comments (but the `LUT` key's,
+widened as the designer asked), `Logger` messages, test and suite names.
+
+## Review findings
+
+Code review (`code-review.md`): no findings.
+
+Terms review (`review.md`):
+
+| Finding | State | What was done |
+|---------|-------|---------------|
+| F1 menu label `Table` | Done | Both `LabeledPopUp` titles in `EffectsControls.swift` are `LUT`; the `Table` key is deleted; the `LUT` key's comment covers both uses. No new key (the first version of this file expected one; `LUT` already existed). Nothing else used the key, and no debug-script command, `test-app.sh` scenario or test addressed the menu by that label |
+| F2 guide, LUTs topic | Done | "the **LUT** menu lists the LUTs by collection" |
+| F3 guide, missing copy | Done | "a note under the **LUT** menu says so, naming the LUT"; the guide has no other "**Table** menu" |
+
+The review's manual checks M1 to M6 are open for a person.
 
 ## Acceptance criteria
 
@@ -44,7 +61,7 @@ The two new tests are deterministic by structure: each reads one file from the
 source tree and runs a regular expression on it, with no shared state, timing or
 order dependence.
 
-## Build and tests (2026-12-23)
+## Build and tests (2026-12-23, after F1 to F3)
 
 - Baseline: `swift build` on the untouched branch, complete.
 - `swift test`: 2354 tests in 285 suites passed (1 known issue), and 163 tests
@@ -54,13 +71,15 @@ order dependence.
 - `Scripts/test-app.sh --bundle build/Gus.app`: 9 passed, 0 failed.
 - CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
   swift build --build-tests --scratch-path .build-xcode26.3` (Swift 6.2.4),
-  `Build complete!`. Its warnings are in test files this branch doesn't change.
+  `Build complete!`. The first, fuller build's warnings were in test files this
+  branch doesn't change.
 
 ## Debug-script check
 
 A copy of the development bundle with its own identifier
 (`me.sesser.gus.lutcheck`), on a three-photo scratch library, with one readable
-and one unreadable `.cube`. Exit 0.
+and one unreadable `.cube`. Exit 0. Run at `cc74b24a`, before F1 to F3, which
+change nothing it read.
 
 - `menuitems LUT`: **Adjust ▸ Import LUTs…** and **Browse LUTs…** (printed as
   disabled: a shell launch has no key window).
@@ -96,8 +115,8 @@ the maker's correction data, not a LUT.
 
 ## To check in the bundled app
 
-- Adjust tab ▸ Effects: the group heading reads **LUT**; its menu label still
-  reads **Table**; the menu's and **Browse…**'s tooltips say LUT.
+- Adjust tab ▸ Effects: the group heading and its menu label read **LUT**; the
+  menu's and **Browse…**'s tooltips say LUT (`review.md` M1, M2).
 - **Adjust** menu: **Import LUTs…**, **Browse LUTs…**.
 - A video's **Look** section: **Choose LUT…** and its tooltip.
 - **Help**: search "look-up table" and "LUT"; both should find the LUTs topic.
@@ -110,11 +129,7 @@ requirements and layout are unchanged.
 
 ## Design questions
 
-1. **The Adjust group's Table menu label**, under a heading that now reads LUT
-   (issue: the designer's call). (a) Keep **Table**: no change, but it is the one
-   place the app still calls a LUT a table. (b) **LUT**: two literals, one new
-   catalog key and two guide mentions; it repeats the heading, and matches the
-   video's "LUT: Name". Recommendation: (b).
+None open. The Table menu label was ruled **LUT** (`review.md`, F1).
 
 ## Requirements issues
 
@@ -123,7 +138,8 @@ requirements and layout are unchanged.
    stored data unchanged. New entries read "LUT". Options: (a) leave them: no
    cost; (b) swap the old English label when the panel shows it: a few lines and
    a string match on stored text; (c) a migration that rewrites the labels:
-   makes the issue Hard. Recommendation: (a).
+   makes the issue Hard. Recommendation: (a), as the designer's too. With the
+   owner.
 
 ## Not filed
 

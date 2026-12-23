@@ -12162,7 +12162,7 @@
       }
     },
     "LUT" : {
-      "comment" : "Adjust tab group; also an undo action name",
+      "comment" : "Adjust tab group and the label of its menu; also an undo action name",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17650,17 +17650,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TIFF"
-          }
-        }
-      }
-    },
-    "Table" : {
-      "comment" : "Adjust tab: label of the look-up table menu",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Table"
           }
         }
       }

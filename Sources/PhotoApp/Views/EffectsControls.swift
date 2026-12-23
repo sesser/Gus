@@ -42,14 +42,14 @@ private struct LookTableControls: View {
             // The Browse button sits beside the menu, or under it when the
             // inspector is too narrow for both.
             ViewThatFits(in: .horizontal) {
-                LabeledPopUp(title: String(localized: "Table")) {
+                LabeledPopUp(title: String(localized: "LUT")) {
                     HStack(spacing: 6) {
                         tableMenu(table)
                         browseButton
                     }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    LabeledPopUp(title: String(localized: "Table")) { tableMenu(table) }
+                    LabeledPopUp(title: String(localized: "LUT")) { tableMenu(table) }
                     browseButton
                         .padding(.leading, 80)
                 }
