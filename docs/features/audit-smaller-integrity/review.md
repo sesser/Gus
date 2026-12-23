@@ -271,3 +271,126 @@ M1 to M5 are all open.
 - **M4**: as above (preset manager).
 - **M5** (engineer's, `status.md`): the folder import's Activity row shows the
   counts, the sentence and each path on lines of their own, none cut off.
+
+## Third pass: the Publish sheet (`0c06eb00`, `ab67aef5`)
+
+**Verdict: pass with changes.** Turning the form off while saved choices load
+is right, Cancel and Escape stay live, and no new wording is needed for the
+wait. The one change worth making is for a server whose saved settings can't be
+read, which the sheet shows as having no folder map (D12).
+
+By reading only: `PublishSheet.swift`, `PublishModel.swift`, `WriteChain.swift`
+and `status.md`. No shell, so `git diff 7767fbeb..HEAD` was not run, and the app
+was not launched. Checked against the live HIG: Progress indicators, Loading,
+Sheets, Feedback.
+
+### The four questions
+
+| # | Question | Ruling |
+|---|---|---|
+| 1 | "Checking “‹server›”…" while earlier changes are saved | Keep, no new string. See below |
+| 1 | Bare spinner with no server chosen | Pass. HIG, Progress indicators, macOS: "Avoid labeling a spinning progress indicator." Cancel is beside it |
+| 1 | Brief dim on each server pick | Keep the dim immediate. Check by eye (M6); D14 removes the one needless case |
+| 2 | Folder map reads as none until loaded | Fix: D12 |
+| 3 | A failed save is said in Activity only | Leave, no in-sheet line |
+| 4 | Stop ends a waiting Retry Failed at once | Pass. HIG: let people halt processing |
+
+**"Checking".** The sheet waits for saves in two places. At the opening it waits
+before any server is chosen, so a first opening shows the bare spinner; only a
+later opening shows the line, under the last opening's server (D13). On a server
+pick the wait is for saves made since the opening, which already waited for the
+rest: milliseconds, then the real check continues under the same line. A second
+string and its timing are not worth that.
+
+**The dim.** Do not delay it. The disabled state is what stops a late load
+replacing a choice, and `.disabled` cannot block now and dim later, so a delay
+would reopen C14 for its length. A pick of another server replaces the whole
+form anyway, so a short dim there is fair feedback.
+
+**Failed saves.** The warning's words are about photos and Undo, which is odd
+for a preset, but it is true, it is the window's one message for a failed write
+(#399), the preset manager does the same, and it takes a catalog that refuses
+writes. What the sheet holds afterwards is what is saved (the preset still
+listed, the map back to the saved one), so it does not lie. A line of its own
+would need new state and wording for a case a person is unlikely ever to meet.
+
+### Findings
+
+#### D12 (Should): saved settings that can't be read look like none saved
+
+The Folder map row reads "No folders" while the map is not loaded, and after a
+failed read it stays so, with **Edit Folder Map…** dimmed and no reason. It can
+be joined by "No original can be found yet: … and no folder is mapped.", which
+the app does not know. A failed read also fills the form with first-run choices
+without saying so, and **Publish** stays on: with **Stack with original**, the
+photos of an external library can go up unstacked, which the app can't take
+back. Retry Failed already refuses to run without the map. HIG, Feedback: "Show
+people when a command can't be carried out and help them understand why."
+
+**Fix.**
+
+- While `folderMapServiceID != serviceID`: leave the Folder map row's count out
+  (keep the label and the dimmed button) and don't show the
+  "No original can be found yet" line.
+- When the read failed, under **Destination**, as the sheet's other issues
+  (`AnnouncedIssue`), with a **Try Again** button (existing string) that loads
+  the server again:
+  `The saved choices and folder map for “‹server›” couldn't be read.`
+- While it shows and **Stack with original** is on, dim **Publish** and
+  **Check Originals**; give Publish that line as its hint.
+
+#### D13 (Could): a later opening shows the last opening's server
+
+`begin()` keeps `serviceID` and `folderMap`, so the second opening shows the old
+server's name and "Checking “‹old server›”…" while it is really waiting for
+saves, and may then jump to another destination. This wait made a flash that was
+there before last longer. Set `serviceID` to nil (with `folderMap` and
+`folderMapServiceID`) in `begin()`: every opening then shows the spinner until
+its destination is chosen, as the first does.
+
+#### D14 (Could): the form dims on a recheck that replaces nothing
+
+When a load keeps the person's choices (`keepingChoices` after its
+`choicesServiceID` test: the server changed in the import window, or was edited
+from here), there is nothing for a late load to replace. Leave the form on for
+that load (`canPublish` and `canEditFolderMap` stay off as now). It avoids a
+dim nobody asked for, and a **Description** being typed losing the keyboard.
+
+### Keyboard
+
+- **Cancel** and Escape: outside the disabled form in every state. Pass.
+- Return: **Publish** is the default and is dimmed while loading, so Return does
+  nothing. Pass.
+- Focus after the form comes back: nothing restores it, and reading can't tell
+  whether a disabled pop-up or field keeps it. Needs manual check (M7).
+
+### Not filed
+
+- A damaged stored folder map (bad JSON, not a failed read) still decodes as an
+  empty one in `Catalog.publishSettings`, so it shows as **No folders** and can
+  be saved over; "can't be read is not treated as empty" holds for a failed read
+  only. Takes a damaged database.
+- A failed folder map save that changes a path but not the number of folders
+  puts the old map back with nothing to see in the sheet. Takes a catalog that
+  refuses writes, where a run's own records would fail too.
+
+The guide needs no change: it names nothing here that the sheet does differently.
+
+### Manual checks
+
+- **M6** (the dimmed form and the blink). In the sign-off copy, on a throwaway
+  library with a few thousand photos and a server saved:
+  1. **File ▸ Publish…**, choose the server, **Cancel**.
+  2. **Edit ▸ Select All**, **File ▸ Duplicate** (⌘D), then at once ⌥⌘E. While
+     the copies are being saved, the sheet shows the last server with its form
+     dimmed and "Checking “‹server›”…" (after D13, a spinner alone).
+     **Publish** is dimmed, Escape closes. The form then comes on by itself. If
+     the copies are saved before you see any of this, that is a pass.
+  3. With the sheet open, switch **Destination** between **Apple Photos** and
+     the server a few times. The form should not visibly blink. Press
+     **Cancel** (nothing is published), then **Edit ▸ Undo** to remove the
+     copies.
+- **M7** (keyboard). With **System Settings ▸ Keyboard ▸ Keyboard navigation**
+  on, Tab to **Destination**, choose another server from the keyboard, and after
+  the form comes on press Tab. The focus should carry on from the pop-up or near
+  it, not vanish.
