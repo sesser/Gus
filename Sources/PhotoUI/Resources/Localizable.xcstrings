@@ -1433,6 +1433,52 @@
         }
       }
     },
+    "%lld photos were imported before the import stopped. The server could not send %@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others." : {
+      "comment" : "Server import alert: the server is too busy or keeps failing; the photo's file name",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld photo was imported before the import stopped. The server could not send %2$@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld photos were imported before the import stopped. The server could not send %2$@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos were imported before the import stopped. The server could not send two photos in a row, even after several tries; the last was %@. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others." : {
+      "comment" : "Server import alert: two photos in a row ended in an internal error; the last one's file name",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld photo was imported before the import stopped. The server could not send two photos in a row, even after several tries; the last was %2$@. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld photos were imported before the import stopped. The server could not send two photos in a row, even after several tries; the last was %2$@. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld photos were left unchanged: their edits can't be changed in this version." : {
       "comment" : "Activity, after a batch adjustment: stacks this build cannot read",
       "localizations" : {
@@ -3282,6 +3328,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Another copy of %1$@ or a command-line tool is using this library. Quit it or wait for it to finish, then open %2$@ again."
+          }
+        }
+      }
+    },
+    "Anything listed below is left out of the import. Don't erase the originals until you have checked it." : {
+      "comment" : "Import window alert message: an empty line and the paths of what can't be read follow",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anything listed below is left out of the import. Don't erase the originals until you have checked it."
           }
         }
       }
@@ -6197,6 +6254,28 @@
         }
       }
     },
+    "Some of “%@” can't be read" : {
+      "comment" : "Import window alert title: folders or files of the card or folder can't be read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of “%@” can't be read"
+          }
+        }
+      }
+    },
+    "Some of “%@” can't be read. Left out of the import:" : {
+      "comment" : "Activity, an import: the paths of the folders or files that can't be read follow, one per line",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of “%@” can't be read. Left out of the import:"
+          }
+        }
+      }
+    },
     "Spots were not pasted onto %lld photos: their size, or the size of the photo they were copied from, could not be read." : {
       "comment" : "Activity, after Paste Adjustments with Spots: photos whose original, or the original of the photo the spots were copied from, could not be read kept their own spots",
       "localizations" : {
@@ -8558,6 +8637,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Could not export the presets: %@"
+          }
+        }
+      }
+    },
+    "Could not export the presets: their look-up tables make the file too large. Export fewer presets at a time." : {
+      "comment" : "Activity message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not export the presets: their look-up tables make the file too large. Export fewer presets at a time."
           }
         }
       }
@@ -20011,6 +20101,17 @@
         }
       }
     },
+    "“%@” kept answering with an error (%@)" : {
+      "comment" : "Server import alert title: 408, 429 or 500 after every retry; the HTTP status",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” kept answering with an error (%2$@)"
+          }
+        }
+      }
+    },
     "“%@” stopped responding" : {
       "comment" : "Server import alert title",
       "localizations" : {
@@ -21996,6 +22097,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This server's address has changed since this run."
+          }
+        }
+      }
+    },
+    "The saved choices and folder map for “%@” couldn't be read. Check the choices below before you publish." : {
+      "comment" : "Publish sheet: under Destination, the server's name (issue #401)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved choices and folder map for “%@” couldn't be read. Check the choices below before you publish."
+          }
+        }
+      }
+    },
+    "To publish without stacking, turn off Stack with original." : {
+      "comment" : "Publish sheet: under Folder map, when it couldn't be read (issue #401)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To publish without stacking, turn off Stack with original."
+          }
+        }
+      }
+    },
+    "The folder map couldn't be saved. Nothing was published." : {
+      "comment" : "Publish sheet: beside the buttons, after Publish was pressed (issue #401)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder map couldn't be saved. Nothing was published."
           }
         }
       }

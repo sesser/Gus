@@ -314,4 +314,21 @@ struct WriteChainTests {
         _ = try await reload.value
         #expect(store.shownHash == editStack.renderHash)
     }
+
+    @Test("A wait a person can stop ends at once on cancellation, and otherwise with the writes")
+    func stoppableWait() async throws {
+        let chain = WriteChain()
+        let held = Latch()
+        chain.enqueue { await held.wait() }
+        let stopped = Task { try await chain.settledUnlessCancelled() }
+        stopped.cancel()
+        // The write is still held: only the cancellation can end this wait.
+        await #expect(throws: CancellationError.self) { try await stopped.value }
+        #expect(!chain.isIdle)
+
+        let waiting = Task { try await chain.settledUnlessCancelled() }
+        held.open()
+        try await waiting.value
+        #expect(chain.isIdle)
+    }
 }

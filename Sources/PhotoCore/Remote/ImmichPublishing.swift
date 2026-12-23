@@ -107,7 +107,7 @@ public enum PublishFailure: Error, Equatable, Sendable {
     /// For the log: the kind and status, never text the server sent.
     var kind: String {
         switch self {
-        case .refused(let status, _), .remote(.status(let status)): "status \(status)"
+        case .refused(let status, _), .remote(.status(let status)), .remote(.busy(let status, _)): "status \(status)"
         case .remote(.unreachable): "unreachable"
         case .remote(.certificate): "certificate"
         case .remote(.malformed): "unreadable answer"

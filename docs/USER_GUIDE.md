@@ -40,6 +40,10 @@ shutter count.
 The pop-up also lists the Immich servers you added (see [Importing from an Immich server](#importing-from-an-immich-server),
 where nothing is checked until you check it).
 <!-- /book -->
+If a folder in the source can't be opened, an alert names it before you import.
+Its photos are not in the grid and are not copied, so don't erase the originals
+until you have copied them. If you can give yourself access to the folder in
+the Finder, rescan (⌘R) to include them.
 Each shot has a check box: click a
 tile, or Space on the focused one, to include or leave it out; shift-click
 sets a range; ⌘A and ⇧⌘A (or the toolbar's Selection menu) pick all or none,
@@ -173,7 +177,16 @@ has none of its own, and then follow the usual sidecar rules. Of a Live
 Photo only the still is imported. **Stop** (⌘.) ends the downloads and keeps
 what finished. If the server stops responding (after three more tries,
 **Waiting for “‹name›”…**), rejects the key or presents another certificate,
-the import stops, keeps what finished, and one alert says why; a photo
+the import stops, keeps what finished, and one alert says why. A server that
+answers a download with an error that may pass is asked for that
+photo three more times, after 2, 10 and 30 seconds (longer, up to a minute, if
+the server asks for it). These errors are too many requests (429), a timeout
+(408) and an internal error (500). If the server still says there are too many
+requests, or the request still times out, the import stops there too, names the
+photo and asks for none of the rest. An internal error can be about one photo,
+so that photo is listed as not imported and the import goes on; it stops only
+if the next photo it asks for ends in an internal error too. If the same photo
+stops the import again, deselect it and import the others. A photo
 deleted on the server during the import is listed and the rest go on.
 Activity in the library window lists what was imported, what was already in
 the library, the Live Photo videos left out and each photo that could not be
@@ -218,7 +231,11 @@ subfolders (CR3, CR2, NEF, ARW, DNG, RAF, ORF, RW2, HEIC, JPEG, TIFF, PNG) and
 videos (MOV, MP4, M4V) are
 added to a new project named after the folder. Files already in the library
 (same content anywhere in it) are skipped, and so are files already imported
-from the same place. Originals are never moved, copied or modified.
+from the same place. Originals are never moved, copied or modified. A subfolder
+that can't be read is left out. Activity names it and counts it as
+one under "Could not import", however many photos it holds. To include them,
+give yourself access to it in the Finder and add the folder again; files
+already in the library are skipped.
 
 You can also drag one or more folders from Finder onto the browser (grid or
 loupe) or the sidebar's Projects list. Each folder is imported the same way, in
@@ -774,7 +791,8 @@ Ratings, flags, labels, keywords, creator, copyright, description,
 usage terms and contact details are written to an `.xmp` file next to each
 original a moment after they change (`IMG_0412.xmp`; a RAW+JPEG pair shares
 one), so other apps can read them. Existing sidecars are edited in place and
-keep everything other apps put in them. Sidecars present at import, or
+keep everything other apps put in them. A sidecar that can't be read is left as
+it is, and Activity says it could not be written. Sidecars present at import, or
 `IMG_0412.CR3.xmp` ones, are read. Originals are never written, JPEG, HEIC and
 DNG included. The library is the source of truth, but nothing another app
 changed is overwritten: at launch, when a volume mounts and with **File ▸ Check
@@ -1583,6 +1601,11 @@ file carries the look-up tables its presets use, so it looks the same in
 another library; double-clicking one of this app's preset files in the Finder
 imports it.
 
+A preset file can hold up to 1 GB uncompressed, most of it look-up tables. A
+larger export is refused, so export fewer presets at a time, and a file that
+would be larger when opened is not imported. In an imported file, a value
+outside its slider's range is set to the nearest end of the range.
+
 ### History
 
 In the loupe, the **History** panel at the bottom of the inspector
@@ -1991,7 +2014,17 @@ press **Publish**. The sheet:
   destination or add a server; **Show in**, stacking, the file settings and
   the description stay. The same happens if you were editing that server from
   this sheet: **Save** saves nothing, and the publish sheet comes back as just
-  described.
+  described. If the library
+  can't read what it saved for the server, the sheet says **The saved choices
+  and folder map for “‹server›” couldn't be read. Check the choices below before
+  you publish.** with **Try Again**. The choices it shows may then be those of a
+  first publish, not the ones you used last. Until **Try Again** works, **Edit
+  Folder Map…** is dimmed, and so are **Publish** and **Check Originals** while
+  **Stack with original** is on; without stacking you can publish with the
+  choices the sheet shows. If **Try Again** keeps failing, what was saved may be
+  damaged: choose **Remove Server…** in the import window and add the server
+  again, with its API key and folder map (see
+  [Importing from an Immich server](#importing-from-an-immich-server)).
 - **Album**: **None**, **New Album…** (a name; an album of that name may already
   exist, and the sheet says a second one will be made), or one of your albums.
   **Show in**: **Timeline** or **Archive**, set when the photo is uploaded. With

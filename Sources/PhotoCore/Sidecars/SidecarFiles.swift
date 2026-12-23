@@ -58,18 +58,28 @@ public enum SidecarFiles {
 
     /// Writes `values` into the sidecar at `url`, editing the existing file when
     /// there is one. The new file replaces the old one atomically.
+    ///
+    /// Throws, leaving the file as it is, when something is there that can't be
+    /// read or parsed as a sidecar: it may hold another app's work, and a new
+    /// packet in its place would lose it (issue #401). Only a name with nothing
+    /// at it gets a new packet.
     public static func write(_ values: SidecarValues, previous: SidecarValues?, to url: URL) throws -> SidecarFileState {
-        let document: XMPDocument
-        if let existing = try? Data(contentsOf: url), let parsed = try? XMPDocument(data: existing) {
-            document = parsed
-        } else {
-            document = XMPDocument.empty()
-        }
+        let document = try existingData(at: url).map { try XMPDocument(data: $0) } ?? XMPDocument.empty()
         document.apply(values, previous: previous)
         let data = document.data()
         try data.write(to: url, options: .atomic)
         let attributes = try url.resourceValues(forKeys: [.contentModificationDateKey])
         return SidecarFileState(name: url.lastPathComponent, size: Int64(data.count),
                                 modifiedAt: attributes.contentModificationDate ?? Date(), digest: Digest.sha256Hex(data))
+    }
+
+    /// The file's bytes, or nil when nothing is at `url`. A symbolic link whose
+    /// target is missing is something: its disk may only be away.
+    private static func existingData(at url: URL) throws -> Data? {
+        do {
+            return try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile where (try? FileManager.default.attributesOfItem(atPath: url.path)) == nil {
+            return nil
+        }
     }
 }

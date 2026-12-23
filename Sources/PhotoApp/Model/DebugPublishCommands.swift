@@ -367,10 +367,12 @@ enum DebugPublishCommands {
         let serverNames: [String] = publish.servers.map(\.name)
         let removedLine: String = publish.chosenServerRemoved ? PublishText.chosenServerRemoved : "-"
         let changedLine: String = publish.connectionChangedLine ? PublishText.connectionChanged : "-"
+        let unreadLine: String = publish.savedSettingsUnread ? PublishText.savedSettingsUnread(server: service?.name ?? "") : "-"
         let questionState: String = publish.question.map { "up \($0.service?.address ?? PhotoLibraryPublishing.address)" } ?? "-"
         let serverLine: String = "server '\(service?.name ?? "-")' address '\(service?.address ?? "-")' "
             + "notEncrypted \(service?.serverAddress?.scheme == .http) servers \(serverNames) "
-            + "removedLine '\(removedLine)' changedLine '\(changedLine)' question \(questionState)"
+            + "removedLine '\(removedLine)' changedLine '\(changedLine)' question \(questionState) "
+            + "unreadLine '\(unreadLine)'"
         lines.append(serverLine)
         lines += destinationLines(publish)
         switch publish.check {
@@ -405,8 +407,8 @@ enum DebugPublishCommands {
         lines.append("show \(publish.visibility.rawValue) caption '\(archive)'")
         // As the Stacking section draws them: no folder map row without a server (review D-13).
         let mapRow = publish.stacking && service != nil
-        lines.append("stacking \(publish.stacking) mapRow \(mapRow ? "shown" : "hidden") folders \(publish.folderMap.count) "
-                     + "noOriginalYet \(mapRow && publish.folderMap.isEmpty && publish.noneLinked) "
+        lines.append("stacking \(publish.stacking) mapRow \(mapRow ? "shown" : "hidden") folders \(publish.folderMapIsLoaded ? "\(publish.folderMap.count)" : "-") "
+                     + "noOriginalYet \(mapRow && publish.folderMapIsLoaded && publish.folderMap.isEmpty && publish.noneLinked) "
                      + "checkOriginals \(publish.canCheckOriginals ? "enabled" : "dimmed")")
         // As the sheet draws it: Album, Show in, Share Link and Stacking are
         // hidden with Apple Photos chosen (issue #299, design §3.2).

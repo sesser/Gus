@@ -158,17 +158,31 @@ extension Catalog {
 
     // MARK: Remembered choices and the folder map (R7, R12)
 
+    /// None saved gives the defaults. What is saved but can't be decoded
+    /// throws (issue #401, code review C20): read as an empty map or no
+    /// choices, it would be published with, and saved over.
     public func publishSettings(serviceID: Int64) async throws -> RemotePublishSettings {
         try await database.read { db in
             guard let row = try Row.fetchOne(db, sql: "SELECT choices, folderMap FROM remotePublishSettings WHERE serviceId = ?",
                                              arguments: [serviceID]) else { return RemotePublishSettings() }
-            let decoder = JSONDecoder()
-            let choices = (row["choices"] as String?).flatMap { try? decoder.decode(PublishChoices.self, from: Data($0.utf8)) }
-            let map = (row["folderMap"] as String?).flatMap {
-                try? decoder.decode([PublishFolderMapping].self, from: Data($0.utf8))
-            } ?? []
-            return RemotePublishSettings(choices: choices, folderMap: map)
+            let choices = try (row["choices"] as String?).map {
+                try JSONDecoder().decode(PublishChoices.self, from: Data($0.utf8))
+            }
+            return RemotePublishSettings(choices: choices, folderMap: try Self.folderMap(row["folderMap"]))
         }
+    }
+
+    /// The folder map alone, for a retry: its run has its own choices, so
+    /// saved ones that can't be read don't matter. Throws as `publishSettings`.
+    public func publishFolderMap(serviceID: Int64) async throws -> [PublishFolderMapping] {
+        try await database.read { db in
+            try Self.folderMap(String.fetchOne(db, sql: "SELECT folderMap FROM remotePublishSettings WHERE serviceId = ?",
+                                               arguments: [serviceID]))
+        }
+    }
+
+    private static func folderMap(_ json: String?) throws -> [PublishFolderMapping] {
+        try json.map { try JSONDecoder().decode([PublishFolderMapping].self, from: Data($0.utf8)) } ?? []
     }
 
     /// The choices a run starts with (design §3.7).
