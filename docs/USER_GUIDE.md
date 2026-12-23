@@ -857,8 +857,9 @@ fold or unfold it (the app remembers which are open); right-click it for
 **Turn Off** or **Turn On**, **Reset**, **Collapse All** and **Expand All**.
 
 A heading, and each group of controls under it, that you have changed shows a
-check box: uncheck it to see the photo without those changes (your values are
-kept), check it to bring them back. Changing a control turns its group back on.
+check box (the LUT's is at the end of its own row, under **Effects**): uncheck
+it to see the photo without those changes (your values are kept), check it to
+bring them back. Changing a control turns its group back on.
 The arrow at the right of a heading resets it. Drag a slider, or type a value
 in the field beside it and press Return; double-click the slider or its name to
 put it back to its default. Each drag, typed value or reset is one undo step
@@ -1490,7 +1491,8 @@ and Orange, Cross Process and Bleach). In the loupe,
 pointing at a LUT in the menu shows the photo with it, and choosing it applies
 it; **None** takes it off. **Intensity** (0 to 100) sets how strongly it
 applies, and **Color Space** is the color space the LUT was made for (most
-creative LUTs expect sRGB).
+creative LUTs expect sRGB). Once a LUT is applied, the check box at the end of
+the **LUT** row turns it off to compare, and back on.
 
 **Browse…** (or **Adjust ▸ Browse LUTs…**) opens the LUT browser, which shows
 every LUT of one collection, or of **All Collections**, on the photo in the

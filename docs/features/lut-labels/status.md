@@ -7,9 +7,9 @@ at `9834e247`. The issue's body is the requirement; there is no PRD or
 `design.md`.
 
 **Status: Done** (criteria 1 to 4; criterion 5 is the product manager's, at
-Ship). The terms review's F1 to F3 are fixed; code review had no findings.
-Next: the designer confirms them and code-reviewer takes its second pass, then
-qa-tester. No risk area: wording only.
+Ship). The owner's finding at sign-off is fixed (below). It changes the UI after
+the reviews, so it goes back to the designer, code-reviewer and qa-tester. No
+risk area: wording and one inspector row.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -45,7 +45,44 @@ Terms review (`review.md`):
 | F2 guide, LUTs topic | Done | "the **LUT** menu lists the LUTs by collection" |
 | F3 guide, missing copy | Done | "a note under the **LUT** menu says so, naming the LUT"; the guide has no other "**Table** menu" |
 
-The review's manual checks M1 to M6 are open for a person.
+The review's manual checks M1 to M6 are open for a person. M1 was written with
+the **LUT** heading still there; see the finding below.
+
+## Owner's finding at sign-off (2026-12-23)
+
+**Finding:** in Effects, the **LUT** heading directly above the "LUT [None]
+[Browse…]" row looks odd. **Ruling:** the heading row goes away, and the group's
+on/off check box moves onto the LUT menu row. **Done:**
+
+- `EffectsControls.swift`: no `GroupLabel(.lookTable)`. `GroupToggle` ends the
+  menu's line, in the headings' check box column (`checkSlot`, then the
+  `resetSlot` spacer), in both `ViewThatFits` arrangements; when stacked it stays
+  on the menu's line. It is outside `showsTurnedOff`, as before. The row has no
+  extra space above it: other sections' first controls sit straight under their
+  headings too.
+- The row's content takes all the width the check box leaves (not a `Spacer`,
+  which would have truncated LUT names that fit).
+- `AdjustText.title(.lookTable)` is still "LUT", so undo names, History, the
+  check box's VoiceOver label and its tooltips are unchanged. No debug-script
+  command or test read the heading.
+- Guide: the Adjust tab's paragraph on check boxes and the LUTs topic say where
+  the box is.
+- No test: layout only, and there is no view-test seam.
+
+Checked with scripted launches on a scratch library (`buttons` positions, in the
+current design): the box is in the same column as Vignette's, Grain's and the
+Effects heading's, level with the menu; hidden with no LUT; a `click` on it turns
+the group off ("Turn on LUT") and on again; a very long LUT name truncates and
+leaves the box in place. A copy of the bundle marked as built with the macOS 15
+SDK, which `snapshot` can draw, showed the section with no LUT, with Warm, and
+with a long name turned off. That is the earlier design, not the one the owner
+runs.
+
+**Browse… and the inspector's width.** The box takes 40 pt of the row, so
+Browse… drops under the menu sooner. At the default width: with overlay scroll
+bars, **None** and **Warm** stay on one row and "Teal and Orange" stacks; with a
+scroll bar that takes space (what scripted launches on this Mac get), **None**
+and **Warm** stack too. See Design questions.
 
 ## Acceptance criteria
 
@@ -61,7 +98,7 @@ The two new tests are deterministic by structure: each reads one file from the
 source tree and runs a regular expression on it, with no shared state, timing or
 order dependence.
 
-## Build and tests (2026-12-23, after F1 to F3)
+## Build and tests (2026-12-23, after the owner's finding)
 
 - Baseline: `swift build` on the untouched branch, complete.
 - `swift test`: 2354 tests in 285 suites passed (1 known issue), and 163 tests
@@ -115,8 +152,11 @@ the maker's correction data, not a LUT.
 
 ## To check in the bundled app
 
-- Adjust tab ▸ Effects: the group heading and its menu label read **LUT**; the
-  menu's and **Browse…**'s tooltips say LUT (`review.md` M1, M2).
+- Adjust tab ▸ Effects: no **LUT** heading; the row reads **LUT**, menu,
+  **Browse…** (beside or under), with the check box at the right once a LUT is
+  applied, lined up with Vignette's and Grain's. The row does not crowd the
+  **Effects** heading. Turned off, the label and Intensity go gray and the box
+  still works. The three tooltips say LUT (`review.md` M1, M2).
 - **Adjust** menu: **Import LUTs…**, **Browse LUTs…**.
 - A video's **Look** section: **Choose LUT…** and its tooltip.
 - **Help**: search "look-up table" and "LUT"; both should find the LUTs topic.
@@ -129,7 +169,14 @@ requirements and layout are unchanged.
 
 ## Design questions
 
-None open. The Table menu label was ruled **LUT** (`review.md`, F1).
+1. **Browse… now sits under the menu more often** (owner's finding, above).
+   (a) Accept it: no change; widening the inspector puts it back beside the
+   menu. (b) Always put Browse… under the menu: a few lines, and the same
+   layout at every width and name. (c) Keep it beside the menu by truncating
+   the menu: at the default width with a space-taking scroll bar even "None"
+   would be cut. Recommendation: (a).
+
+The Table menu label was ruled **LUT** (`review.md`, F1).
 
 ## Requirements issues
 
