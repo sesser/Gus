@@ -533,12 +533,43 @@ struct PublishWriteTests {
             #expect(await publishing.value == false)
             await waitUntil { !publish.isPublishing }
             #expect(publish.runs.isEmpty && fixture.server.uploads.isEmpty && searches(fixture.server).isEmpty)
+            #expect(publish.startIssue == PublishText.folderMapNotSaved)
             // Given up, not stuck: pressed again it runs with the map shown.
             await waitUntil { publish.canPublish }
             #expect(await publish.confirm())
             await waitUntil { !publish.isPublishing && publish.runs.last?.ending != nil }
             #expect(searches(fixture.server).contains { $0.contains("/srv/a") })
             #expect(!searches(fixture.server).contains { $0.contains("/srv/b") })
+        }
+    }
+
+    /// The reason goes when another destination is chosen, and isn't given
+    /// for a Publish that was cancelled (design D16).
+    @Test func aMapThatIsNotSavedIsSaidOnlyWhereItApplies() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let away = try await addServer(fixture)
+            @MainActor func pressWithAFailingSave(cancelling: Bool) async throws {
+                let gate = Gate()
+                defer { gate.open() }
+                fixture.library.model.persist { await gate.wait() }
+                saveMap(Self.mapA, publish)
+                let publishing = Task { await publish.confirm() }
+                await waitUntil { publish.isConfirming }
+                if cancelling { publish.sheetClosed() }
+                gate.open()
+                #expect(await publishing.value == false)
+                await fixture.library.settle()
+            }
+            try await fixture.refuse("INSERT", on: "remotePublishSettings")
+            try await pressWithAFailingSave(cancelling: false)
+            #expect(publish.startIssue == PublishText.folderMapNotSaved)
+            await publish.choose(away.service)
+            #expect(publish.startIssue == nil)
+            await publish.choose(fixture.service)
+            await waitUntil { publish.canPublish }
+            try await pressWithAFailingSave(cancelling: true)
+            #expect(publish.startIssue == nil && publish.runs.isEmpty)
         }
     }
 
@@ -673,6 +704,70 @@ struct PublishWriteTests {
         }
     }
 
+    // MARK: The destination is the press's too (code review C23)
+
+    /// A pick in Destination and a press right after or before it, in either
+    /// order of their turns: nothing goes anywhere, and no server's saved
+    /// choices change. Then a press for the server shown goes to that one.
+    @Test(arguments: [true, false])
+    func aServerPickedAtThePressGetsNothing(pickedFirst: Bool) async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let away = try await addServer(fixture)
+            let id = try #require(away.service.id)
+            let catalog = fixture.library.catalog
+            let awayChoices = try await catalog.publishSettings(serviceID: id).choices
+            publish.stacking = false
+            await pickAndPress(publish, pickedFirst: pickedFirst) { await publish.choose(away.service) }
+            await fixture.library.settle()
+            #expect(publish.runs.isEmpty && fixture.server.uploads.isEmpty && away.server.uploads.isEmpty)
+            #expect(try await fixture.settings().choices == nil)
+            #expect(try await catalog.publishSettings(serviceID: id).choices == awayChoices)
+
+            await waitUntil { publish.canPublish }
+            #expect(await publish.confirm())
+            await waitUntil { !publish.isPublishing && publish.runs.last?.ending != nil }
+            #expect(fixture.server.uploads.isEmpty && away.server.uploads.count == 1)
+            #expect(publish.runs.last?.choices.visibility == .archive)
+        }
+    }
+
+    /// The same between a server and Apple Photos.
+    @Test(arguments: [true, false], [true, false])
+    func applePhotosPickedAtThePressGetsNothing(toPhotos: Bool, pickedFirst: Bool) async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let photos = FakePhotoLibrary()
+            publish.photoLibrary = photos
+            if !toPhotos { await publish.choosePhotoLibrary() }
+            #expect(publish.canPublish)
+            await pickAndPress(publish, pickedFirst: pickedFirst) {
+                if toPhotos { await publish.choosePhotoLibrary() } else { await publish.choose(fixture.service) }
+            }
+            await fixture.library.settle()
+            #expect(publish.runs.isEmpty && fixture.server.uploads.isEmpty && photos.adds.isEmpty)
+            #expect(try await fixture.settings().choices == nil)
+
+            await waitUntil { publish.canPublish }
+            #expect(await publish.confirm())
+            await waitUntil { !publish.isPublishing && publish.runs.last?.ending != nil }
+            #expect(photos.adds.count == (toPhotos ? 1 : 0) && fixture.server.uploads.count == (toPhotos ? 0 : 1))
+        }
+    }
+
+    /// Both are the person's, one event after the other, and each has a task:
+    /// what is pressed is what is shown, before the pick has had its turn.
+    private func pickAndPress(_ publish: PublishModel, pickedFirst: Bool, pick: @escaping @MainActor () async -> Void) async {
+        let early = pickedFirst ? Task { await pick() } : nil
+        let pressed = publish.press()
+        #expect(pressed != nil && pressed?.server?.id == publish.serviceID)
+        let publishing = Task { if let pressed { await publish.confirm(pressed) } else { false } }
+        let late = pickedFirst ? nil : Task { await pick() }
+        #expect(await publishing.value == false)
+        await early?.value
+        await late?.value
+    }
+
     // MARK: Saved settings that can't be read (code review C20, design D12)
 
     private func rename(_ from: String, to: String, _ fixture: Fixture) throws {
@@ -724,6 +819,56 @@ struct PublishWriteTests {
             #expect(!publish.savedSettingsUnread && publish.folderMapIsLoaded)
             #expect(publish.folderMap == Self.mapA && publish.visibility == .archive)
             await waitUntil { publish.canPublish && publish.canCheckOriginals }
+        }
+    }
+
+    /// The person's choices after a failed read stay, with the line, when
+    /// Try Again fails too and when the server changes in the import window;
+    /// a Try Again that works loads the saved ones (code review C24).
+    @Test func onlyATryAgainThatWorksReplacesTheChoices() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let catalog = fixture.library.catalog
+            try await catalog.savePublishChoices(PublishChoices(settings: ExportSettings(), album: .none, visibility: .timeline,
+                                                                stacking: true), serviceID: fixture.serviceID)
+            try rename("remotePublishSettings", to: "moved", fixture)
+            await publish.choose(fixture.service)
+            fillForm(publish)
+            @MainActor func expectTheirs() {
+                #expect(publish.visibility == .archive && !publish.stacking && publish.savedSettingsUnread)
+                #expect(publish.editor.settings.metadata == .none && publish.description == "Mine")
+            }
+            await publish.readSavedSettingsAgain()
+            expectTheirs()
+            try rename("moved", to: "remotePublishSettings", fixture)
+
+            var changed = fixture.service
+            changed.address = changed.address.replacingOccurrences(of: "127.0.0.1", with: "localhost")
+            _ = try await catalog.saveRemoteService(changed)
+            publish.serversChanged()
+            await waitUntil { publish.service?.address == changed.address && publish.canPublish }
+            expectTheirs()
+
+            await publish.readSavedSettingsAgain()
+            #expect(!publish.savedSettingsUnread && publish.visibility == .timeline && publish.stacking)
+        }
+    }
+
+    /// An album made by a run over unread settings doesn't replace the
+    /// remembered one (code review C27).
+    @Test func aRunOverUnreadSettingsRemembersNoAlbum() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let saved = PublishChoices(settings: ExportSettings(), album: .existing(id: "saved", name: "Saved"),
+                                       visibility: .archive, stacking: true)
+            try await fixture.library.catalog.savePublishChoices(saved, serviceID: fixture.serviceID)
+            try rename("remotePublishSettings", to: "moved", fixture)
+            await publish.choose(fixture.service)
+            try rename("moved", to: "remotePublishSettings", fixture)
+            publish.stacking = false
+            _ = try await publishToNewAlbum(publish)
+            await fixture.library.settle()
+            #expect(try await fixture.settings().choices == saved)
         }
     }
 
@@ -842,6 +987,28 @@ struct PublishWriteTests {
             await waitUntil { !publish.isPublishing }
             #expect(uploads() == sent)
             #expect(publish.runs.last?.ending == failed.ending && publish.runs.last?.endedAt == failed.endedAt)
+        }
+    }
+
+    /// A run without stacking is retried without the folder map, so a damaged
+    /// one doesn't matter (code review C26).
+    @Test func aRetryWithoutStackingNeedsNoMap() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            publish.stacking = false
+            fixture.server.add(.answer(method: "POST", path: "/assets", status: 413, times: 1))
+            #expect(await publish.confirm())
+            await waitUntil { !publish.isPublishing && publish.runs.last?.ending != nil }
+            await fixture.library.settle()
+            let failed = try #require(publish.runs.last)
+            #expect(failed.counts.failed == 1)
+            try fixture.library.catalog.database.write { db in
+                try db.execute(sql: "UPDATE remotePublishSettings SET folderMap = 'x'")
+            }
+            publish.retry(failed.id)
+            await waitUntil { publish.isPublishing }
+            await waitUntil { !publish.isPublishing }
+            #expect(publish.runs.last?.counts.failed == 0 && publish.runs.last?.counts.published == 1)
         }
     }
 

@@ -552,6 +552,7 @@ private struct PublishForm: View {
                     if publish.folderMapIsLoaded, publish.folderMap.isEmpty, publish.noneLinked {
                         InfoLine(text: PublishText.noOriginalYet)
                     }
+                    if publish.savedSettingsUnread { InfoLine(text: PublishText.publishWithoutStacking) }
                 }
                 if !publish.missing.stacking.isEmpty {
                     AnnouncedIssue(text: PublishText.stackingNeeds(publish.missing.stacking))

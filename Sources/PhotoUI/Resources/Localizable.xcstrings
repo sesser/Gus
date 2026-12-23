@@ -22101,13 +22101,35 @@
         }
       }
     },
-    "The saved choices and folder map for “%@” couldn't be read." : {
+    "The saved choices and folder map for “%@” couldn't be read. Check the choices below before you publish." : {
       "comment" : "Publish sheet: under Destination, the server's name (issue #401)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The saved choices and folder map for “%@” couldn't be read."
+            "value" : "The saved choices and folder map for “%@” couldn't be read. Check the choices below before you publish."
+          }
+        }
+      }
+    },
+    "To publish without stacking, turn off Stack with original." : {
+      "comment" : "Publish sheet: under Folder map, when it couldn't be read (issue #401)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To publish without stacking, turn off Stack with original."
+          }
+        }
+      }
+    },
+    "The folder map couldn't be saved. Nothing was published." : {
+      "comment" : "Publish sheet: beside the buttons, after Publish was pressed (issue #401)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder map couldn't be saved. Nothing was published."
           }
         }
       }
