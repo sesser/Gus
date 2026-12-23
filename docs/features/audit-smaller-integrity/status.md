@@ -8,7 +8,8 @@ One signed commit per part.
 **Status: Done**; the findings of the first three review passes
 are fixed, and the fourth passed it for QA (below). Part 5's writes in
 `PublishModel.swift`, which waited for #400, were added after that review
-(`0c06eb00`) and have not been reviewed yet.
+(`0c06eb00`). The fifth pass sent them back; its findings are fixed (`ab67aef5`),
+and that fix has not been reviewed yet.
 
 | Part | Commits | State |
 |---|---|---|
@@ -16,7 +17,7 @@ are fixed, and the fourth passed it for QA (below). Part 5's writes in
 | 2 Metadata refresh marks a failed batch as done | `6fdd7a2f`, `a12491ef`, `b54c66e6`, `88007a22`, `ec5454eb`, `77b73067` | Done |
 | 3 Left-over `.download-…` files | `561055e9`, `4311b45d` | Done |
 | 4 429, 500 and 408 during a server import | `038c3258`, `0d6ffb98`, `20455eff` | Done |
-| 5 Preset writes beside the write chain | `ec500659`, `787c15d7`, `c9cfdc68`, `0c06eb00` | Done |
+| 5 Preset writes beside the write chain | `ec500659`, `787c15d7`, `c9cfdc68`, `0c06eb00`, `ab67aef5` | Done |
 | 6 Unreadable folders left out in silence | `bfe71995`, `013f5b2d`, `c3385dce` | Done |
 | 7 Preset file limits and ranges | `e6e6cc89` | Done, for preset files only, by ruling Q2 |
 
@@ -91,6 +92,28 @@ Ready for QA; two Nits.
 **For the owner.** With C9 fixed, an Immich import during which ExifTool dies now
 stores that photo without metadata, in silence and marked as read, where
 `develop` was killed before storing it. The proposed issue covers it.
+
+## Review findings, fifth pass
+
+C14 to C17 come from `0c06eb00`: the sheet's reads waited for the write chain
+while the form could still be used. All are fixed in `ab67aef5`.
+
+| # | Outcome |
+|---|---|
+| C14 | The form is off, with **Cancel** on, from the opening, or from picking a server, until that server's saved choices are in it (`formIsOff`). Each load of the form has a number, and only the newest may change it. Tests: `theFormIsOffUntilTheSavedChoicesAreIn`, `theFormIsOffWhileAServerIsChosen` |
+| C14, other late loads found and closed | (a) The opening's own choice of server can't replace a later one: `theOpeningDoesNotReplaceAServerChosenMeanwhile`. (b) A saved server that changes while the sheet opens doesn't bring back the last opening's server: `aServerChangeDuringTheOpeningChoosesNothing`. (c) A recheck that keeps the form as it is, overtaking a load, would have kept the previous server's choices: it now loads this server's, `onlyTheNewestLoadTurnsTheFormOn`. (d) A folder map kept while saved settings are being read: they are read again (`WriteChain.read`), no test of its own here |
+| C15 | With a new server's id the map becomes empty and not loaded. **Edit Folder Map…** is dimmed, and the page neither opens nor saves, unless the map is loaded and is that server's. A map that can't be read isn't taken for an empty one either. Tests: `aFolderMapIsNeverSavedOverAnotherServers`, `aFolderMapThatIsNotReadCannotBeEdited` |
+| C16 | A saved preset is selected only if none was picked, saved or loaded since. Tests: `aPresetPickedDuringASaveStaysPicked`; `theLastPresetSavedIsSelected` |
+| C17 | Stop ends the wait at once (`WriteChain.settledUnlessCancelled`): nothing was sent, and the run stays as it was. **Quit:** Stop and Quit, and a quit while a publish is ending, wait for the run for at most 15 s. A retry at this wait now ends at once, so the quit goes on. Tests: `stopEndsARetryThatWaits`, `stoppableWait` |
+| C18 | Corrected in the table under part 5 |
+
+**Shown to fail without the fix.** On the model of `0c06eb00`, with `formIsOff`
+and `canEditFolderMap` answering as its sheet did: every test above but three.
+Among them the other server's map was really saved over. The three:
+`theLastPresetSavedIsSelected` holds what was already right; `stoppableWait` tests
+a new function; `aServerChangeDuringTheOpeningChoosesNothing` fails with its guard
+removed. So does `onlyTheNewestLoadTurnsTheFormOn` for (c), and
+`theOpeningDoesNotReplaceAServerChosenMeanwhile` without the load number.
 
 ## Bug
 
@@ -232,15 +255,16 @@ test with how it was shown to fail without the fix.
 
   | Write | What the app holds afterwards |
   |---|---|
-  | Folder map (**Done**) | Goes back to the saved map; Check Originals starts again if it changed |
+  | Folder map (**Done**) | Goes back to the saved map; if that changes it, Check Originals' result is cleared |
   | Choices remembered when a run starts | Go back to the saved ones. The run goes on with what was chosen; the next opening shows the saved choices |
-  | Album a run made | The open form keeps it, since it is on the server. The next opening shows the album remembered before |
+  | Album a run made | The open form keeps it, since it is on the server. The next opening shows no album: the run's own choices were saved before it, without the new one |
   | Save an export preset | Not listed, not selected; the form keeps its settings |
   | Delete an export preset | Still listed and selected (before, the selection went) |
 
-- **Tests:** `PublishWriteTests` (9), the sheet on a `FakeImmichServer`: order for
+- **Tests:** `PublishWriteTests` (19; ten are the fifth pass's, above). The first 9,
+  the sheet on a `FakeImmichServer`: order for
   each write behind a held one, and a failure of each, made by a database trigger
-  on that table only, so a run's own records are saved meanwhile. All 9 failed on
+  on that table only, so a run's own records are saved meanwhile. They failed on
   the unfixed model (38 issues; the five failure cases at the time limit, because
   no warning came). The album's order was checked by putting that write alone back
   beside the chain: the album was not remembered.
@@ -320,6 +344,12 @@ test with how it was shown to fail without the fix.
 | Publish sheet writes, `0c06eb00`, CI toolchain | as above | Build complete, 99.47 s; no warning in a file this step changes |
 | Publish sheet writes, `0c06eb00` | `Scripts/build-app.sh all` | Both bundles built |
 | Publish sheet writes, `0c06eb00` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 50 s. None covers a failed save from the Publish sheet |
+| Fifth pass, `ab67aef5` | `swift test` | 2435 tests passed (2301 in 283 suites, 136.1 s; 134 in 22 suites, 15.9 s), 0 failed, 1 known issue (#346) |
+| Fifth pass, `ab67aef5`, CI toolchain | as above | Build complete, 24.63 s (incremental); again at `853fcfde`, which changes one test only |
+| Fifth pass, `ab67aef5` | `Scripts/build-app.sh all` | Both bundles built |
+| Fifth pass, `ab67aef5` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 46 s. None opens the Publish sheet |
+| Fifth pass, `ab67aef5` | One launch of a copy of the bundle on a scratch library: `publish sheet` twice, with the fake server | On the second opening `loading true` and Publish dimmed until the saved choices were in; then the folder map page opened and 3 photos were published. Text output only: the dimmed form was not looked at |
+| Fifth pass, `853fcfde` | `swift test --skip-build --filter "PublishWriteTests\|WriteChain"`, 10 times | 10 of 10 passed |
 
 The new alerts have not been looked at.
 
@@ -331,6 +361,9 @@ chain is held; without it, it relies on the stray write landing within 20 reads,
 which it did for all four changes. The same
 holds for C5's two tests and the order tests of `PublishWriteTests`: with the fix the order is fixed by the held chain;
 without it, they rely on the write beside the chain landing within their reads.
+The fifth pass's tests hold the chain too. `stopEndsARetryThatWaits` presses Stop
+after a number of reads, by which the retry should have reached its wait; if it
+had not, the test would pass without testing the wait (`stoppableWait` tests that alone).
 
 ## Manual checks
 
@@ -378,8 +411,9 @@ warning, "too large".
   such as removing the location.
 - Each ended ExifTool session leaves one file descriptor open (C12), as on
   `develop`.
-- The Publish sheet waits for the window's pending saves before it shows a
-  server's choices and the presets.
+- The Publish sheet's form is off while the window's pending saves finish: usually
+  for milliseconds, longer while photos are being removed or duplicated. Only
+  **Cancel** works then.
 - A photo that kills ExifTool costs about 4 s at each of those runs (once in its
   batch, once alone), in the background.
 - What an earlier version already emptied for a file it couldn't open or read (C6, C10) is not
@@ -391,7 +425,11 @@ warning, "too large".
 
 Q1 and Q2 are ruled (**Owner's rulings**). One for the designer, not blocking: a
 failed save from the Publish sheet is said in Activity only, which the sheet
-covers, and its text speaks of photos and Undo. No new text was added.
+covers, and its text speaks of photos and Undo. No new text was added. Also for
+the designer: while the form is off it is dimmed as during Publish's own check,
+with the existing "Checking “‹server›”…" and its spinner; when no server is chosen
+yet, the existing spinner stands alone (before, only when none was saved). A
+server just picked shows no folder map until its own is loaded.
 
 ## Other callers of the metadata reader
 
