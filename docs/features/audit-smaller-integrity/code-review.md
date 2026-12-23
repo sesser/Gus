@@ -593,3 +593,123 @@ the held chain fixes the order. No run count was made.
 
 `/security-review` need not run again for this diff: no request, parser, file
 writing or key handling changes; in `Remote/` only a log word does.
+
+## Sixth pass
+
+Date: 2026-12-22, by a fresh reviewer. Reviewed: `75ff61f2`..`e34fb175` (the fixes
+of C14 to C18, one test change, status), with all of `PublishModel.swift`.
+
+### Verdict
+
+**Back to the engineer**, for two Shoulds. C14 to C18 are fixed as described, and
+no late load replaces a choice any more. But a run can still use a folder map
+other than the one shown when **Publish** was pressed (C19), and a map that can't
+be read is still published with as an empty one (C20). Both need a failing
+catalog, so they are rare; what they publish can't be taken back.
+
+### C14 to C18
+
+| # | State |
+|---|---|
+| C14 | **Fixed.** Off from the opening or a pick until that server's choices are in. The model enforces it: `canPublish` is false while loading, for a server and for Apple Photos, and `confirm()` tests it. The view only dims the controls |
+| C15 | **Fixed** for another server's map: id and map change together, and the page neither opens nor saves for a map that isn't that server's. A map that can't be read: C20 |
+| C16 | **Fixed** |
+| C17 | **Fixed.** The stream ends once, whichever comes first; nothing is resumed twice and no continuation is held. A stopped wait leaves one small task until the chain is empty, which is harmless. Only the run's own task cancels it (Stop, Stop and Quit), so the quit's 15 s wait ends at once here |
+| C18 | **Fixed** |
+
+### New findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C19 | Should | `PublishModel.swift:828`, `:1267` | `start()` takes the form's values after the server check, not at the press. While Publish is being confirmed, `showSavedSettings` can still put the folder map back after a failed save. | **Done** with map B behind a busy chain, then **Publish** (it is on). B's save fails during the check: the map goes back to A and the run looks for originals under `/srv/a`, though the form showed B. Reproduced: "at press `/srv/b`", run started, searched `/srv/a`. The photo can be stacked with the wrong original, or not at all. The same gap is open while the Skip or New Copy question is up. New with `0c06eb00`; the fifth pass missed it | What is published is what was shown |
+| C20 | Should | `PublishModel.swift:495`, `:1267`; `PublishSheet.swift:522` | After a failed read of the saved settings the run still uses the empty map, and the form shows first-run choices (Timeline, no album) as if they were the remembered ones. | One failed read, then a working catalog: the sheet says "No folders", **Edit Folder Map…** is dimmed without a reason, **Publish** is on. Reproduced: the photo went up, no original was looked for, "1 are not stacked: no original was found", while `/srv/a` was saved. Retry Failed calls itself off in this case (#400). On `develop` too, but C15's fix is meant to close it. The designer's D12 is the same finding with wording and a **Try Again**; doing D12 closes this | #400's rule for the retry |
+| C21 | Nit | `PublishModel.swift:800` | **Done** after such a failed read closes the page and drops the edit without a word. | Page open, the server's address changes in the import window, the recheck can't read the map, **Done**: nothing saved, nothing in Activity (reproduced from the recheck on). Keep the page open, or let D12's line say it | A failed save is said |
+| C22 | Nit | `PublishWriteTests.swift` | The engineer's case (d), a map kept while settings are being read, has no test. It can be made to fail; recipe below. | With a plain read in place of `WriteChain.read`, the form went back to the older map in 20 of 20 tries, while the newer one was saved. With the fix, 0 of 20 | A fix has a test |
+
+**A fix for C19:** take what the run will use (choices, map, description, share
+link) at the press, and carry it through the question. Or give the Publish up when
+the map changes while it is confirmed, as for a changed address (D-15). A test:
+hold the chain, refuse the map's save, keep B, `holdCheck` on the server, press,
+open the chain, wait for A, release the check.
+
+**The test for C22:** save map A, open the page with B, start
+`choose(service, keepingChoices: true)`, wait for `isLoading`, block the main
+thread briefly so the read finishes, then **Done**. This is also the only way to
+reach (d): the page can't be opened during a load, only be open when one starts.
+
+### Every assignment to the form's choices
+
+| Assigned by | Can it land after the person's choice? |
+|---|---|
+| `choose()`, all of them, in `show` | No. Only the newest load, and the form is off until it lands |
+| `begin()`'s own choice of server | No. It gives up if any load or choice came after it |
+| `choosePhotoLibrary()` | No. In one step, at the pick; it ends any load on its way |
+| `serversChanged()`: server removed | Yes, on purpose (D-13): server, album and map are cleared, Publish is off |
+| `serversChanged()`, `recheckSavedServer()`: connection changed | Choices kept if they are this server's, else its own are loaded. The map is read again |
+| Back from the Server sheet | The load starts in the same step in which the sheet goes, so nothing can be chosen before it |
+| `showSavedSettings()` | The map only, and only when no newer save is waiting. **During a Publish being confirmed too: C19** |
+| `finish()`: a made album | Only when the form names the same album, or the sheet is closed. Unchanged by this diff |
+| `savePreset()` | Preset name only, and not after a later pick, save or load. `listPresets()` clears it if the preset is gone |
+| `closeSettingsPage`, `applyPreset`, `useWatermark` | The person's own steps, at once |
+
+**Late loads the engineer closed:** (a), (b) and (c) checked, each with its test;
+(d) checked with a probe (C22).
+
+**Stuck on or off?** No. Tried with the chain held: closed and opened again during a
+load, the chosen server removed during a load, a server change during the opening.
+Each time the form came on with the right server or stayed without one. A load that
+throws turns the form on (C20). No caller of `choose()` runs in a task that is
+cancelled. A write that never ends would keep the form off, with **Cancel** on.
+
+### `stopEndsARetryThatWaits`
+
+The weakness is real but one-sided: if Stop came early, the test would pass without
+testing the wait. It never failed to test it here: in 25 of 25 runs of the suite the
+retry was at its wait before Stop, and without the fix the test failed 3 of 3 times.
+`stoppableWait` covers the wait itself, but not that the retry uses it, so both are
+needed. Good enough as it is.
+
+### What I ran
+
+In a copy of the branch, never here.
+
+| What | Result |
+|---|---|
+| `PublishInterruptionTests`, `PublishLookupTextTests`, `PublishWriteTests` (19), `WriteChainTests`, `PublishModelTests`, `PresetWriteTests` | 74 passed (39 and 35) |
+| Full `swift test`, once | 2435 tests (2301 in 283 suites, 134.9 s; 134 in 22 suites, 17.9 s): 1 known issue (#346) and 1 failure caused by the copy, which had no `.git`: `InAppHelpTests` asks git what is ignored. With a `git init` there its 26 tests pass. No #376 hang |
+| `PublishWriteTests` on the model of `75ff61f2`, with `formIsOff` and `canEditFolderMap` answering as its sheet did | 8 of 19 fail (45 issues): the tests for C14 (4, with (a) and the newest load), C15 (2), C16 and C17. In C15's the other server's map was really saved over |
+| The fix without the opening guard; without the `choicesServiceID` test | Only `aServerChangeDuringTheOpeningChoosesNothing` fails; only `onlyTheNewestLoadTurnsTheFormOn` fails |
+| Stoppable wait: 3000 chains, 3 waiters each, stopped at varying moments | 3371 ended, 5629 stopped, each once; every chain idle afterwards |
+| Probes for C19 to C22 and for a stuck form | As above |
+
+**Determinism.** I accept the structural argument for the held-chain tests: the
+held write fixes the order. `PublishWriteTests` and `WriteChainTests` also passed 20 of
+20 runs, with a load average of about 15 to 20.
+
+**#400 is untouched:** the diff changes no attempt row, lookup or kept upload, and
+its suites pass. The retry still reads the map again and calls itself off if it can't.
+
+### Not verified
+
+- The app was not launched; the dimmed form was not looked at (the designer's M6, M7).
+- C19 and C20 with a real failing disk: the test refused the write, and renamed the
+  table for one read.
+- A real server, the real Photos library, the Xcode 26.3 build, the bundles and
+  `Scripts/test-app.sh`.
+
+### Not filed
+
+- A damaged stored map (bad JSON) still decodes as an empty one in
+  `Catalog.publishSettings` and can be saved over. Takes a damaged database; the
+  designer notes it too.
+- A server saved again while the opening is reading the list: if the older read
+  landed last, the sheet would stay at Checking… until it is opened again. Nothing
+  is sent. By reading only; as before this diff.
+- `PublishWriteTests` works on a `PublishModel` of its own, so closing the sheet
+  through the library doesn't reach it. A test of closing must call `sheetClosed()`.
+
+The designer's D14 (leave the form on for a recheck) is safe for C14 if it is
+decided after the `choicesServiceID` test and `canPublish` stays off.
+
+`/security-review` need not run again: no request, parser, file writing or key
+handling changes.
