@@ -394,3 +394,158 @@ The guide needs no change: it names nothing here that the sheet does differently
   on, Tab to **Destination**, choose another server from the keyboard, and after
   the form comes on press Tab. The focus should carry on from the pop-up or near
   it, not vanish.
+
+## Fourth pass: D12 to D14 as built (`8045fce2`)
+
+**Verdict: pass with changes.** D12, D13 and D14 are built as written. Two
+things should change: the unread line does not tell the person to look at
+choices that may not be theirs (D15), and a Publish given up for an unsaved
+folder map says nothing in the sheet (D16). No Must.
+
+By reading only (`PublishSheet.swift`, `PublishModel.swift`, `PublishText.swift`,
+`RemotePublications.swift`, `PublishSettings.swift`, the guide, `status.md`) and
+the engineer's picture `d12-unread.png`. The app was not launched or built.
+Checked against what this review already cites (HIG, Feedback).
+
+### As built
+
+| Requirement | Result |
+|---|---|
+| D12: no folder count and no "No original can be found yet" while the map isn't loaded; **Edit Folder Map…** dimmed | Pass |
+| D12: the line under **Destination**, as written, with **Try Again** | Pass (picture) |
+| D12: **Publish** and **Check Originals** off while stacking is on; the line is Publish's hint | Pass by reading; M8 for the dimmed look |
+| D13: a later opening shows no old server | Pass; M6 |
+| D14: the form stays on for a load that keeps the choices | Pass |
+
+The picture reads well. The line has the same symbol, size and color as **Not
+encrypted (http)** above it, and **Try Again** sits under it on the row's leading
+edge, like the other issue-and-button blocks in the sheet. It does not show
+whether stacking was on (the Stacking section is below the fold), and
+**Publish 2 Photos** does not look dimmed in it: a picture of a window that is
+not key is not proof either way. M8 settles it.
+
+### The questions
+
+| Question | Ruling |
+|---|---|
+| Damaged settings: is removing the server enough of a way out? | Yes, with no **Start Over**. Say it in the guide (D18), not in the sheet |
+| First-run choices after a failed read | Keep **Publish** on without stacking; the line asks for a check (D15) |
+| A Publish given up with nothing said in the sheet | Not acceptable after a press (D16) |
+| Guide sentences | Correctly inside the library-only region; incomplete (D18) |
+
+**Damaged settings.** A **Start Over** would be a destructive command, a
+confirmation, a catalog write, strings and tests for a row that needs a damaged
+catalog. Publishing without stacking still works. The sheet also cannot tell
+damage from a read that failed once, so advice there to remove the server would
+sometimes make a person drop a good folder map and their key.
+
+**First-run choices.** Turning **Publish** off in every case would leave a
+damaged row with no way to publish. First-run choices have stacking on, so
+**Publish** is dimmed until the person turns stacking off, and what runs is what
+the form shows. A second sentence that says "these are the defaults" would be
+false when the choices were read earlier and only a later read failed. Asking
+for a check is true in both cases.
+
+### Findings
+
+#### D15 (Should): the line doesn't say to look at the choices
+
+A person who saved **Archive** sees **Timeline**, and may not connect that with
+"couldn't be read". The metadata setting (so location too) can differ the same
+way, since first-run choices take Export's current settings.
+
+**Fix.** Change the one string (no new state):
+
+`The saved choices and folder map for “‹server›” couldn't be read. Check the choices below before you publish.`
+
+It is still the hint of **Publish** and of the **Destination** pop-up.
+
+#### D16 (Should): a given-up Publish says nothing in the sheet
+
+The person presses **Publish**, sees "Checking…", and then nothing: the sheet is
+still there and the reason is in Activity, behind it. The general ruling that a
+failed save is said in Activity was about saves the person did not ask to see
+the end of. This is a command they gave, and it was refused (HIG, Feedback: show
+why a command can't be carried out).
+
+**Fix.** When `requestPublish` gives up because the press's map save failed, set
+`startIssue`, which already shows and announces beside the buttons:
+
+`The folder map couldn't be saved. Nothing was published.`
+
+Not when the press was given up by **Cancel**. Choosing another destination
+clears it (`choose` does not clear `startIssue` today). The Activity warning
+stays as it is.
+
+#### D17 (Could): the Stacking section doesn't say how to get on
+
+With stacking on, **Edit Folder Map…** and **Check Originals** are dimmed there
+and the reason is at the top of the sheet, maybe scrolled away.
+
+**Fix.** While the saved settings are unread, under the **Folder map** row, an
+`InfoLine` (where "No original can be found yet" goes):
+
+`To publish without stacking, turn off Stack with original.`
+
+#### D18 (Should): user guide
+
+The two sentences are accurate as far as they go. They leave out that the
+choices shown may not be the saved ones, that **Edit Folder Map…** is dimmed
+too, and the way out when **Try Again** never works. Replace them ("If the
+library can't read…" to "…the choices the sheet shows.") with:
+
+> If the library
+> can't read what it saved for the server, the sheet says **The saved choices
+> and folder map for “‹server›” couldn't be read. Check the choices below before
+> you publish.** with **Try Again**. The choices it shows may then be those of a
+> first publish, not the ones you used last. Until **Try Again** works, **Edit
+> Folder Map…** is dimmed, and so are **Publish** and **Check Originals** while
+> **Stack with original** is on; without stacking you can publish with the
+> choices the sheet shows. If **Try Again** keeps failing, what was saved may be
+> damaged: choose **Remove Server…** in the import window and add the server
+> again, with its API key and folder map (see
+> [Importing from an Immich server](#importing-from-an-immich-server)).
+
+The quoted line follows D15; if D15 is not taken, quote the line as it is. The
+text stays inside the library-only region that holds the whole chapter section.
+
+### Not filed
+
+- If the server check fails while the settings are unread, the section has two
+  **Try Again** buttons, each under its own line. Two faults at once.
+- A **Try Again** that fails again takes the line away for a moment and brings it
+  back, with "Checking “‹server›”…" meanwhile. That is enough to show the press
+  was taken.
+
+### Manual checks
+
+**M6**, step 2, after D13 and D14, now reads: while the copies are being saved,
+the sheet shows a spinner alone under **Publish ‹n› Photos**, **Publish** is
+dimmed and Escape closes; the server and its form then appear by themselves. If
+the copies are saved before you see it, that is a pass. Steps 1 and 3 are
+unchanged, as is **M7**.
+
+- **M8** (saved settings that can't be read). In the sign-off copy, on a
+  throwaway library with a server saved:
+  1. **File ▸ Publish…**, **Edit Folder Map…**, **Add Folder…**, pick any folder,
+     type `/mnt/test` under **On the server**, **Done**, **Cancel**. Nothing is
+     uploaded.
+  2. In Terminal, with the throwaway library's folder in place of `LIBRARY`:
+
+     ```
+     sqlite3 "LIBRARY/Library/catalog.sqlite" "UPDATE remotePublishSettings SET choices = 'x';"
+     ```
+
+  3. **File ▸ Publish…**. The line and **Try Again** are under **Destination**
+     and wrap cleanly; **Publish** is dimmed. Under **Stacking** there is no
+     folder count, and **Edit Folder Map…** and **Check Originals** are dimmed.
+  4. Turn **Stack with original** off: **Publish** comes on. Turn it on again:
+     dimmed.
+  5. With the sheet still open, run:
+
+     ```
+     sqlite3 "LIBRARY/Library/catalog.sqlite" "UPDATE remotePublishSettings SET choices = NULL;"
+     ```
+
+  6. **Try Again**. The line goes, the folder count is back and **Publish** comes
+     on. **Cancel**.
