@@ -307,3 +307,138 @@ chmod -R u+rwx $Q; rm -rf $Q; defaults delete me.sesser.gus.debugtest
 ## Follow-up
 
 (After any fixes and the owner's sign-off.)
+
+## Second pass
+
+Date: 2026-12-22. Recheck after `cf2ea0a1`: `develop` merged twice (#400, #396), the Publish sheet's five saves, and the fixes of C14 to C27 and D12 to D18.
+Tested: `bug/audit-smaller-integrity` at `e93fc575` (source and tests as at `8c49f47e`), same Mac, macOS 27.3 (26C62), Swift 6.4.4, SDK 27.3 (`vtool`: minos 15.0, sdk 27.3), ExifTool 13.68. Compared with `origin/develop` at `a38a7071`, built in a scratch copy. Only `FakeImmichServer` and `FakePhotoLibrary` were used.
+
+### Verdict
+
+**Pass with notes.** No finding. All seven items behave as described in the built app. The notes: saving and deleting an export preset, the **Try Again** button and a pick followed by a press in the same instant can't be scripted and rest on tests; M6 to M8 need a person.
+
+### Results
+
+| # | Item | How | Result and numbers |
+|---|---|---|---|
+| 1 | Ordinary publishing unchanged | Script, both builds (T1) | Pass. 535 output lines on each, the same set: 36 upload lines, 75 requests, 27 Immich and 27 Apple Photos records, the same stored choices and folder map. 9 photos: stacked on 3 imported originals, 6 looked for at the mapped path and not found; Skip 9 skipped; New Copy 9 already there; two refused uploads (400) then Retry Failed sends those 2; Apple Photos 9 added, Skip, New Copy, one failed add then Retry Failed. Only differences: the debug print's new `unreadLine` field, and the hidden folder map row's count with Apple Photos chosen (`-` where `develop` prints `0`); upload order varies |
+| 2 | #400: an interrupted upload is not sent twice | Script (T2) | Pass. App killed (`kill -9`) with the answer held: 1 attempt, 0 records, 1 asset. Caption changed, published again: 1 lookup, 0 uploads, "already on the server; sent earlier and left that way", 1 asset, attempt gone. Answers lost, then Retry Failed: 2 lookups, 0 uploads, output as `develop`'s |
+| 3 | The five saves | Script (T3), Test | Pass. Table below |
+| 4 | The press | Script (T4), Test | Pass. Another server, or Apple Photos, chosen while **Checking…**: no search, upload or add; the only requests were the given-up check's `GET /server/version` and the newly chosen server's own check. Another server chosen while a run to Home was held: every upload, search, `POST /albums` and Retry Failed went to Home, Timeline, all metadata, Home's map. Form changed while checking: the run had the press's album and visibility, and a file of the size that metadata and description give (`develop`: the later ones, published to the archive). A pick queued before the press: tests only (`aServerPickedAtThePressGetsNothing`, `applePhotosPickedAtThePressGetsNothing`); the script's `publish press` can't stage it |
+| 5 | Settings that can't be read | Script (T5), pictures | Pass. Choices and, separately, folder map damaged with the app closed: the line and **Try Again**, no folder count, **Edit Folder Map…** and **Check Originals** dimmed, D17's line, Publish refused with stacking on. Stacking off: Publish on; with Archive and a new album set, 2 uploads went to the archive with all metadata into that album; the damaged row was byte-identical afterwards (the new album not remembered). Damaged while the sheet was open, repaired, server picked again: Archive, the saved album, metadata None, 1 folder, stacking on, line gone. Damaged while the app ran (valid JSON, wrong shape): the line, then saved choices again after repair. **Try Again** itself: tests (`tryAgainReadsTheSavedSettings`, `onlyATryAgainThatWorksReplacesTheChoices`) and M8 |
+| 6 | The first pass's parts | Script, suites (T6) | Pass, as in the first pass. 429: 4 requests in all, 0 imported. Lone 500: 5 of 6. Two 500s: stops at IMG_0002. Unreadable folder: Activity and alert as before. Sweep: the two old, rightly named files removed, 8 others kept. Refresh: empty, zeros, cut and mode 000 kept and due, deleted done, changed serial read; all done after repair. Preset delete under `failwrites`: warned, still listed |
+| 7 | Import with #396 and #400 merged | Script (T7) | Pass. Folder import, exposure 1, relaunch, contrast 10 and exposure 0.5, relaunch: values kept, a parameter added to the stored stack in between kept, originals' hashes unchanged |
+| + | Stop ends a waiting Retry Failed | Script (T8), Test | Pass. With a save held, without Stop: "Checking “Home”…", then the photo is sent. With Stop: no job at once, 0 requests 8 s later. `stopEndsARetryThatWaits` |
+
+**The five saves** (item 3). "develop" is the same script there.
+
+| Save | Failed save, on the branch | `develop` | Quick succession |
+|---|---|---|---|
+| Folder map | Warning (`failwrites`); stored and shown map go back to the saved one | Nothing said; the sheet keeps the unsaved map | Two Done behind a held write (database lock): the later one stored (3 pairs). On `develop` the sheet opened next showed 1 pair while 3 were stored |
+| Folder map, Publish pressed while it is saved | "The folder map couldn't be saved. Nothing was published." (picture), 0 requests; Publish comes back once the map is read. When the save succeeds late, the run uses the new map | Goes on to check the server and ask | |
+| Remembered choices | Warning; the run goes on as chosen (Archive); the next opening shows Timeline | Nothing said | `choicesThenTheMadeAlbumAreSavedInOrder` |
+| Album a run made | Warning; the next opening shows **None** | Nothing said | the same test |
+| Save export preset | Not scriptable: `aPresetThatIsNotSavedIsSaid` | | `presetsAreSavedInOrder` |
+| Delete export preset | Not scriptable: `aPresetThatIsNotDeletedStaysSelected` | | `aDeletedPresetWaitsItsTurn` |
+
+The engineer's `PublishWriteTests` as first committed (`0c06eb00`, 9 tests), in the scratch copy of `develop`: all 9 fail, 38 issues (preset saves and deletions out of order and silent among them).
+
+### Runs
+
+| What | Result |
+|---|---|
+| Full `swift test`, once (`perl` alarm 1500 s) | 2323 tests in 285 suites (130.6 s) and 153 in 22 (14.3 s): 0 failed, 1 known issue (#346). No #376 hang; `temporaryFoldersPerLaunch` passed |
+| `Scripts/test-app.sh --bundle build/Gus.app` | 9 passed, 0 failed (44 s) |
+| `Scripts/build-app.sh` | Built, both builds |
+| After the runs | No instance left; no file in the owner's library newer than the start; scratch preferences removed |
+
+### Findings
+
+None.
+
+### Scripts
+
+Scratch only (`…/scratchpad/qa401b/`, may be cleared). Copies of the bundle with their own identifiers; every launch ran the executable with `-ApplePersistenceIgnoreState YES --library-root <scratch> --debug-script "…"`. `SERVER` below is `import server fake start 0; import server fake fault permissions all; import server add Home fake`. A held write is a second process's `BEGIN IMMEDIATE` on the scratch catalog for under 5 s; a failed one is `failwrites all` or a trigger on `remotePublishSettings`.
+
+- **T1.** `addfolder $M; SERVER` (6 assets); `import open; import dest $D; import toggle 0; import toggle 4; import toggle 5; import run; sidebar all; selectall; publish sheet; publish map open; publish map add $M /mnt/photos; publish map done; publish originals; publish album new QA-A; publish start; publish wait; publish results`, then again with `publish answer skip` and `publish answer newcopy`; `publish stacking off; publish show archive; publish album existing Trip; import server fake fault answer POST /assets 400 2; publish start; publish answer newcopy; publish results retry`; `publish photos fake authorized; publish destination photos; publish start`, skip, new copy, `publish photos fail other`, retry; `import server fake uploads; import server fake requests since; publish photos print`.
+- **T2.** A second copy of `FakeImmichServer` in its own process, so it outlives the app. Server holds the upload's answer: `publish start; wait 600`, `kill -9` of that launch. Next launch: `focus IMG_0001; metadata caption …; publish sheet; publish serversheet edit; … field key fake; … submit; publish stacking off; publish start; publish wait; publish results`. Lost answers, one launch: `import server fake fault lose POST /assets 99; publish start; publish wait; …fault clear; publish results retry; publish wait; publish results`.
+- **T3.** `publish map add $M2 /mnt/b; publish map done` under `failwrites all`; `publish start` under a trigger `WHEN NEW.choices IS NOT NULL`, then `WHEN NEW.choices LIKE '%"existing"%QA-Made%'`; `publish map done; publish start` with a held write and a trigger; the same without the trigger; `publish map done; publish map open; publish map add …; publish map done` under one held write.
+- **T4.** A second server added as `Away` (`publish serversheet field address fakehost`, the same fake named `localhost`, so requests show which was asked). `import server fake fault slowcheck 1500; publish press; publish server Away` (or `publish destination photos`); `fault hold on; publish start; publish sheet; publish server Away; fault hold off; publish wait; publish results retry`; `publish press; publish show archive; publish album new QA-Late; publish description Late; publish settings metadata none`.
+- **T5.** One launch saves (Archive, a new album, metadata None, a folder map). With the app closed, `update remotePublishSettings set choices = 'x'` (then `folderMap = 'x'`). Next launch: `publish sheet; publish serversheet edit; …key; publish start; publish map open; publish originals nowait; publish stacking off; publish show archive; publish album new QA-Unread; publish start; publish answer newcopy; publish results`, with `preset windowshot` pictures. Then repair and damage while open (`publish server Home` reads again, as picking the server does).
+- **T6.** The first pass's S2, S5, S6 (`b429`, `b500lone`, `b500two`), S7 and S8. The FAT32 image now needs 40 MB, and the files' creation dates set back with `SetFile -d` as well as their modification dates.
+- **T7.** `addfolder $M; key return; adjust exposure 1`; add `qaLaterParameter` to the stored stack; `adjust contrast 10; adjust exposure 0.5`; `expect adjust exposure 0.5; expect adjust contrast 10`.
+- **T8.** A 400 on one upload, then a held write: `key 3; publish results retry; publish stop; import server fake requests since; wait 8; publish job`, and once without `publish stop`.
+
+### Not checked
+
+- A real Immich server and the real Photos library (not allowed).
+- The **Try Again** button, saving and deleting a preset in the sheet, and Return or a click racing a pop-up pick: no script command reaches them.
+- The CI toolchain build was not repeated; `status.md` records it for `8c49f47e`.
+
+### For a person
+
+P1 to P4 were done by the owner (as relayed for this pass) and stand: the merges and fixes since change no file of the import window or the preset manager. #396 touches how a preset keeps parameters this build doesn't know, which P4 does not exercise.
+
+Three checks are open: M6, M7, M8. Each line is pasted on its own into zsh. Every launch uses a scratch library. Quit each copy with ⌘Q; never double-click or `open` it (that would open your real library), and don't rate, edit, duplicate or undo in these windows (a scripted window has undo grouping off).
+
+Set up once:
+
+```
+mkdir -p $HOME/gus-qa401b && (cd /Users/randy/Projects/Gus/.claude/worktrees/audit-smaller-integrity && Scripts/build-app.sh && rm -rf $HOME/gus-qa401b/Gus.app && ditto build/Gus.app $HOME/gus-qa401b/Gus.app && swift run -c release photobench generate --output $HOME/gus-qa401b/gen --jpeg 6 --dng 0 --heic 0 --jpeg-size 1200x800)
+plutil -replace CFBundleIdentifier -string me.sesser.gus.debugtest $HOME/gus-qa401b/Gus.app/Contents/Info.plist && codesign --force --deep --sign - $HOME/gus-qa401b/Gus.app
+```
+
+**P5 (M6).** The form while saves are pending. In one Terminal window:
+
+```
+rm -rf $HOME/gus-qa401b/lib-m6 $HOME/gus-qa401b/go && $HOME/gus-qa401b/Gus.app/Contents/MacOS/Gus -ApplePersistenceIgnoreState YES --library-root $HOME/gus-qa401b/lib-m6 --debug-script "await grid; addfolder $HOME/gus-qa401b/gen; waitimport; await writes; await keyboard; selectall; publish photos fake authorized; import server fake start 0; import server fake fault permissions all; import server add Home fake; publish sheet; publish cancel; print messages; await file $HOME/gus-qa401b/go 900; await keyboard; key 3; publish sheet nowait"
+```
+
+A sheet opens and closes by itself. Don't click the app. Put a second Terminal window beside it and, within 15 minutes, paste this (it holds the scratch catalog for 4.5 s while the app rates the photos and opens the sheet):
+
+```
+(printf "BEGIN IMMEDIATE;\n.shell touch $HOME/gus-qa401b/go\n.shell sleep 4.5\nROLLBACK;\n") | sqlite3 $HOME/gus-qa401b/lib-m6/Library/catalog.sqlite
+```
+
+Look for: **Publish 6 Photos** with a spinner alone and **Publish** dimmed; after about 4 s the destination and form appear by themselves. Then switch **Destination** between **Apple Photos** and **Home** a few times: the form should not visibly blink. **Cancel**, ⌘Q. To check Escape during the spinner, run both lines again and press it (click the app first).
+
+**P6 (M7).** Keyboard focus. Turn on **System Settings ▸ Keyboard ▸ Keyboard navigation**, then:
+
+```
+rm -rf $HOME/gus-qa401b/lib-m7 && $HOME/gus-qa401b/Gus.app/Contents/MacOS/Gus -ApplePersistenceIgnoreState YES --library-root $HOME/gus-qa401b/lib-m7 --debug-script "await grid; addfolder $HOME/gus-qa401b/gen; waitimport; await writes; selectall; publish photos fake authorized; import server fake start 0; import server fake fault permissions all; import server add Home fake; publish sheet; publish serversheet add; publish serversheet field name Away; publish serversheet field address fakehost; publish serversheet field key fake; publish serversheet confirm on; publish serversheet submit; wait 2; publish server Home"
+```
+
+The sheet stays open. Click its title to make the app active. Tab to **Destination**, open it with Space, choose **Away** with the arrows and Return, and once the form is there press Tab. Look for: the focus ring carries on from the pop-up or near it, and does not vanish. **Cancel**, ⌘Q, turn the setting off again.
+
+**P7 (M8).** Saved settings that can't be read.
+
+```
+rm -rf $HOME/gus-qa401b/lib-m8 && $HOME/gus-qa401b/Gus.app/Contents/MacOS/Gus -ApplePersistenceIgnoreState YES --library-root $HOME/gus-qa401b/lib-m8 --debug-script "await grid; addfolder $HOME/gus-qa401b/gen; waitimport; await writes; selectall; import server fake start 0; import server fake fault permissions all; import server add Home fake; publish sheet; publish map open; publish map add $HOME/gus-qa401b/gen /mnt/test; publish map done; await writes; publish show archive; publish start; publish wait; publish results close"
+```
+
+When the sheets have gone (6 photos published to the fake server), damage what was saved, in a second Terminal window:
+
+```
+sqlite3 $HOME/gus-qa401b/lib-m8/Library/catalog.sqlite "UPDATE remotePublishSettings SET choices = 'x' || choices;"
+```
+
+In the app choose **File ▸ Publish…**. Look for: the line and **Try Again** under **Destination**, wrapping cleanly; **Publish** dimmed; **Timeline**; under **Stacking** no folder count, **Edit Folder Map…** and **Check Originals** dimmed, and "To publish without stacking, turn off Stack with original." Turn **Stack with original** off (Publish comes on) and on again (dimmed). Click **Try Again**: the line stays. Then repair:
+
+```
+sqlite3 $HOME/gus-qa401b/lib-m8/Library/catalog.sqlite "UPDATE remotePublishSettings SET choices = substr(choices, 2);"
+```
+
+Click **Try Again**: the line goes, **Archive** is selected, the folder map counts 1 folder and **Publish** is on. **Cancel**, ⌘Q.
+
+Clean up:
+
+```
+rm -rf $HOME/gus-qa401b && defaults delete me.sesser.gus.debugtest
+```
+
+### Not filed
+
+- The debug script's `publish press` starts `confirm()`, not the button's `press()`, so a pick and a press in one instant can't be staged: the model tests cover both orders.
+- C28 and C29 (code review, dropped as nits) were not tried again.
+
+No new follow-up is proposed; the first pass's two are unchanged.
