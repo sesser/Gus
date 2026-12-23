@@ -38,20 +38,12 @@ private struct LookTableControls: View {
     var body: some View {
         let table = editor.adjustments.lookTable
         VStack(alignment: .leading, spacing: 2) {
-            // The Browse button sits beside the menu, or under it when the
-            // inspector is too narrow for both.
-            ViewThatFits(in: .horizontal) {
-                menuRow {
-                    HStack(spacing: 6) {
-                        tableMenu(table)
-                        browseButton
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    menuRow { tableMenu(table) }
-                    browseButton
-                        .padding(.leading, 80)
-                }
+            // Always under the menu: beside it, the row would change shape with
+            // the LUT's name and the inspector's width.
+            VStack(alignment: .leading, spacing: 6) {
+                menuRow { tableMenu(table) }
+                browseButton
+                    .padding(.leading, InspectorMetrics.labelWidth + InspectorMetrics.gap)
             }
             details(table)
                 .showsTurnedOff(.lookTable, editor: editor)

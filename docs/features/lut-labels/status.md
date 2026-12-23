@@ -7,9 +7,9 @@ at `9834e247`. The issue's body is the requirement; there is no PRD or
 `design.md`.
 
 **Status: Done** (criteria 1 to 4; criterion 5 is the product manager's, at
-Ship). The owner's finding at sign-off is fixed (below). It changes the UI after
-the reviews, so it goes back to the designer, code-reviewer and qa-tester. No
-risk area: wording and one inspector row.
+Ship). The owner's finding at sign-off, F4 and C1 are fixed (below). F4 changes
+the UI after the reviews, so it goes back to the designer, code-reviewer and
+qa-tester. No risk area: wording and one inspector row.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -56,8 +56,7 @@ on/off check box moves onto the LUT menu row. **Done:**
 
 - `EffectsControls.swift`: no `GroupLabel(.lookTable)`. `GroupToggle` ends the
   menu's line, in the headings' check box column (`checkSlot`, then the
-  `resetSlot` spacer), in both `ViewThatFits` arrangements; when stacked it stays
-  on the menu's line. It is outside `showsTurnedOff`, as before. The row has no
+  `resetSlot` spacer). It is outside `showsTurnedOff`, as before. The row has no
   extra space above it: other sections' first controls sit straight under their
   headings too.
 - The row's content takes all the width the check box leaves (not a `Spacer`,
@@ -78,11 +77,21 @@ SDK, which `snapshot` can draw, showed the section with no LUT, with Warm, and
 with a long name turned off. That is the earlier design, not the one the owner
 runs.
 
-**Browse… and the inspector's width.** The box takes 40 pt of the row, so
-Browse… drops under the menu sooner. At the default width: with overlay scroll
-bars, **None** and **Warm** stay on one row and "Teal and Orange" stacks; with a
-scroll bar that takes space (what scripted launches on this Mac get), **None**
-and **Warm** stack too. See Design questions.
+### F4 and C1: the reviews of this change
+
+| Finding | State | What was done |
+|---------|-------|---------------|
+| F4 Browse… changed places with the LUT's name and the inspector's width (`review.md`) | Done | The designer's block: **Browse…** is always under the menu; no `ViewThatFits`. Its inset is `labelWidth + gap` (86), not the block's 80, which left it 6 pt left of the menu: in the current design both controls draw their bezels to the edges of their frames (measured on the same AppKit controls offscreen) |
+| C1 "the label and Intensity go gray" (`code-review.md`, third pass) | Done | The sentence below is corrected |
+
+Measured with scripted launches (`buttons`, current design, both "Show scroll
+bars" settings), for None, Warm, Teal and Orange and a very long name: the menu,
+**Browse…** and the Color Space menu share a left edge (within half a point), and
+**Browse…** is 28 pt below the menu's center every time.
+
+In the earlier design (macOS 15) a push button draws 6 pt inside its frame, so
+there **Browse…** now sits 6 pt right of the menu. Not tailored for
+(`#available` for one older system), and not seen since the change.
 
 ## Acceptance criteria
 
@@ -98,7 +107,7 @@ The two new tests are deterministic by structure: each reads one file from the
 source tree and runs a regular expression on it, with no shared state, timing or
 order dependence.
 
-## Build and tests (2026-12-23, after the owner's finding)
+## Build and tests (2026-12-23, after F4 and C1)
 
 - Baseline: `swift build` on the untouched branch, complete.
 - `swift test`: 2354 tests in 285 suites passed (1 known issue), and 163 tests
@@ -152,11 +161,14 @@ the maker's correction data, not a LUT.
 
 ## To check in the bundled app
 
-- Adjust tab ▸ Effects: no **LUT** heading; the row reads **LUT**, menu,
-  **Browse…** (beside or under), with the check box at the right once a LUT is
-  applied, lined up with Vignette's and Grain's. The row does not crowd the
-  **Effects** heading. Turned off, the label and Intensity go gray and the box
-  still works. The three tooltips say LUT (`review.md` M1, M2).
+- Adjust tab ▸ Effects: no **LUT** heading; the row reads **LUT**, then the
+  menu, with **Browse…** under it, left edges in line, and the check box at the
+  right of the menu's line once a LUT is applied, in one column with Vignette's
+  and Grain's. The row does not crowd the **Effects** heading, nor **Browse…**
+  the **Intensity** slider. Turned off, the photo shows without the LUT and the
+  box stays usable; at Intensity 100 the box may be the only thing that changes
+  in the inspector. The three tooltips say LUT (`review.md`, M1 to M3 of the
+  heading-removal review).
 - **Adjust** menu: **Import LUTs…**, **Browse LUTs…**.
 - A video's **Look** section: **Choose LUT…** and its tooltip.
 - **Help**: search "look-up table" and "LUT"; both should find the LUTs topic.
@@ -169,12 +181,11 @@ requirements and layout are unchanged.
 
 ## Design questions
 
-1. **Browse… now sits under the menu more often** (owner's finding, above).
-   (a) Accept it: no change; widening the inspector puts it back beside the
-   menu. (b) Always put Browse… under the menu: a few lines, and the same
-   layout at every width and name. (c) Keep it beside the menu by truncating
-   the menu: at the default width with a space-taking scroll bar even "None"
-   would be cut. Recommendation: (a).
+None open.
+
+1. **Browse… and the menu** (after the heading removal). Ruled: **always under
+   the menu** (the designer's option (b), `review.md` F4), confirmed by the owner
+   on 2026-12-23 ("Always under").
 
 The Table menu label was ruled **LUT** (`review.md`, F1).
 
