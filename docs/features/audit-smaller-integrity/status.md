@@ -8,8 +8,9 @@ One signed commit per part.
 **Status: Done**; the findings of the first three review passes
 are fixed, and the fourth passed it for QA (below). Part 5's writes in
 `PublishModel.swift`, which waited for #400, were added after that review
-(`0c06eb00`). The fifth pass sent them back; its findings are fixed (`ab67aef5`),
-and that fix has not been reviewed yet.
+(`0c06eb00`). The fifth pass sent them back (fixed in `ab67aef5`), and so did
+the sixth and the designer's third; their findings are fixed in `8045fce2`,
+which has not been reviewed yet.
 
 | Part | Commits | State |
 |---|---|---|
@@ -17,7 +18,7 @@ and that fix has not been reviewed yet.
 | 2 Metadata refresh marks a failed batch as done | `6fdd7a2f`, `a12491ef`, `b54c66e6`, `88007a22`, `ec5454eb`, `77b73067` | Done |
 | 3 Left-over `.download-…` files | `561055e9`, `4311b45d` | Done |
 | 4 429, 500 and 408 during a server import | `038c3258`, `0d6ffb98`, `20455eff` | Done |
-| 5 Preset writes beside the write chain | `ec500659`, `787c15d7`, `c9cfdc68`, `0c06eb00`, `ab67aef5` | Done |
+| 5 Preset writes beside the write chain | `ec500659`, `787c15d7`, `c9cfdc68`, `0c06eb00`, `ab67aef5`, `8045fce2` | Done |
 | 6 Unreadable folders left out in silence | `bfe71995`, `013f5b2d`, `c3385dce` | Done |
 | 7 Preset file limits and ranges | `e6e6cc89` | Done, for preset files only, by ruling Q2 |
 
@@ -101,7 +102,7 @@ while the form could still be used. All are fixed in `ab67aef5`.
 | # | Outcome |
 |---|---|
 | C14 | The form is off, with **Cancel** on, from the opening, or from picking a server, until that server's saved choices are in it (`formIsOff`). Each load of the form has a number, and only the newest may change it. Tests: `theFormIsOffUntilTheSavedChoicesAreIn`, `theFormIsOffWhileAServerIsChosen` |
-| C14, other late loads found and closed | (a) The opening's own choice of server can't replace a later one: `theOpeningDoesNotReplaceAServerChosenMeanwhile`. (b) A saved server that changes while the sheet opens doesn't bring back the last opening's server: `aServerChangeDuringTheOpeningChoosesNothing`. (c) A recheck that keeps the form as it is, overtaking a load, would have kept the previous server's choices: it now loads this server's, `onlyTheNewestLoadTurnsTheFormOn`. (d) A folder map kept while saved settings are being read: they are read again (`WriteChain.read`), no test of its own here |
+| C14, other late loads found and closed | (a) The opening's own choice of server can't replace a later one: `theOpeningDoesNotReplaceAServerChosenMeanwhile`. (b) A saved server that changes while the sheet opens doesn't bring back the last opening's server: `aServerChangeDuringTheOpeningChoosesNothing`. (c) A recheck that keeps the form as it is, overtaking a load, would have kept the previous server's choices: it now loads this server's, `onlyTheNewestLoadTurnsTheFormOn`. (d) A folder map kept while saved settings are being read: they are read again (`WriteChain.read`); its test is C22's |
 | C15 | With a new server's id the map becomes empty and not loaded. **Edit Folder Map…** is dimmed, and the page neither opens nor saves, unless the map is loaded and is that server's. A map that can't be read isn't taken for an empty one either. Tests: `aFolderMapIsNeverSavedOverAnotherServers`, `aFolderMapThatIsNotReadCannotBeEdited` |
 | C16 | A saved preset is selected only if none was picked, saved or loaded since. Tests: `aPresetPickedDuringASaveStaysPicked`; `theLastPresetSavedIsSelected` |
 | C17 | Stop ends the wait at once (`WriteChain.settledUnlessCancelled`): nothing was sent, and the run stays as it was. **Quit:** Stop and Quit, and a quit while a publish is ending, wait for the run for at most 15 s. A retry at this wait now ends at once, so the quit goes on. Tests: `stopEndsARetryThatWaits`, `stoppableWait` |
@@ -114,6 +115,36 @@ Among them the other server's map was really saved over. The three:
 a new function; `aServerChangeDuringTheOpeningChoosesNothing` fails with its guard
 removed. So does `onlyTheNewestLoadTurnsTheFormOn` for (c), and
 `theOpeningDoesNotReplaceAServerChosenMeanwhile` without the load number.
+
+## Review findings, code review's sixth and design's third pass
+
+The bar: photos are published only with the server, visibility, album, metadata
+setting and folder map the form showed when **Publish** was pressed. All in
+`8045fce2` (one of its tests waited wrongly and is corrected in the next commit).
+
+| # | Outcome |
+|---|---|
+| C19 | What a run uses is taken in the button's own action, before anything else can run (`PublishModel.Pressed`: photos, choices, description, share link, folder map), and is the only thing the check, the question and the run read. For Apple Photos too. The cases are below. Tests: `theRunHasTheValuesOfThePress` (a change during the check, and one while the question is up), `aMapThatIsNotSavedGivesThePublishUp`, `aMapThatIsNotSavedAsksNothing`, `aMapSavedDuringThePressIsUsed`, `aMapThatIsNotSavedIsUnknownUntilRead` |
+| C20, D12 | As the designer wrote it: the line under **Destination** with **Try Again**, no folder count and no "No original can be found yet" while the map isn't loaded, **Publish** (with the line as its hint) and **Check Originals** off while **Stack with original** is on. The model enforces it (`canPublish`, `canCheckOriginals`). Damaged JSON, in the map or the choices, counts as not read (`Catalog.publishSettings` throws). Nothing is written over what couldn't be read: the map can't be edited, and a run without stacking doesn't remember its choices. Tests: `anUnreadMapIsNotPublishedWithAsEmpty`, `tryAgainReadsTheSavedSettings`, `damagedSettingsAreNotReadAsNone` (map, choices) |
+| C21 | A read that fails while the folder map page is open closes the page, and the line shows: the edit is lost, but not in silence. Test: `aFailedReadClosesTheFolderMapPage` |
+| C22 | Test: `aFolderMapKeptDuringAReadStays`, five rounds. With a plain read in place of `WriteChain.read` it failed 5 of 5 |
+| D13 | `begin()` forgets the server, its map and the failed read. Test: `aLaterOpeningForgetsTheLastServer` |
+| D14 | The form stays on for a load that keeps the person's choices, decided after the `choicesServiceID` test; **Publish** and **Edit Folder Map…** wait. Test: `aLoadThatKeepsTheChoicesLeavesTheFormOn`. C14's tests are unchanged and pass |
+
+**C19, case by case**
+
+| When | What happens |
+|---|---|
+| The map's save is still on its way at the press | Publish waits for it, showing Checking…, before it contacts the server. **Cancel** ends the wait. Only with **Stack with original** on: a run without it uses no map |
+| That save fails | The Publish is given up: no request, no question, no run. The one report is the existing failed-save warning in Activity; the form shows the saved map |
+| The save fails before the press | The map shown is then unknown until the saved one is read: **Publish** is off for that moment |
+| The question is up | No map save can be on its way: the question comes only after the wait |
+| The run has started | It keeps the values of the press, whatever fails later |
+
+**Shown to fail without the fix.** On the model of `e34fb175`, with the new
+names answering as it behaved, every test in the first table but two. C22's holds what was
+right: see its row. `aMapThatIsNotSavedIsUnknownUntilRead` was written after
+and fails with its one line removed.
 
 ## Bug
 
@@ -255,13 +286,13 @@ test with how it was shown to fail without the fix.
 
   | Write | What the app holds afterwards |
   |---|---|
-  | Folder map (**Done**) | Goes back to the saved map; if that changes it, Check Originals' result is cleared |
+  | Folder map (**Done**) | Goes back to the saved map; if that changes it, Check Originals' result is cleared. A Publish pressed with it is given up (C19). If the saved map can't be read either, the sheet says so (D12) |
   | Choices remembered when a run starts | Go back to the saved ones. The run goes on with what was chosen; the next opening shows the saved choices |
   | Album a run made | The open form keeps it, since it is on the server. The next opening shows no album: the run's own choices were saved before it, without the new one |
   | Save an export preset | Not listed, not selected; the form keeps its settings |
   | Delete an export preset | Still listed and selected (before, the selection went) |
 
-- **Tests:** `PublishWriteTests` (19; ten are the fifth pass's, above). The first 9,
+- **Tests:** `PublishWriteTests` (31; the reviews' are listed above). The first 9,
   the sheet on a `FakeImmichServer`: order for
   each write behind a held one, and a failure of each, made by a database trigger
   on that table only, so a run's own records are saved meanwhile. They failed on
@@ -350,6 +381,13 @@ test with how it was shown to fail without the fix.
 | Fifth pass, `ab67aef5` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 46 s. None opens the Publish sheet |
 | Fifth pass, `ab67aef5` | One launch of a copy of the bundle on a scratch library: `publish sheet` twice, with the fake server | On the second opening `loading true` and Publish dimmed until the saved choices were in; then the folder map page opened and 3 photos were published. Text output only: the dimmed form was not looked at |
 | Fifth pass, `853fcfde` | `swift test --skip-build --filter "PublishWriteTests\|WriteChain"`, 10 times | 10 of 10 passed |
+| Sixth pass, `8045fce2` | `swift test --filter …` | **1 test failed** at its time limit: `aMapThatIsNotSavedIsUnknownUntilRead` waited for a property that isn't observed. The commit was made all the same, by mistake; `9805e49e` corrects the test, not the app |
+| Sixth pass, `9805e49e` | `swift test` | 2447 tests passed (2301 in 283 suites, 154.9 s; 146 in 22 suites, 13.5 s), 0 failed, 1 known issue (#346) |
+| Sixth pass, `9805e49e` | `swift test --skip-build --filter "PublishWriteTests\|WriteChain"`, 10 times | 10 of 10 passed, load average about 30 |
+| Sixth pass, `9805e49e`, CI toolchain | as above | Build complete, 30.40 s; no warning in a file this pass changes |
+| Sixth pass, `9805e49e` | `Scripts/build-app.sh all` | Both bundles and both Help Books built |
+| Sixth pass, `9805e49e` | `Scripts/test-app.sh` | 9 scenarios passed, 0 failed, 50 s. None opens the Publish sheet |
+| Sixth pass, `9805e49e` | One launch of a copy of the bundle on a scratch library with the fake server, the stored folder map damaged while it ran | D12's line and **Try Again** show under **Destination** (window picture looked at); with stacking on Publish is dimmed and refused, without it Publish is on; the damaged text was left as it was. **Try Again** was not pressed there |
 
 The new alerts have not been looked at.
 
@@ -379,6 +417,8 @@ All open; none has been done. M1 to M4 are described in `review.md`.
 - **M5.** **File ▸ Add Folder Without Copying…** on the folder of M1: the Activity
   row shows the counts, the sentence and each path on lines of their own, none
   cut off.
+- **M6, M7.** The publish sheet while it loads (no visible blink), and the keyboard
+  focus after another server is chosen: the steps are in `review.md`, third pass.
 
 ## New wording
 
@@ -386,6 +426,11 @@ All of it is the designer's, as written: the unreadable alert's title and
 message, the Activity row, both busy alerts' messages, and the guide's texts D6,
 D7 and D9 to D11. Passed as written before: the busy alert's title, the export
 warning, "too large".
+
+From the designer's D12, in the publish sheet (one new entry in the String Catalog;
+**Try Again** was there): "The saved choices and folder map for “‹server›”
+couldn't be read." The guide has two new sentences about it, under **Publishing to
+an Immich server**, for the designer to read.
 
 ## Known limits
 
@@ -413,7 +458,17 @@ warning, "too large".
   `develop`.
 - The Publish sheet's form is off while the window's pending saves finish: usually
   for milliseconds, longer while photos are being removed or duplicated. Only
-  **Cancel** works then.
+  **Cancel** works then. A Publish pressed right after **Done** on the folder map
+  waits for the same saves.
+- Damaged saved settings stay damaged: **Try Again** can't mend them. Without
+  stacking the server can be published to; with it, only after the server is
+  removed and added again, which drops what was saved for it.
+- After a failed read the form holds first-run choices. **Try Again**, or a change
+  of that server in the import window, replaces them with the saved ones, also
+  where the person changed one meanwhile. Nothing is published by that: what runs
+  is what the form shows at the next press.
+- A single damaged value inside readable choices still reads as its default
+  (`PublishChoices` decodes key by key, as before). The form shows it.
 - A photo that kills ExifTool costs about 4 s at each of those runs (once in its
   batch, once alone), in the background.
 - What an earlier version already emptied for a file it couldn't open or read (C6, C10) is not
@@ -423,13 +478,14 @@ warning, "too large".
 
 ## Open questions
 
-Q1 and Q2 are ruled (**Owner's rulings**). One for the designer, not blocking: a
-failed save from the Publish sheet is said in Activity only, which the sheet
-covers, and its text speaks of photos and Undo. No new text was added. Also for
-the designer: while the form is off it is dimmed as during Publish's own check,
-with the existing "Checking “‹server›”…" and its spinner; when no server is chosen
-yet, the existing spinner stands alone (before, only when none was saved). A
-server just picked shows no folder map until its own is loaded.
+Q1 and Q2 are ruled (**Owner's rulings**). The designer ruled on the
+failed save said only in Activity (left as it is) and on the dimmed form (D12 to
+D14). Two for the designer, not blocking:
+
+- A Publish given up because its folder map wasn't saved closes no sheet and says
+  nothing in it: the warning is in Activity, behind the sheet.
+- Saved settings that are damaged, not just unread: is "remove the server and add
+  it again" enough of a way out? The sheet doesn't say it.
 
 ## Other callers of the metadata reader
 
@@ -516,9 +572,11 @@ For the product manager at Ship; `docs/SCOPE.md` is not edited here.
 - **Import**: "Folders that can't be read are counted as failures in a folder
   import and named in Activity, and named by the import window in an alert before
   the import (#401)."
-- **Publish**: "What the sheet remembers (folder map, choices, a made album) and
+- **Publish**: "A run has the values the sheet showed when Publish was pressed.
+  What the sheet remembers (folder map, choices, a made album) and
   its export presets are saved in order with the window's other changes, and a
-  failed save is said in Activity (#401)."
+  failed save is said in Activity. Saved settings that can't be read, or are
+  damaged, are said in the sheet and never written over; stacking waits for them (#401)."
 - **Presets**: "A preset file may hold 1 GiB decompressed, on export too; its
   out-of-range values are clamped. Stacks in the catalog are left as they are
   (owner's ruling, #401)."
