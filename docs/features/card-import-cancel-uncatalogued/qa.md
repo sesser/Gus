@@ -369,4 +369,199 @@ No follow-up issues proposed.
 
 ## Follow-up
 
-None yet.
+Q1: **Fixed** (see **Second pass**). No sign-off yet.
+
+## Second pass
+
+Owner: qa-tester. Date: 2026-12-22. A recheck after `7c08acc3` (Q1),
+`53df8b12` (C11) and the merge of `develop` with #396 and #400 (`aeb401da`).
+Tested: `8d975b2d`, same Mac, macOS 27.3 (26C62), `Scripts/build-app.sh all`.
+Compared with the first pass's build of `707e79fe` (before the fixes) and of
+`develop` at `cd1043ec`, whose card import code is that of today's
+`origin/develop` (`a38a7071`).
+
+### Verdict
+
+**Pass.** Q1 is fixed and C11 holds in the built importer. The neighbours, the
+delete path and the merge behave as before. No new finding. P7 needs new
+commands (below); P1 to P6 stand.
+
+| Run | Result |
+| --- | --- |
+| Full `swift test` | 2,306 tests in 280 suites and 116 in 19, passed; 1 known issue (#346); exit 0, no retry |
+| `Scripts/test-app.sh --bundle build/Gus.app` | 9 passed, 0 failed |
+| `Scripts/build-app.sh all` | both bundles and their Help Books built |
+
+### Q1: Fixed
+
+Standalone importer, `{counter:4}`, a FAT32 card image in `/Volumes/CAMERA`,
+`hdiutil detach -force` part way, attached again, imported again. Script T1.
+
+| Card | Cut-off imports, then imported again | Files left at the pull | Result |
+| --- | --- | --- | --- |
+| 39 DNGs of 24 MB | 31 | 1 to 23 | 31 of 31: 39 files, 39 distinct, `0001` to `0039` |
+| 3,000 JPEGs | 3 | 1,975 to 2,107 | 3 of 3: 3,000 files, 3,000 distinct, `0001` to `3000` |
+| `707e79fe` (before the fix), 39 DNGs | 7 | 3 to 22 | 7 of 7 failed: 56 to 75 files, 39 distinct, counter 40 |
+
+- The counter stayed in all 38 cut-off imports of the branch: the 34 above and 4
+  whose second import had no photos to run on (next bullet).
+- After a long import the card put back shows an empty grid until Rescan
+  (**Not filed**). Three 3,000-file runs did not rescan, so nothing was imported
+  the second time; T1 then got `import rescan`, and the three in the table used
+  it. One 39-file run had no source chosen the second time, most likely because
+  a `-nobrowse` image isn't in the app's card list; not seen again.
+- In 10 more attempts the copy had finished before the detach took effect. No
+  card was pulled, so the second import copied the card again under `0040` on,
+  as `develop` does. They are not counted.
+- "Eject when done" on (2 of the 31): the card put back was ejected after the
+  second import.
+
+### C11: holds
+
+Three RAW+JPEG pairs from a folder, the last pair's RAW or JPEG padded to
+500 MB, the **destination** image forced off while that file was being copied,
+attached again, imported again. Script T2.
+
+| Destination | In `/Volumes` | On a folder | Result |
+| --- | --- | --- | --- |
+| FAT32 | 7 | 2 | counter kept; 6 files, 6 distinct, `0001` to `0003`, the source's content |
+| ExFAT | 4 | 2 | the same |
+| APFS | 4 | 2 | the same |
+
+21 of 21. (A further run, on an image made too small, kept the counter and then
+ran out of space in the second import.) Before the fix (`707e79fe`) 4 of 4 and `develop` 1 of 1 moved the
+counter to 4 and wrote 10 or 11 files with 6 distinct. Two ExFAT runs missed the
+pull (the import had ended) and are not counted.
+
+### The neighbours
+
+| Case | Branch | `develop` | Result |
+| --- | --- | --- | --- |
+| Ordinary import of 5, then 3, both apps | `0001` to `0008`, counter 9 (library: 8 rows) | the same | Pass |
+| Unreadable file third of 5, then 3 more, both apps | `0001 0002 0004 0005`, then `0006` to `0008`; counter 9 | the same | Pass |
+| Unreadable file last of 5, then 3 more, both apps | `0001` to `0004`, then `0006` to `0008`; counter 9 | the same | Pass |
+| Stop, importer, then again (T3) | 13 files, counter still 1; then 60 distinct, `0001` to `0060` | 14 files, the same | Pass (the counter stays, as ruled in C2) |
+| Stop, library app, then again | 10 files, 10 rows, counter 11; then 60 files, 60 rows | 12 files, **0 rows** (#398) | Pass |
+| Library app, card pulled, put back, Rescan, imported again, 6 runs (T4) | after the pull 26 to 36 files and as many rows; then 39 files, 39 rows, 39 distinct, no `-1` | not rerun | Pass |
+
+In the last row the numbers have a gap where the files failed (up to `0052`), as
+`status.md` says.
+
+### The delete path
+
+Both apps, a card of 3 photos, the card changed while the question was up (T5).
+
+| At Delete | Result |
+| --- | --- |
+| Another card, same names, sizes and dates, other bytes | "No files were deleted. “CAMERA” was removed or replaced after the import."; that card unchanged and mounted, the imported one unchanged |
+| The same card, put back | emptied and ejected, no alert |
+
+### The merge with `develop`
+
+Library app (T6): 5 JPEGs imported from a folder (5 files, 5 rows, content equal
+to the sources), exposure +0.5 on one, "Published 5 photos." to the fake server,
+and after a relaunch the edit and its preview were there.
+
+### Scripts
+
+`$S` is `/private/tmp/claude-501/s/284674967493/scratchpad/qa398b` (its
+`scripts/` and `logs/` hold the drivers and every run; a reboot may clear it).
+Each bundle was a copy with an identifier of its own, re-signed ad hoc, run as
+`<copy>/Contents/MacOS/<name> -ApplePersistenceIgnoreState YES --library-root
+$S/libs/<run> --debug-script "…"`, never through `open`. `<out>` is a folder of
+the run, `<go>` a file the driver creates when it has changed the volume.
+
+**T1, card pulled** (`scripts/q1.py`). The driver detaches the card when N files
+are in place (6 to 26; 600 for the large card) and attaches it again before
+`<go>`.
+
+```
+wait 1; import source /Volumes/CAMERA; import dest <out>; import template folder in; import template file {counter:4}; import eject off; import start; await import 200; wait 2; import print; import alert; import alert OK; await file <go> 200; wait 3; import source /Volumes/CAMERA; import rescan; wait 3; import print; import run; await import 250; wait 2; import print; import alert; quit
+```
+
+**T2, destination pulled** (`scripts/c11.py`).
+
+```
+wait 1; import source <pairs>; import dest <volume>/shoot; import template folder in; import template file {counter:4}; import start; await import 200; wait 2; import print; import alert; import alert OK; await file <go> 200; wait 2; import dest <volume>/shoot; import run; wait 1; import print; import alert; quit
+```
+
+**T3, Stop** (`scripts/neighbours.py <who> stop`); the library app starts with
+`await grid; import open; wait 1;` and has `await writes;` after `import stop`
+and `import run`.
+
+```
+wait 1; import source <60 DNGs>; import dest <out>; import template folder in; import template file {counter:4}; import start; await file <out>/in/0005.DNG 60; import stop; import print; import alert; import alert OK; await file <go> 60; import rescan; import run; import print; import alert; quit
+```
+
+The ordinary and unreadable-file runs (`neighbours.py <who> full|unreadable`)
+are the same with `import run` twice, on two source folders.
+
+**T4, library app, card pulled** (`scripts/libpull.py`).
+
+```
+await grid; import open; wait 1; import source /Volumes/CAMERA; import dest <out>; import template folder in; import template file {counter:4}; import start; await import 200; await writes; import print; import alert; import alert OK; await file <go> 200; wait 2; import source /Volumes/CAMERA; import rescan; wait 2; import print; import run; await writes; wait 1; import print; import alert; quit
+```
+
+**T5, card swap** (`scripts/swap.py`); the library app starts and waits as in
+T3.
+
+```
+wait 1; import source /Volumes/CAMERA; import dest <out>; import template folder in; import template file {name}; import delete on; import eject on; import run; wait 1; import alert; await file <go> 120; wait 2; import alert Delete; wait 4; import print; import alert; quit
+```
+
+**T6, merge** (`scripts/merge.py`).
+
+```
+await grid; import open; wait 1; import source <src>; import dest <out>; import template folder in; import template file {name}; import run; await writes; import print; import alert; import close; await grid; expect library 5; await keyboard; focus IMG_00023; loupe; await loupe; await render; expect adjust exposure 0; adjust exposure 0.5; await render; await writes; expect adjust exposure 0.5; expect preview yes; grid; wait 1; selectall; import open; wait 2; import server fake start 6; import server fake fault permissions all; import server add Home fake; import close; wait 1; publish sheet; publish server Home; publish start; publish wait; publish results; publish activity; publish results close; quit
+await grid; expect items 5; focus IMG_00023; loupe; await loupe; await render; expect adjust exposure 0.5; expect preview yes; quit
+```
+
+**After the runs.** No image attached (`hdiutil info`), no instance of either
+app running, nothing in `~/Library/Application Support/Gus` newer than the start
+of this pass, my preference domains deleted (empty plists remain).
+
+### Not checked
+
+- A real card and reader (P6, P7). The images were attached with `-nobrowse`,
+  which the app's card list skips, so each was chosen by its path.
+- A real SMB, NFS or AFP destination that drops.
+- `develop`'s library app with a pulled card: first pass (S6), not rerun.
+
+### For a person, after this pass
+
+P1 to P6 and the set-up stand as written; the set-up builds this tip. I ran its
+file lines in scratch, and the alerts of P2, P4 and P5 read as described. The
+Clean up line also covers P7.
+
+**P7 replaces the one above** (optional; a real card pulled mid-import, no M
+number). Quit the installed Gus and Gus Importer first. Run each line:
+
+```zsh
+Q=$HOME/gus-398-qa; mkdir -p $Q/pull
+defaults write me.sesser.gus.importer.qa398 import.destination -string "$Q/pull"
+defaults write me.sesser.gus.importer.qa398 import.folderTemplate -string ''
+defaults write me.sesser.gus.importer.qa398 import.fileTemplate -string '{counter:4}'
+"$Q/Gus Importer.app/Contents/MacOS/Gus Importer"
+```
+
+With **Delete originals** off, import a full card and pull it when only a few
+files are left. Put it back; if the grid is empty, press **Rescan** in the
+toolbar; import again. Then:
+
+```zsh
+ls "$HOME/gus-398-qa/pull" | wc -l
+shasum "$HOME/gus-398-qa/pull"/* | awk '{print $1}' | sort -u | wc -l
+```
+
+Both numbers are the number of photo and video files on the card.
+
+### Not filed
+
+- The importer, like the library app (first pass), shows an empty grid when a
+  card pulled mid-import goes back in, until Rescan. `develop` does the same
+  (1 run, 3,000 files); code the branch doesn't touch; nothing is lost.
+- A destination forced off mid-copy keeps the hidden `.partial` file, and the
+  next import leaves it there. It takes the space of one file. `develop` does
+  the same.
+
+No follow-up issues proposed.
