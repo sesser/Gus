@@ -442,3 +442,16 @@ rm -rf $HOME/gus-qa401b && defaults delete me.sesser.gus.debugtest
 - C28 and C29 (code review, dropped as nits) were not tried again.
 
 No new follow-up is proposed; the first pass's two are unchanged.
+
+## Owner sign-off (2026-12-23)
+
+The owner signed off on #401 at `ba018028` (source as QA's second pass tested it, `8c49f47e`), after the hand checks P1
+to P4 (2026-12-22) and being given P5 to P7 (M6 to M8). Recorded as the owner's word, without a result per check.
+
+Accepted with the sign-off: after saved publish settings can't be read the form shows first-run choices, publishing then
+needs stacking turned off, and the line asks for a check; a failed save from the Publish sheet clears the window's Undo
+history; a partly empty metadata answer still replaces stored location and similar fields, as before; adjustment values
+already stored are left unchecked (owner's ruling of 2026-12-22); the nits C28 and C29 are dropped.
+
+Filed from this issue: #426 (ExifTool dying during an import). Not filed, by the owner's choice: the sidebar after Stop
+on a server import. Not decided: the `temporaryFoldersPerLaunch` test race.
