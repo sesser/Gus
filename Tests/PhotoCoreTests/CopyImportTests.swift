@@ -334,6 +334,70 @@ struct CopyImportTests {
         }
     }
 
+    /// Which reads fail, by position, and how; and whether that means the card
+    /// has gone (QA Q1). Its folder is there all the time.
+    @Test(arguments: [
+        ([1, 2, 3], POSIXErrorCode.ENXIO, true),
+        ([3], .ENXIO, true),
+        ([2, 3], .EIO, true),
+        // A damaged spot, with files read after it.
+        ([1], .EIO, false),
+        // The file's own trouble, also when it is the last.
+        ([1], .EACCES, false),
+        ([3], .EACCES, false),
+        ([3], .ENOENT, false),
+    ])
+    func anImportIsCutOffOnlyWhenItsLastReadsFindNoCard(failing: [Int], code: POSIXErrorCode, cutOff: Bool) async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let card = root.appending(path: "Card")
+            try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+            let names = ["0.JPG", "1.JPG", "2.JPG", "3.JPG"]
+            for (index, name) in names.enumerated() {
+                try SyntheticImages.writeJPEG(to: card.appending(path: name), width: 64, height: 48, seed: UInt64(index))
+            }
+            let unreadable = Set(failing.map { names[$0] })
+            let importer = CopyImporter(catalog: nil) { url in
+                // As `FileHandle` reports it.
+                if unreadable.contains(url.lastPathComponent) {
+                    throw CocoaError(.fileReadUnknown, userInfo: [
+                        NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(code.rawValue)),
+                    ])
+                }
+                return try FileHandle(forReadingFrom: url)
+            }
+            let shots = try await SourceScanner.scan(card, reader: ImageIOMetadataReader()).sorted { $0.primary.name < $1.primary.name }
+            let result = try await importer.run(
+                shots: shots, sourceRoot: card,
+                options: CopyImportOptions(destination: root.appending(path: "Photos"), template: ImportTemplate(folder: "", fileName: "{name}")))
+            #expect(result.failures.count == failing.count && result.copied == 4 - failing.count)
+            #expect(result.wasCutOff == cutOff)
+        }
+    }
+
+    /// A real one, forced off after its first photo. The folder it was mounted
+    /// on stays, empty, as a card's does for a moment.
+    @Test(.enabled(if: MemoryHeavy.MergeSafetyTests.canAttachFAT32, "hdiutil can't make or attach a FAT32 image here"))
+    func aCardForcedOffCutsTheImportOff() async throws {
+        try await offCooperativePool {
+            try await RepositoryFiles.withTemporaryDirectory { root in
+                let card = root.appending(path: "Card", directoryHint: .isDirectory)
+                let image = root.appending(path: "card.dmg").path
+                try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+                try Self.hdiutil("create", "-size", "64m", "-fs", "MS-DOS FAT32", "-volname", "CAMERA", image)
+                try Self.hdiutil("attach", "-nobrowse", "-mountpoint", card.path, image)
+                defer { try? Self.hdiutil("detach", "-force", card.path) }
+                for index in 0..<3 { try Data(repeating: UInt8(index), count: 5000).write(to: card.appending(path: "\(index).JPG")) }
+                let result = try await CopyImporter(catalog: nil).run(
+                    shots: try await SourceScanner.scan(card, reader: ImageIOMetadataReader()), sourceRoot: card,
+                    options: CopyImportOptions(destination: root.appending(path: "Photos"), template: ImportTemplate(folder: "", fileName: "{name}"))) {
+                    if $0.filesDone == 1, $0.filesImported == 1 { try? Self.hdiutil("detach", "-force", card.path) }
+                }
+                #expect(FileManager.default.fileExists(atPath: card.path))
+                #expect(result.copied == 1 && result.failures.count == 2 && result.wasCutOff)
+            }
+        }
+    }
+
     @Test func theSameContentTwiceIsCopiedOnceAndCounted() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let card = try makeCard(root)
@@ -543,9 +607,9 @@ struct CopyImportTests {
             let folder = root.appending(path: "Photos/in")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: card.appending(path: "DCIM/100TEST/a.JPG"), to: folder.appending(path: "a.JPG"))
-            let importer = CopyImporter(catalog: nil) { url in
+            let importer = CopyImporter(catalog: nil, volumeOf: { url in
                 (url.path.contains("/CARD/") ? source : destination).map { SameFile.Volume(mountPath: $0.0, isLocal: $0.1) }
-            }
+            }, openSource: { try FileHandle(forReadingFrom: $0) })
             let result = try await importer.run(
                 shots: try await SourceScanner.scan(card, reader: ImageIOMetadataReader()), sourceRoot: card,
                 options: CopyImportOptions(destination: root.appending(path: "Photos"),
@@ -654,6 +718,17 @@ struct CopyImportTests {
         }
     }
 
+    private static func hdiutil(_ arguments: String...) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw CocoaError(.fileReadUnknown) }
+    }
+
     /// Two cards of one camera: the same volume name, file names, sizes and
     /// dates, so only the volume tells them apart. The second is left alone,
     /// and the first, put back, is cleared.
@@ -663,20 +738,10 @@ struct CopyImportTests {
             try await RepositoryFiles.withTemporaryDirectory { root in
                 let card = root.appending(path: "Card", directoryHint: .isDirectory)
                 try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
-                func hdiutil(_ arguments: String...) throws {
-                    let process = Process()
-                    process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-                    process.arguments = arguments
-                    process.standardOutput = FileHandle.nullDevice
-                    process.standardError = FileHandle.nullDevice
-                    try process.run()
-                    process.waitUntilExit()
-                    try #require(process.terminationStatus == 0)
-                }
                 func insert(_ image: String) throws {
-                    try hdiutil("attach", "-nobrowse", "-mountpoint", card.path, root.appending(path: image).path)
+                    try Self.hdiutil("attach", "-nobrowse", "-mountpoint", card.path, root.appending(path: image).path)
                 }
-                func pull() throws { try hdiutil("detach", "-force", card.path) }
+                func pull() throws { try Self.hdiutil("detach", "-force", card.path) }
                 defer { try? pull() }
 
                 let names = ["DSC_0001.JPG", "DSC_0002.JPG"]
@@ -684,7 +749,7 @@ struct CopyImportTests {
                 // window of an app that is running on this Mac.
                 let folder = card.appending(path: "100TEST")
                 for (image, byte) in [("a.dmg", UInt8(1)), ("b.dmg", 2)] {
-                    try hdiutil("create", "-size", "64m", "-fs", "MS-DOS FAT32", "-volname", "CAMERA", root.appending(path: image).path)
+                    try Self.hdiutil("create", "-size", "64m", "-fs", "MS-DOS FAT32", "-volname", "CAMERA", root.appending(path: image).path)
                     try insert(image)
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     for (index, name) in names.enumerated() {

@@ -70,6 +70,11 @@ public struct CopyImportResult: Sendable {
     /// Of `alreadyAtDestination`: files that are, or may be, the very file
     /// found there, so they are not in `verifiedSources`.
     public var keptInPlace = 0
+    /// The last file tried failed because the card, the folder or the
+    /// destination had gone (`isLost`), so the import never got to its end.
+    /// Told at the failure, not afterwards: a card's empty mount folder stays
+    /// for a moment after the card has gone.
+    public var wasCutOff = false
     /// Files this import brought in: cataloged, when there is a catalog.
     public var imported: Int { copied + alreadyAtDestination }
 
@@ -106,16 +111,21 @@ public final class CopyImporter: Sendable {
     public let catalog: Catalog?
     public let sidecars: SidecarSync?
     private let volumeOf: @Sendable (URL) -> SameFile.Volume?
+    private let openSource: @Sendable (URL) throws -> FileHandle
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "copy-import")
 
     /// `catalog` nil: copy only. Preset metadata then goes into new sidecars
     /// next to the copies.
     public convenience init(catalog: Catalog?, sidecars: SidecarSync? = nil) {
-        self.init(catalog: catalog, sidecars: sidecars, volumeOf: SameFile.Volume.of)
+        self.init(catalog: catalog, sidecars: sidecars, openSource: { try FileHandle(forReadingFrom: $0) })
     }
 
-    /// `volumeOf` stands in for mounts a test can't make.
-    init(catalog: Catalog?, sidecars: SidecarSync? = nil, volumeOf: @escaping @Sendable (URL) -> SameFile.Volume?) {
+    /// `volumeOf` stands in for mounts a test can't make, `openSource` for a
+    /// card that stops answering.
+    init(catalog: Catalog?, sidecars: SidecarSync? = nil,
+         volumeOf: @escaping @Sendable (URL) -> SameFile.Volume? = SameFile.Volume.of,
+         openSource: @escaping @Sendable (URL) throws -> FileHandle) {
+        self.openSource = openSource
         self.catalog = catalog
         self.sidecars = sidecars
         self.volumeOf = volumeOf
@@ -219,6 +229,7 @@ public final class CopyImporter: Sendable {
             state.result.project = target.project
         }
 
+        let sourceVolume = SourceVolume.of(sourceRoot)
         var writtenSidecars: Set<URL> = []
         // Shots that took a number: one left out whole as a duplicate leaves
         // no gap in {seq} and {counter}.
@@ -274,7 +285,7 @@ public final class CopyImporter: Sendable {
                         } progress: {
                             state.progress.bytesDone += $0
                             report(state.progress)
-                        }
+                        } open: { try openSource($0) }
                     }
                     if let hash {
                         master?.contentHash = hash
@@ -284,10 +295,13 @@ public final class CopyImporter: Sendable {
                     } else {
                         duplicates += 1
                     }
+                    state.result.wasCutOff = false
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
                     state.fail(file, error)
+                    let volume = SourceVolume.of(sourceRoot)
+                    state.result.wasCutOff = volume == nil || volume != sourceVolume || Self.isLost(error)
                 }
                 state.progress.filesDone += 1
                 report(state.progress)
@@ -319,6 +333,16 @@ public final class CopyImporter: Sendable {
                 }
             }
         }
+    }
+
+    /// Whether a read or write failed because the device or server behind it
+    /// doesn't answer. An unreadable or missing file is not that. A damaged
+    /// spot on a card can be (EIO), but then the files after it are read.
+    static func isLost(_ error: any Error) -> Bool {
+        if let error = error as? POSIXError {
+            return [.EIO, .ENXIO, .ENODEV, .ESTALE, .ENOTCONN, .ETIMEDOUT, .EHOSTDOWN, .EHOSTUNREACH, .ENETDOWN].contains(error.code)
+        }
+        return ((error as NSError).userInfo[NSUnderlyingErrorKey] as? any Error).map(isLost) ?? false
     }
 
     /// Whether this import has put this content in place already, or the
@@ -511,7 +535,8 @@ public final class CopyImporter: Sendable {
     /// raws are). `checksCancellation` false finishes in a cancelled task.
     static func copyVerified(_ source: URL, to destination: URL, modifiedAt: Date, checksCancellation: Bool = true,
                              isDuplicate: (String) async throws -> Bool = { _ in false },
-                             progress: (Int64) -> Void) async throws -> String? {
+                             progress: (Int64) -> Void,
+                             open: (URL) throws -> FileHandle = { try FileHandle(forReadingFrom: $0) }) async throws -> String? {
         let folder = destination.deletingLastPathComponent()
         let temporary = folder.appending(path: ".\(destination.lastPathComponent).\(UUID().uuidString).partial")
         guard FileManager.default.createFile(atPath: temporary.path, contents: nil) else {
@@ -520,7 +545,7 @@ public final class CopyImporter: Sendable {
         var moved = false
         defer { if !moved { try? FileManager.default.removeItem(at: temporary) } }
 
-        let input = try FileHandle(forReadingFrom: source)
+        let input = try open(source)
         defer { try? input.close() }
         let output = try FileHandle(forWritingTo: temporary)
         var hasher = SHA256()

@@ -221,6 +221,39 @@ struct CardImportModelTests {
         }
     }
 
+    /// The card stops answering after the first photo while its folder is
+    /// still there (QA Q1). Put back and imported again, every photo is in the
+    /// destination once: the importer gives the same names again, and the
+    /// library app goes on with the photos it doesn't have.
+    @Test(arguments: [true, false]) func aCardPulledPartWayIsImportedOnceInAll(copiesOnly: Bool) async throws {
+        try await ScratchLibrary.with([]) { library in
+            let card = try makeCard(in: library.root, [("a.JPG", 1), ("b.JPG", 2), ("c.JPG", 3), ("d.JPG", 4)])
+            let model = await makeModel(library, card: card, copiesOnly: copiesOnly)
+            model.makeImporter = { catalog, sidecars in
+                CopyImporter(catalog: catalog, sidecars: sidecars) { url in
+                    guard url.lastPathComponent == "a.JPG" else { throw POSIXError(.ENXIO) }
+                    return try FileHandle(forReadingFrom: url)
+                }
+            }
+            model.startImport()
+            await waitUntil { model.alertText != nil }
+            #expect(model.alertText == "Imported 1 files. 3 could not be copied.")
+            #expect(FileManager.default.fileExists(atPath: card.path))
+            #expect(model.counter == (copiesOnly ? 1 : 5))
+
+            model.makeImporter = { CopyImporter(catalog: $0, sidecars: $1) }
+            model.rescan(keepingPicks: true)
+            await waitUntil { model.selectedShots.count == (copiesOnly ? 4 : 3) }
+            model.startImport()
+            await waitUntil { model.doneText != nil }
+            let there = try FileManager.default.contentsOfDirectory(at: model.destination, includingPropertiesForKeys: nil)
+            #expect(there.map(\.lastPathComponent).sorted()
+                    == (copiesOnly ? ["001.JPG", "002.JPG", "003.JPG", "004.JPG"] : ["001.JPG", "005.JPG", "006.JPG", "007.JPG"]))
+            #expect(Set(try there.map { try Data(contentsOf: $0) }).count == 4)
+            #expect(model.counter == (copiesOnly ? 5 : 8))
+        }
+    }
+
     /// Without a catalog, the next import recognizes what this one copied by
     /// getting the same names again (code review C2). The import ends at
     /// b.JPG: something of its size has its name, and it can't be read to compare.

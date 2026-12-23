@@ -192,6 +192,8 @@ public final class CardImportModel {
         var volume: SourceVolume?
         var result: CopyImportResult
     }
+    /// Lets a test make reads fail as they do when a card is pulled.
+    @ObservationIgnored var makeImporter = { CopyImporter(catalog: $0, sidecars: $1) }
     /// Stands in for mounts a test can't make.
     @ObservationIgnored var volumeOf: (URL) -> SourceVolume? = SourceVolume.of
     /// Verified files waiting for the person to confirm their deletion.
@@ -460,7 +462,7 @@ public final class CardImportModel {
             project: existingProjectID.map(ProjectChoice.existing) ?? .new(nameTemplate: projectNameTemplate),
             jobCode: job, firstCounter: counter,
             metadata: presets.first { $0.id == presetID }?.values)
-        let importer = CopyImporter(catalog: library?.catalog, sidecars: library?.sidecars)
+        let importer = makeImporter(library?.catalog, library?.sidecars)
         doneText = nil
         alertText = nil
         progress = CopyImportProgress()
@@ -475,8 +477,7 @@ public final class CardImportModel {
                 }
                 // A pulled card is an import that ended early, as below: the
                 // importer keeps the counter for when the card is back.
-                let cardIsGone = !result.failures.isEmpty && !FileManager.default.fileExists(atPath: source.url.path)
-                if !(copiesOnly && cardIsGone) { counter = result.nextCounter }
+                if !(copiesOnly && result.wasCutOff) { counter = result.nextCounter }
                 importTask = nil
                 progress = nil
                 if deletesOriginals, !result.verifiedSources.isEmpty, !QuitGuard.allowsQuit {
