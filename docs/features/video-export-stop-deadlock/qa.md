@@ -8,8 +8,10 @@ The Mac was shared with other sessions (load averages 5 to 58 during the test ru
 
 **Passes.** The new test fails with `develop`'s order (the thread waits on the cooperative pool, as on CI) and passes
 on the branch, and 100 Stops in the bundled app each ended at once, left nothing and were followed by a complete export.
-One minor finding, a missing test (Q1). #376 stays open: an export stuck in `copyNextSampleBuffer` still never ends.
-Core Media's stall itself was not reproduced here, so nothing shows that it is gone.
+The one finding, a missing test (Q1), is fixed (**Follow-up**). Still open, neither a QA check: C7 (the two failure
+tests have not run on CI's macOS 26; to close before the pull request) and the owner's ruling on the 5 s limit.
+#376 stays open: an export stuck in `copyNextSampleBuffer` still never ends. Core Media's stall itself was not
+reproduced here, so nothing shows that it is gone.
 
 ## Acceptance criteria
 
@@ -20,12 +22,12 @@ A bug fix has no PRD; each row is a part of the **Bug** section of `status.md` o
 | B1. Steps: a Stop of an export with sound ends | Test, Script | `VideoExportTests/stoppingLeavesNothing`, `stoppingNeverLeavesAnExportWaiting`; S1 to S3: 100 of 100 Stops ended within 0.63 s (0.5 s of that is the script's own pause) | Pass |
 | B2. Expected: a Stop leaves no file (R24) | Test, Script | The same two tests; S1 to S3: `expect files … 0` after every Stop, and `ls -A` showed no hidden file at the end | Pass |
 | B3. Actual and root cause: a Stop does not depend on `cancelReading` returning | Test | `aStopEndsThoughTheReadersDoNot`: with `develop`'s order it failed at its 240 s deadline (S7); on the branch 15 of 15 | Pass |
-| B4. The cancel is off Swift's cooperative pool | Test | The same test expects both readers cancelled on `reader.teardown` | Pass |
+| B4. The cancel is off Swift's cooperative pool | Test | The same test expects both readers cancelled on `reader.teardown`; `aFailureCancelsTheReaderStillReading` expects the same of a failed export's reader | Pass |
 | B5. The wait for the readers is limited, to 5 s | Test, source | The same test with a 0.1 s limit. The default of 5 is `ReaderTeardown.grace`; no test pins the number | Pass |
 | B6. A reader left behind is logged, and only then | Test, Script | The same test reads the line. The system log for the whole session has 5 such lines, all 0.1 s ones from that test's runs; none from the app | Pass |
 | B7. After a normal Stop the source is no longer being read | Script | S1 to S3: `lsof` of the running app after the Stops lists no master, and `sample` shows no `reader.teardown` thread | Pass |
 | B8. A following export of the same clip completes | Script | S1 to S3: 600 frames, 938 audio packets, 20.000 s, decodes with no error | Pass |
-| B9. A failure takes the same path, ends and leaves no file | Script | S4 (damaged source: "Cannot Decode"), S5 (full disk: "Disk Full"). No automated test (Q1) | Pass |
+| B9. A failure takes the same path, ends and leaves no file | Test, Script | `VideoExportTests/aSourceThatFailsPartWayLeavesNothing` (reported, ends, no file), `aFailureCancelsTheReaderStillReading` (the teardown, with a reader still reading); S4 (damaged source: "Cannot Decode"), S5 (full disk: "Disk Full"). A writer that fails while both readers read has the S5 script only. macOS 27.3 only (C7) | Pass |
 | B10. `AudioFileStore`'s check uses the same helper | Test, Script | `VideoAudioExportTests/anAddStoppedDuringItsCheckKeepsNothing` (cancel); S3 (an add that succeeds) | Pass |
 | B11. Completed exports are unchanged | Test, Script | Video suites; S6: `develop` and branch exports have identical decoded picture and sound | Pass |
 | B12. Limit, as stated: a Stop of an export already stuck in a read never ends | Source | `status.md`, **Limits**. It cannot be provoked on demand, and this branch does not claim to fix it | Not fixed, stays on #376 |
@@ -46,7 +48,7 @@ the start of the session.
 
 ## Findings
 
-**Q1 (minor, does not block): no test runs a video export that fails after it has started.**
+**Q1 (minor, did not block; fixed, see Follow-up): no test runs a video export that fails after it has started.**
 - Steps: in a scratch copy of the branch, record every non-cancellation error that reaches the `catch` in
   `Transcode.run`, then run `swift test --filter "Video|AudioFile"`.
 - Expected: at least one test goes down that path, since the fix changed it ("Failures now take the same path").
@@ -161,13 +163,61 @@ build/Gus.app/Contents/MacOS/Gus --library-root $d/lib
 Export the video to the folder it printed, choose File ▸ Stop part-way, and look for: the job ends at once, the folder
 is empty, and a second export of the clip finishes and plays.
 
-**Open with the owner (a decision, not a check):** keep the 5 s limit, which leaves a stuck reader behind (a thread,
-memory and the source file held open until the app quits), or have no limit, so the stuck export never ends.
+**Open with the owner (decisions, not checks):**
+- Keep the 5 s limit, which leaves a stuck reader behind (a thread, memory and the source file held open until the app
+  quits), or have no limit, so the stuck export never ends.
+- C7: push the branch and run CI on it before the pull request, so that the two failure tests run on macOS 26
+  (`gh workflow run build.yml --ref bug/video-export-stop-deadlock`, after the push).
 
 ## Not filed
 
 - No test pins the 5 s default of `ReaderTeardown.grace`: it is a choice the owner has still to confirm.
 - `await loupe` never holds on a video's loupe (the debug script's condition); `wait` does the job.
-- Proposed follow-up issues: none. The unstopped hang is already #376.
+- Proposed follow-up issues from QA: none. The unstopped hang is already #376. `status.md`, **Proposed issue**, has one
+  from the engineer (a video with a damaged picture exports with frames missing and no error) for the owner to pick at
+  sign-off; code review checked it, QA did not rerun it.
 
 ## Follow-up
+
+### 2026-12-22: Q1, at `42786975`
+
+**Q1: Fixed.** Since `86558a5c` only `VideoExportTests.swift` and the feature's documents changed (nothing under
+`Sources/`, `Scripts/` or `Package.swift`), so the app was not run again. Both new tests reach the `catch` in
+`Transcode.run`. A temporary print there, with the video suites run in a `git archive` of `42786975` outside the
+checkout, showed two errors other than a cancellation, one from each test, and no other:
+
+| Test | Writer | Picture's reader | Sound's reader | Error |
+|---|---|---|---|---|
+| `aSourceThatFailsPartWayLeavesNothing` | writing | completed | failed | "Cannot Decode" |
+| `aFailureCancelsTheReaderStillReading` | writing | reading | failed | "The operation could not be completed" |
+
+Each change below was made alone in that copy, the two tests run once, and the source put back:
+
+| Change | `aSourceThatFails…` | `aFailureCancels…` |
+|---|---|---|
+| A failure does not call `tearDown` | passes | fails: no cancel recorded |
+| The readers are cancelled in place, not on `reader.teardown` | passes | fails: cancelled on `com.apple.root.default-qos.cooperative` |
+| A failed reader is not reported | fails: no error thrown, a file left | passes |
+| `cancelWriting` is taken out | passes | passes |
+
+Q1 asked for a test that goes down the failure path and catches a failure that no longer ends or crashes in the
+teardown. The first test is that one. The second also catches a missing teardown, which Q1 expected to need a full disk.
+Not covered, as `status.md` and the tests' comments say: a missing `cancelWriting` (`export` removes its hidden file
+itself) and a writer that fails while both readers read (S5 only). Neither was part of Q1.
+
+| Run | Result |
+|---|---|
+| The two failure tests alone, 30 times (limit 5 min each) | 30 of 30; 0.5 to 5.6 s for the pair |
+| `swift test --filter "Video\|AudioFile"` (limit 3 min), 3 times | 3 of 3: 144 tests in 19 suites, and 1 test in 1 suite; 17 to 20 s |
+| Full `swift test`, once (limit 580 s) | Passed in 140 s: 2232 tests in 277 suites with 1 known issue (#346), and 100 tests in 17 suites; opt-in tests skipped |
+
+The Mac was shared with another session's tests (load averages 6 to 41).
+
+**Still open, not QA's to close**
+
+- **C7:** neither failure test has run on CI's macOS 26. The branch is not on `origin`; the push and the CI run are
+  with the owner. Both tests rest on how AVFoundation answers a broken clip, seen on macOS 27.3 only.
+- **The 5 s limit:** the owner's ruling.
+
+`develop` on `origin` is now `cd1043ec` (PR #427), past this branch's base `06ace366`. That merge changes none of the
+video export's source or tests; the runs above are of the branch without it.
