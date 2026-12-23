@@ -140,3 +140,35 @@ Not filed:
 
 - `menuRow`'s check box and `resetSlot` spacer repeat the trailing column of
   `GroupLabel`; `LensCorrectionGroupView` writes it out the same way.
+
+## Fourth pass
+
+2026-12-23. Reviewed `34f09b8b` only (`review.md` F4, Browse… always under the
+menu, and C1). `swift build` complete;
+`swift test --filter 'LocalizationTests|InAppHelpTests|BrandingTests|LookTable'`:
+49 tests in 6 suites and 6 tests in 1 suite passed. The full suite,
+`Scripts/build-app.sh all` and `Scripts/test-app.sh` are the engineer's runs.
+The app was not launched, so the alignment measurements in `status.md` are the
+engineer's.
+
+No findings. Ready for QA.
+
+- C1: **Fixed** in `34f09b8b`. The line now says the photo shows without the LUT,
+  the box stays usable, and at Intensity 100 the box may be the only thing that
+  changes in the inspector, which matches the code.
+- F4: the `ViewThatFits` is now the designer's `VStack`. The inset,
+  `InspectorMetrics.labelWidth + InspectorMetrics.gap` (86), is built from the
+  two constants `LabeledPopUp` uses to place its content, and `menuRow` adds
+  nothing before that. `AdjustView.swift:350` insets to the control column the
+  same way. No literal to drift.
+- No comment or code for the two arrangements is left, and `browseButton` and
+  `menuRow` are both still used.
+- `menuRow` and `details` are untouched by the diff, so the check box, both
+  `showsTurnedOff` modifiers and the missing-LUT note are as the third pass
+  found them.
+- The commit is `EffectsControls.swift` and `status.md`, and it is signed.
+
+Not filed:
+
+- `menuRow` has one caller now, so its `content` closure could be inlined; the
+  designer asked for it to stay as it is, and nothing is wrong with it.

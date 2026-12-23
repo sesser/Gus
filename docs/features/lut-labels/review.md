@@ -245,3 +245,19 @@ unchanged.
 - `LabeledPopUp` reads the group's on state and never uses it, so
   `showsTurnedOff` around a pop-up row changes nothing. Older than this branch,
   and labels staying secondary is the inspector's rule.
+
+## F4 confirmed (34f09b8b)
+
+`LookTableControls.body` in `EffectsControls.swift` is the block asked for:
+**Browse…** is always under the menu and no `ViewThatFits` is left. Nothing is
+reopened; the verdict on the heading removal is now **Pass**. Checked by reading
+the current file (no shell, so not as a diff; the app was not run).
+
+- **Inset: accepted, and my 80 was wrong.** `LabeledPopUp` puts `gap` (6)
+  between its `labelWidth` (80) column and the control, so the menu starts at 86.
+  `labelWidth + gap` is that position, and `AdjustView.swift` already insets to
+  the control column the same way. The measured alignment is the engineer's.
+- **Earlier design: accepted.** The 6 pt offset there gets no special case, under
+  the owner's ruling of no macOS 15 tailoring. No follow-up.
+
+M1 to M6 are unchanged and open for a person.
