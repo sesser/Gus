@@ -357,14 +357,19 @@ public final class AudioFileStore: Sendable {
         guard reader.canAdd(output) else { throw AddFailure.unreadable }
         reader.add(output)
         let box = ReaderBox(reader: reader, output: output)
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Double, any Error>) in
-                DispatchQueue(label: "audio.check", qos: .userInitiated).async {
-                    continuation.resume(with: Result { try box.decode(rate: rate) })
+        do {
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Double, any Error>) in
+                    DispatchQueue(label: "audio.check", qos: .userInitiated).async {
+                        continuation.resume(with: Result { try box.decode(rate: rate) })
+                    }
                 }
+            } onCancel: {
+                box.cancel()
             }
-        } onCancel: {
-            box.cancel()
+        } catch {
+            await ReaderTeardown().run { [box.reader] }
+            throw error
         }
     }
 }
@@ -418,11 +423,12 @@ private final class ChunkWalk: @unchecked Sendable {
     }
 }
 
-/// A reader and its output, used on one Dispatch queue (`decode`). `cancel`
-/// only sets a locked flag, from any thread: `decode` sees it before its
-/// next read and cancels the reader itself, since AVFoundation forbids
-/// `cancelReading` while `copyNextSampleBuffer` runs on another thread
-/// (`AVAssetReader.h`; issue #376).
+/// A reader and its output, used on one Dispatch queue (`decode`), and after
+/// that by `ReaderTeardown`. `cancel` only sets a locked flag, from any
+/// thread: `decode` sees it before its next read and ends, and the reader is
+/// cancelled once it has, since AVFoundation forbids `cancelReading` while
+/// `copyNextSampleBuffer` runs on another thread (`AVAssetReader.h`; issue
+/// #376).
 private final class ReaderBox: @unchecked Sendable {
     let reader: AVAssetReader
     let output: AVAssetReaderOutput
@@ -445,10 +451,7 @@ private final class ReaderBox: @unchecked Sendable {
         while !isCancelled(), let buffer = output.copyNextSampleBuffer() {
             frames += CMSampleBufferGetNumSamples(buffer)
         }
-        if isCancelled() {
-            reader.cancelReading()
-            throw CancellationError()
-        }
+        if isCancelled() { throw CancellationError() }
         guard reader.status == .completed else { throw reader.error ?? CocoaError(.fileReadCorruptFile) }
         return Double(frames) / rate
     }
