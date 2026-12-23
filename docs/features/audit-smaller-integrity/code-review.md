@@ -883,3 +883,155 @@ fixes the order), which I accept. The 20 runs are support, not proof of a rate.
 
 `/security-review` need not run again: no request, parser of outside files, file
 writing or key handling changes.
+
+## Eighth pass
+
+Date: 2026-12-22, by a fresh reviewer. Reviewed: `a8197b67`..`c45a9df3` (the fixes
+of C23 to C27 and D15 to D18), with all of `PublishModel.swift` and
+`PublishSheet.swift`.
+
+### Verdict
+
+**Ready for the QA recheck.** C23 to C27 are fixed. I found no way for a photo to go
+anywhere, or with any settings, other than what the form held at the press. Two new
+Nits, C28 and C29; neither needs to hold the branch.
+
+### Is the design coherent now?
+
+**From the press to the last request: yes.** This part is no longer a patchwork.
+
+- **One value.** `press()` runs in the button's own action and takes everything,
+  the destination included, in one turn.
+- **One place that decides.** `press()` refuses unless `canPublish` holds, in the
+  model, whatever the button shows. Both ways into a run (straight, or by the
+  question) go through `start` or `startPhotoLibrary`, which take only `Pressed`.
+- **No live form reads.** What is still read afterwards only gives up, or says what
+  to remember (table below).
+- **It fails safe.** Two independent guards stop a changed destination: the captured
+  record, and choosing gives the Publish up. With either one switched off the tests
+  still pass; with both off they fail.
+
+**Filling the form: still a patchwork.** What the form holds, and for whom, is spread
+over about ten properties (`loadNumber`, `openingLoad`, `isLoading`,
+`loadKeepsChoices`, `choicesServiceID`, `choicesWereRead`, `folderMapServiceID`,
+`unreadServiceID`, `savedChoices`, and `serviceID`). C14, C15, C20, C24 and now C28
+all come from there. If another fault is hiding, it is in that half.
+
+**Why that need not hold the branch.** A fault there can show the wrong choices, but
+not publish anything other than what is shown, since the press takes what is shown.
+That separation is new with `8045fce2` and `8c49f47e`, and it is what the earlier
+passes lacked. My advice is to ship this part, not split it off. If the form's loading
+is changed again, replace those properties with one state value first.
+
+### C23 to C27, D15 to D18
+
+| # | State |
+|---|---|
+| C23 | **Fixed.** `press()` is called in the button's action, before the `Task`; Return is that same button's default-action shortcut, so it runs the same action. Either order of a pick and a press publishes nothing. Two leftovers without harm: C29 |
+| C24 | **Fixed.** One load path the rule doesn't cover: C28 |
+| C25, D15 | **Fixed.** One string, in the catalog, with the server's name as `%@` |
+| C26 | **Fixed.** Without stacking the retry neither waits for nor reads the map |
+| C27 | **Fixed**, for the run and its **Retry Failed** |
+| D16 | **Fixed.** Cleared by the next press, by choosing another server or Apple Photos, and by a new opening; not set after **Cancel**. Picking the same server again leaves it |
+| D17 | **Fixed. No test of its own is needed:** it is one line in the view, shown on `savedSettingsUnread`, which is tested, and `LocalizationTests` covers the string. M8 step 3 should name it |
+| D18 | **Fixed.** The guide's text matches the behavior; both Help Books build |
+
+### New findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C28 | Nit | `PublishModel.swift:534`, `:584` (`choose`) | Picking the same server again, when its choices had been read before and this read fails, fills the form with first-run choices. `choicesServiceID` is cleared before the read, so the C24 rule doesn't see that the form was already filled. | Reproduced on the model: Archive, metadata None, stacking off; the server picked again with a failing read: Timeline, metadata All, stacking on. The line shows and says to check the choices, and **Publish** is off until stacking is turned off. A second failed pick keeps the choices. Fix: note before the reset whether the form was this server's, and fill in the `catch` only if it wasn't | C24: saved choices replace the person's only when they are read |
+| C29 | Nit | `PublishModel.swift:540`, `:613`, `:1157`, `:1357` | Choosing a destination gives up a Publish being confirmed, but not its Skip or New Copy question, and opening the Server sheet gives up neither. | Reproduced on the model: the question for Home is up, Away is chosen; the sheet shows Away with the question for Home, and **New Copy** publishes to Home, with Home's values. The question names Home, and Home was shown at the press, so the bar holds. I found no way to do it by hand: the alert covers the sheet, and the form is off while confirming. Fix: `question = nil` in both `choose` functions | One rule for a Publish not yet started |
+
+### Every live read after the press
+
+| Read | What for |
+|---|---|
+| `confirming`, `serviceID`, `photoLibraryChosen` | Only to give up |
+| The server's row in the catalog, before the check and again before the start | Only to give up |
+| `savedSettingsUnread`, `savedChoices` in `start` | Only whether and what to remember (the share link's pair). They are the captured server's: choosing another gives the Publish up |
+| `photoLibrary`, `editor.watermarks`, the preview generator | The launch's own; not in the form |
+| The photos' edits | As they are when each photo is rendered, as in Export. Not in the form |
+
+**Which row is written.** The remembered choices and a made album go to the captured
+server's row. Checked with Away chosen while a run to Home was going: Home got its
+choices and the album, Away's row did not change. A removed server's id is never used
+again (`AUTOINCREMENT`), and a write for a missing server does nothing.
+
+**The captured record gone stale**, changed in the catalog right after the press:
+
+| Change | Result |
+|---|---|
+| Address | Nothing sent, no run; the sheet says the connection changed |
+| Certificate | The same, by reading: one comparison covers both |
+| Removed | Nothing sent, no run; the import window's reload then says the server was removed |
+| Renamed | Published, as it should be: same address and key. The run keeps the old name |
+
+**Retry Failed** uses the run's server, settings, choices and album. The server is
+found by its uuid, refused if its address changed, and checked against its saved row.
+Only the folder map is read as saved now (R23). **The results sheet**'s Create Link
+uses the run and its own form.
+
+### `temporaryFoldersPerLaunch`
+
+**A test race, not a product fault.** Confidence: high for the mechanism, about 95 %
+that it is what failed here (I have not caught the test itself failing).
+
+- **Mechanism.** The lock belongs to the open file, not to the process. When any other
+  test starts a process, the child holds a copy of every open file for a moment, until
+  its program starts and close-on-exec takes effect. If the test closes its lock in
+  that moment, the lock is still held, and the cleanup rightly leaves that folder.
+- **Shown.** With the real `makeLaunch` and `removeLeftovers`, 1000 rounds each: 0 left
+  behind with no processes starting, 15 with one thread starting `/usr/bin/true`, 0
+  again without. In all 15 the folder and its lock file both stayed, which is the two
+  issues seen here, and the next cleanup removed them. The same steps outside the app:
+  0 of 5000 without, 684 with one thread, 2213 with four.
+- **In the app** the worst case is a leftover folder that waits for the next launch.
+  The other direction, removing a running copy's folder, can't come from this.
+- **A fix, for whoever takes it:** let the test repeat the cleanup until the folder is
+  gone. The product needs none.
+
+### What I ran
+
+| What | Result |
+|---|---|
+| Full `swift test`, once, in this worktree | 2476 tests (2323 in 285 suites, 125.3 s; 153 in 22 suites, 14.1 s): 0 failed, 1 known issue (#346). No #376 hang. #400's suites are in it |
+| `PublishWriteTests` in a copy, with one thing switched off at a time | Table below |
+| `PublishWriteTests` and the write chain's, 10 times, in the copy | 10 of 10, load average about 5 to 12 |
+| Probes for C28, C29, the stale record and the rows written | As above |
+| `Scripts/build-app.sh all`, in the copy | Both bundles; Help Books of 59 and 3 topics |
+
+| Switched off | `PublishWriteTests` (37) |
+|---|---|
+| `PublishModel.swift` as at `a8197b67`, with only the new field added so the tests compile | 32 issues: the six new tests and `aMapThatIsNotSavedGivesThePublishUp` |
+| C23, both guards | `aServerPickedAtThePressGetsNothing`, `applePhotosPickedAtThePressGetsNothing` |
+| C23, either guard alone | None fail: each covers for the other |
+| C24, fill at every failed read; or let a kept load end the line | `onlyATryAgainThatWorksReplacesTheChoices`, each time |
+| C26 | `aRetryWithoutStackingNeedsNoMap` |
+| C27 | `aRunOverUnreadSettingsRemembersNoAlbum` |
+| D16, no reason | `aMapThatIsNotSavedGivesThePublishUp`, `aMapThatIsNotSavedIsSaidOnlyWhereItApplies` |
+| D16, reason also after Cancel; or not cleared by choosing | `aMapThatIsNotSavedIsSaidOnlyWhereItApplies`, each time |
+
+**Determinism.** The new tests rest on a structural argument, which I accept: a held
+chain, or both orders of the two tasks given as arguments. The 10 runs are support, not
+a rate. The tests of C14, C15, C19 and C20 are unchanged but for one added check of
+D16's line.
+
+### Not verified
+
+- The app was not launched. That the press comes first in the button's action, by click
+  and by Return, is from reading the view; no key was pressed in the sheet.
+- Whether SwiftUI calls the pop-up's setter when the ticked server is picked again
+  (C28 needs that by hand).
+- The press takes what the model holds. After a pick of Apple Photos, a Return in the
+  moment before the sheet redraws would publish with its settings not yet drawn. By
+  reading only; a server can't do this, since its check comes between.
+- The look of the new lines; a real server; the real Photos library; the Xcode 26.3
+  build and `Scripts/test-app.sh` (the engineer's results stand).
+
+### Not filed
+
+- `temporaryFoldersPerLaunch`: the owner's decision, with the cause above.
+
+`/security-review` need not run again: no request, parser of outside files, file
+writing or key handling changes.
