@@ -133,23 +133,7 @@ then, and new entries read "LUT". The product manager decides.
 
 ## Manual checks
 
-At the bundled app, after F1.
-
-- **M1.** Adjust tab ▸ Effects: the **LUT** heading and the **LUT** menu label
-  read well together; the label is not cut off; menu and **Browse…** line up,
-  side by side in a wide inspector and stacked in a narrow one.
-- **M2.** Tooltips: the menu ("Choose a LUT"), **Browse…**, and the heading's
-  checkbox ("Turn off LUT to compare").
-- **M3.** With a window in front, the **Adjust** menu shows **Import LUTs…**
-  and **Browse LUTs…**, enabled; **Edit** shows **Undo LUT** after choosing
-  one and **Undo Turn Off LUT** after unchecking the group.
-- **M4.** A video's **Look** section: "LUT: Name", **Choose LUT…** and its
-  tooltip.
-- **M5.** Import two or more files ("Imported 2 LUTs."); **Manage…**, then
-  remove a collection with one LUT and one with several: the alert reads in the
-  singular and the plural.
-- **M6.** **Help**: searching "look-up table" and "LUT" both find the LUTs
-  topic.
+The current list is under "Review of the heading removal (4459c91f)", below.
 
 ## Not filed
 
@@ -160,3 +144,104 @@ At the bundled app, after F1.
   LUT".
 - The Import page's **Color space** and the Adjust tab's **Color Space** differ
   in capitalization. Older than this branch; cosmetic.
+
+## Review of the heading removal (4459c91f)
+
+The owner's two rulings (no **LUT** heading; its check box ends the menu's row)
+are taken as given. Reviewed by reading the code and the guide; I did not run
+the app and had no shell. Widths below are estimates from the code.
+
+### Verdict
+
+**Pass with one change (F4).** The check box is placed correctly and the guide
+is right. **Browse…** should always sit under the menu.
+
+| What was checked | Result |
+|---|---|
+| Check box column against Vignette, Grain and the Effects heading | Pass: the same 16 pt box followed by the same 20 pt slot, centered on the menu's line |
+| Spacing under the Effects heading | Pass: no padding wanted. The row's center is about one row pitch below the heading's, and Tone Curve, Color Mixer and Color Grading also start with controls directly under their headings |
+| Discoverability | Pass: the box appears once a LUT is applied, as other groups' boxes appear once changed, in the column people already use. The row label says what it switches (HIG Toggles: identify what a toggle affects) |
+| Accessibility label | Pass by reading: "LUT", from the group's title, with "Turn off LUT to compare" or "Turn on LUT" as help |
+| Turned off | Pass: the box stays visible and usable. See the note below on what grays |
+| Missing-LUT note | Pass: unchanged, full width under the menu (under **Browse…** when stacked), and the box shows with it, so the group can still be switched |
+| Guide, both passages | Pass: "the end of its own row, under **Effects**" and "the check box at the end of the **LUT** row" match the layout; no change |
+
+**What grays when the group is off.** Not the menu's line: the label is always
+secondary and the menu and **Browse…** do not read the group's state. Only
+Intensity's value and slider fill change, and at the default 100 there is
+neither a fill nor a primary-colored value, so often the unchecked box is the
+only change in the inspector. That is enough (a check box shows its own state),
+and it is how the row behaved with the heading. `status.md`'s "the label and
+Intensity go gray" overstates it.
+
+### F4. Ruling on the design question: (b), always under the menu (Should fix)
+
+- **Why not (a).** The row would change shape with the LUT's name, the
+  inspector's width and the "Show scroll bars" setting. Choosing a LUT in the
+  menu could move **Browse…** and every control below it down a row, and
+  choosing a short one move them back. A control should not move because of the
+  value picked in the one beside it.
+- **Stacked is already the common case.** "Teal and Orange" stacks at the
+  default width, and imported names tend to be longer.
+- **It reads better.** The check box ends the menu's line, next to what it
+  switches. Side by side, it follows **Browse…** and can look like that
+  button's. The menu also gets the whole column before it truncates.
+- **Cost.** One more row in a wide inspector, in the last section of the tab.
+- **Not (c):** the title is what says which LUT is applied, and even "None"
+  would be cut with a space-taking scroll bar.
+- **Not a symbol-only Browse button:** it loses the word the guide and the
+  Adjust menu use, and puts an unlabeled symbol beside an unlabeled box.
+
+This is judgment; the HIG has no rule for this row.
+
+**Change**, in `Sources/PhotoApp/Views/EffectsControls.swift`, lines 41 to 55
+(`LookTableControls.body`): replace the comment and the `ViewThatFits` with its
+second arrangement.
+
+```swift
+// Always under the menu: beside it, the row would change shape with
+// the LUT's name and the inspector's width.
+VStack(alignment: .leading, spacing: 6) {
+    menuRow { tableMenu(table) }
+    browseButton
+        .padding(.leading, 80)
+}
+```
+
+`menuRow`, `details(table)` and the guide stay as they are. `status.md`'s
+"both `ViewThatFits` arrangements" and Design question 1 should record the
+ruling.
+
+### Manual checks
+
+At the bundled app, after F4. These replace the earlier M1 to M3; M4 to M6 are
+unchanged.
+
+- **M1.** Adjust tab ▸ Effects: no **LUT** heading; the row reads **LUT**, then
+  the menu, with **Browse…** under it. The menu's and the button's left edges
+  line up, the row does not crowd the **Effects** heading, and **Browse…** does
+  not crowd **Intensity**. Choosing **None**, **Warm**, **Teal and Orange** and
+  an imported LUT with a long name never moves **Browse…**; the long name
+  truncates.
+- **M2.** With a LUT applied, the check box at the right of the menu's line is
+  in one column with the **Effects** heading's and, once changed, Vignette's and
+  Grain's. With **None** there is no box. Tooltips: the menu ("Choose a LUT"),
+  **Browse…**, and the box ("Turn off LUT to compare").
+- **M3.** Uncheck the box: the photo shows without the LUT, the box stays,
+  and the menu keeps the LUT's name; check it again. With a window in front,
+  the **Adjust** menu shows **Import LUTs…** and **Browse LUTs…**, enabled;
+  **Edit** shows **Undo LUT** after choosing one and **Undo Turn Off LUT** after
+  unchecking.
+- **M4.** A video's **Look** section: "LUT: Name", **Choose LUT…** and its
+  tooltip.
+- **M5.** Import two or more files ("Imported 2 LUTs."); **Manage…**, then
+  remove a collection with one LUT and one with several: the alert reads in the
+  singular and the plural.
+- **M6.** **Help**: searching "look-up table" and "LUT" both find the LUTs
+  topic.
+
+### Not filed
+
+- `LabeledPopUp` reads the group's on state and never uses it, so
+  `showsTurnedOff` around a pop-up row changes nothing. Older than this branch,
+  and labels staying secondary is the inspector's rule.

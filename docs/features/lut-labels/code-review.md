@@ -96,3 +96,47 @@ No findings. Ready for QA.
   and links are identical to the parent, and no "**Table** menu" is left.
 - The rest of the commit is `status.md`. No other file changed, and the commit
   is signed.
+
+## Third pass
+
+2026-12-23. Reviewed `4459c91f` only (the owner's finding at sign-off: no
+**LUT** heading, its check box on the menu's row). `swift build` complete;
+`swift test --filter 'LocalizationTests|InAppHelpTests|Help|Guide|BrandingTests|LookTable|AdjustmentParameterTests'`:
+84 tests in 11 suites and 6 tests in 1 suite passed. The full suite,
+`Scripts/build-app.sh all` and `Scripts/test-app.sh` are the engineer's runs.
+The app was not launched, so the layout is judged from the code.
+
+The code and the guide do what the owner ruled. One nit, in `status.md`.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C1 | Nit | `docs/features/lut-labels/status.md:158` | The check to run in the app says "Turned off, the label and Intensity go gray". | The **LUT** label is always secondary (`LabeledPopUp` declares `groupIsOn` and never reads it), and so is Intensity's (`AdjustControls.swift:293`). Turned off, only the Intensity value goes secondary and its fill hides, and at the default 100 there is neither a fill nor a primary value to change. A person following the line sees nothing go gray and may report a bug. Behavior is as before this commit. | |
+
+Checked and fine:
+
+- `GroupToggle(.lookTable)` is outside both `showsTurnedOff` modifiers, so a
+  turned-off group can be turned back on. The one on the `LabeledPopUp` sets the
+  environment only and disables nothing.
+- Its column matches `GroupLabel`'s: `checkSlot`, then a `resetSlot` spacer, no
+  spacing between, 4 pt before. With no LUT the box is hidden and the slot stays,
+  so choosing a LUT does not move the row.
+- Both `ViewThatFits` arrangements use the one `menuRow` helper. The check box
+  holds no state of its own (it reads the editor), so a change of arrangement
+  loses nothing.
+- `maxWidth: .infinity` leaves the row's ideal width as its content's, so
+  `ViewThatFits` still chooses by the menu's title and Browse….
+- `details` carries the same captions, sliders and pop-up as before, turned-off
+  look included.
+- The box is an `AppKitCheckbox` with the same VoiceOver label ("LUT") and
+  tooltips. `AdjustText.title(.lookTable)`, undo names and History labels are
+  unchanged, and nothing else showed a `GroupLabel` for this group.
+- No UI string added or removed. The catalog comment on `LUT` ("Adjust tab group
+  and the label of its menu; also an undo action name") still holds.
+- `docs/USER_GUIDE.md`: both sentences match the layout; no heading, link or
+  marker line changed, and the book tests pass.
+- The commit is those two files and `status.md`, and it is signed.
+
+Not filed:
+
+- `menuRow`'s check box and `resetSlot` spacer repeat the trailing column of
+  `GroupLabel`; `LensCorrectionGroupView` writes it out the same way.
