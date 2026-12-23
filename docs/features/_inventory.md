@@ -137,6 +137,9 @@ Updated 2026-12-22 (Ship pass) for publish-run-journal (#400: the Publication
 records, Publish to Immich and Publish to Apple Photos rows), from its
 `status.md`, `code-review.md`, `review.md` and `qa.md`.
 
+Updated 2026-12-22 (Ship pass) for the bug fix adjustment-unknown-keys (#396:
+the Edit stack row), from its `status.md`, `code-review.md` and `qa.md`.
+
 Markers:
 
 - **[inferred from code]**: no document states it; the claim rests on code alone.
@@ -243,7 +246,7 @@ Abbreviations: P1–P6 = `docs/archive/PHASE1_PLAN.md` … `PHASE6_PLAN.md`; UIR
 
 | Capability | What it does | Source |
 |---|---|---|
-| Edit stack | Versioned JSON operations; render hash over enabled ops; defaults left out; unknown ops kept | P1; P3 Edit stack; CL |
+| Edit stack | Versioned JSON operations; render hash over enabled ops; defaults left out; unknown ops, and unknown parameters inside a known adjustment (#396), kept and not rendered; a change that changes nothing or only reorders keeps the stored stack (not Color Alignment or `mask set` in `photocli`) | P1; P3 Edit stack; CL; `adjustment-unknown-keys/status.md` |
 | Light (was Develop) | White balance (Mode, Kelvin, tint, Auto), exposure, tone, presence, and an Auto Tone wand button in the Light group (sets Exposure, Highlights, Shadows, Whites, Blacks, verified by a real render; also Adjust menu, toolbar and grid context menu; #344, `auto-tone/`). No Profile group (removed by #219: every photo renders with its decoder's default; see Stored Look) | P3; UIR decision 15; `remove-profile-group/` |
 | Stored Look kept, never rendered | A photo saved earlier with Look Neutral or Flat keeps the value in its stack (`RawDecode.storedLook`, read as stored, written back unchanged by every write) and renders with the decoder's default, with more contrast than before. Only Reset All Adjustments clears it (it removes the whole `rawDecode` operation, the stored decoder version with it). A stored non-machine-learning `decoderVersion` is still honoured. Presets, paste and batch carry no Profile group; an old preset's stored decode stays in its data and applies nothing (except a legacy machine learning decoder, which turns machine learning on). Lightroom import maps no profile to a Look: a name outside the Standard family (Standard, Adobe Color, Adobe Standard, default, embedded) is reported. `photocli adjustments` lists `rawDecode` with `decoderVersion` only; `--set rawDecode.look=…` fails as unknown. Pipeline version 13 (plain bump); `raw-lookNeutral` and `raw-lookFlat` goldens deleted. Owner signed off by eye 2026-11-19; checks P2 and P5 (a photo with a stored Flat) pending | `remove-profile-group/` (#219); `Adjustments.resettingAll()`; `StoredLookTests` |
 | Tone Curve | Point curve on RGB or per channel over the histogram | P3 |

@@ -109,4 +109,22 @@ extension EditStack {
                 && lhs.parameters == rhs.parameters
         }
     }
+
+    /// `original` when this stack holds the same operations with the same
+    /// settings in another order, else this stack. `Adjustments` writes the
+    /// operations it understands first, in render order, which a later build
+    /// may not have stored them in: a change that changes nothing must not
+    /// rewrite the stack, and so its render hash (issue #396). The order of
+    /// operations of one kind counts: only the first is read.
+    func unlessOnlyReordered(from original: EditStack) -> EditStack {
+        func byKind(_ stack: EditStack) -> [EditOperationKind: [EditOperation]] {
+            Dictionary(grouping: stack.operations, by: \.kind)
+        }
+        let mine = byKind(self), theirs = byKind(original)
+        guard operations.count == original.operations.count, mine.count == theirs.count,
+              mine.allSatisfy({ kind, operations in
+                  theirs[kind].map { EditStack(operations: operations).hasSameContent(as: EditStack(operations: $0)) } ?? false
+              }) else { return self }
+        return original
+    }
 }
