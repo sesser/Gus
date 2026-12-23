@@ -587,7 +587,7 @@ struct PublishWriteTests {
             // Holds the read that puts the map back.
             model.persist { await second.wait() }
             first.open()
-            await waitUntil { model.isRestoringAfterFailedSave }
+            await pollUntil { model.isRestoringAfterFailedSave }
             #expect(!publish.folderMapIsLoaded && !publish.canPublish && !publish.canCheckOriginals)
             try fixture.library.catalog.database.write { db in try db.execute(sql: "DROP TRIGGER refuseINSERT") }
             publish.closeFolderMapPage(saving: true)
