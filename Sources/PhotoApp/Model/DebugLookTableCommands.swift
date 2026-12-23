@@ -16,7 +16,7 @@ enum DebugLookTableCommands {
             } else if let entry = entry(named: name, in: library) {
                 library.apply(entry, editor: model.editor)
             } else {
-                print("debug-script: no look-up table named \(name)")
+                print("debug-script: no LUT named \(name)")
             }
         case "lutimport":
             guard let path = words.first else { return }
@@ -91,9 +91,9 @@ enum DebugLookTableCommands {
             try? await Task.sleep(for: .milliseconds(300))
         case "page":
             let page = switch library.page {
-            case .importing(let draft): "import (\(draft.importable) of \(draft.candidates.count) tables)"
+            case .importing(let draft): "import (\(draft.importable) of \(draft.candidates.count) LUTs)"
             case .manage: "manage"
-            case nil: "tables"
+            case nil: "LUTs"
             }
             print("debug-script: lutwindow sheet \(model.showsLookTableSheet) attached \(NSApp.windows.contains { $0.attachedSheet != nil }) page \(page)")
         case "click", "doubleclick":
@@ -122,7 +122,7 @@ enum DebugLookTableCommands {
         case "colorspace":
             // The Manage page's Color space pop-up on the chosen table (code review C5).
             guard let entry = library.selection, let space = LookTable.ColorSpace(rawValue: argument) else {
-                print("debug-script: lutwindow colorspace needs a chosen table and a color space")
+                print("debug-script: lutwindow colorspace needs a chosen LUT and a color space")
                 return
             }
             library.setColorSpace(space, for: entry)
@@ -135,7 +135,7 @@ enum DebugLookTableCommands {
         case "snapshot":
             // A sheet on the library window; the snapshot shows the sheet.
             guard let window = NSApp.windows.first(where: { $0.attachedSheet != nil }) else {
-                print("debug-script: the look-up table sheet is not open")
+                print("debug-script: the LUT sheet is not open")
                 return
             }
             WindowSnapshot.write(window, to: URL(fileURLWithPath: (argument as NSString).expandingTildeInPath))

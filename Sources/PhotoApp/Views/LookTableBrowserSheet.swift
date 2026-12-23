@@ -38,7 +38,7 @@ struct LookTableBrowserSheet: View {
             BrowserBar(model: model)
             Divider()
             if case .none = target {
-                Text("Open a photo or video in the loupe to preview look-up tables on it.",
+                Text("Open a photo or video in the loupe to preview LUTs on it.",
                      comment: "Look-up table browser, when no photo or video is ready in the loupe")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -63,7 +63,7 @@ struct LookTableBrowserSheet: View {
                         .disabled(!video.canRemoveLook)
                 } else {
                     Button("Remove from Photo") {
-                        editor.change(String(localized: "Look-Up Table"), phase: .committed) { $0.lookTable = LookTable() }
+                        editor.change(String(localized: "LUT"), phase: .committed) { $0.lookTable = LookTable() }
                     }
                     .disabled(editor.state != .ready || editor.adjustments.lookTable.identifier == nil)
                 }
@@ -105,7 +105,7 @@ private struct BrowserBar: View {
             Button("Import…") { library.chooseImportSource() }
                 .help("Add a folder of .cube files as a collection")
             Button("Manage…") { library.page = .manage }
-                .help("Rename or remove collections and tables")
+                .help("Rename or remove collections and LUTs")
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -251,7 +251,7 @@ struct LookTableImportPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PageHeader(title: String(localized: "Import Look-Up Tables")) { library.page = nil }
+            PageHeader(title: String(localized: "Import LUTs")) { library.page = nil }
             Text(draft.source)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -272,7 +272,7 @@ struct LookTableImportPage: View {
                         Text(LookTableText.title(space)).tag(space)
                     }
                 }
-                .help("The color space the tables were made for. Most creative tables expect sRGB.")
+                .help("The color space the LUTs were made for. Most creative LUTs expect sRGB.")
             }
             List {
                 ForEach($draft.candidates) { $candidate in
@@ -284,7 +284,7 @@ struct LookTableImportPage: View {
                             Text(candidate.url.lastPathComponent)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Text("Not a readable table")
+                            Text("Not a readable LUT")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
@@ -335,7 +335,7 @@ struct LookTableManagePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PageHeader(title: String(localized: "Manage Look-Up Tables")) { library.page = nil }
+            PageHeader(title: String(localized: "Manage LUTs")) { library.page = nil }
             if library.importedCollections.isEmpty {
                 ContentUnavailableView("No Imported Collections", systemImage: "square.stack.3d.up",
                                        description: Text("Import a folder of .cube files to start a collection."))
@@ -354,7 +354,7 @@ struct LookTableManagePage: View {
                 }
             }
             HStack {
-                Text("Photos that use a removed table keep their look.")
+                Text("Photos that use a removed LUT keep their look.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -371,7 +371,7 @@ struct LookTableManagePage: View {
             }
             Button("Cancel", role: .cancel) { pendingRemoval = nil }
         } message: {
-            Text("Its \(pendingRemoval?.entries.count ?? 0) tables leave the list. Photos that use them keep their look.")
+            Text("Its \(pendingRemoval?.entries.count ?? 0) LUTs leave the list. Photos that use them keep their look.")
         }
     }
 }
@@ -389,7 +389,7 @@ private struct CollectionRow: View {
                 .font(.headline)
                 .onSubmit { library.renameCollection(collection, to: name) }
             Spacer()
-            Button("Add Tables…") { library.chooseImportSource(into: collection.rowID) }
+            Button("Add LUTs…") { library.chooseImportSource(into: collection.rowID) }
                 .buttonStyle(.borderless)
             Button(role: .destructive, action: remove) {
                 Image(systemName: "trash")
@@ -409,7 +409,7 @@ private struct EntryRow: View {
 
     var body: some View {
         HStack {
-            TextField("Table name", text: $name)
+            TextField("LUT name", text: $name)
                 .textFieldStyle(.plain)
                 .onSubmit { library.renameEntry(entry, to: name) }
             Spacer()
@@ -427,7 +427,7 @@ private struct EntryRow: View {
                 Image(systemName: "minus.circle")
             }
             .buttonStyle(.borderless)
-            .help("Remove this table from the collection")
+            .help("Remove this LUT from the collection")
         }
         .help(entry.fileName)
         .onAppear { name = entry.name }

@@ -546,10 +546,10 @@ enum PublishText {
         case .render(let reason):
             return String(localized: "not published: it couldn't be rendered.", comment: "Publish results") + " " + reason
         case .missingLookTable(let table) where table.isEmpty:
-            return String(localized: "not published: its look-up table is missing from the library. Import it again, or choose another table.",
+            return String(localized: "not published: its LUT is missing from the library. Import it again, or choose another LUT.",
                           comment: "Publish results: a photo whose look-up table's library copy is gone (issue #397)")
         case .missingLookTable(let table):
-            return String(localized: "not published: its look-up table “\(table)” is missing from the library. Import it again, or choose another table.",
+            return String(localized: "not published: its LUT “\(table)” is missing from the library. Import it again, or choose another LUT.",
                           comment: "Publish results: a photo whose look-up table's library copy is gone; the table's name (issue #397)")
         case .kernelUnavailable(let step):
             return String(localized: "not published: \(AdjustText.stepName(step)) could not be set up on this Mac. Turn it off to publish the photo without it.",

@@ -150,7 +150,7 @@ compatible and never put `#` comment lines inside pasted command snippets.
 
 - `Sources/PhotoCore` — library with no AppKit/SwiftUI: branding, catalog
   (GRDB), import, metadata, `Edits/` (edit stack, adjustments, renderer, live
-  render session, look-up tables, `Masks/`: local adjustments, mask shapes,
+  render session, LUTs, `Masks/`: local adjustments, mask shapes,
   the brush rasterizer; `Spots/`: heal and clone spots, their renderer and
   automatic source), `Presets/` (preset files, Lightroom preset
   reading and mapping), preview pipeline, `Sidecars/` (XMP),
@@ -183,7 +183,7 @@ compatible and never put `#` comment lines inside pasted command snippets.
   AppKit grid (`NSCollectionView`) and loupe (with the crop and mask
   overlays), inspector (Info and Adjust tabs, the Masks heading), sidebar,
   smart album editor, and the sheets on the library window: Export, the
-  look-up table browser (Import and Manage as pages), the preset manager.
+  LUT browser (Import and Manage as pages), the preset manager.
 - `Sources/PhotoImporter` — the standalone importer: the same import window
   with no library (copies only; presets and options in its own preferences).
 - `Sources/PhotoCore/Commands` — the command registry (`CommandRegistry`: one
@@ -283,7 +283,7 @@ compatible and never put `#` comment lines inside pasted command snippets.
   through a `LiveRenderSession` (decoded master reused per frame), saves once
   per gesture as one undo step, and hands the last frame to the memory cache
   as the new edit's preview. Edits are per file (not shared by a RAW+JPEG
-  pair) and are not written to XMP sidecars. Look-up tables are copied into
+  pair) and are not written to XMP sidecars. LUTs are copied into
   `Library/LUTs/<sha256>.cube` and listed in flat collections (built-in ones
   generated in code); removing them from the library never deletes a file.
 - **Preview cache** is tiered (`thumbnail` for the grid, `preview` for the loupe),

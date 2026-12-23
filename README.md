@@ -73,7 +73,7 @@ the download.
   Undo, History and Duplicate work for videos too, so one clip can give two
   excerpts
 - Give a video the look of your photos with a preset (its color and tone
-  parts) or a look-up table, on one clip or a whole selection. It plays and
+  parts) or a LUT, on one clip or a whole selection. It plays and
   exports that way, and Show Original compares
 - Keep, remove or turn down a video's own sound, and add one audio file, music
   or a voiceover, to replace it or play along with it. The added file starts
@@ -136,7 +136,7 @@ the download.
   Orange, Red, Green or Blue (or mix the five sliders) to say how colors turn
   into grays, as a colored filter on the lens did. It applies to the whole
   photo, not to a mask
-- Sharpening, noise reduction, vignette, grain and look-up tables (`.cube`)
+- Sharpening, noise reduction, vignette, grain and LUTs (`.cube`)
 - A sharpening map that shows where sharpening goes and where Masking holds
   it back
 - Optional machine learning noise reduction for raw files, run on the Mac

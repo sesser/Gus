@@ -22,7 +22,7 @@ enum RenderCommands {
         summary: """
             Renders a master file, or a version from the library, through the preview pipeline to a PNG (16 bits), \
             JPEG or TIFF (16 bits), chosen by the output's extension. A stack that can't be rendered as edited (a \
-            look-up table not in the library read, a step whose kernels can't run) writes nothing \
+            LUT not in the library read, a step whose kernels can't run) writes nothing \
             (notRenderedAsEdited).
             """,
         access: .read,
@@ -267,8 +267,8 @@ enum RenderCommands {
         switch degradation {
         case .missingLookTable(let identifier, let name):
             let table = name.isEmpty ? identifier : "\u{201C}\(name)\u{201D} (\(identifier))"
-            return hasLibrary ? "its look-up table \(table) is not in the library"
-                : "its look-up table \(table) needs a library: give --library-root"
+            return hasLibrary ? "its LUT \(table) is not in the library"
+                : "its LUT \(table) needs a library: give --library-root"
         case .kernelUnavailable(let step):
             return "the \(step) kernels can't run on this Mac"
         case .demosaicFallback(let reason):

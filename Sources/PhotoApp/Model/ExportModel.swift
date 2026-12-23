@@ -573,10 +573,10 @@ final class ExportModel {
             return String(localized: "\(name): its added audio file is missing from the library.",
                           comment: "Activity: a video whose added audio file's library copy is gone was not exported")
         case .missingLookTable(let table) where table.isEmpty:
-            return String(localized: "\(name): its look-up table is missing from the library. Import it again, or choose another table.",
+            return String(localized: "\(name): its LUT is missing from the library. Import it again, or choose another LUT.",
                           comment: "Activity: a photo whose look-up table's library copy is gone was not exported (issue #397)")
         case .missingLookTable(let table):
-            return String(localized: "\(name): its look-up table “\(table)” is missing from the library. Import it again, or choose another table.",
+            return String(localized: "\(name): its LUT “\(table)” is missing from the library. Import it again, or choose another LUT.",
                           comment: "Activity: a photo whose look-up table's library copy is gone was not exported; file name, table name (issue #397)")
         case .kernelUnavailable(let step):
             return String(localized: "\(name): \(AdjustText.stepName(step)) could not be set up on this Mac. Turn it off to export the photo without it.",

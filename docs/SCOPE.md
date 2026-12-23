@@ -20,12 +20,12 @@ with review of outside changes, copying imports from cards and folders, videos
 
 Phase 3, first pass: global adjustments in the loupe's Adjust tab (a profile
 group, removed later by #219; white balance, exposure with Auto, tone, presence, tone curve with histogram,
-sharpening, noise reduction, color grading), an Effects heading (look-up table
+sharpening, noise reduction, color grading), an Effects heading (LUT
 collections with a browser window, import and management; vignette; grain),
 per-group on/off check boxes, before/after, copy/paste and presets.
 Presets, second pass: a Color Mixer (hue, saturation and luminance of eight
 hue bands), preset collections, presets that apply only some groups,
-preset files with their look-up tables embedded (`PresetFile`: xz-compressed
+preset files with their LUTs embedded (`PresetFile`: xz-compressed
 JSON; the extension is a brand value, declared in Info.plist so the Finder
 opens them in the app, which imports them), and
 import of Lightroom `.lrtemplate`, `.xmp` and `.dng` presets
@@ -33,6 +33,18 @@ import of Lightroom `.lrtemplate`, `.xmp` and `.dng` presets
 `CameraRawMapping` converts and reports what has no equivalent).
 Folders dragged from Finder onto the library window import in place, one
 project per folder, queued behind each other (`FolderImportQueue`).
+
+LUT wording (`docs/features/lut-labels/`, issue #432, branch
+`feature/lut-labels`). Everything a person reads says LUT or LUTs: the app,
+`photocli` and debug-script messages, and the user guide, which spells out
+"look-up table" once, in its LUTs topic, so a Help search for it still finds
+that topic. Type names, the stored `lookTable` key and catalog table names,
+rendering and stored data are unchanged. In the Adjust tab's Effects section the
+LUT group has no heading: its on/off check box ends the LUT menu's row, hidden
+while no LUT is chosen, and Browse… always sits under the menu. Known limit
+(owner's ruling 2026-12-23): History entries saved before the change still read
+"Look-Up Table". Shipped; the owner signed off 2026-12-23 at `6112756a` and
+named no check as left open (`docs/features/lut-labels/qa.md`).
 
 Preset files and preset saves (#401, `docs/features/audit-smaller-integrity/`).
 A preset file may hold 1 GiB decompressed; a larger one is listed as "too
@@ -123,7 +135,7 @@ tone half way to two stops under mid grey, and is 0 when the lift is 0.05 stops
 or less. Blacks is only ever 0 or below, and 0 where it would move the median
 tone by under 0.05 EV (high-key photos). Before returning, the values are
 checked with a real render of the 256 px copy through the photo's whole stack
-(masks, Saturation, Vibrance, look-up tables and the rest): Exposure,
+(masks, Saturation, Vibrance, LUTs and the rest): Exposure,
 Highlights and Whites are pulled back until nothing is newly clipped (0.5
 percentage points tolerance). Known limits:
 - The check is made on the 256 px copy, so tiny specular highlights may still
@@ -204,8 +216,8 @@ UI redesign (`docs/UI_REDESIGN.md`, steps 1–15): built with the macOS 26
 SDK, VoiceOver for the grids and loupe, a menu bar on focused values,
 context menus, a customizable toolbar in place of the bottom bars, the loupe
 caption, system sidebar and inspector, a dynamic palette with Increase
-Contrast variants and dark only in the library window, Export, look-up
-tables and presets as sheets, the Import window on a toolbar, an options
+Contrast variants and dark only in the library window, Export, LUTs
+and presets as sheets, the Import window on a toolbar, an options
 inspector and the shared grid, token template fields, and review mode (F).
 
 Loupe film strip (`docs/UI_REDESIGN.md` §11, issue #25, PR #27): the
@@ -219,7 +231,7 @@ UI reconciliation (`docs/features/ui-redesign/`, design.md §6 E1–E28, PR
 views, Export enabled only when the targets include a photo, export results
 in Activity only (no alert), one File ▸ Stop (⌘.) naming the newest job, one
 Edit ▸ Deselect All (⇧⌘A) shared with the import window, View ▸ Play / Pause
-and a video loupe context menu, Adjust ▸ Import Look-Up Tables…, Reset Crop
+and a video loupe context menu, Adjust ▸ Import LUTs…, Reset Crop
 and Show / Hide Mask Overlay, one set of field labels (`FieldLabel`), delete
 confirmations for presets, and no dead Help item (Help ▸ Search stays).
 
@@ -745,11 +757,11 @@ Luminar preset packs (`docs/features/luminar-preset-import/`, issue #203,
 branch `feature/luminar-preset-import`): the preset manager's Import (Adjust ▸
 Import Presets… and the Presets heading's Import…) takes `.lnpc` packs, several
 at once, beside the other formats. Each pack becomes one preset collection and
-one look-up table collection of the pack's name (never a folder's), presets in
+one LUT collection of the pack's name (never a folder's), presets in
 the pack's order, named in the system language when the pack has it, English
 otherwise. Importing a pack again replaces its presets by name in the same
 collection (the existing rule of `saveAdjustmentPresets`, ids kept) and lists
-no table twice (by SHA-256); a renamed collection is not recognized. A converted
+no LUT twice (by SHA-256); a renamed collection is not recognized. A converted
 preset sets only the groups it has, and one with nothing carried over imports
 with none. The conversion is approximate and the owner's (Skylum documents
 neither the format nor its scales): `Presets/Luminar/` (`LuminarPack`,
@@ -765,7 +777,7 @@ rest of the left-out list) set nothing and are listed. After a pack import the
 manager opens on its Import Report page (a button reopens the last one): per
 pack and per preset what was mapped, approximated or left out, what is not
 recognized (shown by the pack's identifier, verbatim) and which files were not
-imported and why; one file that can't be read never stops the others. A table
+imported and why; one file that can't be read never stops the others. A LUT
 tool that also sets contrast or saturation is listed under both Mapped and
 Approximated (design §13). The report waits while any other sheet, dialog or
 alert of the library window is up (`LibraryModal`, `LibraryModalTests`). The
@@ -774,20 +786,20 @@ one Luminar name list is the identifier-to-display-name table (36 tools,
 checked against the table by `PresetPackTableTests`); there is no file type,
 UTI or `Info.plist` entry for `.lnpc`, so the Finder never opens it in the app,
 and no Luminar asset ships. `PresetFile.installTables` now checks cubes
-concurrently (an import of 40 presets and 36 tables takes about 0.7 s; `.guspreset`
+concurrently (an import of 40 presets and 36 LUTs takes about 0.7 s; `.guspreset`
 imports behave as before, only faster). Limits: a pack's file at most 256 MiB, 512
 MiB decompressed, 64 MiB per member (4 MiB for text), 1,000 presets, no ZIP64 or
 encryption, regular files only (links followed). Known: two presets with the same
 name in one pack collapse to one, the first kept, compared without regard to case,
 and the report still counts both (RI-E3, kept by the owner, no suffix);
-Develop's Brightness shows as "Not recognized"; a table two packs share is
+Develop's Brightness shows as "Not recognized"; a LUT two packs share is
 listed in the first's collection; C11 (⌘⌫ pressed while a pack import ends, in
 the one catalog read before the removal confirmation, can open the manager
 before the confirmation) and C12 (`LibraryModalTests` reads `MainView` and
 `SidebarView` only and doesn't count `.fileImporter`, `.fileExporter` or
 `.fileMover`) are accepted. The code review lists what `/security-review`
 should read (the zip reader's bounds, CRC and budgets; the file-size and
-symbolic link checks; memory held across an import; the table checks run in
+symbolic link checks; memory held across an import; the LUT checks run in
 parallel): the branch adds parsers of outside files, and the other formats'
 existing reads have no size cap (older than this work; the app's own preset
 files have had a limit on decompressed size since #401). No migration, no
@@ -907,7 +919,7 @@ renders right after the Color Mixer and before Vibrance, Saturation and Color
 Grading (owner ruling RI-1: the Color Mixer runs after the tone table, so it can't
 also come before the Tone Curve; a per-channel Tone Curve therefore acts like an
 extra filter, and Saturation and Vibrance leave the grays unchanged). Masks, the
-look-up table, vignette, noise reduction, sharpening and grain render after it, so
+LUT, vignette, noise reduction, sharpening and grain render after it, so
 a mask's White Balance tints the gray (DQ-1) and grain stays neutral. Color
 Fringes swatches keep their true colors (`LensRenderer.swatch` leaves the group
 out). A normal group: per-group on/off, paste, presets, batches, virtual copies,
@@ -2015,7 +2027,7 @@ Video looks (`docs/features/video-looks/`, issue #369, branch
 `docs/features/video-editing-export/design.md`). A video has at most one look:
 the color and tone parts of one preset (relative white balance, Light, Presence
 with Clarity and Dehaze, tone curve, Color Mixer, Black & White, color grading
-and its look-up table at the preset's strength), or one look-up table at full
+and its LUT at the preset's strength), or one LUT at full
 strength. Applying either replaces the whole look and keeps the trim; there are
 no sliders. Sharpening, noise reduction, vignette, grain, lens corrections and
 Kelvin, named-light or Auto white balance are skipped and named ("Videos
@@ -2023,11 +2035,11 @@ skipped: …") in Activity, the Look section and to VoiceOver, only when a video
 took the look. A preset with nothing for video changes no video and makes no
 undo step for one. A video whose stored edits this build can't read is left
 untouched and counted. A preset on a selection reaches photos and videos as one
-undo step, offline videos included (owner, 2026-12-08); a look-up table reaches
+undo step, offline videos included (owner, 2026-12-08); a LUT reaches
 a selection only through a preset. Controls: a Look section in the Adjust tab
-(the look's name, Choose Look-Up Table…, Remove Look, Show Original), the
+(the look's name, Choose LUT…, Remove Look, Show Original), the
 Presets section (for a video always a list, with no hover preview and no
-Save…), the look-up table browser for the loupe's video, Adjust ▸ Apply Preset,
+Save…), the LUT browser for the loupe's video, Adjust ▸ Apply Preset,
 Adjust ▸ Video ▸ Remove Look (every targeted video, one step) and the context
 menus. The loupe, trim mode, thumbnails and export show the look; the grid
 tooltip and VoiceOver say "Look applied" or "Trimmed, look applied". Show
@@ -2039,15 +2051,15 @@ share one composition that runs the photo renderer on each frame (HDR frames
 converted first by #373's compositor). Stored in the video's edit stack as a
 `videoLook` operation plus the photo modules it sets (no migration, no pipeline
 bump); a build with trim only refuses such a stack whole and never writes over
-it. The same branch changed the look-up table browser for photos too: a
-double-click now picks the table it applies (before, Apply afterwards could put
+it. The same branch changed the LUT browser for photos too: a
+double-click now picks the LUT it applies (before, Apply afterwards could put
 on the one clicked earlier, the owner's finding), closing the sheet clears the
 pick so every opening starts with Apply dimmed (§17.13), and the pick follows
 changes made on the Manage page. Known limits: a look with Dehaze and Shadows
 or Highlights renders 4K at about 30 fps on an M4 Pro, so playback may drop
 frames (never the look) on 60 fps clips or slower Macs; Dehaze measures each
 frame, so its strength can shift slightly as the picture changes; a video look
-whose look-up table is missing from the library still plays and exports without
+whose LUT is missing from the library still plays and exports without
 it and says nothing (photos are different since #397: see Degraded renders);
 the grid's context menu has no Remove Look; a preset on only unreadable videos
 leaves an undo step that changes nothing; `photocli develop --reset` or `--set`
@@ -2136,31 +2148,31 @@ sign-off (`docs/features/persist-failure-rollback/qa.md`).
 
 Degraded renders (`docs/features/degraded-render-cached/`, issue #397, branch
 `bug/degraded-render-cached`). A render that leaves a step out (a photo's
-look-up table missing from the library, or a lens or spot step whose kernels
+LUT missing from the library, or a lens or spot step whose kernels
 can't be set up on this Mac) or makes the picture another way (LibRaw's demosaic
 after the GPU's failed) is shown but never cached, on disk or in memory, so the
 photo renders again next time and the right picture appears once the cause is
 gone. Export and publishing (Immich and Apple Photos) write nothing for a photo
-with a missing table or a failed step and list it with the reason and what to
-do, naming the table or step; the rest of the batch goes on. The demosaic
+with a missing LUT or a failed step and list it with the reason and what to
+do, naming the LUT or step; the rest of the batch goes on. The demosaic
 fallback is exported, and the log says so. `photocli render` refuses it
 (`notRenderedAsEdited`, writing nothing; a file rendered without `--library-root`
-reads no library, so a stack using a table is refused) and `photocli export`
-lists the photo under `failures`. The Adjust tab's Look-Up Table group names the
-table when it is missing; importing it again (the browser, `lutimport` or a
+reads no library, so a stack using a LUT is refused) and `photocli export`
+lists the photo under `failures`. A note under the Adjust tab's LUT menu names
+the LUT when it is missing; importing it again (the browser, `lutimport` or a
 preset file), a damaged library copy included, brings the look back at once in
 the open photo and in the grid and film-strip cells on screen, with no edit and
-no undo step. Only what the values would render counts: a table at intensity 0,
+no undo step. Only what the values would render counts: a LUT at intensity 0,
 a group turned off or a spot at opacity 0 is no degradation, and a raw LibRaw
 demosaics because the kernels don't take its pattern is cached as before. A
 preview cache file that can't be decoded is deleted and made again. No pipeline
 bump, no golden moved. Known limits (accepted by the owner 2026-12-20 and
 2026-12-21): such a photo is rendered again every time it is shown (grid, film
 strip, loupe prefetch) until the cause is gone, so a library with hundreds of
-photos using a missing table pays for it on every scroll; live frames show the
+photos using a missing LUT pays for it on every scroll; live frames show the
 step left out, as before; the side-by-side comparison's panes are not redrawn
-when the table is imported, until the comparison is left or the photo changes;
-video looks are unchanged (a video look whose table is missing still plays and
+when the LUT is imported, until the comparison is left or the photo changes;
+video looks are unchanged (a video look whose LUT is missing still plays and
 exports without it, silently); the detection masks' edge refinement still falls
 back to the unrefined mask when its kernels fail, and is cached. The cells'
 redraw has no automated check (scripted launches only). Shipped; the owner
@@ -2219,8 +2231,8 @@ Owner rulings and known limits:
 - A copy locked in the Finder is never deleted, so `Backups` can hold more
   than 5.
 - Copies are on the same disk as the library and don't replace Time Machine or
-  another backup. They hold the catalog only: not originals, sidecars, look-up
-  table files (`Library/LUTs`), previews, preferences or server keys.
+  another backup. They hold the catalog only: not originals, sidecars, LUT
+  files (`Library/LUTs`), previews, preferences or server keys.
 - A restore goes back in time: later edits, imports and albums are gone from the
   library, newer sidecars are expected to show as outside changes, and photos
   published since are no longer known as published, so publishing them again can
@@ -2360,5 +2372,5 @@ were dropped (2026-12-10, #371; the owner has no use for them now and would
 revive it if someone else wants it). For catalog backups (#395): browsing,
 restoring or settings for copies in the app, a chosen folder, second disk, cloud
 or compression for them, a scheduled or background backup job, repairing a
-damaged catalog or merging a copy with newer work, and copies of look-up tables,
+damaged catalog or merging a copy with newer work, and copies of LUTs,
 sidecars or originals.

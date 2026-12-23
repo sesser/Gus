@@ -10,9 +10,8 @@ struct EffectsControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            GroupLabel(.lookTable, editor: editor)
+            // No heading of its own: its check box ends the menu's row (issue #432).
             LookTableControls(model: model)
-                .showsTurnedOff(.lookTable, editor: editor)
             GroupLabel(.vignette, editor: editor)
             VStack(alignment: .leading, spacing: 2) {
                 adjustSlider(editor, String(localized: "Amount"), \.vignette.amount)
@@ -39,45 +38,62 @@ private struct LookTableControls: View {
     var body: some View {
         let table = editor.adjustments.lookTable
         VStack(alignment: .leading, spacing: 2) {
-            // The Browse button sits beside the menu, or under it when the
-            // inspector is too narrow for both.
-            ViewThatFits(in: .horizontal) {
-                LabeledPopUp(title: String(localized: "Table")) {
-                    HStack(spacing: 6) {
-                        tableMenu(table)
-                        browseButton
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    LabeledPopUp(title: String(localized: "Table")) { tableMenu(table) }
-                    browseButton
-                        .padding(.leading, 80)
-                }
+            // Always under the menu: beside it, the row would change shape with
+            // the LUT's name and the inspector's width.
+            VStack(alignment: .leading, spacing: 6) {
+                menuRow { tableMenu(table) }
+                browseButton
+                    .padding(.leading, InspectorMetrics.labelWidth + InspectorMetrics.gap)
             }
-            if let missing = editor.missingLookTableName {
-                // A stored setting not applied: the orange triangle of White
-                // Balance's and machine learning's "Not applied" captions (design review DQ1).
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                        .accessibilityHidden(true)
-                    Text(LookTableText.missing(missing))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.top, 4)
-                .padding(.bottom, 2)
+            details(table)
+                .showsTurnedOff(.lookTable, editor: editor)
+        }
+    }
+
+    /// The menu's line, ending in the group's check box, in the column of the
+    /// headings' check boxes. As under a heading, the check box is outside the
+    /// turned-off look.
+    private func menuRow(@ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 0) {
+            LabeledPopUp(title: String(localized: "LUT"), content: content)
+                .showsTurnedOff(.lookTable, editor: editor)
+                // All the width the check box leaves: beside a `Spacer` the menu
+                // would be offered only a share of it and truncate its title.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 4)
+            GroupToggle(group: .lookTable, editor: editor)
+                .frame(width: InspectorMetrics.checkSlot, height: SliderRow.height)
+            Color.clear
+                .frame(width: InspectorMetrics.resetSlot, height: 1)
+        }
+    }
+
+    /// What follows the menu: the missing-table caption and the applied table's settings.
+    @ViewBuilder
+    private func details(_ table: LookTable) -> some View {
+        if let missing = editor.missingLookTableName {
+            // A stored setting not applied: the orange triangle of White
+            // Balance's and machine learning's "Not applied" captions (design review DQ1).
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                Text(LookTableText.missing(missing))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if table.identifier != nil {
-                adjustSlider(editor, String(localized: "Intensity"), \.lookTable.intensity, range: 0...100,
-                             defaultValue: 100, format: .plain)
-                LabeledPopUp(title: String(localized: "Color Space")) {
-                    AppKitPopUp(items: LookTable.ColorSpace.allCases.map { .init(title: LookTableText.title($0), tag: $0.rawValue) },
-                                selection: table.colorSpace.rawValue) { tag in
-                        editor.change(String(localized: "Look-Up Table"), phase: .committed) {
-                            $0.lookTable.colorSpace = LookTable.ColorSpace(rawValue: tag) ?? .sRGB
-                        }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.top, 4)
+            .padding(.bottom, 2)
+        }
+        if table.identifier != nil {
+            adjustSlider(editor, String(localized: "Intensity"), \.lookTable.intensity, range: 0...100,
+                         defaultValue: 100, format: .plain)
+            LabeledPopUp(title: String(localized: "Color Space")) {
+                AppKitPopUp(items: LookTable.ColorSpace.allCases.map { .init(title: LookTableText.title($0), tag: $0.rawValue) },
+                            selection: table.colorSpace.rawValue) { tag in
+                    editor.change(String(localized: "LUT"), phase: .committed) {
+                        $0.lookTable.colorSpace = LookTable.ColorSpace(rawValue: tag) ?? .sRGB
                     }
                 }
             }
@@ -86,7 +102,7 @@ private struct LookTableControls: View {
 
     private func tableMenu(_ table: LookTable) -> some View {
         AppKitMenuButton(title: library.displayName(for: table), entries: menu(selected: table.identifier),
-                         help: String(localized: "Choose a look-up table"),
+                         help: String(localized: "Choose a LUT"),
                          endPreview: { [editor] menuClosed in
                              if menuClosed { editor.endPreview() } else { editor.preview(nil) }
                          })
@@ -94,7 +110,7 @@ private struct LookTableControls: View {
 
     private var browseButton: AppKitButton {
         AppKitButton(title: String(localized: "Browse…"), style: .push,
-                     help: String(localized: "See every table on this photo, import and manage tables")) {
+                     help: String(localized: "See every LUT on this photo, import and manage LUTs")) {
             model.showsLookTableSheet = true
         }
     }
@@ -103,7 +119,7 @@ private struct LookTableControls: View {
         var entries: [AppKitMenuButton.Entry] = [
             .check(String(localized: "None", comment: "No look-up table"), isOn: selected == nil,
                    preview: { [editor] in editor.preview { $0.lookTable = LookTable() } }) {
-                editor.change(String(localized: "Look-Up Table"), phase: .committed) { $0.lookTable = LookTable() }
+                editor.change(String(localized: "LUT"), phase: .committed) { $0.lookTable = LookTable() }
             },
             .separator,
         ]
