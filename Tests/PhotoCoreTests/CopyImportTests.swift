@@ -398,6 +398,32 @@ struct CopyImportTests {
         }
     }
 
+    /// The destination drive forced off during the first file of a pair: the
+    /// second one's error says "no permission", so only the volume tells
+    /// (code review C11).
+    @Test(.enabled(if: MemoryHeavy.MergeSafetyTests.canAttachFAT32, "hdiutil can't make or attach a FAT32 image here"))
+    func aDestinationForcedOffCutsTheImportOff() async throws {
+        try await offCooperativePool {
+            try await RepositoryFiles.withTemporaryDirectory { root in
+                let card = try makeCard(root)
+                let drive = root.appending(path: "Drive", directoryHint: .isDirectory)
+                let image = root.appending(path: "drive.dmg").path
+                try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+                try Self.hdiutil("create", "-size", "64m", "-fs", "MS-DOS FAT32", "-volname", "DRIVE", image)
+                try Self.hdiutil("attach", "-nobrowse", "-mountpoint", drive.path, image)
+                defer { try? Self.hdiutil("detach", "-force", drive.path) }
+                let pair = try await SourceScanner.scan(card, reader: ImageIOMetadataReader()).filter { $0.files.count == 2 }
+                #expect(pair.count == 1)
+                let result = try await CopyImporter(catalog: nil).run(
+                    shots: pair, sourceRoot: card,
+                    options: CopyImportOptions(destination: drive, template: ImportTemplate(folder: "in", fileName: "{name}"))) {
+                    if $0.bytesDone > 0, $0.filesDone == 0 { try? Self.hdiutil("detach", "-force", drive.path) }
+                }
+                #expect(result.copied == 0 && result.failures.count == 2 && result.wasCutOff)
+            }
+        }
+    }
+
     @Test func theSameContentTwiceIsCopiedOnceAndCounted() async throws {
         try await RepositoryFiles.withTemporaryDirectory { root in
             let card = try makeCard(root)

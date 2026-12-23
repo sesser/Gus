@@ -70,10 +70,12 @@ public struct CopyImportResult: Sendable {
     /// Of `alreadyAtDestination`: files that are, or may be, the very file
     /// found there, so they are not in `verifiedSources`.
     public var keptInPlace = 0
-    /// The last file tried failed because the card, the folder or the
-    /// destination had gone (`isLost`), so the import never got to its end.
-    /// Told at the failure, not afterwards: a card's empty mount folder stays
-    /// for a moment after the card has gone.
+    /// The last file tried failed, and at that moment the source or the
+    /// destination folder was missing or on another volume than when the import
+    /// began, or the error says that a device or server doesn't answer
+    /// (`isLost`). So the import never got to its end. A full disk or an
+    /// unreadable file is not that. Told at the failure, not afterwards: a
+    /// card's empty mount folder stays for a moment after the card has gone.
     public var wasCutOff = false
     /// Files this import brought in: cataloged, when there is a catalog.
     public var imported: Int { copied + alreadyAtDestination }
@@ -229,7 +231,7 @@ public final class CopyImporter: Sendable {
             state.result.project = target.project
         }
 
-        let sourceVolume = SourceVolume.of(sourceRoot)
+        let sourceVolume = SourceVolume.of(sourceRoot), destinationVolume = SourceVolume.of(options.destination)
         var writtenSidecars: Set<URL> = []
         // Shots that took a number: one left out whole as a duplicate leaves
         // no gap in {seq} and {counter}.
@@ -300,8 +302,9 @@ public final class CopyImporter: Sendable {
                     throw CancellationError()
                 } catch {
                     state.fail(file, error)
-                    let volume = SourceVolume.of(sourceRoot)
-                    state.result.wasCutOff = volume == nil || volume != sourceVolume || Self.isLost(error)
+                    let source = SourceVolume.of(sourceRoot), target = SourceVolume.of(options.destination)
+                    state.result.wasCutOff = source == nil || source != sourceVolume
+                        || target == nil || target != destinationVolume || Self.isLost(error)
                 }
                 state.progress.filesDone += 1
                 report(state.progress)
