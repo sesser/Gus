@@ -5,7 +5,7 @@ Issue: #398 · Complexity: Hard
 Owner: swift-macos-engineer. Branch `bug/card-import-cancel-uncatalogued`,
 from `origin/develop` at `06ace366`.
 
-**Status: Done.** Next: qa-tester. C7 was
+**Status: Done.** Next: qa-tester checks Q1 again. C7 was
 already on `develop`; fixing it here goes to the owner at sign-off. No parser of outside
 files, subprocess or network code.
 
@@ -136,7 +136,8 @@ of #275 is in `RemoteImporter` and is untouched, so #275 stays open.
 | D2 | The question before deleting doesn't mention duplicates | Fixed as written, `theDeletionQuestionNamesTheDuplicates` |
 | D3, D4 | The guide's two variants run together as Markdown; wording | The designer's text |
 | C5 | One file reached through two mounts has two identities, so it was still offered | Fixed with the reviewer's rule. See below |
-| C6 | A pulled card doesn't end the import early, so the importer's counter moved on | Fixed for a pulled card: when files failed and the source folder is gone, the importer keeps its counter. Other failures move it on, as before: the originals that did copy may be deleted, and the rest would get `001-1` names. `aPulledCardKeepsTheImportersCounter` |
+| C6 | A pulled card doesn't end the import early, so the importer's counter moved on | Fixed for a pulled card, the second time after Q1: see "C6 and Q1". Other failures move the counter on, as before: the originals that did copy may be deleted, and the rest would get `001-1` names |
+| Q1 (QA) | The counter still moved on when few files were left: the card's folder outlives the card for a moment | Fixed. See "C6 and Q1" |
 | D6 | Say why files already in place are not deleted | As written: `CopyImportResult.keptInPlace`. `aFileKeptInPlaceIsNamedOnce`, `importingTheImportersFolderInPlaceOffersNothingForDeletion` |
 | D7 | The guide says so too | The designer's sentence |
 | D8 | No delete question after Stop and Quit | Fixed, and the same for the alerts, which D6 would have added to: they go to Activity only. `nothingIsAskedOrSaidWhileQuitting` |
@@ -226,6 +227,60 @@ own file numbers are believed.
 kept. Deleting it would leave the other name, but there is no second copy, and
 the question says that everything in it was copied.
 
+### C6 and Q1: the importer's counter when a card is pulled
+
+**The rule.** In the standalone importer the counter stays when the import was
+cut off: the *last* file it tried failed because the card, the folder or the
+destination had gone. The importer says so itself (`CopyImportResult.wasCutOff`),
+decided at each failure from two things:
+
+- the error: the device or server doesn't answer (`ENXIO`, `EIO`, `ENODEV`,
+  `ESTALE`, `ETIMEDOUT` and the like, `isLost`), or
+- the source folder is no longer on the volume the import began with
+  (`SourceVolume`).
+
+A file read after a failure proves the card is there and clears it. There is no
+check after the import, and none of whether a folder exists.
+
+**Why the old check failed.** Measured on a FAT32 image forced off during reads,
+4 of 4: the read under way fails with `ENXIO`, the next files with "no such
+file", and at the first failure the empty mount folder still exists but already
+lies on the Mac's own volume.
+
+**An ordinary unreadable file** (no permission, or removed) doesn't hold the
+counter, also when it is the last. A damaged spot on a card (`EIO`) doesn't
+either if any file after it is read. If the very last file has one, it looks
+the same as a card pulled at that moment, and the counter stays: the next card
+then gets `0001-1` names. Nothing is lost.
+
+**Why not simply count the files written.** The importer knows an earlier copy
+only by finding it under the name it would give again. Started after the last
+file written, the second import would name the whole card from there and copy
+the first files again. Keeping the counter finds them in place and goes on from
+the last one.
+
+**The library app** doesn't have the fault: what it copied is In Library and is
+not imported again. Its counter also passes the files that failed, so the
+numbers have a gap, as before.
+
+Tests: `anImportIsCutOffOnlyWhenItsLastReadsFindNoCard` (which reads fail and
+how, folder there all the time), `aCardForcedOffCutsTheImportOff` (a real FAT32
+image forced off after its first photo; its folder stays),
+`aCardPulledPartWayIsImportedOnceInAll` (both apps' variants, the second import
+too), and the earlier `aPulledCardKeepsTheImportersCounter`. With the old check
+back, the second and third fail (the third in the importer's variant); reads are made to fail in the importer or from
+its progress callback, with no sleep.
+
+**QA's case in the built importer**, `{counter:4}`, 39 files of 23 MB on a FAT32
+image, forced off part way, attached again and imported again:
+
+| Mounted | Runs | In place when it was pulled | After the second import |
+| --- | --- | --- | --- |
+| In `/Volumes`, as a card is | 6 | 15 to 27 | 39 files, all distinct, `0001` to `0039`, 6 of 6 |
+| On a folder that stays | 6 | 21 to 26 | the same, 6 of 6 |
+
+Before the fix QA got 55 files with 39 distinct, 7 of 7.
+
 ### C7: another card in the imported one's place
 
 **What identifies a file** (`VerifiedSource`): its path, size, modification
@@ -299,7 +354,7 @@ pulled card no longer gives "could not be ejected".
 
 ## Tests
 
-24 new tests in `CopyImportTests` and 9 in `CardImportModelTests` (new file).
+26 new tests in `CopyImportTests` and 10 in `CardImportModelTests` (new file).
 The first 14 were shown to fail by running them against `develop`'s `CopyImporter` and
 `SourceScanner` (behind a small wrapper so that they compile): all failed,
 41 issues. In `aPulledCardKeepsWhatWasCopied` only the name-clash case failed;
@@ -352,10 +407,10 @@ file. No sleeps or clocks.
 | Run | Result |
 | --- | --- |
 | Baseline `swift build` at `06ace366` | clean |
-| `swift test`, full, with C9 to D13 (`91e4206c`) | 2,252 tests in 277 suites and 109 in 18, passed, 1 known issue (#346), no retry |
+| `swift test`, full, with Q1 and `develop` merged in (`7c08acc3`) | 2,283 tests in 278 suites and 115 in 19, passed, 1 known issue (#346), no retry |
 | `Scripts/test-app.sh` | 9 passed, 0 failed |
 | Xcode 26.3 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) | Build complete, exit 0 |
-| `Scripts/build-app.sh all` | both bundles and their Help Books built, again with D11 to D13 (`91e4206c`); each book holds only its own variant of the Import options text |
+| `Scripts/build-app.sh all` | both bundles and their Help Books built, again with Q1 (`7c08acc3`); each book holds only its own variant of the Import options text |
 
 Bundles (copies with their own identifiers, scratch libraries, 60 files of
 25 MB, `{counter:4}`):
@@ -411,6 +466,10 @@ Cost of cataloging per file: at most 1.4 ms (2,000 files of 200 KB, 3.7 to
 - An edit made while the question is up that keeps a file's size and its exact
   date is not noticed, and the file is deleted; its copy is the version before
   the edit (C7).
+
+- In the standalone importer, a full destination disk still moves the counter on
+  when the import ends with files that didn't fit, so importing the card again
+  with `{counter}` names copies the first ones again. As before.
 
 ## Open manual checks
 
