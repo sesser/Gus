@@ -6,9 +6,11 @@ import Foundation
 public enum AdjustmentEdit: Hashable, Sendable {
     /// `kind.parameter=value`, the value given as text.
     case set(kind: EditOperationKind, parameter: String, value: String)
-    /// One parameter back to its default, or the whole module when `parameter` is nil.
+    /// One parameter back to its default, or the whole module when
+    /// `parameter` is nil. A later build's parameters in the module stay.
     case reset(kind: EditOperationKind, parameter: String?)
-    /// Every module back to its default: the original.
+    /// Every module back to its default: the original. What this build does
+    /// not understand stays (`EditStack.unknownContent`), as in the app.
     case resetAll
 
     public enum Failure: Error, Hashable, Sendable {
@@ -116,6 +118,15 @@ extension EditStack {
     /// crop without the others).
     public func applying(_ edits: [AdjustmentEdit]) throws(AdjustmentEdit.Failure) -> EditStack {
         var stack = self
+        // What the edits are compared with to turn on the modules they
+        // change: this stack after its resets, which turn nothing on.
+        var baseline = self
+        // Modules reset as a whole, and those of them given a value since:
+        // these are turned on, whatever they held before. Not left to the
+        // comparison: with an old machine learning decoder choice, Noise
+        // Reduction reads as changed or not by `rawDecode`.
+        var resetKinds: Set<EditOperationKind> = []
+        var setAfterReset: Set<EditOperationKind> = []
         // The last edit of each parameter decides what it should be at the end.
         var expected: [String: (kind: EditOperationKind, name: String, value: EditParameter?)] = [:]
         // The on state of a module that has one (Black & White, Distortion,
@@ -128,7 +139,10 @@ extension EditStack {
         for edit in edits {
             switch edit {
             case .resetAll:
-                stack = .identity
+                stack = stack.unknownContent
+                baseline = stack
+                resetKinds = Set(Adjustments.knownParameterNames.keys)
+                setAfterReset = []
                 expected = [:]
                 explicitOn = [:]
                 setsValue = []
@@ -142,7 +156,10 @@ extension EditStack {
                     expected["\(kind.rawValue).\(name)"] = nil
                     if Self.switchedKinds.keys.contains(kind), name == "on" { explicitOn[kind] = false }
                 } else {
-                    stack.changeOperation(kind) { $0 = [:] }
+                    stack.resetOperation(kind)
+                    baseline.resetOperation(kind)
+                    resetKinds.insert(kind)
+                    setAfterReset.remove(kind)
                     expected = expected.filter { $0.value.kind != kind }
                     explicitOn[kind] = nil
                     setsValue.remove(kind)
@@ -159,12 +176,14 @@ extension EditStack {
                     // decoder is machine learning noise reduction on.
                     stack.changeOperation(kind) { $0[name] = nil }
                     stack.changeOperation(NoiseReduction.kind) { $0["machineLearning"] = .bool(true) }
+                    if resetKinds.contains(NoiseReduction.kind) { setAfterReset.insert(NoiseReduction.kind) }
                     expected["\(kind.rawValue).\(name)"] = nil
                     expected["\(NoiseReduction.kind.rawValue).machineLearning"] = (NoiseReduction.kind, "machineLearning",
                                                                                    .bool(true))
                     continue
                 }
                 stack.changeOperation(kind) { $0[name] = value }
+                if resetKinds.contains(kind) { setAfterReset.insert(kind) }
                 expected["\(kind.rawValue).\(name)"] = (kind, name, value == parameter.defaultValue ? nil : value)
                 if Self.switchedKinds.keys.contains(kind) {
                     if name == "on" { explicitOn[kind] = value == .bool(true) } else { setsValue.insert(kind) }
@@ -173,7 +192,8 @@ extension EditStack {
         }
         var after = Adjustments(stack: stack)
         let storedOn = Self.switchedKinds.mapValues { after.isSwitchedOn($0) }
-        after.enableModules(changedFrom: Adjustments(stack: self))
+        after.enableModules(changedFrom: Adjustments(stack: baseline))
+        after.enableModules(setAfterReset)
         for (kind, group) in Self.switchedKinds {
             if let on = explicitOn[kind] {
                 // `on=true` is the group's Turn On: it also turns a turned-off group back on.
@@ -185,13 +205,54 @@ extension EditStack {
         for (kind, name, value) in expected.values where after.parameters(of: kind)[name] != value {
             throw .noEffect(kind: kind.rawValue, parameter: name)
         }
-        return after.editStack
+        return after.editStack.unlessOnlyReordered(from: self)
+    }
+
+    /// What a reset of everything leaves: operations this build does not
+    /// understand, and inside the modules it does, the parameters it does not
+    /// know (`Adjustments.resettingAll`).
+    ///
+    /// On a video, the trim, sound and look this build knows go. A look and
+    /// its modules are one edit, never stored one without the other
+    /// (`VideoEdits`), so the look goes with every module, or stays with
+    /// every module. It stays when the stack holds any operation this build
+    /// does not understand but a trim or sound: a newer look, or an unknown
+    /// or newer module that may be part of it.
+    var unknownContent: EditStack {
+        let videoKinds: [EditOperationKind: Int] = [VideoTrim.kind: VideoTrim.kindVersion,
+                                                    VideoLook.kind: VideoLook.kindVersion,
+                                                    VideoAudio.kind: VideoAudio.kindVersion]
+        func isUnderstood(_ operation: EditOperation) -> Bool {
+            if let version = videoKinds[operation.kind] { return operation.kindVersion == version }
+            return operation.kindVersion == 1 && (Adjustments.kindsReadWhole.contains(operation.kind)
+                || Adjustments.knownParameterNames[operation.kind] != nil)
+        }
+        func isTrimOrSound(_ operation: EditOperation) -> Bool {
+            operation.kind == VideoTrim.kind || operation.kind == VideoAudio.kind
+        }
+        let isVideo = operations.contains { videoKinds[$0.kind] != nil }
+        let keepsLook = operations.contains { $0.kind == VideoLook.kind }
+            && operations.contains { !isUnderstood($0) && !isTrimOrSound($0) }
+        return EditStack(operations: operations.compactMap { operation in
+            if !isUnderstood(operation) || (keepsLook && !isTrimOrSound(operation)) { return operation }
+            if isVideo { return nil }
+            var rest = operation
+            rest.parameters = Adjustments.unknownParameters(in: operation)
+            return rest.parameters.isEmpty ? nil : rest
+        })
     }
 
     /// The modules with an explicit on state, and their groups.
     static let switchedKinds: [EditOperationKind: Adjustments.Group] = [
         BlackAndWhite.kind: .blackAndWhite, LensDistortion.kind: .distortion, LensVignetting.kind: .lensVignetting,
     ]
+
+    /// Puts a module back at its defaults; a later build's parameters stay.
+    private mutating func resetOperation(_ kind: EditOperationKind) {
+        changeOperation(kind) { parameters in
+            parameters = Adjustments.unknownParameters(in: EditOperation(kind: kind, parameters: parameters))
+        }
+    }
 
     /// Changes the parameters of the module's operation, adding one when the stack has none.
     private mutating func changeOperation(_ kind: EditOperationKind, _ change: (inout [String: EditParameter]) -> Void) {

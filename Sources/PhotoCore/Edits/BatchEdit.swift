@@ -117,7 +117,8 @@ extension BatchEdit {
                                    photo: @escaping @Sendable (Int64, Adjustments) -> Adjustments)
         -> @Sendable (Int64, EditStack) -> EditStack? {
         { id, stack in
-            videos.contains(id) ? video(stack) : photo(id, Adjustments(stack: stack)).editStack
+            videos.contains(id) ? video(stack)
+                : photo(id, Adjustments(stack: stack)).editStack.unlessOnlyReordered(from: stack)
         }
     }
 }

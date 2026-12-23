@@ -34,6 +34,45 @@ import of Lightroom `.lrtemplate`, `.xmp` and `.dng` presets
 Folders dragged from Finder onto the library window import in place, one
 project per folder, queued behind each other (`FolderImportQueue`).
 
+A newer build's edits (`docs/features/adjustment-unknown-keys/`, issue #396,
+branch `bug/adjustment-unknown-keys`; owner's ruling 2026-12-22). An older build
+keeps what it doesn't understand in a photo's edit stack and renders without it:
+whole operations (an unknown kind or a newer `kindVersion`) and, since #396,
+parameters it has no name for inside an adjustment it does know
+(`Adjustments.unknownParameters`, kept per kind;
+`UnknownParameterRuleTests` enforces it). The editor, batch edits, presets
+applied to a photo and `photocli` write them back. They belong to the photo they
+are on: resets, undo, History, Duplicate and turning a group off or on keep
+them, and paste and presets neither remove them nor copy them to another photo.
+A preset saved from a photo leaves them out; a stored preset renamed, moved,
+exported or imported keeps its own for the groups it carries. A change that
+changes nothing, one that would only reorder the stored operations included,
+leaves the stored stack, its ids and its render hash alone (a grid batch adds no
+History entry for such a photo), and `photocli develop` then reports `changed`
+and `written` false. On a video, `photocli develop --reset all` keeps the look
+and all its adjustments whole when the stack holds an operation this build
+doesn't know other than a trim or sound (a trim or sound it doesn't know is kept
+too), and the video stays uneditable here. No migration, no pipeline version
+bump, no golden changed. Known limits, accepted at sign-off or left as built:
+- Reset All keeps a newer build's setting, and nothing on screen says so; the
+  newer build still applies it.
+- A look goes whole: Remove Look, replacing a look and `--reset all` on this
+  build's own look drop a newer build's parameters inside it.
+- Saving a newer build's preset in an older build (renaming it, for one) drops
+  its newer groups and adjustments (not filed; the owner did not pick it).
+- If both builds share a preview cache, a preview the older build made can hide
+  a newer setting until the photo is edited or the cache is deleted (not filed,
+  likewise).
+- A new value of an existing parameter is read as its default and dropped by a
+  save; it needs a new `kindVersion`.
+- Builds from before #396 still strip unknown parameters.
+- `photocli develop` setting a Color Alignment parameter, and `mask set`, can
+  still report `written` true when nothing changed.
+
+The owner signed off 2026-12-22 (no hand check required;
+`docs/features/adjustment-unknown-keys/qa.md`). Not verified: a real later
+build (its stacks were simulated).
+
 Phase 4, first pass: export (File ▸ Export…, ⇧⌘E) of the selection to a
 folder as JPEG or 8/16-bit TIFF in sRGB, Display P3, Adobe RGB or ProPhoto
 RGB; templated names; full size, fit, long or short edge or percentage with
@@ -782,7 +821,8 @@ contrast than before; its value is kept and written back unchanged by every
 write (edit, undo, history revert, paste, batch, `photocli develop`), and only
 Reset All Adjustments (`Adjustments.resettingAll()`, the loupe's menu and ⋯
 command and the grid batch) clears it, by removing the whole `rawDecode`
-operation with its decoder version. A stored `decoderVersion` that is not the
+operation with its decoder version (only a newer build's unknown parameters in
+it stay, #396). A stored `decoderVersion` that is not the
 machine learning one is still honoured; machine learning noise reduction is
 chosen only with Use machine learning and works as before. Profile is no
 preset group: an old preset or `.guspreset` with `rawDecode` values imports
@@ -1084,8 +1124,8 @@ earlier copy; no sheet for a video or unreadable edits (the existing warning).
 The source is the editor's saved values in the loupe, else the catalog's after
 pending saves. Paste Adjustments (⇧⌘V) replaces exactly the copied items'
 values and on/off state (a group at its defaults in the source resets the
-target's) and nothing else: masks, the stored decode, unknown operations and
-the camera profile reference stay the target's. One undo step, "Paste
+target's) and nothing else: masks, the stored decode, unknown operations,
+unknown parameters (#396) and the camera profile reference stay the target's. One undo step, "Paste
 Adjustments", videos skipped, as before. Plain Copy then Paste no longer carries
 the crop or resets groups the source never changed. Lens groups paste as before
 (each photo reads its own table; Color Alignment measures each); the lens frame

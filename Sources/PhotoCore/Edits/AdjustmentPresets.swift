@@ -20,7 +20,8 @@ public struct AdjustmentPreset: Hashable, Sendable, Identifiable {
     ///   from the catalog or a preset file does: it stays in the preset's stored
     ///   data and applies nothing, except a legacy machine learning decoder,
     ///   which still turns machine learning on (`Adjustments.replacing`; issue
-    ///   #219, R6). A new preset never carries one.
+    ///   #219, R6). The parameters a later build stored in `groups`' modules
+    ///   are kept the same way (issue #396). A new preset never carries either.
     public init(id: Int64? = nil, uuid: String = UUID().uuidString, name: String, collection: String = "",
                 groups: Set<Adjustments.Group> = Set(Adjustments.Group.presetGroups), adjustments: Adjustments,
                 keepingStoredDecode: Bool = false) {
@@ -30,7 +31,13 @@ public struct AdjustmentPreset: Hashable, Sendable, Identifiable {
         self.collection = collection
         self.groups = groups.subtracting([.spots])
         let values = Adjustments.none.copying(groups, from: adjustments)
-        self.adjustments = keepingStoredDecode ? values.keepingDecode(of: adjustments) : values
+        guard keepingStoredDecode else {
+            self.adjustments = values
+            return
+        }
+        var stored = values.keepingDecode(of: adjustments)
+        stored.keepUnknownParameters(self.groups.flatMap(\.kinds) + [RawDecode.kind], of: adjustments)
+        self.adjustments = stored
     }
 
     public var includesEveryGroup: Bool { groups == Set(Adjustments.Group.presetGroups) }
@@ -202,7 +209,7 @@ extension Catalog {
     public func changeEditStacks(ofVersions ids: [Int64], historyLabel: String,
                                  _ transform: (Int64, Adjustments) -> Adjustments) async throws -> EditStackChange {
         try await changeEditStacks(ofVersions: ids, historyLabel: historyLabel, stacks: { id, stack in
-            transform(id, Adjustments(stack: stack)).editStack
+            transform(id, Adjustments(stack: stack)).editStack.unlessOnlyReordered(from: stack)
         })
     }
 

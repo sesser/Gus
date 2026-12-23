@@ -307,7 +307,7 @@ extension ColorAlignment {
 extension ParameterValues {
     /// An OkLab color stored as a list of three numbers.
     func color(_ key: String) -> SIMD3<Double>? {
-        guard case .list(let list)? = raw[key], list.count == 3 else { return nil }
+        guard case .list(let list)? = self[key], list.count == 3 else { return nil }
         let numbers = list.compactMap { item -> Double? in
             if case .number(let value) = item, value.isFinite { return value }
             return nil

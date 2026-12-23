@@ -87,6 +87,47 @@ struct AdjustmentEditorTests {
         }
     }
 
+    /// A photo a later build edited, with a parameter this build does not
+    /// know (issue #396): an edit, a reset, their undo and redo, and a revert
+    /// to a History entry all write it back.
+    @Test func aLaterBuildsParameterSurvivesEveryEdit() async throws {
+        try await ScratchLibrary.with([.jpeg("A")], loadsVolumes: true) { library throws in
+            let editor = library.model.editor
+            let later: [String: EditParameter] = ["laterAmount": .number(35)]
+            let opened = EditStack(operations: [
+                EditOperation(kind: "tone", parameters: later.merging(["contrast": .number(20)]) { $1 }),
+            ])
+            let version = try await library.versionID(ofFile: "A.JPG")
+            try await library.catalog.setEditStack(opened, forVersion: version, historyLabel: "Later build")
+            await library.reload()
+            let id = try await library.open("A.JPG")
+            // Opened, the photo is as saved: the same hash, so the same previews.
+            #expect(editor.savedAdjustments.editStack.renderHash == opened.renderHash)
+
+            func expectStored(_ contrast: Double?, _ step: Comment) async throws {
+                await library.settle()
+                let stack = try await library.version(id).decodedEditStack()
+                let known = contrast.map { ["contrast": EditParameter.number($0)] } ?? [:]
+                #expect(stack.operations.map(\.parameters) == [later.merging(known) { $1 }], step)
+            }
+            library.inEvent { editor.change(Self.contrast, phase: .committed) { $0.tone.contrast = 50 } }
+            try await expectStored(50, "edit")
+            library.inEvent { editor.reset(.develop) }
+            try await expectStored(nil, "reset")
+            library.undo()
+            try await expectStored(50, "undo")
+            library.redo()
+            try await expectStored(nil, "redo")
+
+            let oldest = try #require(try await library.catalog.editHistory(forVersion: id).last)
+            editor.revert(toHistoryEntry: oldest, ofVersion: id)
+            await waitUntil { editor.adjustments.tone.contrast == 20 }
+            try await expectStored(20, "revert")
+            library.inEvent { editor.resetAll() }
+            try await expectStored(nil, "reset all")
+        }
+    }
+
     /// After a release, the live frame of the saved values becomes the new
     /// edit's preview in the memory cache, and the loupe goes back to its
     /// renditions (`showsLive` off).
