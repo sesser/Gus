@@ -138,6 +138,7 @@ of #275 is in `RemoteImporter` and is untouched, so #275 stays open.
 | C5 | One file reached through two mounts has two identities, so it was still offered | Fixed with the reviewer's rule. See below |
 | C6 | A pulled card doesn't end the import early, so the importer's counter moved on | Fixed for a pulled card, the second time after Q1: see "C6 and Q1". Other failures move the counter on, as before: the originals that did copy may be deleted, and the rest would get `001-1` names |
 | Q1 (QA) | The counter still moved on when few files were left: the card's folder outlives the card for a moment | Fixed. See "C6 and Q1" |
+| C11 | A destination that has gone didn't hold the counter when a pair was the last shot | Fixed as suggested: the destination's volume is compared at each failure. See "C6 and Q1" |
 | D6 | Say why files already in place are not deleted | As written: `CopyImportResult.keptInPlace`. `aFileKeptInPlaceIsNamedOnce`, `importingTheImportersFolderInPlaceOffersNothingForDeletion` |
 | D7 | The guide says so too | The designer's sentence |
 | D8 | No delete question after Stop and Quit | Fixed, and the same for the alerts, which D6 would have added to: they go to Activity only. `nothingIsAskedOrSaidWhileQuitting` |
@@ -230,17 +231,20 @@ the question says that everything in it was copied.
 ### C6 and Q1: the importer's counter when a card is pulled
 
 **The rule.** In the standalone importer the counter stays when the import was
-cut off: the *last* file it tried failed because the card, the folder or the
-destination had gone. The importer says so itself (`CopyImportResult.wasCutOff`),
-decided at each failure from two things:
+cut off: the *last* file it tried failed, and at that failure one of these held
+(`CopyImportResult.wasCutOff`):
 
-- the error: the device or server doesn't answer (`ENXIO`, `EIO`, `ENODEV`,
-  `ESTALE`, `ETIMEDOUT` and the like, `isLost`), or
-- the source folder is no longer on the volume the import began with
-  (`SourceVolume`).
+- the source folder or the destination folder was missing, or on another volume
+  than when the import began (`SourceVolume`), or
+- the error says that a device or server doesn't answer (`ENXIO`, `EIO`,
+  `ENODEV`, `ESTALE`, `ETIMEDOUT` and the like, `isLost`).
 
-A file read after a failure proves the card is there and clears it. There is no
-check after the import, and none of whether a folder exists.
+The volume is needed for a destination that has gone (C11): its errors are often
+"no permission" or "no such file". Until C11 only the source's was compared, so
+with a RAW+JPEG pair as the last shot the counter moved on.
+
+A file that gets through after a failure proves that both are there and clears
+it. There is no check after the import.
 
 **Why the old check failed.** Measured on a FAT32 image forced off during reads,
 4 of 4: the read under way fails with `ENXIO`, the next files with "no such
@@ -266,9 +270,11 @@ numbers have a gap, as before.
 Tests: `anImportIsCutOffOnlyWhenItsLastReadsFindNoCard` (which reads fail and
 how, folder there all the time), `aCardForcedOffCutsTheImportOff` (a real FAT32
 image forced off after its first photo; its folder stays),
+`aDestinationForcedOffCutsTheImportOff` (the destination image forced off during
+a pair's first file; fails without its line),
 `aCardPulledPartWayIsImportedOnceInAll` (both apps' variants, the second import
 too), and the earlier `aPulledCardKeepsTheImportersCounter`. With the old check
-back, the second and third fail (the third in the importer's variant); reads are made to fail in the importer or from
+back, `aCardForcedOffCutsTheImportOff` and `aCardPulledPartWayIsImportedOnceInAll` fail (the latter in the importer's variant); reads are made to fail in the importer or from
 its progress callback, with no sleep.
 
 **QA's case in the built importer**, `{counter:4}`, 39 files of 23 MB on a FAT32
@@ -354,7 +360,7 @@ pulled card no longer gives "could not be ejected".
 
 ## Tests
 
-26 new tests in `CopyImportTests` and 10 in `CardImportModelTests` (new file).
+27 new tests in `CopyImportTests` and 10 in `CardImportModelTests` (new file).
 The first 14 were shown to fail by running them against `develop`'s `CopyImporter` and
 `SourceScanner` (behind a small wrapper so that they compile): all failed,
 41 issues. In `aPulledCardKeepsWhatWasCopied` only the name-clash case failed;
@@ -407,10 +413,10 @@ file. No sleeps or clocks.
 | Run | Result |
 | --- | --- |
 | Baseline `swift build` at `06ace366` | clean |
-| `swift test`, full, with Q1 and `develop` merged in (`7c08acc3`) | 2,283 tests in 278 suites and 115 in 19, passed, 1 known issue (#346), no retry |
+| `swift test`, full, with C11 and `develop` (#396, #400) merged in (`53df8b12`) | 2,306 tests in 280 suites and 116 in 19, passed, 1 known issue (#346), no retry |
 | `Scripts/test-app.sh` | 9 passed, 0 failed |
 | Xcode 26.3 (`DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3`) | Build complete, exit 0 |
-| `Scripts/build-app.sh all` | both bundles and their Help Books built, again with Q1 (`7c08acc3`); each book holds only its own variant of the Import options text |
+| `Scripts/build-app.sh all` | both bundles and their Help Books built, again with C11 (`53df8b12`); each book holds only its own variant of the Import options text |
 
 Bundles (copies with their own identifiers, scratch libraries, 60 files of
 25 MB, `{counter:4}`):
