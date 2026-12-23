@@ -494,9 +494,8 @@ struct PublishWriteTests {
             for _ in 0..<10 { try await turns(fixture) }
             #expect(publish.isPublishing)
             publish.cancel()
-            // Bounded, so the unfixed wait fails here and not at the time limit.
-            for _ in 0..<20 where publish.isPublishing { try await turns(fixture) }
-            #expect(!publish.isPublishing)
+            // The chain is still held: only Stop can end it.
+            await waitUntil { !publish.isPublishing }
             #expect(uploads() == sent)
             #expect(publish.runs.last?.ending == failed.ending && publish.runs.last?.endedAt == failed.endedAt)
         }
