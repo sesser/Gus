@@ -15,7 +15,7 @@ struct PresetManagerSheet: View {
 
     var body: some View {
         Group {
-            if model.presetManagerPage == .report, let report = model.presetImportReport {
+            if model.presetLibrary.managerPage == .report, let report = model.presetLibrary.importReport {
                 PresetImportReportPage(model: model, result: report)
             } else {
                 presets
@@ -23,17 +23,17 @@ struct PresetManagerSheet: View {
         }
         .frame(width: 560, height: 480)
         // The sheet opens on its presets next time, unless an import asks for the report.
-        .onDisappear { model.presetManagerPage = .list }
+        .onDisappear { model.presetLibrary.managerPage = .list }
     }
 
     private var presets: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if model.adjustmentPresets.isEmpty {
+            if model.presetLibrary.presets.isEmpty {
                 ContentUnavailableView("No Presets", systemImage: "slider.horizontal.3",
                                        description: Text("Save a photo's adjustments as a preset, or import presets (.\(PresetFile.fileExtension), .lrtemplate, .xmp, .dng or .lnpc)."))
             } else {
                 List {
-                    ForEach(model.adjustmentPresetCollections) { collection in
+                    ForEach(model.presetLibrary.collections) { collection in
                         Section {
                             ForEach(collection.presets) { preset in
                                 PresetRow(model: model, preset: preset) { pendingDeletion = preset }
@@ -50,16 +50,16 @@ struct PresetManagerSheet: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             HStack(spacing: 12) {
-                Button("Import…") { model.chooseAdjustmentPresetImport() }
-                    .disabled(model.isImportingPresets)
+                Button("Import…") { model.presetLibrary.chooseImport() }
+                    .disabled(model.presetLibrary.isImporting)
                 Button("Export All…") {
-                    model.exportAdjustmentPresets(model.adjustmentPresets, suggestedName: String(localized: "Presets"))
+                    model.presetLibrary.exportPresets(model.presetLibrary.presets, suggestedName: String(localized: "Presets"))
                 }
-                .disabled(model.adjustmentPresets.isEmpty)
+                .disabled(model.presetLibrary.presets.isEmpty)
                 // The last pack import's report, again (design §2.5); dimmed until there is one.
-                Button("Import Report") { model.presetManagerPage = .report }
-                    .disabled(model.presetImportReport == nil)
-                if model.isImportingPresets {
+                Button("Import Report") { model.presetLibrary.managerPage = .report }
+                    .disabled(model.presetLibrary.importReport == nil)
+                if model.presetLibrary.isImporting {
                     ProgressView()
                         .controlSize(.small)
                     Text("Importing…")
@@ -75,7 +75,7 @@ struct PresetManagerSheet: View {
         .alert(String(localized: "Remove the collection \(pendingRemoval ?? "")?"),
                isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })) {
             Button("Remove", role: .destructive) {
-                if let pendingRemoval { model.deleteAdjustmentPresetCollection(pendingRemoval) }
+                if let pendingRemoval { model.presetLibrary.deleteCollection(pendingRemoval) }
                 pendingRemoval = nil
             }
             Button("Cancel", role: .cancel) { pendingRemoval = nil }
@@ -86,7 +86,7 @@ struct PresetManagerSheet: View {
                       comment: "Alert before deleting an adjustment or metadata preset; its name"),
                isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } })) {
             Button("Delete", role: .destructive) {
-                if let pendingDeletion { model.deleteAdjustmentPreset(pendingDeletion) }
+                if let pendingDeletion { model.presetLibrary.delete(pendingDeletion) }
                 pendingDeletion = nil
             }
             Button("Cancel", role: .cancel) { pendingDeletion = nil }
@@ -112,11 +112,11 @@ private struct PresetCollectionHeader: View {
                 TextField("Collection name", text: $name)
                     .textFieldStyle(.plain)
                     .font(.headline)
-                    .onSubmit { model.renameAdjustmentPresetCollection(collection.name, to: name) }
+                    .onSubmit { model.presetLibrary.renameCollection(collection.name, to: name) }
             }
             Spacer()
             Button {
-                model.exportAdjustmentPresets(collection.presets, suggestedName: collection.name.isEmpty
+                model.presetLibrary.exportPresets(collection.presets, suggestedName: collection.name.isEmpty
                                               ? String(localized: "Presets") : collection.name)
             } label: {
                 Image(systemName: "square.and.arrow.up")
@@ -133,6 +133,8 @@ private struct PresetCollectionHeader: View {
         }
         .onAppear { name = collection.name }
         .onChange(of: collection.name) { name = collection.name }
+        // A rename that couldn't be saved: the saved name again.
+        .onChange(of: model.failedSaveRestores) { name = collection.name }
     }
 }
 
@@ -150,9 +152,7 @@ private struct PresetRow: View {
                 TextField("Preset name", text: $name)
                     .textFieldStyle(.plain)
                     .onSubmit {
-                        var renamed = preset
-                        renamed.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        model.updateAdjustmentPreset(renamed)
+                        model.presetLibrary.change(preset, .name(name.trimmingCharacters(in: .whitespacesAndNewlines)))
                     }
                 Text(PresetText.groups(preset))
                     .font(.caption)
@@ -165,17 +165,13 @@ private struct PresetRow: View {
                     ForEach(Adjustments.Group.presetGroups, id: \.self) { group in
                         Toggle(AdjustText.title(group), isOn: Binding(
                             get: { preset.groups.contains(group) },
-                            set: { isOn in
-                                var changed = preset
-                                if isOn { changed.groups.insert(group) } else { changed.groups.remove(group) }
-                                model.updateAdjustmentPreset(changed)
-                            }))
+                            set: { model.presetLibrary.change(preset, .includes(group, $0)) }))
                     }
                 }
                 Menu("Move To") {
                     Button("No Collection") { move(to: "") }
                         .disabled(preset.collection.isEmpty)
-                    ForEach(model.adjustmentPresetCollectionNames, id: \.self) { collection in
+                    ForEach(model.presetLibrary.collectionNames, id: \.self) { collection in
                         Button(collection) { move(to: collection) }
                             .disabled(collection == preset.collection)
                     }
@@ -185,7 +181,7 @@ private struct PresetRow: View {
                     }
                 }
                 Divider()
-                Button("Export…") { model.exportAdjustmentPresets([preset], suggestedName: preset.name) }
+                Button("Export…") { model.presetLibrary.exportPresets([preset], suggestedName: preset.name) }
                 Button("Delete…", role: .destructive) { onDelete() }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -197,12 +193,12 @@ private struct PresetRow: View {
         }
         .onAppear { name = preset.name }
         .onChange(of: preset.name) { name = preset.name }
+        // A rename that couldn't be saved: the saved name again.
+        .onChange(of: model.failedSaveRestores) { name = preset.name }
     }
 
     private func move(to collection: String) {
-        var moved = preset
-        moved.collection = collection
-        model.updateAdjustmentPreset(moved)
+        model.presetLibrary.change(preset, .collection(collection))
     }
 
     @MainActor

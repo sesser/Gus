@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 import PhotoUI
@@ -275,3 +276,4 @@ enum DebugLibraryOpsCommands {
         print(line)
     }
 }
+#endif

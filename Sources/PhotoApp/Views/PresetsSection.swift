@@ -19,13 +19,13 @@ struct PresetsSection: View {
             if isExpanded {
                 VStack(alignment: .leading, spacing: 10) {
                     buttons
-                    if model.adjustmentPresets.isEmpty {
+                    if model.presetLibrary.presets.isEmpty {
                         Text("Save a photo's adjustments as a preset, or import presets (.\(PresetFile.fileExtension), .lrtemplate, .xmp, .dng or .lnpc).")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    ForEach(model.adjustmentPresetCollections) { collection in
+                    ForEach(model.presetLibrary.collections) { collection in
                         if collection.name.isEmpty {
                             PresetItems(model: model, presets: collection.presets, textInset: PresetListMetrics.inset)
                         } else {
@@ -56,7 +56,7 @@ struct PresetsSection: View {
                                  comment: "Presets section: help tag of the dimmed Save… button while a video is focused")
                         : String(localized: "Save this photo's adjustments as a preset"),
                      isEnabled: model.canSaveAdjustmentPreset) {
-            model.promptForAdjustmentPreset()
+            model.presetLibrary.promptToSave()
         }
         // SwiftUI applies its own enabled state to the control as well.
         .disabled(!model.canSaveAdjustmentPreset)
@@ -65,7 +65,7 @@ struct PresetsSection: View {
     private var importButton: AppKitButton {
         AppKitButton(title: String(localized: "Import…"), style: .push,
                      help: String(localized: "Add presets from files or folders (.\(PresetFile.fileExtension), .lrtemplate, .xmp, .dng or .lnpc)")) {
-            model.chooseAdjustmentPresetImport()
+            model.presetLibrary.chooseImport()
         }
     }
 

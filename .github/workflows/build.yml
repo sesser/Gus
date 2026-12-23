@@ -72,6 +72,15 @@ jobs:
         # the suite and the runners' speed made 20 too tight (PR #377 timed
         # out twice in December 2026, develop's own run took about 24 minutes
         # in all); 30 leaves room, and the job's limit above is raised to match.
+        # Both runs go through Scripts/ci-test-watchdog.sh, which runs swift
+        # test as before (output to the log and the step's log, its exit
+        # status kept) and watches for silence (issue #421: a run froze with no
+        # output for 21 minutes and left nothing to tell why). After 480 s
+        # with no output, more than twice the longest silence of a healthy
+        # run (219 s), it samples the stacks of every process under swift test
+        # twice, 20 s apart. If the run printed nothing during the sampling
+        # either, it ends them and fails with status 124; if it printed, a
+        # warning says so and the run goes on. The samples are uploaded below.
         timeout-minutes: 30
         env:
           GOLDENS_REPORT: "1"
@@ -80,14 +89,26 @@ jobs:
         shell: bash
         run: |
           log="$RUNNER_TEMP/swift-test.log"
+          samples="$RUNNER_TEMP/test-hang-samples"
           status=0
-          swift test 2>&1 | tee "$log" || status=$?
+          Scripts/ci-test-watchdog.sh --log "$log" --samples "$samples/first-run" -- swift test || status=$?
           if [ "$status" -ne 0 ] && grep -qE 'Signal 11: Backtracing|unexpected signal code 11' "$log"; then
             echo "::warning::swift test crashed with signal 11; retrying once"
-            swift test
+            Scripts/ci-test-watchdog.sh --log "$RUNNER_TEMP/swift-test-retry.log" --samples "$samples/retry" -- swift test
           else
             exit "$status"
           fi
+
+      - name: Upload hang samples
+        # Only the watchdog in the Test step writes them, and only when a run
+        # went quiet. Always, not only on failure: a quiet first run that had
+        # also crashed with signal 11 is retried, and the retry may pass.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-hang-samples-macos-26
+          path: ${{ runner.temp }}/test-hang-samples
+          if-no-files-found: ignore
 
       - name: Upload golden failures
         if: failure()
@@ -125,7 +146,9 @@ jobs:
       github.event.pull_request.head.repo.full_name != github.repository
     # Beside the tests, not after them: the bundles took 286 to 437 s of each
     # job. A required check like the jobs above, so it reports on
-    # documentation-only changes the same way.
+    # documentation-only changes the same way. The release compile below adds
+    # about as much as the other job's Build step (315 to 354 s); the bundles
+    # step was 478 to 486 s when it was added, so about 14 of the 20 minutes.
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -151,3 +174,19 @@ jobs:
       - name: Build app bundles
         if: steps.changes.outputs.code == 'true'
         run: Scripts/build-app.sh all
+
+      - name: Compile the release variant
+        # Every other build here has the debug script in; only the Release
+        # workflow, on a pushed tag, leaves it out (RELEASE_BUNDLE=1, issue
+        # #402). This finds app code that needs something behind
+        # `#if DEBUG_SCRIPT` before that. Compile only: no bundle, no
+        # packaging. A debug build is enough, since no code depends on the
+        # configuration, and takes less time than the release one. Its own
+        # scratch path, so no PhotoFixtures module from the build above is
+        # there for an unguarded import to find.
+        if: steps.changes.outputs.code == 'true'
+        env:
+          RELEASE_BUNDLE: "1"
+        run: |
+          swift build --scratch-path .build-release --product PhotoApp
+          swift build --scratch-path .build-release --product PhotoImporter

@@ -16,7 +16,9 @@ struct PhotoApplication: App {
                     MainView(model: model)
                         .onAppear {
                             ScrollBenchmark.startIfRequested(model: model)
+#if DEBUG_SCRIPT
                             DebugScript.startIfRequested(model: model)
+#endif
                         }
                 case .failed(let message):
                     LibraryErrorView(message: message)
@@ -62,14 +64,28 @@ final class LibraryLoader {
 
     let state: State
 
+    /// The first loader's state: the library is opened once per launch,
+    /// should SwiftUI build the loader again.
+    private static var loaded: State?
+
     init() {
-        do {
-            let model = try LibraryModel.open()
+        if let loaded = Self.loaded {
+            state = loaded
+            return
+        }
+        switch AppLauncher.takePreparedLibrary() {
+        case .success(let prepared):
+            let model = LibraryModel.open(prepared)
             state = .ready(model)
             AppDelegate.library = model
-        } catch {
+        case .failure(let error):
             state = .failed(error.localizedDescription)
+        case nil:
+            // Only when PhotoApplication is started without AppLauncher.
+            state = .failed(String(localized: "Can't Open the Library",
+                                   comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked, is newer, is damaged, or can't be backed up before an update"))
         }
+        Self.loaded = state
     }
 
     var model: LibraryModel? {
@@ -92,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         let presets = urls.filter { PresetFile.fileExtensions.contains($0.pathExtension.lowercased()) }
         guard !presets.isEmpty, let library = Self.library else { return }
-        Task { _ = await library.importAdjustmentPresets(presets) }
+        Task { _ = await library.presetLibrary.importPresets(presets) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -115,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let library = Self.library, !QuitGuard.allowsQuit else { return .terminateNow }
         guard let confirmation = QuitConfirmation.needed(app: .library, trigger: .quit,
                                                          isCopying: library.cardImport.isImporting,
-                                                         isAddingFolders: library.isImporting,
+                                                         isAddingFolders: library.folderImport.isImporting,
                                                          isExporting: library.export.isExporting,
                                                          isMerging: library.merge.isMerging,
                                                          isPublishing: library.publish.isPublishing
@@ -141,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard stop else { return }
             // Nothing more is said: the app quits before the jobs report.
             library.cardImport.cancelImport()
-            library.cancelImport()
+            library.folderImport.cancel()
             library.export.cancel()
             library.merge.cancel()
             library.publish.cancel()
@@ -173,7 +189,7 @@ private struct LibraryErrorView: View {
         ContentUnavailableView {
             Label {
                 Text("Can't Open the Library",
-                     comment: "Title when the library isn't opened: the catalog failure view, and the alert when a test copy is started without --library-root")
+                     comment: "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked, is newer, is damaged, or can't be backed up before an update")
             } icon: {
                 Image(systemName: "exclamationmark.triangle")
             }

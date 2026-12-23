@@ -80,13 +80,13 @@ enum VideoText {
     }
 
     static var chooseLookTable: String {
-        String(localized: "Choose Look-Up Table…", comment: "Inspector, Look section: opens the look-up table browser for the video")
+        String(localized: "Choose LUT…", comment: "Inspector, Look section: opens the look-up table browser for the video")
     }
     static var removeLook: String {
         String(localized: "Remove Look", comment: "Inspector button, look-up table browser button, menu item and undo name: removes a video's look")
     }
     /// Undo name and History entry of a table applied to a video, as on a photo.
-    static var lookTableUndo: String { String(localized: "Look-Up Table") }
+    static var lookTableUndo: String { String(localized: "LUT") }
     static var showOriginal: String { String(localized: "Show Original") }
     static var showAdjustments: String { String(localized: "Show Adjustments") }
     static var showOriginalHelp: String {

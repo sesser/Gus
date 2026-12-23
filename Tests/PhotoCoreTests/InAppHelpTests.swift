@@ -190,20 +190,25 @@ struct InAppHelpTests {
 
     // MARK: R5, AC7
 
-    @Test("AC7: the product name is in the contents page and nowhere else, whatever it is", arguments: BookAudience.allCases)
+    /// The one topic that names it is Data locations, where the by-hand steps
+    /// give the library folder's path (issue #395, design §8).
+    @Test("AC7: the product name is in the contents page and the library folder's path and nowhere else, whatever it is",
+          arguments: BookAudience.allCases)
     func nameComesFromTheBuildValues(audience: BookAudience) throws {
         let name = try Self.name(for: audience)
         let book = try Self.book(audience)
+        func path(_ name: String) -> String { "<code>~/Library/Application Support/\(name)/Library</code>" }
         for page in book.pages where page.path != "index.html" {
-            #expect(!page.html.contains(name), "\(page.path) names the product")
+            let text = page.path == HelpBookDeclaration.dataLocationsPage ? page.html.replacingOccurrences(of: path(name), with: "") : page.html
+            #expect(!text.contains(name), "\(page.path) names the product")
         }
         let contents = try #require(book.pages.first { $0.path == "index.html" }).html
         #expect(contents.contains("<h1>\(name) Help</h1>") && contents.contains("<title>\(name) Help</title>"))
-        // A different name changes the contents page and nothing else.
+        // A different name changes those and nothing else.
         let other = try HelpBook.build(guide: Self.guide, audience: audience, name: "Zyxwv")
         #expect(other.title == "Zyxwv Help")
         for (before, after) in zip(book.pages, other.pages) where before.path != "index.html" {
-            #expect(before == after, "\(before.path)")
+            #expect(before.html.replacingOccurrences(of: path(name), with: path("Zyxwv")) == after.html, "\(before.path)")
         }
         #expect(try #require(other.pages.first { $0.path == "index.html" }).html.contains("Zyxwv Help"))
     }
@@ -347,7 +352,8 @@ struct InAppHelpTests {
         var counts = ["library-only": 0, "importer-only": 0, "not-in-book": 0]
         for (index, line) in lines.enumerated() where !regions[index].isEmpty {
             // Short fragments (a table header, "Next") could occur anywhere; judge sentences.
-            for fragment in Self.shown(line) where fragment.count >= 30 && !line.hasPrefix("#") {
+            let filled = line.replacingOccurrences(of: "‹app name›", with: AppBranding.displayName)
+            for fragment in Self.shown(filled) where fragment.count >= 30 && !line.hasPrefix("#") {
                 let kinds = regions[index]
                 let inLibrary = !kinds.contains("importer-only") && !kinds.contains("not-in-book")
                 let inImporter = !kinds.contains("library-only") && !kinds.contains("not-in-book")
@@ -380,6 +386,62 @@ struct InAppHelpTests {
         // And none of them reached either book.
         let text = Self.allText(try Self.book(.library)) + Self.allText(try Self.book(.importer))
         #expect(!text.contains("photocli") && !text.contains("swift run"))
+    }
+
+    // MARK: Data locations: backup copies (issue #395)
+
+    @Test("#395: the damaged-library alerts' Help button has its page in the library app's book")
+    func dataLocationsPageExists() throws {
+        let page = try #require(try Self.book(.library).pages.first { $0.path == HelpBookDeclaration.dataLocationsPage })
+        #expect(page.html.contains("<h1>Data locations</h1>"))
+        let help = try String(contentsOf: RepositoryFiles.url("Sources/PhotoUI/Help/LibraryHelp.swift"), encoding: .utf8)
+        #expect(help.contains("HelpBookDeclaration.dataLocationsPage") && help.contains("NSApp.showHelp(nil)"))
+    }
+
+    /// `‹app name›` in the path is the book's display name; the folder is `AppBranding`'s.
+    @Test("#395: the library folder the by-hand steps name is the app's")
+    func byHandPathIsTheLibraryFolder() throws {
+        #expect(Self.guide.contains("`~/Library/Application Support/‹app name›/Library`"))
+        #expect(AppBranding.appSupportDirectoryName == AppBranding.displayName)
+    }
+
+    /// AC20: each point of R19, by the words that make it.
+    @Test("#395 AC20: Data locations says what is copied, when, where, how many, what isn't covered or is lost, and both ways to restore")
+    func dataLocationsCoversTheCopies() throws {
+        let topic = try #require(Self.guide.components(separatedBy: "\n### Data locations\n").last?
+            .components(separatedBy: "\n## Development options").first).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        for words in ["the library's catalog, the one file that holds your projects, albums, ratings, keywords, edits",
+                      "before an update of the app changes the catalog", "the newest copy is more than a week old",
+                      "in `Backups`, in the library folder beside the catalog", "the newest \(CatalogBackups.keptCopies), of both kinds",
+                      "Your photos and videos, their sidecars, LUT files, previews", "The loss of the disk",
+                      "The library goes back to the day of the copy", "changes nothing and quits", "the app warns you, each time you open it",
+                      "and `catalog.sqlite-wal` and `catalog.sqlite-shm` if they are there",
+                      "Rename the pasted file to exactly `catalog.sqlite`", "except one you locked in the Finder",
+                      "turn off **Locked**", "copy **all** the files in \"Old catalog\" back to the library folder", "photocli backup list", "photocli backup restore "] {
+            #expect(topic.contains(words), "\(words)")
+        }
+        // The names it shows are names the app gives.
+        for name in ["catalog-2026-12-21-143005-weekly.sqlite", "catalog-2026-12-21-143005-before-update.sqlite"] {
+            #expect(topic.contains(name) && CatalogBackup.parse(name) != nil)
+        }
+    }
+
+    @Test("#432: the guide spells out look-up table once, where the LUTs topic opens")
+    func lookUpTableIsSpelledOutOnce() throws {
+        let spelledOut = try NSRegularExpression(pattern: #"look[- ]?up[\s-]+table"#, options: .caseInsensitive)
+        let guide = Self.guide
+        #expect(spelledOut.numberOfMatches(in: guide, range: NSRange(guide.startIndex..., in: guide)) == 1)
+        #expect(guide.contains("\n### LUTs\n\nA LUT (look-up table, a `.cube` file) "))
+    }
+
+    @Test("#395: the guide gives the statuses and codes the app and photocli use")
+    func statusesAndCodesAreDocumented() throws {
+        let damage = DamagedCatalog(problem: "", backupFolder: URL(filePath: "/"), copyCount: 0, newestCopy: nil)
+        let failure = CatalogBackupFailure(reason: .failedCheck, folder: URL(filePath: "/"))
+        #expect(Self.guide.contains("| \(LibraryOpening.Refusal.damagedCatalog(damage).exitStatus) | has a damaged catalog |"))
+        #expect(Self.guide.contains("| \(LibraryOpening.Refusal.backupFailed(failure).exitStatus) | has to be updated, and a backup copy"))
+        let codes: [CommandError.Code] = [.damagedCatalog, .backupFailed, .damagedBackup, .incompatibleBackup, .backupNotFound, .libraryLocked, .writeFailed]
+        for code in codes { #expect(Self.guide.contains("`\(code.rawValue)`"), "\(code)") }
     }
 
     // MARK: R2, R5, R9 wiring

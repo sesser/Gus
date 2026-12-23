@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 import PhotoUI
@@ -237,3 +238,4 @@ enum DebugCopyAdjustmentsCommands {
               + " announcement '\(CopyAdjustmentsText.announcement(copied.summary))' tooltip '\(tooltip)'")
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -57,3 +58,4 @@ public enum HelpMenuProbe {
         return "\(item.title) {\(details.joined(separator: ", "))}"
     }
 }
+#endif

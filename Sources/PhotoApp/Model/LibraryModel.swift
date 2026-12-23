@@ -16,6 +16,11 @@ protocol LibraryItemsObserver: AnyObject {
     func libraryFocusChanged()
     /// Volumes came or went.
     func libraryAvailabilityChanged()
+    /// Look-up tables arrived in the library (issue #397, owner ruling 7): a
+    /// thumbnail on screen that isn't in the memory cache may have been made
+    /// without one (such renditions are kept nowhere), so it is asked for
+    /// again, keeping its picture until the new one is ready.
+    func libraryLookTablesArrived()
 }
 
 enum SidebarSelection: Hashable {
@@ -146,7 +151,6 @@ final class LibraryModel {
     let catalog: Catalog
     let importer: Importer
     let previews: PreviewService
-    let suggester: any KeywordSuggester = VisionKeywordSuggester()
     let sidecars: SidecarSync
     /// Server keys (issue #271, R1): the Keychain, under a service named from
     /// the running bundle's identifier; memory with no bundle or in a
@@ -170,6 +174,18 @@ final class LibraryModel {
     let merge = MergeModel()
     /// File ▸ Publish…: the sheet, its pages and the runs behind it (issue #28).
     let publish = PublishModel()
+    /// The loupe's History panel (`HistoryPanelModel`).
+    let history = HistoryPanelModel()
+    /// Keyword suggestions: the analysis, accepting and dismissing (`KeywordSuggestionModel`).
+    let keywordSuggestions: KeywordSuggestionModel
+    /// Folders added without copying, and the previews of new projects (`FolderImportModel`).
+    let folderImport = FolderImportModel()
+    /// XMP sidecar writing and the review of outside changes (`SidecarSyncModel`).
+    let sidecarSync = SidecarSyncModel()
+    /// The adjustment presets and the preset manager (`PresetLibraryModel`).
+    let presetLibrary = PresetLibraryModel()
+    /// What the loupe and comparison show of the photo on screen: zoom, HDR (`LoupeDisplayModel`).
+    let loupeDisplay = LoupeDisplayModel()
     /// The video loupe's player (View ▸ Play / Pause).
     let playback = VideoPlayback()
     /// The trim of the video in the loupe (issue #368).
@@ -181,7 +197,6 @@ final class LibraryModel {
     /// The catalog read before the sheet opens, outside the loupe: a second
     /// request meanwhile does nothing (design §2).
     @ObservationIgnored var copySheetRead: Task<Void, Never>?
-    var adjustmentPresets: [AdjustmentPreset] = []
     let lookTables: LookTableStore
     /// Copies of the audio files added to videos (issue #370), in the library.
     let audioFiles: AudioFileStore
@@ -198,12 +213,6 @@ final class LibraryModel {
     var keywordRevision = 0
     /// Bumped after descriptive fields (title, copyright, contact…) are written.
     var descriptionRevision = 0
-    /// Bumped when new suggestions are stored or their state changes.
-    var suggestionRevision = 0
-    /// Background keyword analysis in progress.
-    var suggestionProgress: (done: Int, total: Int)? {
-        didSet { if (oldValue == nil) != (suggestionProgress == nil) { suggestionStarted = suggestionProgress == nil ? nil : Date() } }
-    }
     var albums: [AlbumSummary] = []
     var smartAlbums: [SmartAlbum] = []
     var captureMonths: [CaptureMonth] = []
@@ -212,11 +221,6 @@ final class LibraryModel {
     var sidebarCounts: [SidebarSelection: Int] = [:]
     /// A sheet asked for by the sidebar or a menu command.
     var sidebarSheet: SidebarSheet?
-    /// Photos whose sidecar or file another app changed, waiting for review.
-    var diskChangeCount = 0
-    /// Bumped when outside changes are found or settled.
-    var diskChangeRevision = 0
-    var isCheckingDisk = false
     /// Set when a card mounts and the import window should open for it.
     var requestsImportWindow = false
     /// A mounted card, named in the empty library's Import button.
@@ -254,34 +258,23 @@ final class LibraryModel {
     /// The results of a run that made a share link, waiting for the window to
     /// be free (issue #326; `LibraryModal.swift`).
     var publishResultsRequest = PublishResultsRequest()
+    /// The weekly check found the catalog damaged: the alert is up
+    /// (`LibraryModal.catalogDamage`, issue #395; `WeeklyBackup.swift`).
+    var catalogDamage: DamagedCatalog?
+    /// The same, waiting for the window to be free.
+    @ObservationIgnored var waitingDamage: DamagedCatalog?
     /// The Merge to HDR sheet is up (`LibraryModal.merge`).
     var showsMergeSheet = false {
         didSet { if !showsMergeSheet { merge.sheetClosed() } }
     }
     /// What the last preset import did, shown in an alert.
     var presetImportSummary: PresetImportSummary?
-    /// What the last import with a preset pack did, read on the preset
-    /// manager's Import Report page; replaced by the next, never stored.
-    var presetImportReport: PresetImport.Result?
-    /// The preset manager's page: its presets, or the import report.
-    var presetManagerPage = PresetManagerPage.list
     /// A pack import ended while the Export or look-up table sheet was up:
     /// the preset manager opens on its report when that sheet has closed.
     var presetSheetWaits = false
-    /// Preset imports started and not finished; they run one after another.
-    var pendingPresetImports = 0
-    /// The newest preset import, which the next one waits for.
-    var presetImportChain: Task<Void, Never>?
     /// Open the import window when a card is inserted (Settings).
     var opensImportOnCard: Bool {
         didSet { UserDefaults.standard.set(opensImportOnCard, forKey: Self.opensImportOnCardKey) }
-    }
-    /// Write XMP sidecars when photos change (Settings).
-    var writesSidecars: Bool {
-        didSet {
-            UserDefaults.standard.set(writesSidecars, forKey: Self.writesSidecarsKey)
-            if writesSidecars { scheduleSidecarSync() }
-        }
     }
 
     /// Remembered across launches; each source keeps its own filter and sort.
@@ -458,7 +451,6 @@ final class LibraryModel {
     }()
     @ObservationIgnored private var searchFocusPending = false
     /// The folder being added, for Activity's "Add Folder “…”".
-    @ObservationIgnored private var batchFolderName: String?
     /// Sections hidden with View ▸ Sidebar Sections, remembered.
     var hiddenSidebarSections: Set<SidebarSection> = Set(
         (UserDefaults.standard.stringArray(forKey: "sidebar.hiddenSections") ?? []).compactMap(SidebarSection.init(rawValue:))
@@ -488,11 +480,6 @@ final class LibraryModel {
     var isDuplicating = false
     /// The running Duplicate as Activity shows it, once it has run a moment.
     var duplicateJob: RemovalJob?
-    /// The sidecar task is inside a queue run, not waiting to start one: a
-    /// removal lets it finish its file instead of cancelling it (`pauseSidecarSync`).
-    @ObservationIgnored var sidecarSyncIsWriting = false
-    /// What the menus need of the loupe's zoom (its controller owns the zoom).
-    var loupeZoom = LoupeZoomState()
     /// The open ⌘K keyword field, with the photos it will tag.
     var keywordEntry: KeywordEntryRequest?
     /// Masking's row should scroll into view once the inspector shows it
@@ -510,18 +497,6 @@ final class LibraryModel {
         // Review hides it for a while; the person's choice is what's kept.
         didSet { if !review.isReviewing { UserDefaults.standard.set(showsInspector, forKey: Self.showsInspectorKey) } }
     }
-    /// The loupe's History panel at the bottom of the inspector is expanded
-    /// (collapsed by default, remembered; never part of the review layout).
-    var showsHistory: Bool {
-        didSet { UserDefaults.standard.set(showsHistory, forKey: Self.showsHistoryKey) }
-    }
-    /// The open photo's history entries and the photo they belong to.
-    var history = EditHistoryList()
-    /// Bumped when a write recorded an entry, so the list reloads.
-    var historyRevision = 0
-    /// View ▸ Show History asked for the keyboard; the list takes it once it
-    /// is on screen and clears this.
-    var historyWantsKeyboard = false
     /// The sidebar column (the split view's visibility).
     var showsSidebar = true
     /// Review mode (View ▸ Enter Review, F) and the layout it goes back to.
@@ -548,12 +523,6 @@ final class LibraryModel {
     /// it was left: its partner, the sides and the active side (design §3
     /// "Partner", §16 D3). Forgotten when the loupe closes.
     @ObservationIgnored var comparisonMemory: [Int64: ComparisonState] = [:]
-    /// Headroom of the HDR image each pane shows, for its caption's badge.
-    var comparisonHDRHeadroom: [ComparisonSide: Float] = [:]
-    /// Each comparison pane's version badge for a gain-map photo (issue #282, design §9).
-    var comparisonHDRStatus: [ComparisonSide: HDRVersionBadge] = [:]
-    /// Panes whose HDR version has been loading for more than 0.5 s: their caption's spinner (design §4, review F4).
-    var comparisonHDRSpinner: Set<ComparisonSide> = []
     /// The inspector's tab, remembered separately for the grid and the loupe.
     var inspectorTab: InspectorTab {
         get { mode == .loupe ? loupeInspectorTab : gridInspectorTab }
@@ -596,60 +565,6 @@ final class LibraryModel {
     var showsHDR: Bool {
         didSet { UserDefaults.standard.set(showsHDR, forKey: Self.showsHDRKey) }
     }
-    /// Headroom of the HDR image the loupe is showing (brightest value relative to
-    /// SDR white), or nil while it shows an SDR image.
-    var loupeHDRHeadroom: Float?
-    /// Files known to have a gain map or not (issue #282), by content hash,
-    /// learned when the editor reads a file's header: an offline photo with
-    /// the HDR choice off shows the SDR badge only when its file is known to
-    /// have one (RI-3).
-    @ObservationIgnored private var gainMapFiles: [String: Bool] = [:]
-
-    /// Whether `item`'s file has a gain map, nil while its header hasn't been read.
-    func gainMapKnown(_ item: CatalogItem) -> Bool? {
-        item.hdr ? true : gainMapFiles[item.contentHash]
-    }
-
-    func noteGainMap(_ hasGainMap: Bool, for item: CatalogItem) {
-        if gainMapFiles.count > 50_000 { gainMapFiles.removeAll(keepingCapacity: true) }
-        gainMapFiles[item.contentHash] = hasGainMap
-    }
-
-    /// Whether `item`'s file is known to have a gain map: its HDR choice is
-    /// on (only such a file can have it), or its header was read.
-    func knowsGainMap(_ item: CatalogItem) -> Bool {
-        item.hdr || gainMapFiles[item.contentHash] == true
-    }
-
-    /// The version badge of the photo in the single loupe and review (issue
-    /// #282, design §4): which version of a gain-map photo is on screen, and why.
-    var loupeHDRStatus = HDRVersionBadge.none
-    /// The HDR version has been loading for more than 0.5 s: the caption's spinner (design §4).
-    var loupeHDRSpinner = false
-    /// The loupe's visit shows a gain-map photo's HDR version, a map over it
-    /// included: the inspector's histogram is the HDR one (design §7.2).
-    var loupeHistogramIsHDR = false
-    /// The HDR histogram of the active comparison pane's photo while it shows
-    /// its HDR version (issue #282, design §7.2); nil otherwise.
-    var comparisonHDRHistogram: HDRHistogram?
-    /// What each screen allows (issue #282, design §18.1): kept here, outside
-    /// the loupe, for as long as the app runs.
-    @ObservationIgnored var displayHeadrooms = DisplayHeadroomMemory()
-    /// The debug script's `hdr display`: the display headroom the loupe
-    /// takes in place of the screen's reading, nil for the screen's.
-    var debugDisplayHeadroom: Float?
-    /// The debug script's `hdr display sdr`: the display reports no extended range.
-    var debugNoExtendedRange = false
-    /// The debug script's `hdr display flat`: the screen stops reporting
-    /// extended range in place, with no screen change or View setting
-    /// change to reload the loupe (review F6); read only where the screen's
-    /// potential is (`@ObservationIgnored`, as the screen's own is).
-    @ObservationIgnored var debugFlatScreen = false
-    /// The debug script's `hdr fail on`: the next HDR versions of gain-map photos fail.
-    @ObservationIgnored var debugFailsGainMapHDR = false
-    /// What the loupe shows of a gain-map photo in HDR, for the debug
-    /// script's `print hdr` (issue #282).
-    @ObservationIgnored var loupeGainMapReport = LoupeGainMapReport()
     /// One item per RAW+JPEG pair instead of both files.
     var groupPairs: Bool {
         didSet {
@@ -678,12 +593,10 @@ final class LibraryModel {
     private static let groupPairsKey = "browser.groupPairs"
     private static let showsHDRKey = "loupe.showsHDR"
     private static let showsFilmStripKey = "loupe.showsFilmStrip"
-    private static let showsHistoryKey = "inspector.showsHistory"
     private static let filmStripSizeKey = "loupe.filmStripSize"
     private static let showsInspectorKey = "browser.showsInspector"
     private static let gridInspectorTabKey = "browser.inspectorTab"
     private static let loupeInspectorTabKey = "loupe.inspectorTab"
-    private static let writesSidecarsKey = "sidecars.write"
     private static let opensImportOnCardKey = "import.openOnCard"
     private static let sidebarSelectionKey = "sidebar.selection"
     private static let sortKeyKey = "browser.sortKey"
@@ -691,18 +604,6 @@ final class LibraryModel {
 
     // MARK: Background work
 
-    private(set) var importProgress: ImportProgress? {
-        didSet { if (oldValue == nil) != (importProgress == nil) { importStarted = importProgress == nil ? nil : Date() } }
-    }
-    /// When the running batch of folder adds started (File ▸ Stop).
-    @ObservationIgnored private(set) var importStarted: Date?
-    /// The folder being imported, while a batch of several runs.
-    private(set) var importBatch: ImportBatchPosition?
-    /// Folders from Finder are being dragged over the browser.
-    var isFolderDropTargeted = false
-    private(set) var warming: (done: Int, total: Int)? {
-        didSet { if (oldValue == nil) != (warming == nil) { warmingStarted = warming == nil ? nil : Date() } }
-    }
     /// The newest Activity message (debug scripts).
     var statusMessage: String? { activity.messages.last?.text }
     /// Messages for the toolbar's Activity popover, the 20 newest until quit.
@@ -730,14 +631,6 @@ final class LibraryModel {
     }
     /// Photos in the selected source before rating, flag and search.
     private(set) var sourceTotal: Int?
-    /// When rendering previews and suggesting keywords started: the Activity
-    /// item shows them only after `ActivityLog.backgroundDelay`.
-    @ObservationIgnored private(set) var warmingStarted: Date? {
-        didSet { if warmingStarted != nil { scheduleActivityTick() } }
-    }
-    @ObservationIgnored private(set) var suggestionStarted: Date? {
-        didSet { if suggestionStarted != nil { scheduleActivityTick() } }
-    }
     /// Bumped when a background job passes its delay, to show it.
     private(set) var activityTick = 0
     /// Batch Auto Tone measuring the grid's selection.
@@ -762,7 +655,9 @@ final class LibraryModel {
     /// Which batch measurement is current: a cancelled one clears only its own state.
     @ObservationIgnored var batchAutoRun = BatchEdit.LatestRun()
 
-    private func scheduleActivityTick() {
+    /// A background job started: once its delay has passed, the Activity
+    /// item shows it (`activityTick`).
+    func scheduleActivityTick() {
         Task {
             try? await Task.sleep(for: .seconds(ActivityLog.backgroundDelay))
             activityTick += 1
@@ -801,38 +696,47 @@ final class LibraryModel {
     @ObservationIgnored private var libraryLock: LibraryLock?
     @ObservationIgnored private var volumesByID: [Int64: VolumeRecord] = [:]
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    /// Reloads of the list started, and the newest one that has ended (the
+    /// debug script's `await grid` and `await writes`).
+    @ObservationIgnored private var reloadsStarted = 0
+    @ObservationIgnored private var reloadsEnded = 0
     @ObservationIgnored private var searchTask: Task<Void, Never>?
-    @ObservationIgnored private var importTask: Task<Void, Never>?
-    @ObservationIgnored private var importQueue = FolderImportQueue()
-    /// Items dropped during the current batch that were not folders.
-    @ObservationIgnored private var ignoredDropCount = 0
-    /// Counts folder imports, so late progress reports of an earlier one are dropped.
-    @ObservationIgnored private var importGeneration = 0
-    @ObservationIgnored private var warmTask: Task<Void, Never>?
     /// Undo for changes to photos and keywords. The grid and loupe answer
     /// undo:/redo: with it, so text fields keep their own undo.
     @ObservationIgnored var undoManager = UndoManager()
-    @ObservationIgnored private var lastLiveRefresh = Date.distantPast
+    /// Saves that failed since the window was last put back to what the
+    /// catalog holds; nil when none is waiting for that (`persist`, issue #399).
+    @ObservationIgnored private var failedSaves: FailedSaveBurst?
+    /// Times the window was put back to the catalog after failed saves
+    /// (tests, the debug script, the Info tab's text fields).
+    private(set) var failedSaveRestores = 0
+    /// Waits for an undo group opened outside grouping by event to close
+    /// before emptying undo and redo (`clearUndoHistory`).
+    @ObservationIgnored private var undoClearObserver: (any NSObjectProtocol)?
+#if DEBUG_SCRIPT
+    /// The debug script's `failwrites`: the catalog's writes fail as on a
+    /// full disk. Nil, and never made, outside a scripted launch.
+    @ObservationIgnored var debugWriteFailures: SimulatedWriteFailures?
+#endif
+    /// Tests only, nil in the app: runs when the restore has read the list
+    /// (and the total) and before it puts them in place, so a test can
+    /// change the source or start a reload in between (code review C2, C4,
+    /// C5).
+    @ObservationIgnored var restoreDidReadList: (@MainActor () async -> Void)?
     @ObservationIgnored private(set) var started = false
-    /// Times the loupe canvas refitted to a new frame (debug scripts check a
-    /// film strip change refits it once).
-    @ObservationIgnored var loupeFitCount = 0
     @ObservationIgnored private var volumeObservers: [any NSObjectProtocol] = []
-    @ObservationIgnored var pendingAnalysis: [Int64] = []
     @ObservationIgnored private var metadataTask: Task<Void, Never>?
     @ObservationIgnored private var sidebarRefreshTask: Task<Void, Never>?
-    @ObservationIgnored var sidecarSyncTask: Task<Void, Never>?
-    @ObservationIgnored var sidecarSyncPending = false
-    @ObservationIgnored var diskCheckTask: Task<Void, Never>?
     /// Version ids being dragged from the grid, for drops on the sidebar.
     @ObservationIgnored var draggedVersionIDs: [Int64] = []
-    @ObservationIgnored var analysisTask: Task<Void, Never>?
 
     private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "library")
 
     init(locations: LibraryLocations, catalog: Catalog, importer: Importer, previews: PreviewService,
-         lookTables: LookTableStore, maskRasters: MaskRasterStore) {
+         lookTables: LookTableStore, maskRasters: MaskRasterStore,
+         suggester: any KeywordSuggester = VisionKeywordSuggester()) {
         self.locations = locations
+        keywordSuggestions = KeywordSuggestionModel(suggester: suggester)
         self.catalog = catalog
         self.importer = importer
         self.previews = previews
@@ -849,11 +753,9 @@ final class LibraryModel {
         showsFilmStrip = defaults.object(forKey: Self.showsFilmStripKey) as? Bool ?? true
         filmStripSize = FilmStripGeometry.validatedSize(defaults.object(forKey: Self.filmStripSizeKey) as? Double)
         showsInspector = defaults.bool(forKey: Self.showsInspectorKey)
-        showsHistory = defaults.bool(forKey: Self.showsHistoryKey)
         gridInspectorTab = defaults.string(forKey: Self.gridInspectorTabKey).flatMap(InspectorTab.init(rawValue:)) ?? .info
         loupeInspectorTab = defaults.string(forKey: Self.loupeInspectorTabKey).flatMap(InspectorTab.init(rawValue:))
             ?? .adjust
-        writesSidecars = defaults.object(forKey: Self.writesSidecarsKey) as? Bool ?? true
         sort = LibrarySort(key: defaults.string(forKey: Self.sortKeyKey).flatMap(LibrarySort.Key.init(rawValue:)) ?? .captureDate,
                            ascending: defaults.object(forKey: Self.sortAscendingKey) as? Bool ?? true)
         // The source selected last time, with its filter and sort (checked
@@ -873,11 +775,17 @@ final class LibraryModel {
         export.library = self
         merge.library = self
         publish.library = self
+        history.library = self
+        presetLibrary.library = self
+        keywordSuggestions.library = self
+        folderImport.library = self
+        sidecarSync.library = self
         PublishJob.removeLeftovers()
     }
 
-    /// Opens the catalog at the standard location (or `--library-root`).
-    static func open(options: LaunchOptions = .current) throws -> LibraryModel {
+    /// The library's folders, at the standard location (or `--library-root`),
+    /// created if needed.
+    static func locations(options: LaunchOptions) throws -> LibraryLocations {
         // AppLauncher quits on a refused launch before the app exists; this
         // only stops a future caller from reaching the standard library.
         if case .refused(let reason, _) = LibraryLaunchGuard.current(options: options) {
@@ -891,16 +799,15 @@ final class LibraryModel {
             locations = try .standard()
         }
         try locations.createDirectories()
-        // A command-line write holds the lock for moments only. If another
-        // process keeps it (a second copy of the app), open anyway, as before.
-        let lock: LibraryLock?
-        do {
-            lock = try LibraryLock.acquire(locations, timeout: .seconds(2))
-        } catch {
-            log.warning("Library lock not taken: \(String(describing: error), privacy: .public)")
-            lock = nil
-        }
-        let catalog = try Catalog.open(at: locations.catalogFileURL)
+        return locations
+    }
+
+    /// The model of a library `AppLauncher` opened: its lock held, its
+    /// catalog open and migrated (`LibraryOpening`). The model holds the lock
+    /// until the app quits, so command-line writes refuse meanwhile.
+    static func open(_ prepared: PreparedLibrary) -> LibraryModel {
+        let locations = prepared.locations
+        let catalog = prepared.catalog
         let importer = Importer(catalog: catalog, metadataReader: MetadataReaders.makeDefault())
         let lookTables = LookTableStore(locations: locations)
         let maskRasters = MaskRasterStore(catalog: catalog)
@@ -910,7 +817,7 @@ final class LibraryModel {
         previews.cache.removeObsoletePipelineVersions()
         let model = LibraryModel(locations: locations, catalog: catalog, importer: importer, previews: previews,
                                  lookTables: lookTables, maskRasters: maskRasters)
-        model.libraryLock = lock
+        model.libraryLock = prepared.lock
         return model
     }
 
@@ -922,15 +829,21 @@ final class LibraryModel {
         await refreshProjects()
         await refreshKeywords()
         reloadItems(keepFocus: false)
-        scheduleSidecarSync()
-        await refreshAdjustmentPresets()
+        sidecarSync.schedule()
+        await presetLibrary.refresh()
         await lookTableLibrary.reload()
         let lookTables = self.lookTables
         Task.detached(priority: .utility) { lookTables.installBuiltIns() }
         removeUnreferencedMaskRasters()
-        await refreshDiskChanges()
+        await sidecarSync.refreshDiskChanges()
         // Changes other apps made while this one was not running.
-        checkForDiskChanges(delay: .seconds(5))
+        sidecarSync.checkForDiskChanges(delay: .seconds(5))
+        // Last, once the library shows. Not in a scroll benchmark, which
+        // quits when it ends: reading the whole catalog would be in its figures.
+        let options = LaunchOptions.current
+        if !options.benchmarkScroll {
+            Task(priority: .utility) { await makeWeeklyBackup(showsAlert: options.debugScript == nil) }
+        }
     }
 
     // MARK: Loading
@@ -940,6 +853,8 @@ final class LibraryModel {
     /// switching which file represents it).
     func reloadItems(keepFocus: Bool, focusVersionID: Int64? = nil) {
         reloadTask?.cancel()
+        reloadsStarted += 1
+        let reload = reloadsStarted
         let filter = self.filter
         let catalog = self.catalog
         let focusID = focusVersionID ?? (keepFocus ? focusedItem?.versionID : nil)
@@ -947,6 +862,8 @@ final class LibraryModel {
         // while both photos remain (`apply`).
         let keepsComparison = keepFocus || focusVersionID != nil
         reloadTask = Task {
+            // A reload a newer one replaced is not the end of reloading.
+            defer { if reload == reloadsStarted { reloadsEnded = reload } }
             do {
                 // Through the write chain: a row read before a queued write
                 // would otherwise put the old values (an edit's hash, a
@@ -976,6 +893,9 @@ final class LibraryModel {
             }
         }
     }
+
+    /// The list has been loaded at least once and no reload is under way.
+    var itemsAreLoaded: Bool { reloadsStarted > 0 && reloadsEnded == reloadsStarted }
 
     private func apply(_ newItems: [CatalogItem], focusVersionID: Int64?, keepsComparison: Bool) {
         let pairPartners = comparedPairPartners()
@@ -1063,9 +983,7 @@ final class LibraryModel {
             return .kept
         case .ended(let remaining):
             comparison = nil
-            comparisonHDRHeadroom = [:]
-            comparisonHDRStatus = [:]
-            comparisonHDRSpinner = []
+            loupeDisplay.comparisonEnded()
             return .ended(remaining: remaining)
         }
     }
@@ -1232,8 +1150,8 @@ final class LibraryModel {
                 Task { await refreshProjectFolders() }
                 refreshStaleMetadata()
                 if started {
-                    scheduleSidecarSync()
-                    checkForDiskChanges(delay: .seconds(2))
+                    sidecarSync.schedule()
+                    sidecarSync.checkForDiskChanges(delay: .seconds(2))
                 }
             }
         } catch {
@@ -1263,25 +1181,22 @@ final class LibraryModel {
     }
 
     /// Reads metadata again for masters a previous version of the reader
-    /// handled, on whatever volumes are mounted. Runs quietly in the background.
+    /// handled, on whatever volumes are mounted. Runs quietly in the
+    /// background; what can't be read now is tried again by the next run (a
+    /// launch, or a volume that comes or goes).
     func refreshStaleMetadata() {
         guard metadataTask == nil else { return }
-        let catalog = self.catalog
-        let reader = importer.metadataReader
+        let refresh = StaleMetadataRefresh(catalog: catalog, reader: importer.metadataReader)
         let online = onlineVolumeIDs
         metadataTask = Task {
-            while !Task.isCancelled {
-                guard let stale = try? await catalog.staleMetadata(onVolumes: online), !stale.isEmpty else { break }
-                let byURL = Dictionary(stale.map { ($0.url, $0.imageID) }, uniquingKeysWith: { first, _ in first })
-                let read = (try? await reader.metadata(for: stale.map(\.url))) ?? [:]
-                let byImage = Dictionary(read.compactMap { url, metadata in byURL[url].map { ($0, metadata) } },
-                                         uniquingKeysWith: { first, _ in first })
-                do {
-                    try await catalog.refreshMetadata(byImage, checked: stale.map(\.imageID))
-                } catch {
-                    Self.log.error("Refreshing metadata failed: \(error.localizedDescription, privacy: .public)")
-                    break
+            do {
+                let report = try await refresh.run(onVolumes: online)
+                if report.leftDue > 0 {
+                    Self.log.error("Metadata of \(report.leftDue) photos could not be read again; they are tried on the next run")
                 }
+            } catch is CancellationError {
+            } catch {
+                Self.log.error("Refreshing metadata failed: \(error.localizedDescription, privacy: .public)")
             }
             metadataTask = nil
         }
@@ -1299,15 +1214,15 @@ final class LibraryModel {
         await refreshVolumes()
         await refreshProjects()
         await refreshKeywords()
-        scheduleSidecarSync()
+        sidecarSync.schedule()
         if let projectID = result.project?.id {
             if sidebarSelection == .project(projectID) {
                 reloadItems(keepFocus: true)
             } else {
                 sidebarSelection = .project(projectID)
             }
-            warmPreviews(projectIDs: [projectID])
-            suggestKeywords(for: result.insertedVersionIDs)
+            folderImport.warmPreviews(projectIDs: [projectID])
+            keywordSuggestions.suggest(for: result.insertedVersionIDs)
         }
     }
 
@@ -1354,7 +1269,7 @@ final class LibraryModel {
     var newestStoppableJob: StoppableJob? {
         var running: [StoppableJob: Date] = [:]
         running[.export] = export.progressStarted
-        running[.addFolders] = importProgress == nil ? nil : importStarted
+        running[.addFolders] = folderImport.progress == nil ? nil : folderImport.started
         running[.cardImport] = cardImport.progressStarted
         running[.merge] = merge.started
         running[.publish] = publish.started
@@ -1378,7 +1293,7 @@ final class LibraryModel {
     func stop(_ job: StoppableJob) {
         switch job {
         case .export: export.cancel()
-        case .addFolders: cancelImport()
+        case .addFolders: folderImport.cancel()
         case .cardImport: cardImport.cancelImport()
         case .merge: merge.cancel()
         case .publish: publish.cancel()
@@ -1672,16 +1587,198 @@ final class LibraryModel {
 
     /// Runs catalog work after every earlier write, so changes reach the catalog
     /// in the order they were made (and undo steps after the change they undo).
+    ///
+    /// Callers show a change and register its undo step before the write
+    /// runs. When it fails, the window no longer matches the catalog, so the
+    /// catalog wins (issue #399): undo and redo are emptied at once, and once
+    /// no write is left the list, the sidebar and an open editor are put back
+    /// to what the catalog holds, with one warning (`saveFailed`). Writes
+    /// queued behind the failed one still run: each is complete on its own.
     func persist(_ work: @escaping @MainActor () async throws -> Void) {
         writes.enqueue { [self] in
             do {
                 try await work()
             } catch {
                 Self.log.error("Saving failed: \(error.localizedDescription, privacy: .public)")
-                report(String(localized: "Could not save the change: \(error.localizedDescription)"),
-                       action: undoManager.undoActionName.nilIfEmpty ?? ActivityTitle.saveChanges, warning: true)
+                saveFailed(error)
             }
-            scheduleSidecarSync()
+            sidecarSync.schedule()
+        }
+    }
+
+    /// A save has failed and the window is waiting to be put back to what
+    /// the catalog holds (the debug script's `await writes`).
+    var isRestoringAfterFailedSave: Bool { failedSaves != nil }
+
+    /// A write on the chain failed. Undo and redo are emptied now: their
+    /// steps may put back values that were never saved. The first failure
+    /// starts the restore; later ones before it has run join it, so a burst
+    /// (a full disk during fast culling) gives one restore and one warning.
+    private func saveFailed(_ error: any Error) {
+        if var burst = failedSaves {
+            burst.count += 1
+            failedSaves = burst
+            clearUndoHistory()
+            return
+        }
+        failedSaves = FailedSaveBurst(count: 1, detail: error.localizedDescription)
+        clearUndoHistory()
+        Task { await restoreAfterFailedSaves() }
+    }
+
+    /// What the window is put back to after a failed save, read in one go.
+    private struct SavedState {
+        /// The source, filter and search the list was read for, and the
+        /// reloads started by then: a reload started since may have read
+        /// catalog changes made outside the chain (an import's), which this
+        /// read may have missed (code review C5).
+        var filter: LibraryFilter
+        var reload: Int
+        var items: [CatalogItem]
+        var sourceTotal: Int?
+        /// The open photo's stored stack, or why it can't be read.
+        var editor: (versionID: Int64, stack: Result<EditStack, any Error>)?
+        /// The video loupe's stored stack.
+        var video: (versionID: Int64, stack: Result<EditStack, any Error>)?
+    }
+
+    /// Puts the window back to what the catalog holds once no write is left
+    /// (outside the chain: a write awaiting this would wait for itself).
+    ///
+    /// The sidebar's lists are read first, then the list, the open photo's
+    /// and video's stacks are read through the chain and put in place in one
+    /// main-actor step together with emptying undo again. So no step that
+    /// was registered from values never saved survives: one registered
+    /// before that step is emptied by it, and one registered after it starts
+    /// from the catalog's values. A change made meanwhile queues a write, and
+    /// the read starts again after it. So does a change of the source, filter
+    /// or search text while it reads (code review C2, C4), and a reload
+    /// started while it reads (C5: an import writes outside the chain and
+    /// reloads; that reload may read photos this read missed): the list put
+    /// in place is always the one shown now, read after the last write and
+    /// after the last reload began, and the warning is posted with it, never
+    /// before it. Whether a filter change also started a reload of its own (a
+    /// search edit that changes no search term starts none) doesn't matter.
+    private func restoreAfterFailedSaves() async {
+        await writes.settled()
+        // Defence in depth (QA Q3): every caller that shows a sidebar change
+        // before its write (a rename, a new album, keywords, counts) also
+        // reads its part again after the write, failed or not, so today
+        // these reads find nothing to correct. They stay so that a caller
+        // added without that refresh is still put back.
+        await refreshProjects()
+        await refreshKeywords()
+        await refreshSidebar()
+        await sidecarSync.refreshDiskChanges()
+        let catalog = self.catalog
+        do {
+            try await readUntilCurrent { () async throws -> SavedState in
+                let filter = self.filter
+                let reload = reloadsStarted
+                let items = try await catalog.libraryItems(matching: filter)
+                var total: Int?
+                if isFiltered {
+                    var whole = filter
+                    whole.rating = .any
+                    whole.flag = .any
+                    whole.search = ""
+                    total = try await catalog.itemCount(matching: whole)
+                }
+                await restoreDidReadList?()
+                var state = SavedState(filter: filter, reload: reload, items: items, sourceTotal: total ?? items.count)
+                if editor.state == .ready, let id = editor.item?.versionID {
+                    let row = try await catalog.version(id: id)
+                    state.editor = (id, Result { try row?.decodedEditStack() ?? .identity })
+                }
+                if video.state == .ready, let id = video.versionID {
+                    let row = try await catalog.version(id: id)
+                    state.video = (id, Result { try row?.decodedEditStack() ?? .identity })
+                }
+                return state
+            } apply: { state in
+                guard state.filter == filter, state.reload == reloadsStarted else { throw StaleRestoreRead() }
+                finishRestore(state)
+            }
+        } catch {
+            // The catalog can't be read either: the list is loaded again the usual way, which says so if it fails.
+            Self.log.error("Reading the catalog after a failed save failed: \(error.localizedDescription, privacy: .public)")
+            finishRestore(nil)
+            reloadItems(keepFocus: true)
+        }
+    }
+
+    /// The list was read for a filter no longer shown, or before a reload began.
+    private struct StaleRestoreRead: Error {}
+
+    /// `writes.read`, read again while `apply` finds the result stale
+    /// (`StaleRestoreRead`): another source, filter or search text, or a
+    /// reload begun since. Each turn is a real catalog read through the
+    /// chain; it ends at the first read nothing overtook.
+    private func readUntilCurrent<Value>(_ fetch: @MainActor () async throws -> Value,
+                                         apply: (Value) throws -> Void) async throws {
+        while true {
+            do {
+                try await writes.read(fetch, apply: apply)
+                return
+            } catch is StaleRestoreRead {
+                continue
+            }
+        }
+    }
+
+    /// The restore's one main-actor step: undo emptied, the catalog's
+    /// values in place, the burst over and its warning posted.
+    private func finishRestore(_ state: SavedState?) {
+        clearUndoHistory()
+        let burst = failedSaves
+        failedSaves = nil
+        if let state {
+            // The selection and focus stay on the same photos where they are still listed.
+            let selected = selection.compactMap { items.indices.contains($0) ? items[$0].versionID : nil }
+            replaceItems(state.items, selecting: selected, focusVersionID: focusedItem?.versionID)
+            // Defence in depth (QA Q3): `replaceItems` already keeps the
+            // total right for the list it was given, and no caller changes
+            // the list's length before its write; read, not adjusted, all the same.
+            sourceTotal = state.sourceTotal
+            if let saved = state.editor { editor.restoreSaved(saved.stack, forVersion: saved.versionID) }
+            if let saved = state.video { video.restoreSaved(saved.stack, forVersion: saved.versionID) }
+        }
+        // The Info tab, the suggestions and History read the catalog again.
+        descriptionRevision += 1
+        keywordSuggestions.readAgain()
+        historyChanged()
+        failedSaveRestores += 1
+        if let burst {
+            let text = SaveFailureText.notSaved(count: burst.count)
+            // Titled Save Changes, not after a step: the step on top of the
+            // undo stack when a failure is handled can be a later one, or
+            // the one below a failed undo (design review D2).
+            report(text + "\n" + burst.detail, action: ActivityTitle.saveChanges, warning: true, announcing: text)
+        }
+    }
+
+    /// Empties undo and redo. Inside an undo group opened by hand with
+    /// grouping by event off (the debug script's group around a command),
+    /// emptying now would also drop the group, and its opener's
+    /// `endUndoGrouping` would raise: the stack is emptied when that group
+    /// closes instead. AppKit's own group (grouping by event, the app) is
+    /// safe to empty at any time.
+    func clearUndoHistory() {
+        let manager = undoManager
+        guard !manager.groupsByEvent, manager.groupingLevel > 0 else {
+            manager.removeAllActions()
+            return
+        }
+        guard undoClearObserver == nil else { return }
+        undoClearObserver = NotificationCenter.default.addObserver(
+            forName: .NSUndoManagerDidCloseUndoGroup, object: manager, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, manager.groupingLevel == 0 else { return }
+                manager.removeAllActions()
+                if let observer = self.undoClearObserver { NotificationCenter.default.removeObserver(observer) }
+                self.undoClearObserver = nil
+            }
         }
     }
 
@@ -1690,194 +1787,19 @@ final class LibraryModel {
         writes.afterPendingWrites { [self] in await body(self) }
     }
 
-    // MARK: Import
+    // MARK: Folder import
 
-    var isImporting: Bool { importProgress != nil }
-    /// True until a batch of folder imports has finished, its status included.
-    var isImportRunning: Bool { importTask != nil }
-
-    /// Imports a folder in place as a new project named after it.
-    func importFolder(_ folder: URL) {
-        importFolders([folder])
-    }
-
-    /// Imports folders (chosen, dropped from Finder or scripted) one after
-    /// another, each in place as its own project; see `DroppedFolders` for what
-    /// counts. Folders added while a batch runs join it.
-    func importFolders(_ urls: [URL]) {
-        let dropped = DroppedFolders(urls)
-        let added = importQueue.enqueue(dropped.folders)
-        ignoredDropCount += dropped.ignored.count
-        guard importTask == nil else {
-            updateImportBatch()
-            return
-        }
-        guard !added.isEmpty else {
-            if !dropped.ignored.isEmpty {
-                report(String(localized: "Only folders can be imported. Drag in a folder of photos."),
-                       action: ActivityTitle.addFolder(nil), warning: true)
-            }
-            ignoredDropCount = 0
-            return
-        }
-        importTask = Task {
-            // A drop that arrives while a finished batch reports starts another.
-            repeat {
-                await runImportBatch()
-            } while importQueue.isRunning && !Task.isCancelled
-            importTask = nil
-        }
-    }
-
-    func cancelImport() {
-        importTask?.cancel()
-    }
-
-    private func runImportBatch() async {
-        let importer = self.importer
-        var folderErrors: [(name: String, error: any Error)] = []
-        while let folder = importQueue.next() {
-            batchFolderName = Importer.defaultProjectName(for: folder)
-            importGeneration += 1
-            let generation = importGeneration
-            importProgress = ImportProgress(phase: .scanning)
-            updateImportBatch()
-            do {
-                try Task.checkCancellation()
-                let summary = try await importer.importFolder(folder) { progress in
-                    Task { @MainActor in self.importDidProgress(progress, generation: generation) }
-                }
-                importQueue.record(summary)
-                await finishFolderImport(summary)
-            } catch is CancellationError {
-                importProgress = nil
-                importBatch = nil
-                let started = importQueue.started
-                let totals = importQueue.finish()
-                ignoredDropCount = 0
-                report(String(localized: "Import cancelled."), action: ActivityTitle.addFolders(started, name: batchFolderName))
-                await refreshProjects()
-                warmPreviews(projectIDs: totals.projectIDs)
-                reloadItems(keepFocus: true)
-                return
-            } catch {
-                Self.log.error("Import of \(folder.path, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-                folderErrors.append((Importer.defaultProjectName(for: folder), error))
-            }
-        }
-        importProgress = nil
-        importBatch = nil
-        let folderCount = importQueue.started
-        let totals = importQueue.finish()
-        let ignored = ignoredDropCount
-        ignoredDropCount = 0
-        await finishImportBatch(totals, folderCount: folderCount, ignored: ignored, folderErrors: folderErrors)
-    }
-
-    private func updateImportBatch() {
-        guard let folder = importQueue.current, importQueue.count > 1 else {
-            importBatch = nil
-            return
-        }
-        importBatch = ImportBatchPosition(name: Importer.defaultProjectName(for: folder),
-                                          index: importQueue.started, count: importQueue.count)
-    }
-
-    private func importDidProgress(_ progress: ImportProgress, generation: Int) {
-        // Late reports of the previous folder in a batch are dropped.
-        guard importTask != nil, generation == importGeneration,
-              progress.filesProcessed >= (importProgress?.filesProcessed ?? 0) else { return }
-        importProgress = progress
-        // Let the library fill in while a long import runs.
-        if Date().timeIntervalSince(lastLiveRefresh) > 1.5, progress.imported > 0 {
-            lastLiveRefresh = Date()
-            Task {
-                await refreshProjects()
-                if sidebarSelection == .allPhotos { reloadItems(keepFocus: true) }
-            }
-        }
-    }
-
-    /// One folder of a batch is in: its project shows in the sidebar.
-    private func finishFolderImport(_ summary: ImportSummary) async {
-        await refreshVolumes()
-        await refreshProjects()
-        scheduleSidecarSync()
-        suggestKeywords(for: summary.insertedVersionIDs)
-    }
-
-    private func finishImportBatch(_ totals: FolderImportQueue.Totals, folderCount: Int, ignored: Int,
-                                   folderErrors: [(name: String, error: any Error)]) async {
-        await refreshKeywords()
-        var message: String
-        if let failure = folderErrors.first, folderCount == 1 {
-            message = String(localized: "Import failed: \(failure.error.localizedDescription)")
-        } else if folderCount > 1 {
-            message = totals.failed > 0
-                ? String(localized: "\(folderCount) folders. Imported: \(totals.imported). Already in the library: \(totals.alreadyInLibrary). Could not import: \(totals.failed).")
-                : String(localized: "\(folderCount) folders. Imported: \(totals.imported). Already in the library: \(totals.alreadyInLibrary).")
-            if let failure = folderErrors.first {
-                message += " " + String(localized: "Could not import “\(failure.name)”: \(failure.error.localizedDescription)")
-            }
-        } else {
-            message = totals.failed > 0
-                ? String(localized: "Imported: \(totals.imported). Already in the library: \(totals.alreadyInLibrary). Could not import: \(totals.failed).")
-                : String(localized: "Imported: \(totals.imported). Already in the library: \(totals.alreadyInLibrary).")
-        }
-        if ignored > 0 {
-            message += " " + String(localized: "Ignored \(ignored) items that are not folders.")
-        }
-        report(message, action: ActivityTitle.addFolders(folderCount, name: batchFolderName),
-               warning: totals.failed > 0 || !folderErrors.isEmpty)
-        // The first new project opens; the rest are listed in the sidebar.
-        if let projectID = totals.projectIDs.first {
-            if sidebarSelection == .project(projectID) {
-                reloadItems(keepFocus: true)
-            } else {
-                sidebarSelection = .project(projectID)
-            }
-            warmPreviews(projectIDs: totals.projectIDs)
-        } else {
-            reloadItems(keepFocus: true)
-        }
-    }
-
-    /// Renders previews for freshly imported projects in the background. Visible
-    /// thumbnails still jump the queue.
-    func warmPreviews(projectIDs: [Int64]) {
-        guard !projectIDs.isEmpty else { return }
-        warmTask?.cancel()
-        let catalog = self.catalog
-        let previews = self.previews
-        warmTask = Task {
-            var items: [CatalogItem] = []
-            for projectID in projectIDs {
-                items += (try? await catalog.libraryItems(matching: LibraryFilter(scope: .project(projectID)))) ?? []
-            }
-            let requests = items.compactMap { previewRequest(for: $0, tier: .preview) }.filter { $0.sourceURL != nil }
-            warming = (0, requests.count)
-            var done = 0
-            await withTaskGroup(of: Void.self) { group in
-                var pending = requests.makeIterator()
-                for _ in 0..<PreviewService.defaultGenerateConcurrency {
-                    guard let request = pending.next() else { break }
-                    group.addTask { try? await previews.prepare(request, priority: .background) }
-                }
-                for await _ in group {
-                    done += 1
-                    if done.isMultiple(of: 8) || done == requests.count { warming = (done, requests.count) }
-                    if Task.isCancelled { group.cancelAll(); break }
-                    if let request = pending.next() {
-                        group.addTask { try? await previews.prepare(request, priority: .background) }
-                    }
-                }
-            }
-            warming = nil
-        }
+    /// One folder of a batch is in (`FolderImportModel`): its sidecars are
+    /// written and its photos analyzed for keyword suggestions.
+    func folderImported(insertedVersionIDs: [Int64]) {
+        sidecarSync.schedule()
+        keywordSuggestions.suggest(for: insertedVersionIDs)
     }
 }
 
 extension LibraryModel: CardImportLibrary {}
+
+extension LibraryModel: FolderImportLibrary {}
 
 // MARK: Observers
 
@@ -1899,6 +1821,16 @@ extension LibraryModel {
         itemsObservers.compactMap(\.value)
     }
 
+    /// Tables an import put in the store, listed before or not (issue #397):
+    /// the open photo renders again if it uses one (`AdjustmentEditor.lookTablesArrived`),
+    /// and the grid and film strip ask again for the thumbnails on screen that
+    /// may have been made without one (owner ruling 7).
+    func lookTablesArrived(_ identifiers: Set<String>) {
+        guard !identifiers.isEmpty else { return }
+        editor.lookTablesArrived(identifiers)
+        notifyObservers { $0.libraryLookTablesArrived() }
+    }
+
     /// Calls `body` on each live observer. A copy is iterated, so an
     /// observer may add or remove observers from its callback.
     private func notifyObservers(_ body: (any LibraryItemsObserver) -> Void) {
@@ -1910,23 +1842,14 @@ private struct WeakItemsObserver {
     weak var value: (any LibraryItemsObserver)?
 }
 
-/// Where a batch of folder imports stands, for the Activity item.
-struct ImportBatchPosition: Equatable {
-    /// The folder being imported, as its project will be named.
-    var name: String
-    /// 1-based.
-    var index: Int
-    var count: Int
-}
-
 extension LibraryModel {
     /// Deletes stored detection results that nothing names any more (issue
     /// #88, R5). At launch, when no undo step can still name one
     /// (`Catalog.removeUnreferencedMaskRasters`).
     ///
-    /// On the write chain (code review C4): a detection writes its row and then
-    /// the stack naming it as two items of the chain, and the cleanup must not
-    /// run between them.
+    /// On the write chain (code review C4), after every write queued before
+    /// it. (A detection's row and the stack naming it are one write since
+    /// issue #399.)
     func removeUnreferencedMaskRasters() {
         let catalog = catalog
         let log = Self.maskLog

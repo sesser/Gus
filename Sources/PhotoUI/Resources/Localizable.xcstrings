@@ -56,6 +56,17 @@
       },
       "comment" : "Import report: a tool of a preset pack, then the app's controls it was approximated with"
     },
+    "%@ can't open the library in %@ because it can't mark the library as in use (%@). Check that you can change files in that folder, then open %@ again." : {
+      "comment" : "Alert when the library's lock file can't be opened, for example in a read-only folder; the app quits after it. Arguments: the app's name, the library's folder, the system's short reason (such as Permission denied), the app's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ can't open the library in %2$@ because it can't mark the library as in use (%3$@). Check that you can change files in that folder, then open %4$@ again."
+          }
+        }
+      }
+    },
     "%@ can't read it as audio." : {
       "comment" : "Why an audio file can't be added: not a sound file the system reads; %@ is the app's name",
       "localizations" : {
@@ -331,6 +342,17 @@
         }
       }
     },
+    "%@: %@ could not be set up on this Mac. Turn it off to export the photo without it." : {
+      "comment" : "Activity: a photo with a step this Mac could not set up was not exported; file name, the step (lens correction or a group title) (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ could not be set up on this Mac. Turn it off to export the photo without it."
+          }
+        }
+      }
+    },
     "%@: it was deleted on the server during the import." : {
       "comment" : "Server import report: a failed photo",
       "localizations" : {
@@ -349,6 +371,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: its added audio file is missing from the library."
+          }
+        }
+      }
+    },
+    "%@: its LUT is missing from the library. Import it again, or choose another LUT." : {
+      "comment" : "Activity: a photo whose look-up table's library copy is gone was not exported (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: its LUT is missing from the library. Import it again, or choose another LUT."
+          }
+        }
+      }
+    },
+    "%@: its LUT “%@” is missing from the library. Import it again, or choose another LUT." : {
+      "comment" : "Activity: a photo whose look-up table's library copy is gone was not exported; file name, table name (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: its LUT “%@” is missing from the library. Import it again, or choose another LUT."
           }
         }
       }
@@ -485,6 +529,17 @@
       },
       "comment" : "Import report: tools of a preset carried over approximately"
     },
+    "%lld changes couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared." : {
+      "comment" : "Activity warning after several changes in a row could not be saved to the library (the count is 2 or more); the reason follows on the next line",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld changes couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared."
+          }
+        }
+      }
+    },
     "%lld could not be imported." : {
       "comment" : "Server import report",
       "localizations" : {
@@ -611,6 +666,52 @@
         }
       }
     },
+    "%lld duplicates were not copied and are not deleted." : {
+      "comment" : "Delete-from-card confirmation: files left out because another file has the same content",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld duplicate was not copied and is not deleted."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld duplicates were not copied and are not deleted."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld duplicates were not copied." : {
+      "comment" : "Card or folder import report: files left out because another file has the same content",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld duplicate was not copied."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld duplicates were not copied."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld entries" : {
       "comment" : "History panel: how many entries the list holds; also VoiceOver's hint on the header",
       "localizations" : {
@@ -657,6 +758,29 @@
         }
       }
     },
+    "%lld files no longer match what was copied and were not deleted." : {
+      "comment" : "Delete originals: files whose size or date differ from what was copied",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file no longer matches what was copied and was not deleted."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files no longer match what was copied and were not deleted."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld files could not be deleted from %@." : {
       "comment" : "Import window",
       "localizations" : {
@@ -673,6 +797,29 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld files could not be deleted from %@."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files were already in the destination folder and are not deleted." : {
+      "comment" : "Delete originals: files left alone because each is already where the import puts it",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file was already in the destination folder and is not deleted."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files were already in the destination folder and are not deleted."
                 }
               }
             }
@@ -736,7 +883,7 @@
         }
       }
     },
-    "%lld look-up tables" : {
+    "%lld LUTs" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -744,13 +891,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld look-up table"
+                  "value" : "%lld LUT"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld look-up tables"
+                  "value" : "%lld LUTs"
                 }
               }
             }
@@ -759,7 +906,7 @@
       },
       "comment" : "Import report: look-up tables a pack's presets use"
     },
-    "%lld look-up tables added" : {
+    "%lld LUTs added" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -767,13 +914,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld look-up table added"
+                  "value" : "%lld LUT added"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld look-up tables added"
+                  "value" : "%lld LUTs added"
                 }
               }
             }
@@ -1371,6 +1518,52 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld photos were imported before the import stopped. The key may have been deleted or expired. Choose Edit Server… to enter a new one."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos were imported before the import stopped. The server could not send %@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others." : {
+      "comment" : "Server import alert: the server is too busy or keeps failing; the photo's file name",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld photo was imported before the import stopped. The server could not send %2$@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld photos were imported before the import stopped. The server could not send %2$@ after several tries. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos were imported before the import stopped. The server could not send two photos in a row, even after several tries; the last was %@. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others." : {
+      "comment" : "Server import alert: two photos in a row ended in an internal error; the last one's file name",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld photo was imported before the import stopped. The server could not send two photos in a row, even after several tries; the last was %2$@. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld photos were imported before the import stopped. The server could not send two photos in a row, even after several tries; the last was %2$@. Photos already imported are marked, so importing again later takes only the rest. If the same photo fails again, deselect it and import the others."
                 }
               }
             }
@@ -2536,13 +2729,13 @@
         }
       }
     },
-    "Add Tables…" : {
+    "Add LUTs…" : {
       "comment" : "Look-up table manage sheet: adds files to a collection",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Tables…"
+            "value" : "Add LUTs…"
           }
         }
       }
@@ -3065,6 +3258,17 @@
         }
       }
     },
+    "This LUT is missing from the library, so this photo is shown without it. Import it again, or choose another LUT." : {
+      "comment" : "Adjust tab, Look-Up Table group: the photo's table, with no recorded name, has no copy in the library (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This LUT is missing from the library, so this photo is shown without it. Import it again, or choose another LUT."
+          }
+        }
+      }
+    },
     "already on the server, but not added to “%@” before publishing stopped." : {
       "comment" : "Publish results: not finished, already there (issue #28, review F16)",
       "localizations" : {
@@ -3194,6 +3398,39 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Another copy of %@ or a command-line tool is using this library (process ID %lld). Quit it or wait for it to finish, then open %@ again." : {
+      "comment" : "Alert when another process holds the library's lock; the app quits after it. Arguments: the app's name, the other process's ID, the app's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another copy of %1$@ or a command-line tool is using this library (process ID %2$lld). Quit it or wait for it to finish, then open %3$@ again."
+          }
+        }
+      }
+    },
+    "Another copy of %@ or a command-line tool is using this library. Quit it or wait for it to finish, then open %@ again." : {
+      "comment" : "Alert when another process holds the library's lock and its ID is unknown; the app quits after it. The names are the app's.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another copy of %1$@ or a command-line tool is using this library. Quit it or wait for it to finish, then open %2$@ again."
+          }
+        }
+      }
+    },
+    "Anything listed below is left out of the import. Don't erase the originals until you have checked it." : {
+      "comment" : "Import window alert message: an empty line and the paths of what can't be read follow",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anything listed below is left out of the import. Don't erase the originals until you have checked it."
           }
         }
       }
@@ -5085,6 +5322,17 @@
         }
       }
     },
+    "lens correction" : {
+      "comment" : "Activity and publish results: the step a photo's Distortion and Lens Vignetting need, in “%@ could not be set up on this Mac” (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lens correction"
+          }
+        }
+      }
+    },
     "macOS can't tell who issued the certificate that “%@” presented. That is normal for a server you set up yourself, but another device on your network can present a certificate too. Trust it only if the fingerprint below matches your server's." : {
       "comment" : "Certificate page: a certificate the system does not trust; the host",
       "localizations" : {
@@ -5324,6 +5572,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not encrypted (http)"
+          }
+        }
+      }
+    },
+    "not published: %@ could not be set up on this Mac. Turn it off to publish the photo without it." : {
+      "comment" : "Publish results: a step this Mac could not set up; the step (lens correction or a group title) (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: %@ could not be set up on this Mac. Turn it off to publish the photo without it."
+          }
+        }
+      }
+    },
+    "not published: its LUT is missing from the library. Import it again, or choose another LUT." : {
+      "comment" : "Publish results: a photo whose look-up table's library copy is gone (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: its LUT is missing from the library. Import it again, or choose another LUT."
+          }
+        }
+      }
+    },
+    "not published: its LUT “%@” is missing from the library. Import it again, or choose another LUT." : {
+      "comment" : "Publish results: a photo whose look-up table's library copy is gone; the table's name (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: its LUT “%@” is missing from the library. Import it again, or choose another LUT."
           }
         }
       }
@@ -6065,6 +6346,28 @@
         }
       }
     },
+    "Some of “%@” can't be read" : {
+      "comment" : "Import window alert title: folders or files of the card or folder can't be read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of “%@” can't be read"
+          }
+        }
+      }
+    },
+    "Some of “%@” can't be read. Left out of the import:" : {
+      "comment" : "Activity, an import: the paths of the folders or files that can't be read follow, one per line",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of “%@” can't be read. Left out of the import:"
+          }
+        }
+      }
+    },
     "Spots were not pasted onto %lld photos: their size, or the size of the photo they were copied from, could not be read." : {
       "comment" : "Activity, after Paste Adjustments with Spots: photos whose original, or the original of the photo the spots were copied from, could not be read kept their own spots",
       "localizations" : {
@@ -6317,6 +6620,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The certificate of “%@” has changed"
+          }
+        }
+      }
+    },
+    "The change couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared." : {
+      "comment" : "Activity warning after a change could not be saved to the library; the reason follows on the next line",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The change couldn't be saved. Photos are back to their saved values, and Undo and Redo were cleared."
           }
         }
       }
@@ -6614,6 +6928,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This Immich server is too old"
+          }
+        }
+      }
+    },
+    "This library was updated by a newer version of %@, so this version can't open it. Update %@, then open it again. Your library wasn't changed." : {
+      "comment" : "Alert when the library's catalog was updated by a newer version of the app; the app quits after it. The names are the app's.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This library was updated by a newer version of %1$@, so this version can't open it. Update %2$@, then open it again. Your library wasn't changed."
           }
         }
       }
@@ -7146,13 +7471,13 @@
         }
       }
     },
-    "Browse Look-Up Tables…" : {
+    "Browse LUTs…" : {
       "comment" : "Adjust menu: opens the look-up table browser",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Browse Look-Up Tables…"
+            "value" : "Browse LUTs…"
           }
         }
       }
@@ -7279,7 +7604,7 @@
       }
     },
     "Can't Open the Library" : {
-      "comment" : "Title when the library isn't opened: the catalog failure view, and the alert when a test copy is started without --library-root",
+      "comment" : "Title when the library isn't opened: the catalog failure view, and the alerts when a test copy is started without --library-root or the library is in use, can't be locked, is newer, is damaged, or can't be backed up before an update",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7597,13 +7922,13 @@
         }
       }
     },
-    "Choose a folder of .cube look-up tables, or the files themselves." : {
+    "Choose a folder of .cube LUTs, or the files themselves." : {
       "comment" : "Open panel message",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a folder of .cube look-up tables, or the files themselves."
+            "value" : "Choose a folder of .cube LUTs, or the files themselves."
           }
         }
       }
@@ -7640,13 +7965,13 @@
         }
       }
     },
-    "Choose a look-up table" : {
+    "Choose a LUT" : {
       "comment" : "Adjust tab, Effects heading: tooltip of the table menu",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a look-up table"
+            "value" : "Choose a LUT"
           }
         }
       }
@@ -8408,13 +8733,24 @@
         }
       }
     },
-    "Could not import the look-up tables: %@" : {
+    "Could not export the presets: their LUTs make the file too large. Export fewer presets at a time." : {
+      "comment" : "Activity message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not export the presets: their LUTs make the file too large. Export fewer presets at a time."
+          }
+        }
+      }
+    },
+    "Could not import the LUTs: %@" : {
       "comment" : "Status message; the argument is the error",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Could not import the look-up tables: %@"
+            "value" : "Could not import the LUTs: %@"
           }
         }
       }
@@ -10711,24 +11047,24 @@
         }
       }
     },
-    "Import Look-Up Tables" : {
+    "Import LUTs" : {
       "comment" : "Look-up table import sheet title",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Import Look-Up Tables"
+            "value" : "Import LUTs"
           }
         }
       }
     },
-    "Import Look-Up Tables…" : {
+    "Import LUTs…" : {
       "comment" : "Adjust menu: chooses .cube files, then shows the look-up table sheet on its import page",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Import Look-Up Tables…"
+            "value" : "Import LUTs…"
           }
         }
       }
@@ -10953,7 +11289,7 @@
         }
       }
     },
-    "Imported %lld look-up tables." : {
+    "Imported %lld LUTs." : {
       "comment" : "Status message",
       "localizations" : {
         "en" : {
@@ -10962,13 +11298,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Imported %lld look-up table."
+                  "value" : "Imported %lld LUT."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Imported %lld look-up tables."
+                  "value" : "Imported %lld LUTs."
                 }
               }
             }
@@ -11173,6 +11509,28 @@
         }
       }
     },
+    "It is the file that holds your edits, ratings and albums; your photo files aren't in it. You can keep working, but what you do now may be lost. The newest backup copy is from %@; restoring it loses changes made since. The steps are in %@ Help, under Data locations." : {
+      "comment" : "Alert under The library's catalog is damaged; the library stays open. Arguments: the newest backup copy's date and time, the app's name. Data locations is a topic's title in the app's help.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is the file that holds your edits, ratings and albums; your photo files aren't in it. You can keep working, but what you do now may be lost. The newest backup copy is from %1$@; restoring it loses changes made since. The steps are in %2$@ Help, under Data locations."
+          }
+        }
+      }
+    },
+    "It is the file that holds your edits, ratings and albums; your photo files aren't in it. You can keep working, but what you do now may be lost. There is no backup copy to restore. If you have a Time Machine or other backup of this Mac, quit %@ and restore the folder %@ from it." : {
+      "comment" : "Alert under The library's catalog is damaged, with no backup copy; the library stays open. Arguments: the app's name, the library's folder.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is the file that holds your edits, ratings and albums; your photo files aren't in it. You can keep working, but what you do now may be lost. There is no backup copy to restore. If you have a Time Machine or other backup of this Mac, quit %1$@ and restore the folder %2$@ from it."
+          }
+        }
+      }
+    },
     "Its %lld albums are deleted." : {
       "comment" : "Project removal confirmation: the project's own albums and smart albums",
       "localizations" : {
@@ -11242,7 +11600,7 @@
         }
       }
     },
-    "Its %lld tables leave the list. Photos that use them keep their look." : {
+    "Its %lld LUTs leave the list. Photos that use them keep their look." : {
       "comment" : "Alert message when removing a look-up table collection",
       "localizations" : {
         "en" : {
@@ -11251,13 +11609,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Its %lld table leaves the list. Photos that use it keep their look."
+                  "value" : "Its %lld LUT leaves the list. Photos that use it keep their look."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Its %lld tables leave the list. Photos that use them keep their look."
+                  "value" : "Its %lld LUTs leave the list. Photos that use them keep their look."
                 }
               }
             }
@@ -11715,6 +12073,17 @@
         }
       }
     },
+    "Library Backup" : {
+      "comment" : "Activity row title: the backup copy of the library's catalog",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Library Backup"
+          }
+        }
+      }
+    },
     "Light" : {
       "comment" : "Adjust tab group of exposure and tone sliders",
       "localizations" : {
@@ -11792,57 +12161,57 @@
         }
       }
     },
-    "Look-Up Table" : {
-      "comment" : "Adjust tab group; also an undo action name",
+    "LUT" : {
+      "comment" : "Adjust tab group and the label of its menu; also an undo action name",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Look-Up Table"
+            "value" : "LUT"
           }
         }
       }
     },
-    "Look-Up Table “%@”" : {
+    "LUT “%@”" : {
       "comment" : "Activity row title: a missing look-up table",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Look-Up Table “%@”"
+            "value" : "LUT “%@”"
           }
         }
       }
     },
-    "Look-Up Tables" : {
+    "LUTs" : {
       "comment" : "Window title",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Look-Up Tables"
+            "value" : "LUTs"
           }
         }
       }
     },
-    "Look-up tables added to the library: %lld" : {
+    "LUTs added to the library: %lld" : {
       "comment" : "Preset import summary",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Look-up tables added to the library: %lld"
+            "value" : "LUTs added to the library: %lld"
           }
         }
       }
     },
-    "Look-up tables the presets use are saved in the file." : {
+    "LUTs the presets use are saved in the file." : {
       "comment" : "Export Presets save panel message",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Look-up tables the presets use are saved in the file."
+            "value" : "LUTs the presets use are saved in the file."
           }
         }
       }
@@ -12056,13 +12425,13 @@
         }
       }
     },
-    "Manage Look-Up Tables" : {
+    "Manage LUTs" : {
       "comment" : "Look-up table manage sheet title",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage Look-Up Tables"
+            "value" : "Manage LUTs"
           }
         }
       }
@@ -13088,13 +13457,13 @@
         }
       }
     },
-    "Not a readable table" : {
+    "Not a readable LUT" : {
       "comment" : "Look-up table import sheet: a file that cannot be imported",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not a readable table"
+            "value" : "Not a readable LUT"
           }
         }
       }
@@ -13626,13 +13995,13 @@
         }
       }
     },
-    "Photos that use a removed table keep their look." : {
+    "Photos that use a removed LUT keep their look." : {
       "comment" : "Look-up table manage sheet",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Photos that use a removed table keep their look."
+            "value" : "Photos that use a removed LUT keep their look."
           }
         }
       }
@@ -14483,7 +14852,7 @@
       }
     },
     "Quit" : {
-      "comment" : "Button of the alert when a test launch has no --library-root",
+      "comment" : "Button of the alerts that quit at launch: a test launch without --library-root, a library in use, one that can't be locked, is newer, is damaged, or can't be backed up before an update",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15064,13 +15433,13 @@
         }
       }
     },
-    "Remove this table from the collection" : {
+    "Remove this LUT from the collection" : {
       "comment" : "Look-up table manage sheet: tooltip",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove this table from the collection"
+            "value" : "Remove this LUT from the collection"
           }
         }
       }
@@ -15220,13 +15589,13 @@
         }
       }
     },
-    "Rename or remove collections and tables" : {
+    "Rename or remove collections and LUTs" : {
       "comment" : "Tooltip of the look-up table Manage button",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rename or remove collections and tables"
+            "value" : "Rename or remove collections and LUTs"
           }
         }
       }
@@ -15747,13 +16116,13 @@
         }
       }
     },
-    "See every table on this photo, import and manage tables" : {
+    "See every LUT on this photo, import and manage LUTs" : {
       "comment" : "Tooltip of the look-up table Browse button",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "See every table on this photo, import and manage tables"
+            "value" : "See every LUT on this photo, import and manage LUTs"
           }
         }
       }
@@ -17285,24 +17654,13 @@
         }
       }
     },
-    "Table" : {
-      "comment" : "Adjust tab: label of the look-up table menu",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Table"
-          }
-        }
-      }
-    },
-    "Table name" : {
+    "LUT name" : {
       "comment" : "Look-up table manage sheet: placeholder of a table's name field",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Table name"
+            "value" : "LUT name"
           }
         }
       }
@@ -17450,13 +17808,13 @@
         }
       }
     },
-    "The color space the tables were made for. Most creative tables expect sRGB." : {
+    "The color space the LUTs were made for. Most creative LUTs expect sRGB." : {
       "comment" : "Look-up table import sheet: tooltip",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The color space the tables were made for. Most creative tables expect sRGB."
+            "value" : "The color space the LUTs were made for. Most creative LUTs expect sRGB."
           }
         }
       }
@@ -17786,17 +18144,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This photo is set to use machine learning noise reduction, which needs macOS 27 or later. It's shown with Luminance and Color instead."
-          }
-        }
-      }
-    },
-    "This table is missing from the library, so it is not applied." : {
-      "comment" : "Warning next to a look-up table whose copy in the library is gone",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This table is missing from the library, so it is not applied."
           }
         }
       }
@@ -19226,6 +19573,17 @@
         }
       }
     },
+    "“%@” is missing from the library, so this photo is shown without it. Import it again, or choose another LUT." : {
+      "comment" : "Adjust tab, Look-Up Table group: the photo's table has no copy in the library; the table's name (issue #397)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is missing from the library, so this photo is shown without it. Import it again, or choose another LUT."
+          }
+        }
+      }
+    },
     "“%@” is not a PNG image." : {
       "comment" : "Export window: the chosen watermark file is not a PNG",
       "localizations" : {
@@ -19824,6 +20182,17 @@
         }
       }
     },
+    "“%@” kept answering with an error (%@)" : {
+      "comment" : "Server import alert title: 408, 429 or 500 after every retry; the HTTP status",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” kept answering with an error (%2$@)"
+          }
+        }
+      }
+    },
     "“%@” stopped responding" : {
       "comment" : "Server import alert title",
       "localizations" : {
@@ -20274,6 +20643,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No original can be found yet: none of these photos was imported from this server, and no folder is mapped."
+          }
+        }
+      }
+    },
+    "No files were deleted. “%@” was removed or replaced after the import." : {
+      "comment" : "Delete originals: the imported card or folder is not there any more",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files were deleted. “%@” was removed or replaced after the import."
           }
         }
       }
@@ -21372,6 +21752,29 @@
         }
       }
     },
+    "%lld already there was left as it was sent; any change since then wasn't applied." : {
+      "comment" : "Publish results (issue #400)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld already there was left as it was sent; any change since then wasn't applied."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld already there were left as they were sent; any changes since then weren't applied."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "in the server's trash." : {
       "comment" : "Publishing (issue #28)",
       "localizations" : {
@@ -21504,6 +21907,50 @@
         }
       }
     },
+    "not published: the library's catalog couldn't be read." : {
+      "comment" : "Publish results (issue #400): the system's reason follows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the library's catalog couldn't be read."
+          }
+        }
+      }
+    },
+    "not published: the library's catalog couldn't be written to, so nothing was sent." : {
+      "comment" : "Publish results (issue #400): the system's reason follows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the library's catalog couldn't be written to, so nothing was sent."
+          }
+        }
+      }
+    },
+    "not published: the app couldn't tell whether the server already has it, so nothing was sent." : {
+      "comment" : "Publish results (issue #400): the cause follows",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the app couldn't tell whether the server already has it, so nothing was sent."
+          }
+        }
+      }
+    },
+    "not published: the server has too many photos from around this one's date to tell whether it already has it. Retry Failed can't get past this. Look for the photo in Immich, and if it isn't there, export it and upload it there." : {
+      "comment" : "Publish results (issue #400)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not published: the server has too many photos from around this one's date to tell whether it already has it. Retry Failed can't get past this. Look for the photo in Immich, and if it isn't there, export it and upload it there."
+          }
+        }
+      }
+    },
     "not published: the upload didn't finish." : {
       "comment" : "Publishing (issue #28)",
       "localizations" : {
@@ -21522,6 +21969,61 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "it was removed from the library before it was published."
+          }
+        }
+      }
+    },
+    "sent earlier with Metadata set to “%@”, so any location it had is still on the server. This publish's “%@” wasn't applied." : {
+      "comment" : "Publish results (issue #400): All metadata, then another choice of the Metadata pop-up",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sent earlier with Metadata set to “%1$@”, so any location it had is still on the server. This publish's “%2$@” wasn't applied."
+          }
+        }
+      }
+    },
+    "sent earlier with Metadata set to “%@”, and left that way. This publish's “%@” wasn't applied." : {
+      "comment" : "Publish results (issue #400): two choices of the Metadata pop-up",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sent earlier with Metadata set to “%1$@”, and left that way. This publish's “%2$@” wasn't applied."
+          }
+        }
+      }
+    },
+    "sent earlier and left that way. Any change since to its title, caption, keywords or other metadata, or to Timeline or Archive, wasn't applied." : {
+      "comment" : "Publish results (issue #400)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sent earlier and left that way. Any change since to its title, caption, keywords or other metadata, or to Timeline or Archive, wasn't applied."
+          }
+        }
+      }
+    },
+    "If it was sent with “%@”, any location it had is still on the server." : {
+      "comment" : "Publish results (issue #400): follows the line before; All metadata",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If it was sent with “%@”, any location it had is still on the server."
+          }
+        }
+      }
+    },
+    "This app never changes or deletes a photo on the server. To replace one of these, delete it in Immich, then publish it again and choose New Copy." : {
+      "comment" : "Publish results (issue #400): under Already There, Left as Sent",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app never changes or deletes a photo on the server. To replace one of these, delete it in Immich, then publish it again and choose New Copy."
           }
         }
       }
@@ -21687,6 +22189,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This server's address has changed since this run."
+          }
+        }
+      }
+    },
+    "The saved choices and folder map for “%@” couldn't be read. Check the choices below before you publish." : {
+      "comment" : "Publish sheet: under Destination, the server's name (issue #401)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved choices and folder map for “%@” couldn't be read. Check the choices below before you publish."
+          }
+        }
+      }
+    },
+    "To publish without stacking, turn off Stack with original." : {
+      "comment" : "Publish sheet: under Folder map, when it couldn't be read (issue #401)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To publish without stacking, turn off Stack with original."
+          }
+        }
+      }
+    },
+    "The folder map couldn't be saved. Nothing was published." : {
+      "comment" : "Publish sheet: beside the buttons, after Publish was pressed (issue #401)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder map couldn't be saved. Nothing was published."
           }
         }
       }
@@ -21874,6 +22409,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not Stacked"
+          }
+        }
+      }
+    },
+    "Left as sent" : {
+      "comment" : "Publish results (issue #400): count row",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left as sent"
+          }
+        }
+      }
+    },
+    "Already There, Left as Sent" : {
+      "comment" : "Publish results (issue #400): section",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already There, Left as Sent"
           }
         }
       }
@@ -22780,6 +23337,17 @@
         }
       }
     },
+    "the copy didn't pass its check" : {
+      "comment" : "Why a backup copy of the library couldn't be made, in parentheses within a sentence or alone as a line",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the copy didn't pass its check"
+          }
+        }
+      }
+    },
     "This link works only on the network “%@” is on." : {
       "comment" : "Share links (issue #297)",
       "localizations" : {
@@ -23023,6 +23591,17 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "This version of %@ needs to update the library, but it couldn't make a backup copy first (%@). The library wasn't changed. Check that the disk has free space and that you can change files in %@, then open %@ again." : {
+      "comment" : "Alert when the copy made before updating the library failed; the app quits after it. Arguments: the app's name, the system's short reason (such as No space left on device), the folder, the app's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This version of %1$@ needs to update the library, but it couldn't make a backup copy first (%2$@). The library wasn't changed. Check that the disk has free space and that you can change files in %3$@, then open %4$@ again."
           }
         }
       }
@@ -23430,6 +24009,61 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The files carry no metadata, only the picture. The capture date is set on each photo as it is added."
+          }
+        }
+      }
+    },
+    "The library's catalog is damaged, and there is no backup copy of it. It is the file that holds your edits, ratings and albums; your photo files aren't in it. Nothing was changed. If you have a Time Machine or other backup of this Mac, restore the folder %@ from it, then open %@ again." : {
+      "comment" : "Alert when the library's catalog is damaged and there is no backup copy; the app quits after it. Arguments: the library's folder, the app's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The library's catalog is damaged, and there is no backup copy of it. It is the file that holds your edits, ratings and albums; your photo files aren't in it. Nothing was changed. If you have a Time Machine or other backup of this Mac, restore the folder %1$@ from it, then open %2$@ again."
+          }
+        }
+      }
+    },
+    "The library's catalog is damaged, so no backup copy was made. There is no earlier one to restore." : {
+      "comment" : "Activity warning: the weekly check found the catalog damaged, and there is no backup copy",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The library's catalog is damaged, so no backup copy was made. There is no earlier one to restore."
+          }
+        }
+      }
+    },
+    "The library's catalog is damaged, so no backup copy was made. To restore an earlier one, see %@ Help, under Data locations." : {
+      "comment" : "Activity warning: the weekly check found the catalog damaged. The argument is the app's name; Data locations is a topic's title in the app's help.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The library's catalog is damaged, so no backup copy was made. To restore an earlier one, see %@ Help, under Data locations."
+          }
+        }
+      }
+    },
+    "The library's catalog is damaged." : {
+      "comment" : "Title of the library window's alert when the weekly check finds the catalog damaged",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The library's catalog is damaged."
+          }
+        }
+      }
+    },
+    "The library's catalog is damaged. It is the file that holds your edits, ratings and albums; your photo files aren't in it. Nothing was changed. The newest backup copy is from %@. The steps for restoring it are in %@ Help, under Data locations." : {
+      "comment" : "Alert when the library's catalog is damaged; the app quits after it. Arguments: the newest backup copy's date and time, the app's name. Data locations is a topic's title in the app's help.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The library's catalog is damaged. It is the file that holds your edits, ratings and albums; your photo files aren't in it. Nothing was changed. The newest backup copy is from %1$@. The steps for restoring it are in %2$@ Help, under Data locations."
           }
         }
       }
@@ -24194,6 +24828,17 @@
         }
       }
     },
+    "The weekly backup copy of the library couldn't be made. It will be tried again the next time you open %@." : {
+      "comment" : "Activity warning; the reason follows on the next line. The argument is the app's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The weekly backup copy of the library couldn't be made. It will be tried again the next time you open %@."
+          }
+        }
+      }
+    },
     "4K (2160p)" : {
       "comment" : "Export sheet, Video section: a size",
       "localizations" : {
@@ -24417,13 +25062,13 @@
         }
       }
     },
-    "Choose Look-Up Table…" : {
+    "Choose LUT…" : {
       "comment" : "Inspector, Look section: opens the look-up table browser for the video",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose Look-Up Table…"
+            "value" : "Choose LUT…"
           }
         }
       }
@@ -24528,13 +25173,13 @@
         }
       }
     },
-    "Open a photo or video in the loupe to preview look-up tables on it." : {
+    "Open a photo or video in the loupe to preview LUTs on it." : {
       "comment" : "Look-up table browser, when no photo or video is ready in the loupe",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open a photo or video in the loupe to preview look-up tables on it."
+            "value" : "Open a photo or video in the loupe to preview LUTs on it."
           }
         }
       }
@@ -24550,13 +25195,13 @@
         }
       }
     },
-    "Choose a look-up table as this video's look" : {
+    "Choose a LUT as this video's look" : {
       "comment" : "Help tag of the Look section's Choose Look-Up Table… button",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a look-up table as this video's look"
+            "value" : "Choose a LUT as this video's look"
           }
         }
       }

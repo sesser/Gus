@@ -1,7 +1,8 @@
 import Foundation
 
 /// Command-line switches, used for development and profiling. The standalone
-/// importer reads `--debug-script` only.
+/// importer reads `--debug-script` only. A release bundle has no debug script
+/// and refuses that switch (`DebugScriptAvailability`, issue #402).
 ///
 ///     --library-root <folder>          keep catalog and previews in <folder> instead
 ///                                      of the standard per-user locations
@@ -24,6 +25,8 @@ public struct LaunchOptions: Sendable {
     public var libraryRoot: URL?
     public var benchmarkReport: URL?
     public var debugScript: String?
+    /// `--debug-script` was passed, with or without a value after it.
+    public var namesDebugScript = false
     /// `LibRawDecoder.DemosaicChoice`'s raw value.
     public var demosaic: String?
 
@@ -40,6 +43,7 @@ public struct LaunchOptions: Sendable {
             case "--benchmark-scroll":
                 benchmarkReport = iterator.next().map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
             case "--debug-script":
+                namesDebugScript = true
                 debugScript = iterator.next()
             case "--demosaic":
                 demosaic = iterator.next()

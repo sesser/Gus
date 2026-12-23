@@ -314,7 +314,7 @@ struct LibraryMenuState: Equatable {
         pixelMagnifierLevel = model.pixelMagnifierLevel
         sharpeningMapNotApplied = model.editor.shownSharpeningMap?.isNotApplied ?? false
         showsOriginal = showsLoupeVideo ? model.video.showsOriginal : model.editor.showsOriginal
-        loupeZoom = model.loupeZoom
+        loupeZoom = model.loupeDisplay.zoom
         showsInspector = model.showsInspector
         isReviewing = model.isReviewing
         isComparing = model.isComparing
@@ -323,8 +323,8 @@ struct LibraryMenuState: Equatable {
         canCompare = model.canToggleComparison
         showsFilmStrip = model.showsFilmStrip
         inspectorTab = model.inspectorTab
-        historyIsOpen = model.historyIsOpen
-        canShowHistory = model.canShowHistory
+        historyIsOpen = model.history.isOpen
+        canShowHistory = model.history.canShow
         showFileInfo = model.showFileInfo
         groupPairs = model.groupPairs
         showsHDR = model.showsHDR
@@ -335,7 +335,7 @@ struct LibraryMenuState: Equatable {
         isFiltered = model.isFiltered
         copiedSummary = model.copiedAdjustments?.summary
         canCopyAdjustments = model.canCopyAdjustments
-        presetCollections = model.adjustmentPresetCollections
+        presetCollections = model.presetLibrary.collections
         canApplyPreset = !presetCollections.isEmpty && !model.actionTargets.isEmpty && !model.isComparing
         albums = model.albums
         isInAlbum = model.currentAlbumID != nil
@@ -351,7 +351,7 @@ struct LibraryMenuState: Equatable {
         // Photos or videos (issue #368, design §7); never mid-trim.
         canExport = ExportTargets.canExport(model.actionTargets.lazy.map { model.items[$0] }, isExporting: isExporting,
                                             includingVideos: true) && !isTrimming
-        isCheckingDisk = model.isCheckingDisk
+        isCheckingDisk = model.sidecarSync.isCheckingDisk
         hiddenSidebarSections = model.hiddenSidebarSections
         canShowTargetsInFinder = model.canShowTargetsInFinder
         canShowInFinder = model.sidebarHasKeyboard

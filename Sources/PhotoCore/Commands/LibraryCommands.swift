@@ -17,7 +17,7 @@ enum LibraryCommands {
         access: .read,
         parameters: [libraryRoot],
         run: { invocation in
-            let library = try invocation.environment.openLibrary(invocation.arguments)
+            let library = try invocation.openLibrary()
             let summaries = try await library.catalog.projectSummaries(groupingPairs: false)
             return ["projects": .array(summaries.map { summary in
                 [
@@ -49,7 +49,7 @@ enum LibraryCommands {
     static func runImages(_ invocation: CommandInvocation) async throws -> JSONValue {
         let arguments = invocation.arguments
         let rules = try smartAlbumRules(arguments.values["rules"])
-        let library = try invocation.environment.openLibrary(arguments)
+        let library = try invocation.openLibrary()
         let filter = LibraryFilter(scope: .rules(rules, projectID: arguments.integer("project").map(Int64.init)),
                                    groupsPairs: false)
         let items = try await library.catalog.libraryItems(matching: filter)
@@ -165,7 +165,7 @@ enum LibraryCommands {
         } catch {
             throw commandError(error)
         }
-        let library = try invocation.environment.openLibrary(arguments)
+        let library = try invocation.openLibrary()
         let id = Int64(arguments.integer("version") ?? 0)
         guard let details = try await library.catalog.details(forVersion: id) else {
             throw CommandError(.versionNotFound, "No version \(id)")
@@ -302,7 +302,7 @@ enum LibraryCommands {
                          libraryRoot],
             run: { invocation in
                 let arguments = invocation.arguments
-                let library = try invocation.environment.openLibrary(arguments)
+                let library = try invocation.openLibrary()
                 let ids = arguments.integers("version")
                 for versionID in ids where try await library.catalog.version(id: versionID) == nil {
                     throw CommandError(.versionNotFound, "No version \(versionID)")
@@ -354,7 +354,7 @@ enum LibraryCommands {
 
     static func runExport(_ invocation: CommandInvocation) async throws -> JSONValue {
         let arguments = invocation.arguments
-        let library = try invocation.environment.openLibrary(arguments)
+        let library = try invocation.openLibrary()
         var settings = ExportSettings()
         if let name = arguments.string("preset") {
             let presets = try await library.catalog.exportPresets()

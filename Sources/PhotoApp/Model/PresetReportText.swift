@@ -16,7 +16,7 @@ enum PresetReportText {
             parts.append(String(localized: "\(result.imported.count) presets", comment: "Import report: presets imported"))
         }
         if result.addedTables > 0 {
-            parts.append(String(localized: "\(result.addedTables) look-up tables added", comment: "Import report: tables new to the library"))
+            parts.append(String(localized: "\(result.addedTables) LUTs added", comment: "Import report: tables new to the library"))
         }
         guard !parts.isEmpty else { return String(localized: "Nothing was imported.") }
         return parts.joined(separator: separator)
@@ -26,7 +26,7 @@ enum PresetReportText {
     static func summary(of pack: PresetImport.PackReport) -> String {
         var parts = [String(localized: "\(pack.importedCount) presets", comment: "Import report: presets imported")]
         if pack.tableCount > 0 {
-            parts.append(String(localized: "\(pack.tableCount) look-up tables", comment: "Import report: tables a pack's presets use"))
+            parts.append(String(localized: "\(pack.tableCount) LUTs", comment: "Import report: tables a pack's presets use"))
         }
         if pack.replaced > 0 {
             parts.append(pack.added == 0
@@ -103,7 +103,7 @@ enum PresetReportText {
         }
         if !result.otherPresets.imported.isEmpty {
             lines.append("# " + String(localized: "Other presets"))
-            let other = LibraryModel.summary(of: result.otherPresets)
+            let other = PresetLibraryModel.summary(of: result.otherPresets)
             lines.append("  \(other.title) \(other.message)")
         }
         return lines

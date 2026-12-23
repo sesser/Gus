@@ -441,7 +441,7 @@ final class MergeModel {
             await show(result.existingVersionID, startedTargets: startedTargets)
             return
         }
-        if library.writesSidecars {
+        if library.sidecarSync.writesSidecars {
             let sidecars = library.sidecars
             let mounted = library.onlineVolumeIDs
             library.writes.enqueue {

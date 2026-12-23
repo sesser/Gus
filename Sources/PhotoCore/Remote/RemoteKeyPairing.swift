@@ -12,11 +12,10 @@ import Synchronization
 /// (Remove Server… deletes without it: a reader that races a removal finds
 /// no key or no row, never a key beside another address.) The gate is per
 /// account and per process, and pairs the key only with this process's
-/// catalog. Nothing keeps a second copy of the app off the same library (the
-/// library lock only keeps `photocli`'s writes off a library the app has
-/// open; `LibraryModel.open` opens a library whose lock another process
-/// holds), and copies of a library name the same Keychain item, so neither
-/// case is covered (security review N9).
+/// catalog. A second copy of the app is kept off the same library by the
+/// library lock (`LibraryOpening` refuses the launch, issue #392), but copies
+/// of a library name the same Keychain item, so that case is not covered
+/// (security review N9).
 ///
 /// It is held only around the Keychain and catalog calls, never across a
 /// request. A Keychain access prompt holds it until answered; another Save of

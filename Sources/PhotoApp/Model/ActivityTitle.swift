@@ -25,7 +25,7 @@ enum ActivityTitle {
 
     /// A look-up table a photo uses that is missing from the library.
     static func lookTable(_ name: String) -> String {
-        String(localized: "Look-Up Table “\(name)”", comment: "Activity row title: a missing look-up table")
+        String(localized: "LUT “\(name)”", comment: "Activity row title: a missing look-up table")
     }
 
     /// Camera data a mask uses that could not be read (design §13.1, DQ-3):
@@ -39,10 +39,11 @@ enum ActivityTitle {
         String(localized: "Export to “\(folder)”", comment: "Activity row title")
     }
 
-    static var importLookTables: String { String(localized: "Import Look-Up Tables", comment: "Activity row title") }
+    static var importLookTables: String { String(localized: "Import LUTs", comment: "Activity row title") }
     static var importPresets: String { String(localized: "Import Presets", comment: "Activity row title") }
     static var exportPresets: String { String(localized: "Export Presets", comment: "Activity row title") }
     static var saveAsPreset: String { String(localized: "Save Adjustments as Preset", comment: "Activity row title") }
     static var saveChanges: String { String(localized: "Save Changes", comment: "Activity row title: saving to the library failed") }
+    static var libraryBackup: String { String(localized: "Library Backup", comment: "Activity row title: the backup copy of the library's catalog") }
     static var loadLibrary: String { String(localized: "Load Library", comment: "Activity row title") }
 }

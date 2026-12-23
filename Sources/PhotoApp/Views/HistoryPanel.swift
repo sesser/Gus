@@ -23,7 +23,7 @@ struct HistoryPanel: View {
     }
 
     var body: some View {
-        let state = model.historyPanelState
+        let state = model.history.state
         VStack(spacing: 0) {
             if state != .absent {
                 Divider()
@@ -31,54 +31,45 @@ struct HistoryPanel: View {
                 // Always in the hierarchy, so the frame animates (growing upward from the header) and
                 // the list is not faded in; collapsed, it is clipped away and out of the key loop.
                 content(state)
-                    .frame(height: model.showsHistory ? Self.bodyHeight(columnHeight: columnHeight) : 0)
+                    .frame(height: model.history.isExpanded ? Self.bodyHeight(columnHeight: columnHeight) : 0)
                     .clipped()
-                    .allowsHitTesting(model.showsHistory)
-                    .accessibilityHidden(!model.showsHistory)
+                    .allowsHitTesting(model.history.isExpanded)
+                    .accessibilityHidden(!model.history.isExpanded)
             }
         }
-        .animation(reduceMotion ? nil : model.showsHistory ? .easeOut(duration: 0.25) : .easeIn(duration: 0.2),
-                   value: model.showsHistory)
-        .task(id: Reload(version: model.mode == .loupe && !model.isReviewing ? model.focusedItem?.versionID : nil,
-                         revision: model.historyRevision)) {
-            guard let version = model.mode == .loupe && !model.isReviewing ? model.focusedItem?.versionID : nil else { return }
-            await model.loadHistory(forVersion: version)
-        }
-        .onChange(of: model.focusedItem?.versionID) { model.historyWantsKeyboard = false }
+        .animation(reduceMotion ? nil : model.history.isExpanded ? .easeOut(duration: 0.25) : .easeIn(duration: 0.2),
+                   value: model.history.isExpanded)
+        .onChange(of: model.focusedItem?.versionID) { model.history.wantsKeyboard = false }
         .onChange(of: state) {
             // A keyboard request only makes sense for a list that is, or is about to be, there.
             switch state {
             case .entries, .loading: break
-            default: model.historyWantsKeyboard = false
+            default: model.history.wantsKeyboard = false
             }
         }
-    }
-
-    private struct Reload: Equatable {
-        var version: Int64?
-        var revision: Int
     }
 
     // MARK: Header
 
     private func header(_ state: EditHistoryPanelState) -> some View {
-        let help = model.showsHistory ? String(localized: "Collapse") : String(localized: "Expand")
+        let help = model.history.isExpanded ? String(localized: "Collapse") : String(localized: "Expand")
         // While the next photo's list loads the count stays, so it does not blink between photos.
         let count: Int? = switch state {
         case .entries(let count): count
-        case .loading: model.history.entries.isEmpty ? nil : model.history.entries.count
+        case .loading: model.history.list.entries.isEmpty ? nil : model.history.list.entries.count
         default: nil
         }
         let countText = count.map { String(localized: "\($0) entries", comment: "History panel: how many entries the list holds") }
+        @Bindable var history = model.history
         return HStack(spacing: 0) {
-            AppKitDisclosure(isExpanded: $model.showsHistory, help: help)
+            AppKitDisclosure(isExpanded: $history.isExpanded, help: help)
                 .frame(width: InspectorMetrics.disclosureSlot)
                 .accessibilityHidden(true)
             AppKitButton(title: String(localized: "History", comment: "History panel header, and the toolbar palette item"),
                          style: .borderless, font: .systemFont(ofSize: 13, weight: .semibold), help: help,
-                         accessibilityValue: model.showsHistory ? String(localized: "expanded") : String(localized: "collapsed"),
+                         accessibilityValue: model.history.isExpanded ? String(localized: "expanded") : String(localized: "collapsed"),
                          accessibilityHint: countText, leadingAligned: true) {
-                model.showsHistory.toggle()
+                model.history.isExpanded.toggle()
             }
             .padding(.leading, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,11 +90,11 @@ struct HistoryPanel: View {
     private func content(_ state: EditHistoryPanelState) -> some View {
         switch state {
         case .entries:
-            HistoryTable(entries: model.history.entries, time: model.history.time,
+            HistoryTable(entries: model.history.list.entries, time: model.history.list.time,
                          isEnabled: state.allowsRevert(isCropping: model.editor.cropSession != nil || model.video.isTrimming),
-                         isCollapsed: !model.showsHistory,
-                         wantsKeyboard: model.historyWantsKeyboard,
-                         tookKeyboard: { model.historyWantsKeyboard = false },
+                         isCollapsed: !model.history.isExpanded,
+                         wantsKeyboard: model.history.wantsKeyboard,
+                         tookKeyboard: { model.history.wantsKeyboard = false },
                          revert: { model.revertHistory(to: $0) },
                          leave: { NotificationCenter.default.post(name: .browserShouldTakeFocus, object: model) })
                 .accessibilityLabel(Text("Edit History", comment: "VoiceOver: the History list"))

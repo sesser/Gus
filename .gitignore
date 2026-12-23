@@ -1,6 +1,8 @@
 .DS_Store
 /.build/
 /.build-xcode26.3/
+/.build-intel/
+/.build-release/
 /build/
 /.swiftpm/
 /Packages/

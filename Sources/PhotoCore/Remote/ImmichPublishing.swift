@@ -62,6 +62,19 @@ public enum RemoteUploadOutcome: Hashable, Sendable {
     }
 }
 
+/// What the server said of a file sent earlier (issue #400).
+public enum RemoteUploadMatch: Hashable, Sendable {
+    /// The account has it, under this id.
+    case found(String)
+    /// Someone the key may see has it, and whether that is the key's account
+    /// isn't known.
+    case ownerUnknown(String)
+    /// No one the key may see has it, so the account doesn't.
+    case absent
+    /// More photos share the file's dates than are read.
+    case tooMany
+}
+
 /// Why a publishing request did not do what it asked.
 public enum PublishFailure: Error, Equatable, Sendable {
     /// No HTTP answer (or one refused at its head): unreachable, the
@@ -79,6 +92,31 @@ public enum PublishFailure: Error, Equatable, Sendable {
     }
 
     public var isCancelled: Bool { self == .remote(.cancelled) }
+
+    /// An upload answered with this was turned down before the server kept
+    /// anything (issue #400): the request, the key, the permission or the size
+    /// was refused, by Immich or a proxy before it. (Immich 3.4.2 checks access and
+    /// quota before it makes the asset, and removes the asset when a later
+    /// step fails.) Any other answer, or none, leaves it open: a proxy's 408
+    /// or 502 to 504 can come after the server took the file.
+    var refusesUpload: Bool {
+        guard case .refused(let status, _) = self else { return false }
+        return [400, 401, 403, 404, 405, 411, 413, 415, 422].contains(status)
+    }
+
+    /// For the log: the kind and status, never text the server sent.
+    var kind: String {
+        switch self {
+        case .refused(let status, _), .remote(.status(let status)), .remote(.busy(let status, _)): "status \(status)"
+        case .remote(.unreachable): "unreachable"
+        case .remote(.certificate): "certificate"
+        case .remote(.malformed): "unreadable answer"
+        case .remote(.tooLarge): "answer too large"
+        case .remote(.disk): "disk"
+        case .remote(.cancelled): "cancelled"
+        case .remote(.notAllowed), .remote(.transportRefused): "not sent"
+        }
+    }
 
     /// The permission a 403 names ("Missing required permission: asset.upload").
     public var missingPermission: String? {
@@ -154,6 +192,15 @@ public protocol RemotePublishDestination: Sendable {
     /// The assets whose server path is one of `paths` (R12), the account's,
     /// partners' and any other the server shows (filtered by the caller).
     func assets(atPaths paths: [String]) async throws(PublishFailure) -> [RemoteAssetInfo]
+    /// `GET /users/me` (`user.read`): the id of the key's account.
+    func account() async throws(PublishFailure) -> String
+    /// Whether the file with `checksum` (base64 SHA-1) is among the assets of
+    /// the account `ownerID` dated within a day or so of `date`, whatever
+    /// became of it since (archived, hidden, in the trash): did an upload
+    /// whose answer was lost arrive (issue #400)? The server also lists
+    /// partners' assets, so without `ownerID` a match is nobody's.
+    func uploadedAsset(checksum: String, near date: Date, ownerID: String?) async throws(PublishFailure)
+        -> RemoteUploadMatch
     /// The account's own albums; holding `assetID` when given.
     func ownAlbums(holding assetID: String?) async throws(PublishFailure) -> [RemoteAlbum]
     /// `POST /assets` from the multipart body in `file`.
@@ -239,6 +286,38 @@ extension ImmichDTO {
             var items: [AssetDetail]
             var nextCursor: String?
         }
+    }
+
+    /// One listed asset as `uploadedAsset` compares it.
+    struct UploadedAsset: Decodable {
+        var id: String
+        var checksum: String
+        var ownerId: String?
+        /// An external library's file: its checksum may be of its path (RI-E2).
+        var libraryId: String?
+    }
+
+    struct UploadedSearchResponse: Decodable {
+        var assets: Page
+
+        struct Page: Decodable {
+            var items: [UploadedAsset]
+            var nextCursor: String?
+        }
+    }
+
+    /// The import listing's date filter and order (`searchBody`), with no
+    /// filter on visibility or the trash: an upload stays the same file
+    /// wherever the person has moved it since (issue #400).
+    static func uploadedSearchBody(from start: Date, to end: Date, cursor: String?, size: Int) throws -> Data {
+        var body: [String: Any] = [
+            "filter": ["takenAt": ["gte": isoString(start), "lt": isoString(end)]],
+            "orderBy": ["field": "fileCreatedAt", "direction": "desc"],
+            "size": size,
+            "withExif": false,
+        ]
+        if let cursor { body["cursor"] = cursor }
+        return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
     }
 
     /// Assets whose server path is one of `paths` (`eq` is exact, so the
@@ -336,6 +415,83 @@ extension ImmichClient: RemotePublishDestination {
             cursor = next
         }
         return found
+    }
+
+    /// How far from the date sent an upload is looked for. The server dates
+    /// a file by its own capture date: the same wall clock, but as the exact
+    /// moment when the file names its offset, at most 14 hours away.
+    static let uploadedSearchMargin: TimeInterval = 26 * 3600
+    /// How much of the server's list one lookup reads: pages of the largest
+    /// size it gives (status.md of immich-import), and at most `pages` of them
+    /// for one span of dates. A longer list is read again as two halves, down
+    /// to `shortest`, so 50,000 photos within about an hour are the limit; and
+    /// `requests` bounds the whole lookup, which the halves alone would let
+    /// reach 6,350.
+    struct UploadedSearchLimits: Sendable {
+        var pageSize = 1000
+        var pages = 50
+        var shortest: TimeInterval = 3600
+        var requests = 500
+    }
+
+    /// Smaller in tests only.
+    @TaskLocal static var uploadedSearchLimits = UploadedSearchLimits()
+
+    public func account() async throws(PublishFailure) -> String {
+        let user = try Self.decode(ImmichDTO.User.self, try await answer(.userMe))
+        guard !user.id.isEmpty else { throw .remote(.malformed) }
+        return user.id
+    }
+
+    public func uploadedAsset(checksum: String, near date: Date, ownerID: String?) async throws(PublishFailure)
+        -> RemoteUploadMatch {
+        let shortest = Self.uploadedSearchLimits.shortest
+        var requestsLeft = Self.uploadedSearchLimits.requests
+        var spans = [(start: date.addingTimeInterval(-Self.uploadedSearchMargin),
+                      end: date.addingTimeInterval(Self.uploadedSearchMargin))]
+        while let span = spans.popLast() {
+            let match = try await uploadedAsset(checksum: checksum, from: span.start, to: span.end, ownerID: ownerID,
+                                                requestsLeft: &requestsLeft)
+            guard match == .tooMany else {
+                if match == .absent { continue }
+                return match
+            }
+            let length = span.end.timeIntervalSince(span.start)
+            guard length > shortest, requestsLeft > 0 else { return .tooMany }
+            let middle = span.start.addingTimeInterval(length / 2)
+            spans.append((span.start, middle))
+            spans.append((middle, span.end))
+        }
+        return .absent
+    }
+
+    /// The same among the assets dated from `start` up to `end`; `tooMany`
+    /// when they are more than one span's pages, or than the requests left.
+    private func uploadedAsset(checksum: String, from start: Date, to end: Date, ownerID: String?,
+                               requestsLeft: inout Int)
+        async throws(PublishFailure) -> RemoteUploadMatch {
+        let limits = Self.uploadedSearchLimits
+        var cursor: String?
+        for _ in 0..<limits.pages {
+            guard requestsLeft > 0 else { return .tooMany }
+            requestsLeft -= 1
+            let body: Data
+            do {
+                body = try ImmichDTO.uploadedSearchBody(from: start, to: end, cursor: cursor, size: limits.pageSize)
+            } catch {
+                throw .remote(.malformed)
+            }
+            let page = try Self.decode(ImmichDTO.UploadedSearchResponse.self, try await answer(.search(body))).assets
+            let same = page.items.filter { $0.checksum == checksum && $0.libraryId?.isEmpty != false }
+            if let ownerID {
+                if let own = same.first(where: { $0.ownerId == ownerID }) { return .found(own.id) }
+            } else if let any = same.first {
+                return .ownerUnknown(any.id)
+            }
+            guard let next = page.nextCursor, !next.isEmpty else { return .absent }
+            cursor = next
+        }
+        return .tooMany
     }
 
     public func ownAlbums(holding assetID: String?) async throws(PublishFailure) -> [RemoteAlbum] {

@@ -19,13 +19,29 @@ enum LensKernels {
     }
 
     static func colorKernel(_ name: String) throws -> CIColorKernel {
-        guard let kernel = try compiled.get()[name] as? CIColorKernel else { throw Failure.missingKernel(name) }
+        guard let kernel = try kernels()[name] as? CIColorKernel else { throw Failure.missingKernel(name) }
         return kernel
     }
 
     static func kernel(_ name: String) throws -> CIKernel {
-        guard let kernel = try compiled.get()[name] else { throw Failure.missingKernel(name) }
+        guard let kernel = try kernels()[name] else { throw Failure.missingKernel(name) }
         return kernel
+    }
+
+    /// The kernels behave, for the current task and the tasks it starts, as
+    /// if they had not compiled: every step that uses them renders without
+    /// them (issue #397's tests; false in normal use).
+    @TaskLocal static var injectedFailure = false
+
+    private static func kernels() throws -> [String: CIKernel] {
+        if injectedFailure { throw Failure.compileFailed("a failure injected for a test") }
+        return try compiled.get()
+    }
+
+    /// The kernels compiled, whatever the debug switch says: what Color
+    /// Alignment and Color Fringes need (`AdjustmentRenderer.degradations`).
+    static var compiles: Bool {
+        (try? kernels()) != nil
     }
 
     /// Compiled once, on first use (about 300 ms after a build, `docs/PROFILING.md`).
@@ -48,14 +64,14 @@ enum LensKernels {
     /// switch says so. Never compiles, so the main actor can ask (code review
     /// C1): while the compile has not finished, the answer is false.
     static var isKnownUnavailable: Bool {
-        LensCorrectionDebug.fault == .kernelFailure || compileState.load(ordering: .acquiring) == 2
+        LensCorrectionDebug.fault == .kernelFailure || injectedFailure || compileState.load(ordering: .acquiring) == 2
     }
 
     /// The kernels compiled, and no debug switch says they did not
     /// (`LensCorrectionDebug`): when false the Distortion and Lens Vignetting
     /// steps apply nothing and their groups say so (R11).
     static var isAvailable: Bool {
-        LensCorrectionDebug.fault != .kernelFailure && (try? compiled.get()) != nil
+        LensCorrectionDebug.fault != .kernelFailure && compiles
     }
 
     /// Compiles now rather than on first use; says how many kernels it gave.

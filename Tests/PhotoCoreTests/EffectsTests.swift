@@ -249,6 +249,8 @@ struct LookTableLibraryTests {
             let again = try await LookTableImport.run(candidates, into: .existing(result.collectionID),
                                                       colorSpace: .sRGB, store: store, catalog: catalog)
             #expect(again.added == 0)
+            // Listed already, but in the store: an open photo using one is told (issue #397, QA Q1).
+            #expect(again.installed == Set(collections[0].entries.map(\.identifier)) && again.installed.count == 2)
             await #expect(throws: LookTableImport.Failure.nothingToImport) {
                 try await LookTableImport.run([candidates[0]], into: .new("Empty"), colorSpace: .sRGB,
                                               store: store, catalog: catalog)

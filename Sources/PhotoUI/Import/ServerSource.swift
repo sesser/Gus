@@ -3,7 +3,8 @@ import Observation
 import PhotoCore
 import os
 
-/// A server import's alert (design §6.2, §6.3).
+/// An alert of the import window with a title and a message: a server
+/// import's (design §6.2, §6.3), or `UnreadableText.alert`.
 public struct ServerAlert: Equatable, Identifiable {
     public var title: String
     public var message: String
@@ -401,7 +402,7 @@ extension CardImportModel: ServerSheetHost {
     static func reason(_ error: RemoteError) -> String {
         switch error {
         case .unreachable(let reason), .disk(let reason): reason
-        case .status(let code): HTTPURLResponse.localizedString(forStatusCode: code)
+        case .status(let code), .busy(let code, _): HTTPURLResponse.localizedString(forStatusCode: code)
         case .certificate: String(localized: "The server's certificate has changed", comment: "Server check: certificate changed")
         case .malformed, .notAllowed, .transportRefused, .tooLarge, .cancelled:
             String(localized: "The server's answer could not be read", comment: "Activity: a server's answer was not what the app reads; ends a sentence")

@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -295,3 +296,4 @@ enum DebugAdjustCommands {
               + " hash \(editor.item?.editStackHash.prefix(12) ?? "-") stack \(json)")
     }
 }
+#endif

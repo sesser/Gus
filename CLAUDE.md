@@ -24,8 +24,11 @@ versions, fast culling) is a common genre; the design and code are our own.
 swift build
 swift test
 swift test --filter BrandingTests
+swift test --filter PhotoAppTests
 Scripts/build-app.sh
 Scripts/build-app.sh importer
+RELEASE_BUNDLE=1 Scripts/build-app.sh all
+Scripts/test-app.sh
 swift run -c release photobench help
 swift run -c release photobench scenes --output DIR
 swift run photocli help
@@ -34,6 +37,13 @@ swift run photocli help
 `UPDATE_GOLDENS=1 swift test --filter GoldenTests` rewrites goldens (see
 Checking image code). The opt-in tests that need large renders or real camera
 files, and their environment variables, are in `.claude/rules/testing.md`.
+
+A plain `Scripts/build-app.sh` makes the development bundle, with
+`--debug-script`, the fake Immich server and the fake Photos library.
+`RELEASE_BUNDLE=1` makes the released one, without them (`DEBUG_SCRIPT` unset,
+built in `.build-release`; a script-only file is wrapped whole in
+`#if DEBUG_SCRIPT`). A release bundle given `--debug-script` exits 64, and
+`Scripts/package-release.sh` packages only release bundles.
 
 The build does not depend on Xcode: everything goes through SwiftPM, and tests
 use Swift Testing (not XCTest). `Scripts/build-app.sh` assembles the `.app`
@@ -56,11 +66,16 @@ Build) gives clang only `--sysroot`, so a plain `swift build` executable
 records its minimum (15.0) as its SDK version (`vtool -show-build`). Use the
 bundle, not `swift run`, to look at the UI.
 
-UI checks run the bundle's executable with `--library-root <folder>
+UI checks run the development bundle's executable with `--library-root <folder>
 --debug-script "…"`, never without `--library-root` (that opens the real
 library). The how-to and its pitfalls are in `.claude/rules/ui-checks.md`; read
-it before any scripted launch. `docs/PROFILING.md` has the benchmark
-commands.
+it before any scripted launch. Scripts wait with `await <condition>` and check
+with `expect <query> <value>`; a failed check, a timed-out wait or an unknown
+command ends the run non-zero (1, 2, 64), and `print` never ends it.
+`Scripts/test-app.sh` runs the scripted app checks (nine scenarios) against a
+scratch copy of the bundle on scratch libraries; the pre-push hook runs it
+after the tests and skips it without a window server session.
+`docs/PROFILING.md` has the benchmark commands.
 
 `photocli` renders, queries and edits a library without the app (every
 command prints one JSON object; see `docs/archive/PHASE5_PLAN.md`, and
@@ -77,7 +92,8 @@ nothing and needs no lock).
 
 - `.claude/settings.json` allows the commands above without a prompt
   (`swift build`, `swift test` with its env-var variants, `Scripts/build-app.sh`,
-  `swift run photocli`, `swift run -c release photobench`, `vtool -show-build`).
+  `swift run photocli`, `swift run -c release photobench`, `vtool -show-build`);
+  `Scripts/test-app.sh` is not on that list.
   `UPDATE_GOLDENS=1` always asks first, since it rewrites goldens (see
   Checking image code), and `xcodebuild` is denied. Put personal additions in
   `.claude/settings.local.json`, which is not committed.
@@ -134,7 +150,7 @@ compatible and never put `#` comment lines inside pasted command snippets.
 
 - `Sources/PhotoCore` — library with no AppKit/SwiftUI: branding, catalog
   (GRDB), import, metadata, `Edits/` (edit stack, adjustments, renderer, live
-  render session, look-up tables, `Masks/`: local adjustments, mask shapes,
+  render session, LUTs, `Masks/`: local adjustments, mask shapes,
   the brush rasterizer; `Spots/`: heal and clone spots, their renderer and
   automatic source), `Presets/` (preset files, Lightroom preset
   reading and mapping), preview pipeline, `Sidecars/` (XMP),
@@ -167,7 +183,7 @@ compatible and never put `#` comment lines inside pasted command snippets.
   AppKit grid (`NSCollectionView`) and loupe (with the crop and mask
   overlays), inspector (Info and Adjust tabs, the Masks heading), sidebar,
   smart album editor, and the sheets on the library window: Export, the
-  look-up table browser (Import and Manage as pages), the preset manager.
+  LUT browser (Import and Manage as pages), the preset manager.
 - `Sources/PhotoImporter` — the standalone importer: the same import window
   with no library (copies only; presets and options in its own preferences).
 - `Sources/PhotoCore/Commands` — the command registry (`CommandRegistry`: one
@@ -177,8 +193,9 @@ compatible and never put `#` comment lines inside pasted command snippets.
   (PhotoCore only, no AppKit or SwiftUI).
 - `Sources/PhotoFixtures` — synthetic JPEG/HEIC and Bayer DNG writers, the
   `TestScene`s for goldens and references (tests, benchmarks), and
-  `FakeImmichServer` and `FakePhotoLibrary`; PhotoApp links it too so the
-  debug script can start the fake server and publish to the fake library.
+  `FakeImmichServer` and `FakePhotoLibrary`; PhotoApp links it too, except in
+  release bundles (`RELEASE_BUNDLE=1`), so the debug script can start the fake
+  server and publish to the fake library.
 - `Sources/PhotoBench` — synthetic library generator and headless profiling.
 - `Sources/StringCatalogCompiler` — `.xcstrings` to `.strings`/`.stringsdict`.
 - `Sources/HelpBook` and `Sources/HelpBookCompiler` — `docs/USER_GUIDE.md` to
@@ -190,6 +207,10 @@ compatible and never put `#` comment lines inside pasted command snippets.
   macOS icon shape); `build-app.sh` turns it into `AppIcon.icns` with `iconutil`.
 - `Tests/PhotoCoreTests` — Swift Testing suites; `Goldens/` (16-bit PNGs read
   from the source tree) and `Reference/` (CPU implementations).
+- `Tests/PhotoAppTests` — Swift Testing suites for the app's models
+  (`LibraryModel`, `AdjustmentEditor`, `PublishModel`) on scratch libraries,
+  with no window; `Support/` holds the harness (`ScratchLibrary`,
+  `EventUndoManager`, the waits).
 - `docs/WORKFLOW.md` — the agent workflow and who owns which file;
   `docs/roadmap.md` — Now, Next, Later (links to GitHub issues), Dropped; closed issues are the Shipped record;
   `docs/SCOPE.md` — what each shipped feature does and its known limits, and what is not built yet;
@@ -262,7 +283,7 @@ compatible and never put `#` comment lines inside pasted command snippets.
   through a `LiveRenderSession` (decoded master reused per frame), saves once
   per gesture as one undo step, and hands the last frame to the memory cache
   as the new edit's preview. Edits are per file (not shared by a RAW+JPEG
-  pair) and are not written to XMP sidecars. Look-up tables are copied into
+  pair) and are not written to XMP sidecars. LUTs are copied into
   `Library/LUTs/<sha256>.cube` and listed in flat collections (built-in ones
   generated in code); removing them from the library never deletes a file.
 - **Preview cache** is tiered (`thumbnail` for the grid, `preview` for the loupe),

@@ -12,6 +12,7 @@ extension CommandRegistry {
         LibraryCommands.develop, LibraryCommands.rate, LibraryCommands.flag, LibraryCommands.label,
         LibraryCommands.export, MergeCommands.merge,
         MaskCommands.list, MaskCommands.add, MaskCommands.set, MaskCommands.remove,
+        BackupCommands.list, BackupCommands.restore,
     ])
 }
 
@@ -20,7 +21,9 @@ enum RenderCommands {
         id: "render",
         summary: """
             Renders a master file, or a version from the library, through the preview pipeline to a PNG (16 bits), \
-            JPEG or TIFF (16 bits), chosen by the output's extension.
+            JPEG or TIFF (16 bits), chosen by the output's extension. A stack that can't be rendered as edited (a \
+            LUT not in the library read, a step whose kernels can't run) writes nothing \
+            (notRenderedAsEdited).
             """,
         access: .read,
         parameters: [
@@ -166,10 +169,10 @@ enum RenderCommands {
         case (let input?, nil):
             source = environment.url(input)
             if arguments.string("libraryRoot") != nil {
-                library = try environment.openLibrary(arguments)
+                library = try invocation.openLibrary()
             }
         case (nil, let id?):
-            let opened = try environment.openLibrary(arguments)
+            let opened = try invocation.openLibrary()
             guard let details = try await opened.catalog.details(forVersion: Int64(id)) else {
                 throw CommandError(.versionNotFound, "No version \(id)")
             }
@@ -209,6 +212,10 @@ enum RenderCommands {
         let started = clock.now
         let rendering = try LibRawDecoder.$demosaicOverride.withValue(demosaic) {
             try generator.rendering(source: source, stack: stack, longEdge: arguments.integer("longEdge"))
+        }
+        if let blocking = rendering.degradations.blockingExport {
+            throw CommandError(.notRenderedAsEdited, "\(source.path) can't be rendered as edited, so nothing was written: "
+                               + notRenderedMessage(blocking, hasLibrary: library != nil))
         }
         let image = rendering.image
         guard let cgImage = engine.makeCGImage(image, colorSpace: colorSpace.cgColorSpace,
@@ -253,6 +260,20 @@ enum RenderCommands {
                                       "applied": .bool(applied && AdjustmentRenderer.lensCorrectionKernelsAvailable)]
         }
         return .object(object)
+    }
+
+    /// Why a photo can't be rendered as edited (issue #397), for `notRenderedAsEdited`.
+    static func notRenderedMessage(_ degradation: RenderDegradation, hasLibrary: Bool) -> String {
+        switch degradation {
+        case .missingLookTable(let identifier, let name):
+            let table = name.isEmpty ? identifier : "\u{201C}\(name)\u{201D} (\(identifier))"
+            return hasLibrary ? "its LUT \(table) is not in the library"
+                : "its LUT \(table) needs a library: give --library-root"
+        case .kernelUnavailable(let step):
+            return "the \(step) kernels can't run on this Mac"
+        case .demosaicFallback(let reason):
+            return reason
+        }
     }
 
     static func decoderName(_ decoder: PreviewGenerator.Decoder) -> String {
@@ -305,7 +326,8 @@ enum RenderCommands {
     /// read-only open of the standard catalog writes its `-shm` file. So only
     /// the input is refused there.
     static func refuseOriginal(_ out: URL, source: URL, library: OpenLibrary?) async throws(CommandError) {
-        if MasterFiles([source]).contains(out) || isSameFile(out, source) {
+        // Unknown is "different": --out is usually not there yet.
+        if MasterFiles([source]).contains(out) || SameFile.check(out, source, ifUnknown: false) {
             throw CommandError(.outputIsMaster, """
                 --out is the file being rendered, \(source.path); originals are never written. Choose another file.
                 """)
@@ -323,16 +345,6 @@ enum RenderCommands {
                 Choose another file.
                 """)
         }
-    }
-
-    /// Whether two paths reach the same file (links followed, hard links
-    /// included). False when either is missing.
-    static func isSameFile(_ first: URL, _ second: URL) -> Bool {
-        let key: Set<URLResourceKey> = [.fileResourceIdentifierKey]
-        guard let one = try? first.resolvingSymlinksInPath().resourceValues(forKeys: key).fileResourceIdentifier,
-              let other = try? second.resolvingSymlinksInPath().resourceValues(forKeys: key).fileResourceIdentifier
-        else { return false }
-        return one.isEqual(other)
     }
 
     /// Writes next to the target, then moves into place: the file appears complete or not at all.

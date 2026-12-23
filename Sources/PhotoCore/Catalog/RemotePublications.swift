@@ -65,14 +65,18 @@ public struct RemotePublishSettings: Hashable, Sendable {
 extension Catalog {
     // MARK: Records (R17)
 
-    /// Records an accepted upload at once (R17). A connection removed while
-    /// the run went is no longer named.
+    /// Records an accepted upload at once (R17), and in the same transaction
+    /// removes the attempt written before it was sent (`attemptID`, issue
+    /// #400), so the catalog always holds one or the other. A connection
+    /// removed while the run went is no longer named.
     @discardableResult
-    public func recordPublication(_ record: RemotePublicationRecord) async throws -> RemotePublicationRecord {
+    public func recordPublication(_ record: RemotePublicationRecord, answering attemptID: Int64? = nil) async throws
+        -> RemotePublicationRecord {
         try await database.write { db in
             var record = record
             record.serviceId = try record.serviceId.flatMap { try RemoteServiceRecord.exists(db, key: $0) ? $0 : nil }
             try record.insert(db)
+            if let attemptID { try RemoteUploadAttempt.deleteOne(db, key: attemptID) }
             return record
         }
     }
@@ -138,31 +142,47 @@ extension Catalog {
                                     among: run.notUploadedVersionIDs)
     }
 
-    /// The library holds publish records or import links for the server at
-    /// `address` (R26: changing the address warns).
+    /// The library holds publish records, uploads not yet answered (issue
+    /// #400) or import links for the server at `address` (R26: changing the
+    /// address warns).
     public func hasRecordsOrLinks(provider: RemoteProvider = .immich, address: String) async throws -> Bool {
         try await database.read { db in
             let records = try Bool.fetchOne(db, sql: """
                 SELECT EXISTS(SELECT 1 FROM remotePublication WHERE provider = ? AND address = ?)
                 OR EXISTS(SELECT 1 FROM remoteLink WHERE provider = ? AND address = ?)
-                """, arguments: [provider.rawValue, address, provider.rawValue, address])
+                OR EXISTS(SELECT 1 FROM remoteUploadAttempt WHERE provider = ? AND address = ?)
+                """, arguments: [provider.rawValue, address, provider.rawValue, address, provider.rawValue, address])
             return records ?? false
         }
     }
 
     // MARK: Remembered choices and the folder map (R7, R12)
 
+    /// None saved gives the defaults. What is saved but can't be decoded
+    /// throws (issue #401, code review C20): read as an empty map or no
+    /// choices, it would be published with, and saved over.
     public func publishSettings(serviceID: Int64) async throws -> RemotePublishSettings {
         try await database.read { db in
             guard let row = try Row.fetchOne(db, sql: "SELECT choices, folderMap FROM remotePublishSettings WHERE serviceId = ?",
                                              arguments: [serviceID]) else { return RemotePublishSettings() }
-            let decoder = JSONDecoder()
-            let choices = (row["choices"] as String?).flatMap { try? decoder.decode(PublishChoices.self, from: Data($0.utf8)) }
-            let map = (row["folderMap"] as String?).flatMap {
-                try? decoder.decode([PublishFolderMapping].self, from: Data($0.utf8))
-            } ?? []
-            return RemotePublishSettings(choices: choices, folderMap: map)
+            let choices = try (row["choices"] as String?).map {
+                try JSONDecoder().decode(PublishChoices.self, from: Data($0.utf8))
+            }
+            return RemotePublishSettings(choices: choices, folderMap: try Self.folderMap(row["folderMap"]))
         }
+    }
+
+    /// The folder map alone, for a retry: its run has its own choices, so
+    /// saved ones that can't be read don't matter. Throws as `publishSettings`.
+    public func publishFolderMap(serviceID: Int64) async throws -> [PublishFolderMapping] {
+        try await database.read { db in
+            try Self.folderMap(String.fetchOne(db, sql: "SELECT folderMap FROM remotePublishSettings WHERE serviceId = ?",
+                                               arguments: [serviceID]))
+        }
+    }
+
+    private static func folderMap(_ json: String?) throws -> [PublishFolderMapping] {
+        try json.map { try JSONDecoder().decode([PublishFolderMapping].self, from: Data($0.utf8)) } ?? []
     }
 
     /// The choices a run starts with (design §3.7).

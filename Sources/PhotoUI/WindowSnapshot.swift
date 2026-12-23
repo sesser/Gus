@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import UniformTypeIdentifiers
 
@@ -33,3 +34,4 @@ public enum WindowSnapshot {
         print("debug-script: wrote \(url.path)")
     }
 }
+#endif

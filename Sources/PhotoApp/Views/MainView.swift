@@ -85,6 +85,17 @@ struct MainView: View {
         } message: {
             Text(model.presetImportSummary?.message ?? "")
         }
+        // The weekly check found the catalog damaged (issue #395).
+        .alert(CatalogBackupText.damagedTitle, isPresented: Binding(
+            get: { model.catalogDamage != nil }, set: { if !$0 { model.catalogDamage = nil } }
+        ), presenting: model.catalogDamage) { _ in
+            Button("OK") { model.catalogDamage = nil }
+            if HelpBookDeclaration.isDeclared() {
+                HelpLink { LibraryHelp.showDataLocations() }
+            }
+        } message: { damage in
+            Text(CatalogBackupText.damagedWhileOpen(damage, libraryFolder: model.locations.catalogDirectory))
+        }
     }
 
 }
@@ -109,6 +120,7 @@ struct BrowserView: View {
     @Bindable var model: LibraryModel
 
     var body: some View {
+        @Bindable var folderImport = model.folderImport
         ZStack {
             Color(nsColor: Palette.gridBackground)
             GridView(model: model)
@@ -133,15 +145,15 @@ struct BrowserView: View {
                 Spacer()
             }
             .allowsHitTesting(false)
-            if model.mode == .grid, !model.isFolderDropTargeted, let state = model.emptyState {
+            if model.mode == .grid, !model.folderImport.isDropTargeted, let state = model.emptyState {
                 EmptyBrowserView(model: model, state: state)
             }
         }
-        .onDrop(of: FolderDrop.types, isTargeted: $model.isFolderDropTargeted) { providers in
+        .onDrop(of: FolderDrop.types, isTargeted: $folderImport.isDropTargeted) { providers in
             FolderDrop.accept(providers, model: model)
         }
         .overlay {
-            if model.isFolderDropTargeted { FolderDropHighlight() }
+            if model.folderImport.isDropTargeted { FolderDropHighlight() }
         }
     }
 }
@@ -226,7 +238,7 @@ enum ImportPanel {
         panel.message = String(localized: "Choose a folder. Photos inside it, including subfolders, are added to a new project.")
         Task {
             guard await WindowModal.run(panel), let url = panel.url else { return }
-            model.importFolder(url)
+            model.folderImport.importFolder(url)
         }
     }
 }

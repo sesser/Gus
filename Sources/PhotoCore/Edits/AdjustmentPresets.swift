@@ -20,7 +20,8 @@ public struct AdjustmentPreset: Hashable, Sendable, Identifiable {
     ///   from the catalog or a preset file does: it stays in the preset's stored
     ///   data and applies nothing, except a legacy machine learning decoder,
     ///   which still turns machine learning on (`Adjustments.replacing`; issue
-    ///   #219, R6). A new preset never carries one.
+    ///   #219, R6). The parameters a later build stored in `groups`' modules
+    ///   are kept the same way (issue #396). A new preset never carries either.
     public init(id: Int64? = nil, uuid: String = UUID().uuidString, name: String, collection: String = "",
                 groups: Set<Adjustments.Group> = Set(Adjustments.Group.presetGroups), adjustments: Adjustments,
                 keepingStoredDecode: Bool = false) {
@@ -30,7 +31,13 @@ public struct AdjustmentPreset: Hashable, Sendable, Identifiable {
         self.collection = collection
         self.groups = groups.subtracting([.spots])
         let values = Adjustments.none.copying(groups, from: adjustments)
-        self.adjustments = keepingStoredDecode ? values.keepingDecode(of: adjustments) : values
+        guard keepingStoredDecode else {
+            self.adjustments = values
+            return
+        }
+        var stored = values.keepingDecode(of: adjustments)
+        stored.keepUnknownParameters(self.groups.flatMap(\.kinds) + [RawDecode.kind], of: adjustments)
+        self.adjustments = stored
     }
 
     public var includesEveryGroup: Bool { groups == Set(Adjustments.Group.presetGroups) }
@@ -51,6 +58,23 @@ public struct AdjustmentPreset: Hashable, Sendable, Identifiable {
     static func decodeGroups(_ text: String?) -> Set<Adjustments.Group> {
         guard let text else { return Set(Adjustments.Group.presetGroups) }
         return Set(text.split(separator: ",").compactMap { Adjustments.Group(rawValue: String($0)) }).subtracting([.spots])
+    }
+}
+
+/// One change to a saved preset, leaving everything else about it as it is.
+public enum AdjustmentPresetChange: Hashable, Sendable {
+    case name(String)
+    case collection(String)
+    /// Whether applying it replaces this group.
+    case includes(Adjustments.Group, Bool)
+
+    public func apply(to preset: inout AdjustmentPreset) {
+        switch self {
+        case .name(let name): preset.name = name
+        case .collection(let collection): preset.collection = collection
+        case .includes(let group, true): preset.groups.insert(group)
+        case .includes(let group, false): preset.groups.remove(group)
+        }
     }
 }
 
@@ -150,6 +174,22 @@ extension Catalog {
         }
     }
 
+    /// Changes one preset as the catalog holds it when the write runs, so a
+    /// change made from an older copy keeps the ones before it (issue #401).
+    /// A preset deleted meanwhile stays deleted.
+    public func changeAdjustmentPreset(id: Int64, _ change: AdjustmentPresetChange) async throws {
+        try await database.write { db in
+            guard var record = try AdjustmentPresetRecord.fetchOne(db, key: id) else { return }
+            var preset = AdjustmentPreset(name: record.name, collection: record.collection,
+                                          groups: AdjustmentPreset.decodeGroups(record.groups), adjustments: .none)
+            change.apply(to: &preset)
+            record.name = preset.name
+            record.collection = preset.collection
+            if case .includes = change { record.groups = AdjustmentPreset.encodeGroups(preset.groups) }
+            try record.update(db)
+        }
+    }
+
     public func deleteAdjustmentPreset(id: Int64) async throws {
         _ = try await database.write { db in try AdjustmentPresetRecord.deleteOne(db, key: id) }
     }
@@ -202,7 +242,7 @@ extension Catalog {
     public func changeEditStacks(ofVersions ids: [Int64], historyLabel: String,
                                  _ transform: (Int64, Adjustments) -> Adjustments) async throws -> EditStackChange {
         try await changeEditStacks(ofVersions: ids, historyLabel: historyLabel, stacks: { id, stack in
-            transform(id, Adjustments(stack: stack)).editStack
+            transform(id, Adjustments(stack: stack)).editStack.unlessOnlyReordered(from: stack)
         })
     }
 

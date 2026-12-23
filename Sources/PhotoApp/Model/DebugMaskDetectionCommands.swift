@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -233,3 +234,4 @@ enum DebugMaskDetectionCommands {
         }
     }
 }
+#endif

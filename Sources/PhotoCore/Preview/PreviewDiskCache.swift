@@ -88,8 +88,22 @@ public final class PreviewDiskCache: Sendable {
         let source = sessionData(for: key).flatMap { CGImageSourceCreateWithData($0 as CFData, options) }
             ?? CGImageSourceCreateWithURL(url(for: key) as CFURL, options)
         guard let source else { return nil }
+        return Self.decode(source, tier: key.tier, maxPixelSize: maxPixelSize, displayColorSpace: displayColorSpace)
+    }
+
+    /// An encoded rendition of `tier` that is not in the cache (a render that
+    /// may not be kept, issue #397), decoded as `loadImage` decodes a cached one.
+    public static func decode(_ data: Data, tier: PreviewTier, maxPixelSize: Int? = nil,
+                              displayColorSpace: CGColorSpace? = nil) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { return nil }
+        return decode(source, tier: tier, maxPixelSize: maxPixelSize, displayColorSpace: displayColorSpace)
+    }
+
+    private static func decode(_ source: CGImageSource, tier: PreviewTier, maxPixelSize: Int?,
+                               displayColorSpace: CGColorSpace?) -> CGImage? {
         let decoded: CGImage?
-        if let maxPixelSize, maxPixelSize < key.tier.longEdge {
+        if let maxPixelSize, maxPixelSize < tier.longEdge {
             let thumbnailOptions: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
@@ -102,7 +116,7 @@ public final class PreviewDiskCache: Sendable {
             decoded = CGImageSourceCreateImageAtIndex(source, 0, decodeOptions)
         }
         guard let decoded, let displayColorSpace else { return decoded }
-        return Self.converted(decoded, to: displayColorSpace) ?? decoded
+        return converted(decoded, to: displayColorSpace) ?? decoded
     }
 
     /// Redraws `image` into a BGRA bitmap in `colorSpace`.

@@ -40,6 +40,10 @@ shutter count.
 The pop-up also lists the Immich servers you added (see [Importing from an Immich server](#importing-from-an-immich-server),
 where nothing is checked until you check it).
 <!-- /book -->
+If a folder in the source can't be opened, an alert names it before you import.
+Its photos are not in the grid and are not copied, so don't erase the originals
+until you have copied them. If you can give yourself access to the folder in
+the Finder, rescan (⌘R) to include them.
 Each shot has a check box: click a
 tile, or Space on the focused one, to include or leave it out; shift-click
 sets a range; ⌘A and ⇧⌘A (or the toolbar's Selection menu) pick all or none,
@@ -51,6 +55,19 @@ In Library and never imported).
 RAW+JPEG pairs are one tile. **Import N Photos** in the toolbar
 (or Return) starts; it becomes **Stop** (⌘.) while copying, with progress
 beside it. Every copy is read back and compared by hash before it counts.
+**Stop** keeps everything copied and checked so far; if one file of a RAW+JPEG
+pair is done, the other is copied before the import stops.
+<!-- book: library-only -->
+Those files are in the library, so importing the card again takes only the
+rest.
+<!-- /book -->
+<!-- book: importer-only -->
+They stay in the destination folder.
+<!-- /book -->
+
+Files with the same content are copied only once in an import. The summary at
+the end counts each one left out as a duplicate, not as an imported file, and
+it is not deleted even if you have the originals deleted.
 
 ### Import options
 
@@ -68,6 +85,28 @@ It also sets the project: a new one named from a template, or an existing one.
 <!-- /book -->
 Optionally, the originals that were copied and checked
 are deleted from the card (after a confirmation) and the card is ejected.
+Each file is checked again just before it is deleted, and one that no longer
+matches what was copied is kept. If the card you imported is no longer there when
+you confirm, or another one is in its place, nothing is deleted.
+A file you are importing that already lies where the import would put it, as
+can happen when you import a folder inside the destination, is not deleted,
+because it and the imported photo are one file. When the source and the
+destination are on different drives and one of them is a network drive, the app
+can't always tell a second copy at the destination from the same file reached
+another way, so when it finds a file already there it does not delete the one
+on the source.
+<!-- book: library-only -->
+Photos already in the library are not imported again, so they are not deleted
+either: after **Stop**, importing the card again leaves on the card the photos
+that the first import copied.
+<!-- /book -->
+<!-- book: importer-only -->
+If you **Stop** an import from a card to a network drive and run it again, the
+photos copied the first time stay on the card. Once you have opened them on the
+drive, you can delete them from the card yourself. If the source is a folder
+rather than a card, first make sure that it and the destination really are two
+folders: a network drive can show one folder in two places.
+<!-- /book -->
 
 <!-- book: library-only -->
 
@@ -173,7 +212,16 @@ has none of its own, and then follow the usual sidecar rules. Of a Live
 Photo only the still is imported. **Stop** (⌘.) ends the downloads and keeps
 what finished. If the server stops responding (after three more tries,
 **Waiting for “‹name›”…**), rejects the key or presents another certificate,
-the import stops, keeps what finished, and one alert says why; a photo
+the import stops, keeps what finished, and one alert says why. A server that
+answers a download with an error that may pass is asked for that
+photo three more times, after 2, 10 and 30 seconds (longer, up to a minute, if
+the server asks for it). These errors are too many requests (429), a timeout
+(408) and an internal error (500). If the server still says there are too many
+requests, or the request still times out, the import stops there too, names the
+photo and asks for none of the rest. An internal error can be about one photo,
+so that photo is listed as not imported and the import goes on; it stops only
+if the next photo it asks for ends in an internal error too. If the same photo
+stops the import again, deselect it and import the others. A photo
 deleted on the server during the import is listed and the rest go on.
 Activity in the library window lists what was imported, what was already in
 the library, the Live Photo videos left out and each photo that could not be
@@ -218,7 +266,11 @@ subfolders (CR3, CR2, NEF, ARW, DNG, RAF, ORF, RW2, HEIC, JPEG, TIFF, PNG) and
 videos (MOV, MP4, M4V) are
 added to a new project named after the folder. Files already in the library
 (same content anywhere in it) are skipped, and so are files already imported
-from the same place. Originals are never moved, copied or modified.
+from the same place. Originals are never moved, copied or modified. A subfolder
+that can't be read is left out. Activity names it and counts it as
+one under "Could not import", however many photos it holds. To include them,
+give yourself access to it in the Finder and add the folder again; files
+already in the library are skipped.
 
 You can also drag one or more folders from Finder onto the browser (grid or
 loupe) or the sidebar's Projects list. Each folder is imported the same way, in
@@ -310,19 +362,19 @@ it fails rather than drop the edits.
 
 ### Video looks
 
-A video can have a **look**: the color and tone of a preset, or a look-up
-table. Like a trim it is kept in the library and the original is never
-changed; the loupe plays it, trim mode shows it, the thumbnail shows it, and
-the export is what the loupe shows. A video has one look at a time: a preset or
-a look-up table replaces the whole look (the trim and sound stay), and a look
-has no sliders of its own: to change it, apply another preset or table.
+A video can have a **look**: the color and tone of a preset, or a LUT. Like a
+trim it is kept in the library and the original is never changed; the loupe
+plays it, trim mode shows it, the thumbnail shows it, and the export is what
+the loupe shows. A video has one look at a time: a preset or a LUT replaces the
+whole look (the trim and sound stay), and a look has no sliders of its own: to
+change it, apply another preset or LUT.
 
 - **Presets** (the Adjust tab's **Presets** heading, or **Adjust ▸ Apply
   Preset**) apply to the video in the loupe, and in the grid to every selected
   photo and video, offline ones too, as one undo step. Photos take the preset
   as always; a video takes its White Balance (Temperature and Tint, as
   changes), Light, Presence, Tone Curve, Color Mixer, Black & White, Color
-  Grading and Look-Up Table, at the preset's values. What a video can't take
+  Grading and LUT, at the preset's values. What a video can't take
   is named in Activity and under the look: "Videos skipped: Sharpening,
   Grain." (Sharpening, Noise Reduction, Lens, Vignette, Grain, a white
   balance set in Kelvin or by a named light, **White Balance (Kelvin)**, or
@@ -340,11 +392,11 @@ has no sliders of its own: to change it, apply another preset or table.
   video's look came from has the check mark. Hovering a preset doesn't
   preview it on a video, and a preset can't be saved from one.
 - The Adjust tab's **Look** section, under **Presets**, names the look
-  ("Preset: Name", "LUT: Name", or **No Look**). **Choose Look-Up Table…**
-  opens the look-up table browser, which previews each table on the video's
-  thumbnail frame without its look; click a table and **Apply**, or
-  double-click it, to make it the look, at full strength. Each time the
-  browser opens, no table is picked until you click one. **Remove Look** (also the arrow at the right of the Look
+  ("Preset: Name", "LUT: Name", or **No Look**). **Choose LUT…** opens the
+  LUT browser, which previews each LUT on the video's thumbnail frame without
+  its look; click a LUT and **Apply**, or double-click it, to make it the look,
+  at full strength. Each time the browser opens, no LUT is picked until you
+  click one. **Remove Look** (also the arrow at the right of the Look
   heading, the browser, and **Adjust ▸ Video ▸ Remove Look**, which in the
   grid acts on every selected video as one undo step) plays and exports the
   video without a look again.
@@ -364,7 +416,7 @@ has no sliders of its own: to change it, apply another preset or table.
 The grid's mark after the length says what was done to a video in its tooltip
 and to VoiceOver: "Look applied", "Trimmed" or "Trimmed, look applied". Each
 change is one step of **Edit ▸ Undo** and an entry in History ("Apply Preset"
-and the preset's name, "Look-Up Table", "Remove Look"). A busy look (Clarity,
+and the preset's name, "LUT", "Remove Look"). A busy look (Clarity,
 Dehaze, Shadows and Highlights) may drop frames while a 4K video plays, never
 the look; a paused frame is always the full picture.
 
@@ -398,9 +450,9 @@ section, under **Trim**, has two controls:
 | off | yes | only the file |
 | on | yes | both, each at its own level |
 
-The library keeps its own copy of an added file, as it does for look-up
-tables, so moving, renaming or deleting the file, or ejecting its drive,
-changes nothing. A file that can't be used is refused with the reason, and the
+The library keeps its own copy of an added file, as it does for LUTs, so
+moving, renaming or deleting the file, or ejecting its drive, changes
+nothing. A file that can't be used is refused with the reason, and the
 video is unchanged: one that can't be opened, one that isn't sound macOS can
 read, one with no sound, one whose sound stops before its end, one whose sound
 is kept in other files (a QuickTime reference movie), or one larger than 2 GB.
@@ -506,6 +558,15 @@ or quit: nothing is saved between launches. When the item is not in view (the
 toolbar is hidden), **Window ▸ Activity** opens the list at the top of the
 window; with it open, the command closes it. The command is dimmed while a sheet or
 alert is up and in Review.
+
+Changes are saved to the library as you make them. If one can't be saved (the
+disk is full, for example), what the library holds is what counts: photos,
+albums and keywords go back to what was last saved, an open photo or video
+shows its saved edits again, and **Edit ▸ Undo** and **Redo** are cleared,
+since their steps may be about changes that never happened. The History panel
+is not affected. Activity says so in one warning, with the reason, however
+many changes failed in a row. A change made after the failed one is still
+saved.
 
 ### Review
 
@@ -765,7 +826,8 @@ Ratings, flags, labels, keywords, creator, copyright, description,
 usage terms and contact details are written to an `.xmp` file next to each
 original a moment after they change (`IMG_0412.xmp`; a RAW+JPEG pair shares
 one), so other apps can read them. Existing sidecars are edited in place and
-keep everything other apps put in them. Sidecars present at import, or
+keep everything other apps put in them. A sidecar that can't be read is left as
+it is, and Activity says it could not be written. Sidecars present at import, or
 `IMG_0412.CR3.xmp` ones, are read. Originals are never written, JPEG, HEIC and
 DNG included. The library is the source of truth, but nothing another app
 changed is overwritten: at launch, when a volume mounts and with **File ▸ Check
@@ -795,8 +857,9 @@ fold or unfold it (the app remembers which are open); right-click it for
 **Turn Off** or **Turn On**, **Reset**, **Collapse All** and **Expand All**.
 
 A heading, and each group of controls under it, that you have changed shows a
-check box: uncheck it to see the photo without those changes (your values are
-kept), check it to bring them back. Changing a control turns its group back on.
+check box (the LUT's is at the end of its own row, under **Effects**): uncheck
+it to see the photo without those changes (your values are kept), check it to
+bring them back. Changing a control turns its group back on.
 The arrow at the right of a heading resets it. Drag a slider, or type a value
 in the field beside it and press Return; double-click the slider or its name to
 put it back to its default. Each drag, typed value or reset is one undo step
@@ -835,7 +898,7 @@ follows the photo as you adjust it.
 - **Lens**: see [Lens](#lens), [Color Fringes](#color-fringes) and
   [Color Alignment](#color-alignment).
 - **Masks**: see [Masks](#masks).
-- **Effects**: **Look-Up Table** (see [Look-up tables](#look-up-tables)),
+- **Effects**: **LUT** (see [LUTs](#luts)),
   **Vignette** (**Amount**, negative for darker edges and positive for lighter
   ones, **Size** and **Roundness**) and **Grain** (**Strength**; how much in
   the **Shadows**, **Midtones** and **Highlights**; **Roughness**, **Color**
@@ -1194,7 +1257,7 @@ lightens or darkens that color's gray (its hue and saturation then change
 nothing). A Red, Green or Blue channel curve in Tone Curve also comes before
 it, so it acts like one more filter rather than tinting the gray. Vibrance,
 Saturation (which do nothing to gray) and Color Grading, which tints the gray,
-come after it, and so do the masks, Look-Up Table, Vignette and Grain: a
+come after it, and so do the masks, LUT, Vignette and Grain: a
 mask's White Balance tints the gray where it applies (its Saturation and
 Vibrance do nothing there), and Grain stays gray unless its Color is up. The
 Color Fringes swatches keep showing their colors. Black & White is for the
@@ -1239,7 +1302,7 @@ sharpen the areas they cover, with the Radius, Detail and Masking set here.
 Turning Sharpening off turns the masks' Sharpness off too, so nothing is
 sharpened; each mask keeps its Sharpness value, which applies again when you turn
 Sharpening back on. Press Esc, click the toggle, or choose **Adjust ▸ Hide Sharpening Map** to see
-the photo again. While the map is shown, hovering a preset or look-up table
+the photo again. While the map is shown, hovering a preset or LUT
 shows the map with it. The map is only a view: it is not saved, has no undo step, and never
 reaches thumbnails, previews or exports. It ends when you move to another photo,
 crop, paint, pick colors, add a mask, show the original or the mask overlay,
@@ -1381,7 +1444,7 @@ brightness, so edges gain no dark or light outline. Colors away from
 high-contrast edges keep theirs, so a purple flower or a green leaf stays as it
 is even when its color is in a range; only its outline can be grayed if it is a
 high-contrast edge. The colors are matched on the photo as it comes from the
-file, before the other adjustments, so changing Saturation, a look-up table or
+file, before the other adjustments, so changing Saturation, a LUT or
 any later adjustment does not change what is grayed. (For a raw file, White
 Balance is applied as the file is decoded, before that point, and so is
 Exposure below 0 for the raws macOS decodes itself. After a large change to
@@ -1419,39 +1482,45 @@ they are. Lightroom presets that remove purple or green fringes, or remove
 chromatic aberration automatically, import as Color Fringes (Purple, Green) and
 Align automatically.
 
-### Look-up tables
+### LUTs
 
-A look-up table (a `.cube` file) gives a photo a ready-made color look. Under
-**Effects**, the **Look-Up Table** group's **Table** menu lists the tables by
-collection, starting with the app's own **Built-in** collection (Warm, Cool,
-Fade, Mono, Sepia, Teal and Orange, Cross Process and Bleach). In the loupe,
-pointing at a table in the menu shows the photo with it, and choosing it
-applies it; **None** takes it off. **Intensity** (0 to 100) sets how strongly
-it applies, and **Color Space** is the color space the table was made for
-(most creative tables expect sRGB).
+A LUT (look-up table, a `.cube` file) gives a photo a ready-made color look.
+Under **Effects**, the **LUT** menu lists the LUTs by collection, starting
+with the app's own **Built-in** collection (Warm, Cool, Fade, Mono, Sepia, Teal
+and Orange, Cross Process and Bleach). In the loupe,
+pointing at a LUT in the menu shows the photo with it, and choosing it applies
+it; **None** takes it off. **Intensity** (0 to 100) sets how strongly it
+applies, and **Color Space** is the color space the LUT was made for (most
+creative LUTs expect sRGB). Once a LUT is applied, the check box at the end of
+the **LUT** row turns it off to compare, and back on.
 
-**Browse…** (or **Adjust ▸ Browse Look-Up Tables…**) opens the look-up table
-browser, which shows every table of one collection, or of **All Collections**,
-on the photo in the loupe. Click a table and **Apply** (Return), or
-double-click it, to apply it; a check mark shows the photo's table, **Remove
-from Photo** takes it off, and **Cancel** (Esc) closes the browser. For a video
-the browser chooses its look (see [Video looks](#video-looks)).
+**Browse…** (or **Adjust ▸ Browse LUTs…**) opens the LUT browser, which shows
+every LUT of one collection, or of **All Collections**, on the photo in the
+loupe. Click a LUT and **Apply** (Return), or double-click it, to apply it; a
+check mark shows the photo's LUT, **Remove from Photo** takes it off, and
+**Cancel** (Esc) closes the browser. For a video the browser chooses its look
+(see [Video looks](#video-looks)).
 
-**Import…** in the browser (or **Adjust ▸ Import Look-Up Tables…**) reads a
-folder of `.cube` files, or the files themselves. Its page sets where they go
-(**Add to** a **New Collection**, with its **Name**, or an existing one), their
-**Color space**, and each table's name, taken from the file's title or its file
-name (click a name to change it); a file that isn't a readable table is listed
-but not imported. **Import** copies the tables into the library, so moving or
-deleting the files afterwards changes nothing. **Manage…** renames collections
-and tables, changes a table's color space, adds tables to a collection (**Add
-Tables…**), and removes a table, or a whole collection after a confirmation.
-Photos that use a removed table keep their look, and no file on disk is
-deleted. **Back** (Esc) returns to the tables. If the library's own copy of a
-photo's table is gone, the Adjust tab marks the table with a warning and it is
-not applied. Presets can
-carry a look-up table, and a preset file exported from **Manage Presets…**
-carries its tables with it.
+**Import…** in the browser (or **Adjust ▸ Import LUTs…**) reads a folder of
+`.cube` files, or the files themselves. Its page sets where they go (**Add to**
+a **New Collection**, with its **Name**, or an existing one), their **Color
+space**, and each LUT's name, taken from the file's title or its file name
+(click a name to change it); a file that isn't a readable LUT is listed but not
+imported. **Import** copies the LUTs into the library, so moving or deleting
+the files afterwards changes nothing. **Manage…** renames collections and LUTs,
+changes a LUT's color space, adds LUTs to a collection (**Add LUTs…**), and
+removes a LUT, or a whole collection after a confirmation. Photos that use a
+removed LUT keep their look, and no file on disk is deleted. **Back** (Esc)
+returns to the LUTs.
+
+If the library's copy of a photo's LUT is gone, the photo is shown without it,
+and a note under the **LUT** menu says so, naming the LUT. To get
+the look back, import the LUT again (the same file gives the same LUT) or
+choose another. Until then the photo's preview is made again each time it is
+shown rather than kept, and exporting or publishing it fails with that reason.
+
+Presets can carry a LUT, and a preset file exported from **Manage Presets…**
+carries its LUTs with it.
 
 ### Presets
 
@@ -1479,6 +1548,12 @@ equivalent. The **Save…**, **Import…** and **Manage…** buttons match the m
 commands in [Saving and importing presets](#saving-and-importing-presets) and [Managing presets](#managing-presets). **Copy Adjustments…**, **Paste Adjustments** and
 **Reset All Adjustments** are in the ⋯ menu at the top of the Adjust tab, next
 to **Original** (`\`) and, for a photo with a gain map, the **HDR** check box.
+
+A newer version of the app may have given an adjustment a setting this version
+doesn't have. This version shows the photo without that setting, and keeps it for
+the newer version. You can edit the photo as usual. Resetting
+an adjustment, or all of them, leaves such a setting on the photo; pasting adjustments
+or applying a preset neither removes it nor copies it to another photo.
 
 ### Copy and paste adjustments
 
@@ -1529,7 +1604,7 @@ listed.
 and alongside the other formats. Each pack becomes a collection named after
 the pack (whatever folder it is in), with its presets in the pack's order and
 named in the system's language when the pack has it, English otherwise; its
-look-up tables go in a look-up table collection of the same name. A pack's
+LUTs go in a LUT collection of the same name. A pack's
 tools are carried over to this app's controls where they have one, some
 approximately (Structure and Details Enhancer as Clarity, Supercontrast and
 the Matte look as a tone curve, Warmth and Color Balance as color grading,
@@ -1542,13 +1617,13 @@ approximated or left out (click a preset to see the tools), tools the app has
 no name for listed by the identifier the pack gives them under "Not
 recognized", and the files that were not imported and why (not a preset pack,
 damaged or incomplete, settings that can't be read, no presets, too large).
-A look-up table whose tool also changes contrast or saturation is listed as
+A LUT whose tool also changes contrast or saturation is listed as
 mapped, and again as approximated for its contrast and saturation.
 **Back** shows the presets, **Done** closes the sheet, and the manager's
 **Import Report** button shows the last report again until the app quits.
 Importing a pack again replaces its presets by name, keeping nothing changed
 in **Manage Presets…** since (the report says "replaced"), and adds no
-look-up table twice. The pack is read in memory; nothing is extracted or
+LUT twice. The pack is read in memory; nothing is extracted or
 written outside the library. Packs are imported only from **Import**: the app
 doesn't open them from the Finder.
 
@@ -1558,9 +1633,14 @@ doesn't open them from the Finder.
 exports and deletes presets and collections, and changes what each includes;
 changes apply at once (deleting a preset or a collection asks first), and Done
 closes it. An exported preset
-file carries the look-up tables its presets use, so it looks the same in
+file carries the LUTs its presets use, so it looks the same in
 another library; double-clicking one of this app's preset files in the Finder
 imports it.
+
+A preset file can hold up to 1 GB uncompressed, most of it LUTs. A
+larger export is refused, so export fewer presets at a time, and a file that
+would be larger when opened is not imported. In an imported file, a value
+outside its slider's range is set to the nearest end of the range.
 
 ### History
 
@@ -1620,7 +1700,7 @@ photo says so. The loupe first shows the cached preview, then the HDR render
 from the original, so an HDR photo whose original is offline stays SDR. Their
 HDR view turns off while one of these adjustments is in use, on the photo or in
 a mask: Contrast, Whites, Blacks, Highlights above 0, Tone Curve, Color Mixer,
-Color Grading, a look-up table, Dehaze or Grain. This does not happen to
+Color Grading, a LUT, Dehaze or Grain. This does not happen to
 gain-map photos (see [HDR photos with a gain map](#hdr-photos-with-a-gain-map)). **View ▸ Hide HDR** turns HDR display off for every
 photo, and **View ▸ Show HDR** back on; the choices described in [HDR photos with a gain map](#hdr-photos-with-a-gain-map) are kept.
 
@@ -1888,6 +1968,12 @@ when the setting is on but the file type or color space rules it out). The
 counts are the plan: a photo that then fails or is skipped is reported in
 Activity.
 
+A photo that can't be exported as edited is not exported: its LUT
+is missing from the library (see [LUTs](#luts)), or this
+Mac can't set up a lens correction, Color Alignment, Color Fringes or Spots
+it uses. Nothing is written for it, Activity lists it with the reason and
+what to do, and the rest of the export goes on. Publishing does the same.
+
 Settings can be saved as **presets**. When files with the same names are
 already in the folder, the sheet asks once whether to keep both (the new files
 get numbered names), replace them or skip them. An export never replaces an
@@ -1964,7 +2050,17 @@ press **Publish**. The sheet:
   destination or add a server; **Show in**, stacking, the file settings and
   the description stay. The same happens if you were editing that server from
   this sheet: **Save** saves nothing, and the publish sheet comes back as just
-  described.
+  described. If the library
+  can't read what it saved for the server, the sheet says **The saved choices
+  and folder map for “‹server›” couldn't be read. Check the choices below before
+  you publish.** with **Try Again**. The choices it shows may then be those of a
+  first publish, not the ones you used last. Until **Try Again** works, **Edit
+  Folder Map…** is dimmed, and so are **Publish** and **Check Originals** while
+  **Stack with original** is on; without stacking you can publish with the
+  choices the sheet shows. If **Try Again** keeps failing, what was saved may be
+  damaged: choose **Remove Server…** in the import window and add the server
+  again, with its API key and folder map (see
+  [Importing from an Immich server](#importing-from-an-immich-server)).
 - **Album**: **None**, **New Album…** (a name; an album of that name may already
   exist, and the sheet says a second one will be made), or one of your albums.
   **Show in**: **Timeline** or **Archive**, set when the photo is uploaded. With
@@ -2009,6 +2105,13 @@ server needs import's permissions). An album also needs **album.read** and
 A missing permission is named under the option that needs it, and **Publish** stays dimmed until you add it in Immich
 and choose **Check Again**, or turn the option off.
 
+The sheet asks for **user.read** only when **Stack with original** is on, but
+the app also uses it to tell your photos on the server from a partner's.
+Without it, a photo whose upload was interrupted may be held back, and the
+results say the app couldn't tell whether the server already has it. To send
+it, add **user.read** to the key in Immich, then choose **Retry Failed** or
+publish the photo again.
+
 The run goes in the background, in Activity, with **Stop** (and **File ▸ Stop
 Publishing**, ⌘.). Each photo is filed in its album and stacked right after its
 own upload, so stopping leaves only the photos in progress without their album
@@ -2018,11 +2121,30 @@ ends while a file is being uploaded, a file not yet fully sent is abandoned at
 once; for one fully sent the app waits up to 10 seconds for the answer and
 records the photo if it was accepted. Until the run has ended, Activity says
 **Stopping…** (**Stopping. Waiting for “‹name›” to answer…** while an answer
-is awaited), **Stop** is dimmed, and no other publish can start. If publishing ends just after a file has
-been sent, because you stop, quit or lose the server, the server may keep a
-photo the app has no record of. It isn't marked In Library. Publishing it again
-reports it as already on the server only if the file is identical; otherwise
-you get a second copy. Quitting while publishing asks first.
+is awaited), **Stop** is dimmed, and no other publish can start.
+
+If publishing ends just after a file has been sent, because you stop or quit,
+the server is lost or the app crashes, the server may have a photo the app hasn't recorded. It isn't marked In Library
+yet. When you next publish it, the app first looks for that file on the server.
+If it is there, the app records it, reports it as already on the server and
+sends nothing. The server's copy stays as it was first sent: a title, caption,
+keywords, **Metadata** or **Show in** choice you changed in between doesn't
+reach it. Take care with location: a copy first sent with **All metadata** keeps
+any location it had, even if you have since chosen a **Metadata** setting that
+leaves location out, and a share link made by this publish includes that copy,
+so with **Show metadata** on, visitors can see the location. The results list
+such photos under **Already There, Left as Sent**, and name both **Metadata**
+choices when that is all that changed. To replace a copy, delete it in Immich,
+then publish the photo again and choose **New Copy**; without deleting it, New
+Copy adds a second photo and the first stays. Immich may keep a deleted photo,
+location included, in its trash until the trash is emptied.
+If you edited the picture or changed the file settings in between, or an update
+of the app draws it differently, it is sent as a new photo, without the Skip or New Copy
+question. While the server can't say whether it has the file, the photo isn't
+sent and the results say the app couldn't tell. A photo can still end up on the
+server twice if you changed its date or moved it to the locked folder in Immich,
+or publish it again while the server is still taking in the first upload.
+Quitting while publishing asks first.
 
 When a run ends, Activity says what happened (published, already on the server,
 skipped, stacked, not stacked, videos left out, failed, not finished, not
@@ -2034,8 +2156,7 @@ link also opens **Publish Results** on the library window by itself when it ends
 so **Copy Link** is in front of you (see [Share links](#share-links)); every other ending, and
 a Retry Failed, only posts to Activity. The results list every failed, unfinished and unstacked photo
 with its reason. **Retry Failed** repeats only what did not succeed, with the
-run's server, settings and choices: it uploads no photo twice (except after a
-lost answer, described above), makes no second album or stack, and finishes
+run's server, settings and choices: it uploads no photo twice, makes no second album or stack, and finishes
 the album and stacking of photos already uploaded. It first checks the server,
 as part of the run (Activity says **Checking “‹name›”…**, with **Stop**); if the
 check fails, the run reports what it found and sends nothing. Pressing **Stop**
@@ -2244,7 +2365,8 @@ recorded as soon as Photos accepts it, before the next is handed over. Photos
 can't cancel a photo it has started adding, so **Stop** waits for it (Activity
 says **Stopping. Waiting for Photos to finish adding…**) for at most 10
 seconds; a photo Photos accepts in that time is recorded and counted. If
-Photos answers later than that, the photo may be in Photos with no record: a
+Photos answers later than that, or the app crashes just after handing a photo
+over, the photo may be in Photos with no record: a
 later publish doesn't ask about it and simply adds a second copy. Access turned off or
 restricted during a run, or the Photos library becoming unavailable or
 switched, stops the run; the results say which, and how to turn access on
@@ -2291,12 +2413,118 @@ same window under its own name.
 
 - Catalog: `~/Library/Application Support/<app folder>/Library/catalog.sqlite`
 - Previews: `~/Library/Caches/<bundle id>/Previews/` (safe to delete; regenerated on demand)
+- Backup copies of the catalog: `~/Library/Application Support/<app folder>/Library/Backups/`
 
 After an update that changes how photos are drawn, every preview and
 thumbnail in the library is made again once, as you browse: the grid and the
 loupe fill in as they do after an import. The version that draws raws macOS
 can't decode with the app's own demosaic (see [Raw files macOS can't decode](#raw-files-macos-cant-decode)) is one such update. Your edits
 are not touched.
+
+Only one copy of the app opens a library at a time. When another copy of the
+app or a command-line tool is using the library, the app waits a moment, then
+says so (with the other one's process ID) and quits without opening it: quit
+the other one or wait for it to finish, then open the app again. It also says
+so and quits, changing nothing, when it can't mark the library as in use (for
+example because its folder is read-only), and when a newer version of the app
+has updated the library: update the app, then open the library again.
+
+#### Backup copies
+
+The app keeps copies of the library's catalog, the one file that holds your
+projects, albums, ratings, keywords, edits, copies, history, masks, presets
+and publish records.
+
+- **When:** before an update of the app changes the catalog, and when you open
+  the app and the newest copy is more than a week old. The weekly copy is made
+  in the background while you work. An app left running for weeks makes none
+  until you open it again.
+- **Where:** in `Backups`, in the library folder beside the catalog. Each name
+  has the date and time and says why the copy was made, such as
+  `catalog-2026-12-21-143005-weekly.sqlite` or
+  `catalog-2026-12-21-143005-before-update.sqlite`.
+- **How many:** the newest 5, of both kinds together. Older ones are deleted
+  once a new one is complete, except one you locked in the Finder: it stays
+  until you unlock it. Other files in `Backups` are left alone.
+- **Room:** up to five times the catalog's size.
+
+Each copy is checked when it is made: one that doesn't pass isn't kept.
+
+#### What the copies don't cover
+
+- Your photos and videos, their sidecars, LUT files, previews (the
+  app makes them again), settings and server keys.
+- The loss of the disk: the copies are on the same one as the library. Keep a
+  Time Machine or other backup of your Mac as well.
+
+#### When the library is damaged
+
+- **When an update has to change the catalog,** the app checks it first. If it
+  is damaged, the app says so, changes nothing and quits. It also quits,
+  changing nothing, when it can't make the backup copy first: free some space
+  or make the folder writable, then open the app again.
+- **When the weekly copy is due,** the app checks the catalog too. If it is
+  damaged, the library stays open and the app warns you, each time you open it
+  until the check passes. Restore a copy soon: what you do meanwhile may be
+  lost.
+- **When a weekly copy can't be made,** a warning in Activity says why. The app
+  tries again the next time you open it.
+- **When there is no copy to restore,** restore the whole library folder from
+  another backup. If you have none, moving the catalog's files away (step 3
+  under Restoring a copy in the Finder) starts an empty library. You can add
+  your photos to it again, with the ratings and keywords in their sidecars but
+  without their edits.
+
+#### What a restore loses
+
+- **The library goes back to the day of the copy.** Edits, imports and albums
+  made since are gone from it. The photo files stay where they are, and you can
+  add them again.
+- Sidecars written since are newer than the library, and may show under
+  **Changed on Disk**.
+- Photos published since are no longer known as published. Publishing them
+  again can make duplicates.
+
+#### Restoring a copy in the Finder
+
+- **Step 1.** Quit the app, and don't open it again before step 6: without a
+  catalog it would start an empty library.
+- **Step 2.** In the Finder choose **Go ▸ Go to Folder…** (⇧⌘G) and enter
+  `~/Library/Application Support/‹app name›/Library`. (The Finder doesn't show
+  the Library folder in your home folder otherwise.)
+- **Step 3.** Make a new folder there, such as "Old catalog". Move
+  `catalog.sqlite` into it, **and `catalog.sqlite-wal` and `catalog.sqlite-shm`
+  if they are there**. They belong to the old catalog: left behind, they can
+  damage the restored one. Leave everything else where it is.
+- **Step 4.** Open `Backups` and select the copy you want. Choose **Edit ▸
+  Copy**, go back to the library folder and choose **Edit ▸ Paste**. Don't drag
+  it: that takes the copy out of `Backups`.
+- **Step 5.** Rename the pasted file to exactly `catalog.sqlite`. If you had
+  locked the copy in the Finder, first select the pasted file, choose **File ▸
+  Get Info** and turn off **Locked**: the app has to write to it.
+- **Step 6.** Open the app. To go back to an earlier version of the app,
+  install that version first: the newer one would update the catalog again.
+- **Step 7.** Check your library. The app never deletes "Old catalog": delete
+  it when you no longer need it. To undo the restore, quit the app, move the
+  catalog's files into another new folder as in step 3, then copy **all** the
+  files in "Old catalog" back to the library folder and open the app.
+
+<!-- book: not-in-book -->
+A catalog that a `photocli` restore replaced is a folder in `Backups`: in step
+4, paste all the files in it, and leave out step 5.
+
+#### Restoring a copy with `photocli`
+
+Quit the app, list the copies, then restore one by its name:
+
+```bash
+swift run photocli backup list
+swift run photocli backup restore catalog-2026-12-21-143005-weekly.sqlite
+```
+
+It checks the copy first, and keeps the catalog it replaces in `Backups`, where
+the app never deletes it. See [Scripting](#scripting).
+<!-- /book -->
 
 <!-- /book -->
 
@@ -2310,7 +2538,7 @@ document to open, which keeps the main window from appearing).
 |---|---|
 | `--library-root <folder>` | use a self-contained catalog and cache in `<folder>` |
 | `--benchmark-scroll <report.json>` | run the grid scroll benchmark, write the report, quit |
-| `--debug-script "<commands>"` | drive the UI and take window snapshots (see `DebugScript.swift`) |
+| `--debug-script "<commands>"` | drive the UI and take window snapshots (see `DebugScript.swift`); not in release builds (below) |
 | `--demosaic libraw` | decode raws macOS can't decode with LibRaw's own demosaic, as before the app's (for comparing; `RAW_DEMOSAIC=libraw` in the environment does the same for `photocli` and the tests, and `photocli render --demosaic libraw` for one render) |
 
 A test launch must name its library with `--library-root`: a copy of the app
@@ -2323,6 +2551,45 @@ the launch has `--debug-script` or `--benchmark-scroll`, it first shows an
 alert that says so; a scripted launch ends at once, without one. The
 bundle identifier only separates preferences, so without this a test copy
 would open your library.
+
+A launch that can't open its library (see [Data locations](#data-locations))
+writes the reason to standard error and quits, changing nothing:
+
+| status | the library |
+|---|---|
+| 75 | is in use |
+| 73 | can't be locked |
+| 65 | was updated by a newer version |
+| 66 | has a damaged catalog |
+| 74 | has to be updated, and a backup copy of its catalog couldn't be made first |
+
+A scripted launch (`--debug-script`, `--benchmark-scroll`) shows no alert
+first. When the weekly check finds the catalog damaged, or the weekly copy
+can't be made, a scripted launch goes on: it writes a line to standard error
+and the warning to Activity, shows no alert, and its status is the script's
+own. `--benchmark-scroll` runs neither the check nor the copy, so that they
+aren't in its figures.
+
+The debug script is in the bundle you build yourself, not in the released
+apps. A release build (`RELEASE_BUNDLE=1 Scripts/build-app.sh all`, which the
+release workflow runs) leaves out the script's commands, the fake Immich
+server and the fake Photos library, and a copy of either app started with
+`--debug-script` writes to standard error that this build has no debug script
+and quits with status 64, without opening a library or showing a window.
+`Scripts/package-release.sh` packages release builds only.
+
+A debug script can check what it drives. `await <condition> [<seconds>]`
+waits until the condition holds (the grid lists the library, the grid or
+loupe has the keyboard, the window's catalog writes have finished, the loupe shows the photo, the editor's render is done, an
+import, export or publish has finished, a file is there), 30 seconds at most;
+`expect <query> … <value>` compares a value (the item count, a photo's
+rating, flag or label, the selection, an adjustment, Undo's name, files in a
+folder) with the one given. A check that fails, or a command the app doesn't
+know, ends the run at once with a line on standard error and status 1 (an
+`expect`), 2 (an `await` that timed out) or 64 (a command that can't run). A
+script whose checks pass quits with status 0 at `quit`, as before.
+`Scripts/test-app.sh` runs a set of such scripts against the bundle on scratch
+libraries, and the pre-push hook runs it.
 
 `Scripts/build-app.sh` signs the bundle ad hoc. With `SIGNING_IDENTITY` set
 to a code-signing identity in your keychain (its name, part of it, or its
@@ -2376,7 +2643,14 @@ the file being rendered. When `render` reads a library (`--version`, or
 any file with the same contents as one. It stops with the code
 `outputIsMaster` and writes nothing. A file rendered without `--library-root`
 reads no library at all, not even the standard one, so there only the file
-being rendered is refused: name the library to have its originals protected. `colorFringes.color1=purple` (or `green`, or OkLab `L,a,b`) fills a
+being rendered is refused: name the library to have its originals protected.
+A version that can't be rendered as edited, because its LUT isn't
+in the library read (a file rendered without `--library-root` reads none) or
+this Mac can't set up one of its steps (a lens correction, Color
+Alignment, Color Fringes or Spots), is not rendered: `render`
+stops with the code `notRenderedAsEdited` and writes nothing, and `export`
+lists it under `failures` (`missingLookTable` or `kernelUnavailable`) and
+exports the others. `colorFringes.color1=purple` (or `green`, or OkLab `L,a,b`) fills a
 fringe slot, `colorFringes.tolerance1=40` sets its Tolerance, and
 `colorAlignment.automatic=true` measures the original and stores the
 correction (`colorAlignment.red` and `blue` set it by hand), and
@@ -2387,7 +2661,41 @@ correction (`colorAlignment.red` and `blue` set it by hand), and
 
 It can read a library at any time, but it changes one only while the app has
 it closed: while the app is open, `develop`, `rate`, `flag`, `label`, `merge`,
-`mask add`, `mask set` and `mask remove` refuse and say so. Changes made from
+`mask add`, `mask set` and `mask remove` refuse and say so. Reading (`query`,
+`mask list`, `render`, `export`, and `--dry-run`) opens the catalog
+read-only: it never updates a library made by an earlier version, and stops
+with the code `incompatibleCatalog` on one this `photocli` is too old or too
+new for (open it in the app first, or use the matching `photocli`). The
+commands that change a library update one made by an earlier version, as the
+app does, and refuse one a newer version updated, with the same code. Changes made from
 the terminal cannot be undone in the app, but `develop`, `mask add`, `mask set`
 and `mask remove` add an entry to the photo's History, which can be reverted to there.
+
+Before one of those commands updates a library made by an earlier version, it
+checks the catalog and makes a backup copy, as the app does. It stops with the
+code `damagedCatalog` when the catalog is damaged, or `backupFailed` when the
+copy can't be made, and changes nothing. `photocli` makes no weekly copies.
+
+`backup list` lists the copies, newest first, and works while the app is open
+and when the catalog is damaged or missing. It gives the `folder` and, for each
+of the `backups`, its `name`, `date`, `size` in bytes, `kind` (`weekly`,
+`before-update`, or `replaced` for a catalog that a restore replaced), `schema`
+(`current`, `older`, `newer`, or `unreadable`) and `usable`: whether this
+`photocli` can restore a copy of that `schema`; damage is found only when it is
+restored.
+
+`backup restore <name>` puts a copy in the catalog's place, and works when the
+catalog is damaged or missing. It checks the copy first, and keeps the replaced
+catalog, with its latest changes, in `Backups`; `replaced` in its answer says
+where. A copy made by an earlier version is restored as it is, so that version
+can open it. What a restore loses is under [Data locations](#data-locations).
+When it stops with one of these codes, the library is as it was:
+
+| code | reason |
+|---|---|
+| `libraryLocked` | the app or another command is using the library |
+| `backupNotFound` | there is no copy of that name |
+| `damagedBackup` | the copy is damaged |
+| `incompatibleBackup` | the copy was made by a newer version |
+| `writeFailed` | the disk is full, or the library folder can't be written |
 <!-- /book -->

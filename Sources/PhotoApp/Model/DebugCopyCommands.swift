@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 import PhotoUI
@@ -106,3 +107,4 @@ enum DebugCopyCommands {
         return nil
     }
 }
+#endif

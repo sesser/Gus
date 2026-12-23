@@ -59,6 +59,38 @@ struct WriteChainTests {
         #expect(store.order == [1, 2, 3])
     }
 
+    @Test("The chain is idle only once every queued write has finished (the debug script's await writes, #403)")
+    func idleOnlyWhenEveryWriteHasFinished() async {
+        let chain = WriteChain()
+        #expect(chain.isIdle)
+        let firstGate = Latch()
+        let lastStarted = Latch()
+        let lastGate = Latch()
+        let finished = Latch()
+        chain.enqueue { await firstGate.wait() }
+        // The last write: it starts, then holds. Idle while it runs would let
+        // `await writes` pass before the catalog has its change (code review L2-C1).
+        chain.enqueue {
+            lastStarted.open()
+            await lastGate.wait()
+        }
+        #expect(!chain.isIdle)
+        // afterPendingWrites is not a write: it leaves the count alone.
+        chain.afterPendingWrites { finished.open() }
+        await Task.yield()
+        #expect(!chain.isIdle)
+        firstGate.open()
+        await lastStarted.wait()
+        // The first write has ended and the last one is running.
+        #expect(!chain.isIdle)
+        lastGate.open()
+        await finished.wait()
+        // The body runs after the last write's task has ended, decrement included.
+        #expect(chain.isIdle)
+        _ = await chain.settled()
+        #expect(chain.isIdle)
+    }
+
     @Test("afterPendingWrites from inside a running write waits for it and the writes queued, and may read (#150 QA Q1)")
     func afterPendingWritesFromInsideAWrite() async {
         let chain = WriteChain()
@@ -281,5 +313,22 @@ struct WriteChainTests {
         resume.open()
         _ = try await reload.value
         #expect(store.shownHash == editStack.renderHash)
+    }
+
+    @Test("A wait a person can stop ends at once on cancellation, and otherwise with the writes")
+    func stoppableWait() async throws {
+        let chain = WriteChain()
+        let held = Latch()
+        chain.enqueue { await held.wait() }
+        let stopped = Task { try await chain.settledUnlessCancelled() }
+        stopped.cancel()
+        // The write is still held: only the cancellation can end this wait.
+        await #expect(throws: CancellationError.self) { try await stopped.value }
+        #expect(!chain.isIdle)
+
+        let waiting = Task { try await chain.settledUnlessCancelled() }
+        held.open()
+        try await waiting.value
+        #expect(chain.isIdle)
     }
 }

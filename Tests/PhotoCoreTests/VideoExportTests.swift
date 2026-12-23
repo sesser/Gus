@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import OSLog
 import PhotoFixtures
 import Testing
 @testable import PhotoCore
@@ -370,17 +371,279 @@ struct VideoExportTests {
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
             let started = AsyncStream<Void>.makeStream()
             let task = Task {
+                // An export that fails before it gets going ends the wait too.
+                defer { started.continuation.finish() }
                 try await Self.exporter.export(source: source, edits: .none, values: SidecarValues(),
                                                settings: .init(size: .original), metadata: .all,
                                                to: out.appending(path: "long.mov"), replacing: false) { fraction in
                     if fraction > 0.05 { started.continuation.yield() }
                 }
             }
-            for await _ in started.stream { break }
-            task.cancel()
-            await #expect(throws: CancellationError.self) { try await task.value }
+            // Under a deadline, so a Stop that never ends fails here by name
+            // rather than holding the video gate for the rest of the run (#376).
+            try await Deadline.run("stopping the export of long.mov") {
+                for await _ in started.stream { break }
+                task.cancel()
+                await #expect(throws: CancellationError.self) { try await task.value }
+            }
             #expect(try FileManager.default.contentsOfDirectory(atPath: out.path).isEmpty)
         }
+    }
+
+    /// Issue #376: Stop never leaves an export waiting for good. Stop used
+    /// to cancel the readers while a pump was inside `copyNextSampleBuffer`,
+    /// which AVFoundation forbids, and a Stop then sometimes left that read
+    /// waiting forever (some crashed). On an idle Mac the unfixed exporter
+    /// hung for most Stops between about 1.1% and 2.1% of the clip (frames 6
+    /// to 13) and for none outside that range (status.md of
+    /// docs/features/video-export-crash-under-load, "CI time limits"). So
+    /// this stops 12 exports, four at a time, spread over 0.8% to 2.6%: seven
+    /// of them in that range, the rest just outside it. That range holds idle
+    /// only: under heavy load code review saw hangs anywhere from 0.20% to
+    /// 6.0%, less often, and this test with #376 put back passed one of two
+    /// loaded runs (it failed 3 of 3 idle and 3 of 3 inside a full
+    /// `swift test`). So a pass on a busy or slow runner, CI included, does
+    /// not show that #376 is gone. Idle and inside full runs here it caught
+    /// #376 every time (3 of 3 each), which shows it catches it often there,
+    /// not always.
+    ///
+    /// Each export has two deadlines. Getting to its stop point is export
+    /// work like any other and has the usual `Deadline` (on a starved CI
+    /// runner, run 50332201131, one 60 s deadline over the whole export ran
+    /// out for four exports at once, none of them in a read). The Stop, which
+    /// is what is tested, has its own from the moment it is sent. The whole
+    /// test is held to `stopBudget`, so it never holds the video gate longer.
+    @Test func stoppingNeverLeavesAnExportWaiting() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            try await Deadline.run("stopping \(Self.stopCount) exports", seconds: Self.stopBudget) {
+                let source = root.appending(path: "long.mov")
+                try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 20,
+                                                                          framesPerSecond: 30, toneFrequency: 300))
+                let width = 4
+                for round in 0..<(Self.stopCount / width) {
+                    try await withThrowingTaskGroup(of: Void.self) { group in
+                        for index in 0..<width {
+                            let stopAt = 0.008 + 0.018 * Double(round * width + index) / Double(Self.stopCount - 1)
+                            let url = root.appending(path: "stopped-\(round)-\(index).mov")
+                            group.addTask { try await Self.stop(source, to: url, at: stopAt) }
+                        }
+                        try await group.waitForAll()
+                    }
+                }
+            }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["long.mov"])
+        }
+    }
+
+    static let stopCount = 12
+
+    /// The most `stoppingNeverLeavesAnExportWaiting` may take, and so hold the
+    /// video gate (plus its stack sample if it runs out). Each step has its
+    /// own deadline; this keeps their sum bounded. On CI run 50332201131 the
+    /// clip and a round of four Stops at 0.2% to 2.5% took about 81 s, and the
+    /// old test's next round ran out of its 60 s, a floor for that round. If
+    /// each later round here took that long, this test would come to about
+    /// 3.5 minutes there: an estimate, not a floor or a measurement for this
+    /// test. Its rounds stop earlier (at most 16 frames against that round's
+    /// 19 to 33), which points to shorter ones, and its third round has no CI
+    /// figure at all. `.videoTimeLimit` allows for the full budget.
+    static let stopBudget: Double = 420
+
+    /// Exports `source` to `url`, stops it once its progress passes `stopAt`,
+    /// and expects it to end with `CancellationError` and leave no file, the
+    /// Stop under a deadline of its own.
+    static func stop(_ source: URL, to url: URL, at stopAt: Double) async throws {
+        let progressed = AsyncStream<Void>.makeStream()
+        let task = Task {
+            // An export that fails before `stopAt` ends the wait too.
+            defer { progressed.continuation.finish() }
+            try await exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                      settings: .init(size: .original), metadata: .none,
+                                      to: url, replacing: false) { fraction in
+                if fraction > stopAt { progressed.continuation.yield() }
+            }
+        }
+        try await Deadline.run("exporting \(url.lastPathComponent) to \(stopAt)", onTimeout: { task.cancel() }) {
+            for await _ in progressed.stream { break }
+        }
+        task.cancel()
+        // A Stop that never ends fails here by name: the #376 hang.
+        _ = try await Deadline.run("stopping \(url.lastPathComponent) at \(stopAt)") {
+            await #expect(throws: CancellationError.self) { try await task.value }
+        }
+        // No file, and none of the hidden ones the export writes
+        // beside it (`….partial`, AVFoundation's `….partial.sb-…`).
+        let names = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
+        #expect(!names.contains(url.lastPathComponent))
+        #expect(!names.contains { $0.hasPrefix(".\(url.lastPathComponent).") },
+                "\(names.filter { $0.hasPrefix(".") })")
+    }
+
+    /// Issue #376: a Stop ends and leaves nothing though AVFoundation never
+    /// finishes cancelling the readers, as on CI run 51114543972, where three
+    /// exports waited in `cancelReading` for good and held every thread of
+    /// Swift's cooperative pool. That happens inside Core Media and could not
+    /// be brought about here, so the cancel is replaced by one that waits
+    /// until the Stop is over, and the time allowed for it cut short. The Stop
+    /// is sent from the picture's own pump, so it lands within the clip, with
+    /// both readers still reading. That they were left behind is logged.
+    @Test func aStopEndsThoughTheReadersDoNot() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "long.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 20,
+                                                                      framesPerSecond: 30, toneFrequency: 300))
+            let stopIsOver = DispatchSemaphore(value: 0)
+            let cancels = AsyncStream<String>.makeStream()
+            var exporter = VideoExporter()
+            exporter.readerTeardown.grace = 0.1
+            exporter.readerTeardown.cancelReading = { reader in
+                stopIsOver.wait()
+                reader.cancelReading()
+                cancels.continuation.yield(String(cString: __dispatch_queue_get_label(nil)))
+            }
+            // One for each reader, whatever fails, so none is left waiting.
+            let release = { @Sendable in for _ in 0..<2 { stopIsOver.signal() } }
+
+            let started = Date()
+            let running = OSAllocatedUnfairLock<Task<Void, any Error>?>(initialState: nil)
+            let task = Task { [exporter] in
+                try await exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                          settings: .init(size: .original), metadata: .none,
+                                          to: root.appending(path: "stopped.mov"), replacing: false) { fraction in
+                    if fraction > 0.01 { running.withLock { $0 }?.cancel() }
+                }
+            }
+            running.withLock { $0 = task }
+            do {
+                _ = try await Deadline.run("stopping an export whose readers don't stop") {
+                    await #expect(throws: CancellationError.self) { try await task.value }
+                }
+            } catch {
+                release()
+                throw error
+            }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["long.mov"])
+
+            // The picture's reader and the sound's are cancelled all the same,
+            // off the cooperative pool.
+            release()
+            let queues = try await Deadline.run("cancelling the readers after the Stop") {
+                var labels: [String] = []
+                for await label in cancels.stream {
+                    labels.append(label)
+                    if labels.count == 2 { break }
+                }
+                return labels
+            }
+            #expect(queues == [ReaderTeardown.queueLabel, ReaderTeardown.queueLabel])
+
+            // The limit in the line is this test's own, so no other export's matches.
+            try await Deadline.run("reading the log line about the readers left behind") {
+                while try !Self.logged("had not stopped 0.1 s after it was cancelled", since: started) {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
+    }
+
+    /// Issue #376 (QA Q1): an export whose source can't be read part-way
+    /// throws, ends and leaves no file. The clip's middle fifth is
+    /// overwritten, so its sound stops decoding there, after the readers and
+    /// the writer have started. `Failure.failed` comes only from `Transcode`,
+    /// whose `run` takes the export apart for anything thrown inside it, so
+    /// expecting it shows that path was taken.
+    ///
+    /// Not caught: a missing teardown. `export` removes its hidden file
+    /// itself, and the readers have both ended by then (the picture's reads on
+    /// to the end of the clip). The next test is for that.
+    @Test func aSourceThatFailsPartWayLeavesNothing() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "damaged.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 4,
+                                                                      framesPerSecond: 30, toneFrequency: 300))
+            // The media is there; the index, at the end of the file, stays whole.
+            // Without sound this would not fail: AVFoundation leaves out the
+            // frames it can't decode and says nothing.
+            var bytes = try Data(contentsOf: source)
+            let middle = (bytes.count * 2 / 5)..<(bytes.count * 3 / 5)
+            bytes.replaceSubrange(middle, with: Data(repeating: 0xFF, count: middle.count))
+            try bytes.write(to: source)
+
+            // Whether the hidden file was there while frames were written.
+            let wrote = OSAllocatedUnfairLock(initialState: false)
+            let failure = try await Deadline.run("exporting a clip damaged part-way") {
+                await #expect(throws: VideoExporter.Failure.self) {
+                    try await Self.exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                                   settings: .init(size: .original), metadata: .none,
+                                                   to: root.appending(path: "out.mov"), replacing: false) { _ in
+                        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+                        if names.contains(where: { $0.hasPrefix(".out.mov.") }) { wrote.withLock { $0 = true } }
+                    }
+                }
+            }
+            #expect(Self.isReadOrWriteFailure(failure), "\(String(describing: failure))")
+            #expect(wrote.withLock { $0 }, "it failed after it had started writing")
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["damaged.mov"])
+        }
+    }
+
+    /// Issue #376 (QA Q1): an export that fails with a reader still reading
+    /// has that reader cancelled, off the cooperative pool, before it ends,
+    /// and leaves no file. The clip's sound is in a format no decoder exists
+    /// for, so the sound's reader refuses to start when the picture's already
+    /// has, and nothing has read from that one yet, so it can't have ended.
+    /// Without the teardown no reader is cancelled and this fails.
+    ///
+    /// Not caught: a missing `cancelWriting`, since `export` removes the
+    /// hidden file itself. Nor does it fail part-way through the clip; that
+    /// is the test above.
+    @Test func aFailureCancelsTheReaderStillReading() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "undecodable.mov")
+            let noSuchFormat: AudioFormatID = 0x7A7A_7A7A   // 'zzzz'
+            try await SyntheticVideo.write(to: source, options: .init(seconds: 1, passthroughAudio: [noSuchFormat]))
+            struct Cancel: Equatable {
+                var isPicture: Bool
+                var queue: String
+            }
+            let cancels = OSAllocatedUnfairLock<[Cancel]>(initialState: [])
+            var exporter = VideoExporter()
+            // Longer than the deadline below, so the export can't end before a
+            // slow cancel is recorded, and one that never returns fails there
+            // by name, with stacks, not as a missing teardown.
+            exporter.readerTeardown.grace = 2 * Deadline.seconds
+            exporter.readerTeardown.cancelReading = { reader in
+                reader.cancelReading()
+                let cancel = Cancel(isPicture: reader.outputs.first is AVAssetReaderVideoCompositionOutput,
+                                    queue: String(cString: __dispatch_queue_get_label(nil)))
+                cancels.withLock { $0.append(cancel) }
+            }
+            let failure = try await Deadline.run("exporting a clip whose sound can't be decoded") { [exporter] in
+                await #expect(throws: VideoExporter.Failure.self) {
+                    try await exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                              settings: .init(size: .original), metadata: .none,
+                                              to: root.appending(path: "out.mov"), replacing: false)
+                }
+            }
+            #expect(Self.isReadOrWriteFailure(failure), "\(String(describing: failure))")
+            #expect(cancels.withLock { $0 } == [Cancel(isPicture: true, queue: ReaderTeardown.queueLabel)])
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["undecodable.mov"])
+        }
+    }
+
+    /// `Failure.failed`, whatever AVFoundation's words for it.
+    private static func isReadOrWriteFailure(_ failure: VideoExporter.Failure?) -> Bool {
+        if case .failed = failure { true } else { false }
+    }
+
+    /// Whether this process logged `text` under "video". The log daemon may
+    /// take a while to have a new line, so the caller asks again.
+    private static func logged(_ text: String, since date: Date) throws -> Bool {
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        return try store.getEntries(at: store.position(date: date),
+                                    matching: NSPredicate(format: "subsystem == %@ AND category == %@",
+                                                          AppBranding.bundleIdentifier, "video"))
+            .contains { $0.composedMessage.contains(text) }
     }
 
     /// AC12 (R17, owner ruling 2026-12-08): with no remembered choice the

@@ -42,7 +42,7 @@ struct VideoLookSection: View {
                     }
                 }
                 AppKitButton(title: VideoText.chooseLookTable, style: .push,
-                             help: String(localized: "Choose a look-up table as this video's look",
+                             help: String(localized: "Choose a LUT as this video's look",
                                           comment: "Help tag of the Look section's Choose Look-Up Table… button"),
                              isEnabled: video.canChangeLook) {
                     model.showsLookTableSheet = true

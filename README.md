@@ -22,12 +22,12 @@ I built this with Claude. AI did the work, I did the orchestration.
 
 ## Download
 
-Get the latest release, 0.2.0, from the
+Get the latest release, 0.3.0, from the
 [releases page](https://github.com/sesser/Gus/releases/latest). It needs an
 Apple silicon Mac (Intel Macs are not supported) with macOS 15 or later.
 
-- `Gus-0.2.0.zip`: Gus, the photo library app.
-- `Gus-Importer-0.2.0.zip`: Gus Importer, a separate, optional app that copies
+- `Gus-0.3.0.zip`: Gus, the photo library app.
+- `Gus-Importer-0.3.0.zip`: Gus Importer, a separate, optional app that copies
   photos from a card or folder without a library. You don't need it to use Gus.
 
 Unzip it and move the app to Applications.
@@ -73,7 +73,7 @@ the download.
   Undo, History and Duplicate work for videos too, so one clip can give two
   excerpts
 - Give a video the look of your photos with a preset (its color and tone
-  parts) or a look-up table, on one clip or a whole selection. It plays and
+  parts) or a LUT, on one clip or a whole selection. It plays and
   exports that way, and Show Original compares
 - Keep, remove or turn down a video's own sound, and add one audio file, music
   or a voiceover, to replace it or play along with it. The added file starts
@@ -90,6 +90,11 @@ the download.
   Finder (⇧⌘R), and remove photos or a whole project from the library
   (⌘⌫ and Remove Project from Library). Removing changes the catalog only:
   your files and sidecars are never touched, and a removal can't be undone
+- Gus keeps the newest five copies of your library's catalog, checked, made
+  before an update changes it and about weekly when you open the app, and warns
+  you if it finds the catalog damaged. The user guide says how to restore one in
+  the Finder. They are on the same disk and don't hold your photos, so they
+  don't replace Time Machine or another backup
 - Built-in help in both apps: Help ▸ Gus Help (Help ▸ Gus Importer Help in the
   importer) opens the user guide in Help Viewer, one page per topic, and Help ▸
   Search finds its topics. It works offline and is English only
@@ -131,7 +136,7 @@ the download.
   Orange, Red, Green or Blue (or mix the five sliders) to say how colors turn
   into grays, as a colored filter on the lens did. It applies to the whole
   photo, not to a mask
-- Sharpening, noise reduction, vignette, grain and look-up tables (`.cube`)
+- Sharpening, noise reduction, vignette, grain and LUTs (`.cube`)
 - A sharpening map that shows where sharpening goes and where Masking holds
   it back
 - Optional machine learning noise reduction for raw files, run on the Mac
@@ -256,7 +261,10 @@ the download.
   server path. Check Originals says beforehand which have one. Publishing a
   photo again asks whether to skip it or add a new copy (which can add a
   second copy of an unchanged photo, #302), and Retry Failed finishes what a
-  run left undone until you quit. It is one way, not a sync
+  run left undone until you quit. An upload cut off by a crash, a quit or a
+  lost connection is looked for on the server first and not sent again if it is
+  there; that copy stays as first sent, location included, even if you have
+  since chosen to leave location out. It is one way, not a sync
 - An Immich share link for what you publish: turn on Create share link for a
   run and it ends with a link to the album (every photo in it) or, without an
   album, to the run's photos. When the run ends the results open by
@@ -285,7 +293,8 @@ the download.
 adjustments, ratings, flags and labels, adds masks (including Subject, People
 and Background, and the camera's Portrait Subject, Skin, Hair, Teeth and
 Glasses), exports photos (not videos) and merges brackets to HDR (`merge`, with
-`--reference`, `--no-align` and `--no-deghost`). Every command
+`--reference`, `--no-align` and `--no-deghost`), and lists and restores catalog
+backups (`backup list`, `backup restore`). Every command
 prints JSON. It can read a library at any time, but only writes to one the
 app doesn't have open.
 
@@ -368,9 +377,14 @@ Scripts/build-app.sh
 open build/*.app
 ```
 
-`Scripts/build-app.sh` builds a release `.app` in `build/` and signs it ad
+`Scripts/build-app.sh` builds an optimized `.app` in `build/` and signs it ad
 hoc. `Scripts/build-app.sh importer` builds the standalone importer, `all`
-builds both, and `CONFIGURATION=debug` gives a debug build. To sign with a
+builds both, and `CONFIGURATION=debug` gives a debug build. This is the
+development bundle, with the `--debug-script` checks. The released apps are
+built with `RELEASE_BUNDLE=1 Scripts/build-app.sh all`, which leaves out the
+debug script, the fake Immich server and the fake Photos library (a release
+bundle given `--debug-script` says so and quits);
+`Scripts/package-release.sh` packages only those. To sign with a
 code-signing identity from your keychain instead, set `SIGNING_IDENTITY` to its
 name (`SIGNING_IDENTITY="<name>" Scripts/build-app.sh`); the build fails if that
 identity isn't there. An ad hoc rebuild can lose the permission macOS gave the
@@ -394,11 +408,22 @@ Scripts/install-hooks.sh
 ```
 
 It runs `swift test` twice, with your selected Xcode and then with Xcode 26.3,
+then builds for Intel (as CodeQL does),
+then builds the app bundle and runs the scripted app checks (below; skipped
+with a message when there is no window server session, such as an SSH login),
 and stops the push if Xcode 26.3 isn't at `/Applications/Xcode_26.3.app`
 (`PRE_PUSH_XCODE26` names another place; `git push --no-verify` skips the
-hook). CI builds and tests every push to `develop` and `master` and pull
-requests from other people. It skips my own pull requests, which the hook has
-already tested.
+hook). The app checks add about 2 to 3 minutes to a push, most of it the
+optimized build. CI builds and tests every push to `develop` and `master` and
+pull requests from other people, and compiles the release variant there too. It
+skips my own pull requests, which the hook has already tested.
+
+`Scripts/test-app.sh` runs the app checks on their own: nine scripted scenarios
+(launch, checks, culling, editor, refusal, export, failedsave, addfolder, backup) against a scratch
+copy of the bundle and scratch libraries, in about half a minute. It never opens your
+library. `--bundle PATH` checks a development bundle you already built (a release
+bundle has no debug script), `--keep` keeps the scratch files, and scenario names
+run just those, in the order given.
 
 The build also turns `docs/USER_GUIDE.md` into each bundle's Help Book
 (`Help.help` in `Contents/Resources`) and needs `/usr/bin/hiutil`, which macOS
@@ -434,12 +459,13 @@ macOS raw decoder can't.
 | `Sources/PhotoImporter` | The standalone importer |
 | `Sources/PhotoCLI` | `photocli` |
 | `Sources/CLibRaw` | LibRaw's source, vendored and built by `Package.swift`; never edited |
-| `Sources/PhotoFixtures` | Synthetic JPEG, HEIC and DNG files and a fake Immich server and a fake Photos library, for tests and benchmarks (the library app also links it, so its debug script can start the fakes) |
+| `Sources/PhotoFixtures` | Synthetic JPEG, HEIC and DNG files and a fake Immich server and a fake Photos library, for tests and benchmarks (the library app also links it in development builds, so its debug script can start the fakes) |
 | `Sources/PhotoBench` | Synthetic library generator (`--brackets` makes HDR merge series), test scene files and profiling, `photobench merge` and `photobench mattes` (synthetic Portrait photos with camera mattes) included (`photobench`) |
 | `Sources/StringCatalogCompiler` | Compiles the String Catalog for the build script |
 | `Sources/HelpBook`, `Sources/HelpBookCompiler` | Turn `docs/USER_GUIDE.md` into the two Help Books (`help-book`, run by the build script) |
 | `Sources/AppIconCompiler` | Turns `Support/AppIcon.png` into the app icon |
 | `Tests/PhotoCoreTests` | Tests, golden images and CPU reference implementations |
+| `Tests/PhotoAppTests` | Model tests for the library app: culling and undo, the editor, publishing to a fake Photos library (`swift test --filter PhotoAppTests` runs only these) |
 | `Branding.xcconfig` | Product name and identifiers (see [RENAMING.md](RENAMING.md)) |
 
 ## Branches

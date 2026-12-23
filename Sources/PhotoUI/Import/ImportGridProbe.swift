@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 
 /// The debug script's view of the import grid (see `ImportDebugCommands`).
@@ -98,3 +99,4 @@ enum ImportGridProbe {
         print("debug-script: wrote \(url.path)")
     }
 }
+#endif

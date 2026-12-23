@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 
@@ -33,7 +34,7 @@ enum DebugPresetViewCommands {
             return
         }
         try? await Task.sleep(for: .milliseconds(600))
-        let names = Set(model.adjustmentPresets.map(\.name))
+        let names = Set(model.presetLibrary.presets.map(\.name))
         var rows = 0, tiles = 0
         // The height from the first item's top to the last one's bottom, in each view.
         var rowSpan = CGRect.null, tileSpan = CGRect.null
@@ -282,3 +283,4 @@ enum DebugPresetViewCommands {
         return nil
     }
 }
+#endif

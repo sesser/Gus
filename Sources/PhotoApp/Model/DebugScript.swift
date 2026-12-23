@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import AppKit
 import PhotoCore
 import PhotoUI
@@ -5,6 +6,12 @@ import PhotoUI
 /// `--debug-script "<commands>"`: drives the UI for development checks without
 /// screen recording permission. Commands are separated by ";":
 ///
+///     await <condition> [<argument>] [<seconds>]   (waits until it holds, 30 s at most: grid, keyboard, writes,
+///                           loupe, render, import, export, publish, file <path>)
+///     expect <query> [<argument>] <value>   (items, library, projects, selection, focus, mode, undo, redo,
+///                           rating|flag|label <photo>, adjust <name>, preview, missingtable, file <path>, files <folder>;
+///                           see DebugCheckCommands; `print <query> [<argument>]` shows the value it reads,
+///                           but items, selection, projects and undo print their older lines)
 ///     wait <seconds>        snapshot <file.png>     key <key> [<key>…]
 ///     loupe | grid          size <points>           focus <index>|<file name without extension>
 ///     zoom                  project <n>|all         rating any|unrated|<1-5>
@@ -190,19 +197,25 @@ import PhotoUI
 /// out of the list (`sidebarpane off`, `sidebarsection … hide|collapse`, `review on`): taking the keyboard away
 /// another way (`click`, `loupe`) saves outside any undo group.
 ///
+/// A failed `expect`, an `await` that times out and an unknown command end the run at once with a line on
+/// standard error and exit status 1, 2 or 64 (`DebugScriptCheck.Failure`); otherwise `quit` exits 0 as always.
+///
 /// Keys are characters ("3", "p") or names (left, right, up, down, home, end,
 /// pageup, pagedown, return, escape, space, delete, tab); prefix "opt+", "shift+" or "cmd+" for modifiers. Key events go through
 /// the window, so they take the same path as real typing.
 @MainActor
 enum DebugScript {
     private static var started = false
+    /// `await` and `expect` (`DebugCheckCommands`).
+    private static var checks: DebugScriptChecks?
 
     static func startIfRequested(model: LibraryModel) {
         guard let script = LaunchOptions.current.debugScript, !started else { return }
         started = true
         // Line by line, so output reaches a log file even when the app quits.
         setvbuf(stdout, nil, _IOLBF, 0)
-        let commands = script.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+        let commands = DebugScriptCheck.commands(in: script)
+        checks = DebugCheckCommands.checks(model: model, window: { window })
         Task {
             // Give the window and the first items time to appear.
             try? await Task.sleep(for: .seconds(1))
@@ -218,7 +231,7 @@ enum DebugScript {
                                          "adjust", "lut", "pasteadjust", "preset", "menupick", "lutwindow", "metadata",
                                          "menupress", "contextmenu", "filmstripclick", "ml", "sidebarfocus", "duplicate", "spot",
                                          "merge"]
-            for command in commands where !command.isEmpty {
+            for command in commands {
                 let words = command.split(separator: " ")
                 // "accessibility <role> <n> <action>" runs an action; listing changes nothing.
                 // "contextmenu fringe <n>" lists, and its Pick from Photo only arms.
@@ -273,11 +286,11 @@ enum DebugScript {
         }
     }
 
-    private static var window: NSWindow? {
+    static var window: NSWindow? {
         // The library window, not the import or look-up table window, nor
         // the About window or a license window.
         NSApp.windows.first { $0.isVisible && $0.contentView != nil && $0.className.contains("Window")
-            && $0.title != String(localized: "Import") && $0.title != String(localized: "Look-Up Tables")
+            && $0.title != String(localized: "Import") && $0.title != String(localized: "LUTs")
             && !AboutWindowRegistry.owns($0) }
     }
 
@@ -293,12 +306,27 @@ enum DebugScript {
         switch verb {
         case "wait":
             try? await Task.sleep(for: .seconds(Double(rest.first ?? "1") ?? 1))
+        case "await", "expect":
+            await DebugScriptChecks.run(checks, verb, rest)
         case "snapshot":
             if let path = rest.first { snapshot(to: URL(fileURLWithPath: (path as NSString).expandingTildeInPath)) }
         case "key":
             for key in rest {
                 send(key)
                 try? await Task.sleep(for: .milliseconds(80))
+            }
+        case "failwrites":
+            // failwrites all|<n>|off: every write of the catalog from now on, or
+            // the next n, fails as on a full disk (issue #399); off lets them through.
+            let failures = model.debugWriteFailures ?? SimulatedWriteFailures(model.catalog, count: 0)
+            model.debugWriteFailures = failures
+            switch rest.first {
+            case "all": failures.failAll()
+            case "off": failures.stop()
+            case let word?: if let count = Int(word), count > 0 { failures.failNext(count) } else {
+                DebugScriptChecks.fail(.usage("failwrites takes all, off or a count, not '\(word)'"))
+            }
+            case nil: DebugScriptChecks.fail(.usage("failwrites takes all, off or a count"))
             }
         case "loupe":
             model.openLoupe()
@@ -387,10 +415,10 @@ enum DebugScript {
                 model.sidebarSelection = .keyword(model.keywords[index].id)
             }
         case "suggest":
-            model.suggestKeywords(for: model.actionTargetVersionIDs)
-            while model.analysisTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            model.keywordSuggestions.suggest(for: model.actionTargetVersionIDs)
+            while model.keywordSuggestions.analysisTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
         case "accept":
-            model.acceptSuggestion(rest.joined(separator: " "))
+            model.keywordSuggestions.accept(rest.joined(separator: " "))
         case "album":
             model.createAlbum(named: rest.joined(separator: " "), projectID: nil, adding: model.actionTargetVersionIDs)
         case "projectalbum":
@@ -418,12 +446,12 @@ enum DebugScript {
             default: model.sidebarSheet = nil
             }
         case "checkdisk":
-            model.checkForDiskChanges()
+            model.sidecarSync.checkForDiskChanges()
             try? await Task.sleep(for: .milliseconds(200))
-            while model.diskCheckTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            while model.sidecarSync.diskCheckTask != nil { try? await Task.sleep(for: .milliseconds(100)) }
         case "resolvedisk":
             let changes = (try? await model.catalog.diskChanges(forVersions: model.actionTargetVersionIDs)) ?? []
-            model.resolveDiskChanges(changes, with: rest.first == "file" ? .useFile : .keepLibrary)
+            model.sidecarSync.resolveDiskChanges(changes, with: rest.first == "file" ? .useFile : .keepLibrary)
         case "import":
             await runImportCommand(rest, model: model.cardImport, library: model)
         case "dropfolders":
@@ -431,16 +459,16 @@ enum DebugScript {
                 .map { ($0.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath }
             // Item providers like Finder's, read by the drop's own code.
             let providers = paths.map { NSItemProvider(object: URL(fileURLWithPath: $0) as NSURL) }
-            model.importFolders(await FolderDrop.urls(from: providers))
+            model.folderImport.importFolders(await FolderDrop.urls(from: providers))
         case "addfolder":
             // What Add Folder Without Copying… does with the folder its panel returns.
-            model.importFolder(URL(fileURLWithPath: (rest.joined(separator: " ") as NSString).expandingTildeInPath))
+            model.folderImport.importFolder(URL(fileURLWithPath: (rest.joined(separator: " ") as NSString).expandingTildeInPath))
         case "waitimport":
-            while model.isImportRunning { try? await Task.sleep(for: .milliseconds(100)) }
+            while model.folderImport.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
             print("debug-script: projects " + model.projects.map { "\($0.project.name)=\($0.versionCount)" }
                 .joined(separator: " ") + " | \(model.statusMessage ?? "")")
         case "drophighlight":
-            model.isFolderDropTargeted = rest.first == "on"
+            model.folderImport.isDropTargeted = rest.first == "on"
         case "click":
             if let window, let point = windowPoint(rest, in: window) {
                 printHit(window, at: point)
@@ -562,13 +590,13 @@ enum DebugScript {
                 // Issue #282: what the loupe takes the screen to allow now (a settled reading), `sdr`:
                 // a screen without extended range, `system`: the screen's own.
                 let value = rest.dropFirst().first
-                model.debugNoExtendedRange = value == "sdr"
+                model.loupeDisplay.debugNoExtendedRange = value == "sdr"
                 // `flat`: the screen's potential reads 1 in place (review F6); anything else ends it.
-                model.debugFlatScreen = value == "flat"
-                model.debugDisplayHeadroom = value.flatMap(Float.init)
+                model.loupeDisplay.debugFlatScreen = value == "flat"
+                model.loupeDisplay.debugDisplayHeadroom = value.flatMap(Float.init)
             } else if rest.first == "fail" {
                 // Issue #282: gain-map photos' HDR versions fail from the next opening (design §5, reason 4).
-                model.debugFailsGainMapHDR = rest.dropFirst().first != "off"
+                model.loupeDisplay.debugFailsGainMapHDR = rest.dropFirst().first != "off"
             } else {
                 model.showsHDR = rest.first != "off"
             }
@@ -614,22 +642,22 @@ enum DebugScript {
             case "heading":
                 await DebugPresetViewCommands.runHeading(Array(rest.dropFirst()), model: model, window: window)
             case "save":
-                model.saveAdjustmentPreset(named: name)
+                model.presetLibrary.save(named: name)
                 try? await Task.sleep(for: .milliseconds(300))
             case "import":
                 let urls = rest.dropFirst().map { URL(fileURLWithPath: $0) }
-                if let result = await model.importAdjustmentPresets(urls, showsSummary: false) {
+                if let result = await model.presetLibrary.importPresets(urls, showsSummary: false) {
                     if result.includesPacks {
                         print("debug-script: " + PresetReportText.lines(of: result).joined(separator: "\n"))
                     } else {
-                        let summary = LibraryModel.summary(of: result)
+                        let summary = PresetLibraryModel.summary(of: result)
                         print("debug-script: \(summary.title)\n\(summary.message)")
                     }
                 }
             case "report":
                 // preset report: the Import Report page's text, as it reads it (labels and values).
-                if let result = model.presetImportReport {
-                    print("debug-script: page \(model.presetManagerPage == .report ? "report" : "list")\n"
+                if let result = model.presetLibrary.importReport {
+                    print("debug-script: page \(model.presetLibrary.managerPage == .report ? "report" : "list")\n"
                           + PresetReportText.lines(of: result).joined(separator: "\n"))
                 } else {
                     print("debug-script: no import report")
@@ -640,7 +668,7 @@ enum DebugScript {
                 let attached = NSApp.windows.filter { $0.attachedSheet != nil }.count
                 let modals = LibraryModal.allCases.map { "\($0) \(model.isUp($0))" }.joined(separator: " ")
                 print("debug-script: sheets \(modals) presets \(model.showsPresetSheet) "
-                      + "page \(model.presetManagerPage == .report ? "report" : "list") "
+                      + "page \(model.presetLibrary.managerPage == .report ? "report" : "list") "
                       + "waits \(model.presetSheetWaits) attached \(attached)")
             case "close":
                 // preset close removal|summary|manager: answers the removal question (Cancel) or the summary alert (OK), or closes the preset manager.
@@ -653,21 +681,21 @@ enum DebugScript {
                 try? await Task.sleep(for: .milliseconds(500))
             case "reportpage":
                 // preset reportpage: the preset manager on its Import Report page (dimmed button: no report yet).
-                model.presetManagerPage = .report
+                model.presetLibrary.managerPage = .report
                 model.showsPresetSheet = true
                 try? await Task.sleep(for: .milliseconds(500))
             case "export":
                 // preset export <file> [name]: every preset, or the one named.
                 let url = URL(fileURLWithPath: rest.dropFirst().first ?? "")
                 let named = rest.dropFirst(2).joined(separator: " ")
-                let presets = model.adjustmentPresets.filter { named.isEmpty || $0.name == named }
+                let presets = model.presetLibrary.presets.filter { named.isEmpty || $0.name == named }
                 do {
-                    try model.writeAdjustmentPresets(presets, to: url)
+                    try model.presetLibrary.write(presets, to: url)
                 } catch {
                     print("debug-script: export failed: \(error)")
                 }
             case "preview":
-                if let preset = model.adjustmentPresets.first(where: { $0.name == name }) {
+                if let preset = model.presetLibrary.presets.first(where: { $0.name == name }) {
                     model.previewAdjustmentPreset(preset)
                     try? await Task.sleep(for: .milliseconds(600))
                 }
@@ -686,20 +714,20 @@ enum DebugScript {
                 }
                 WindowSnapshot.write(window, to: URL(fileURLWithPath: (name as NSString).expandingTildeInPath))
             case "summary":
-                if let result = await model.importAdjustmentPresets(rest.dropFirst().map { URL(fileURLWithPath: $0) }) {
+                if let result = await model.presetLibrary.importPresets(rest.dropFirst().map { URL(fileURLWithPath: $0) }) {
                     print("debug-script: imported \(result.imported.count)")
                 }
                 try? await Task.sleep(for: .milliseconds(500))
             case "apply":
-                if let preset = model.adjustmentPresets.first(where: { $0.name == name }) { model.applyAdjustmentPreset(preset) }
+                if let preset = model.presetLibrary.presets.first(where: { $0.name == name }) { model.applyAdjustmentPreset(preset) }
                 await waitForBatchMeasuring(model)
             case "delete":
-                if let preset = model.adjustmentPresets.first(where: { $0.name == name }) {
-                    model.deleteAdjustmentPreset(preset)
+                if let preset = model.presetLibrary.presets.first(where: { $0.name == name }) {
+                    model.presetLibrary.delete(preset)
                     try? await Task.sleep(for: .milliseconds(300))
                 }
             default:
-                print("debug-script: presets " + model.adjustmentPresets.map {
+                print("debug-script: presets " + model.presetLibrary.presets.map {
                     ($0.collection.isEmpty ? "" : "\($0.collection)/") + $0.name + " [\(PresetText.groups($0))]"
                 }.joined(separator: ", "))
             }
@@ -932,8 +960,8 @@ enum DebugScript {
             } else if rest.first == "filmstrip" {
                 let strip = window.flatMap(filmStrip(in:))
                 print("debug-script: filmstrip setting \(model.showsFilmStrip) stored \(model.filmStripSize) shown \(strip != nil)"
-                      + (strip.map { " " + $0.debugState } ?? "") + " fits \(model.loupeFitCount)")
-                model.loupeFitCount = 0
+                      + (strip.map { " " + $0.debugState } ?? "") + " fits \(model.loupeDisplay.fitCount)")
+                model.loupeDisplay.fitCount = 0
             } else if rest.first == "presetsbar" {
                 DebugPresetViewCommands.printBar(in: window)
             } else if rest.first == "inspectorwidth" {
@@ -947,7 +975,7 @@ enum DebugScript {
                 if rest.first == "magnifier", rest.dropFirst().first == "pixels" {
                     DebugLensCommands.printMagnifier(all: true, model: model)
                 } else {
-                    printState(rest.first ?? "", model: model)
+                    printState(rest, model: model)
                 }
             }
         case "quit":
@@ -972,7 +1000,8 @@ enum DebugScript {
             QuitGuard.allowsQuit = true
             NSApp.terminate(nil)
         default:
-            print("debug-script: unknown command \(verb)")
+            // Ends the run (issue #403): a mistyped command would otherwise pass unnoticed.
+            DebugScriptChecks.fail(.unknownCommand(verb))
         }
     }
 
@@ -1536,7 +1565,8 @@ enum DebugScript {
         }
     }
 
-    private static func printState(_ what: String, model: LibraryModel) {
+    private static func printState(_ words: [String], model: LibraryModel) {
+        let what = words.first ?? ""
         switch what {
         case "title":
             print("debug-script: title \(model.windowTitle) | \(model.windowSubtitle) | rating \(model.ratingRule) flag \(model.flagRule)"
@@ -1606,11 +1636,11 @@ enum DebugScript {
         case "hdr":
             let potential = window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
             let current = window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1
-            let headroom = model.loupeHDRHeadroom.map { String(format: "%.2f", $0) } ?? "none"
+            let headroom = model.loupeDisplay.hdrHeadroom.map { String(format: "%.2f", $0) } ?? "none"
             print("debug-script: hdr setting \(model.showsHDR) screen potential \(potential) current \(current)"
                   + " loupe headroom \(headroom)")
             // Issue #282: a gain-map photo in HDR (the temporary switch, then the visit).
-            let report = model.loupeGainMapReport
+            let report = model.loupeDisplay.gainMapReport
             func value(_ number: Float?) -> String { number.map { String(format: "%.2f", $0) } ?? "none" }
             let frame = model.editor.frame.map { $0.headroom.map { String(format: "hdr %.2f", $0) } ?? "sdr" } ?? "none"
             // The region frame at 100% and above (review F1, F11).
@@ -1621,7 +1651,7 @@ enum DebugScript {
                   + " item \(item?.hdr ?? false) wants \(report.wantsHDR)"
                   + " gain-map \(report.isGainMap) shown \(report.visit.shown?.rawValue ?? "none")"
                   + " changes \(report.visit.changes) versions \(report.shownVersions.map(\.rawValue).joined(separator: ","))"
-                  + " badge '\(report.badge)' spinner \(model.loupeHDRSpinner) failed \(report.failed)"
+                  + " badge '\(report.badge)' spinner \(model.loupeDisplay.hdrSpinner) failed \(report.failed)"
                   + " rendered \(value(report.visit.renderedHeadroom)) display \(value(report.displayHeadroom))"
                   + " allowed \(value(report.allowedHeadroom)) allowed now \(value(report.allowedNow))"
                   + " known limit \(value(report.settledReading)) request \(value(report.requestedHeadroom))"
@@ -1629,10 +1659,10 @@ enum DebugScript {
                   + " live frame \(frame) tile \(tile) showsLive \(model.editor.showsLive)"
                   + " crop image \(model.editor.cropImage.map { String(format: "%.2f", $0.contentHeadroom) } ?? "none")"
                   + " histogram \(model.editor.hdrHistogram.map { String(format: "hdr above white %.3f", $0.shareAboveWhite) } ?? "none")"
-                  + " shows hdr histogram \(model.loupeHistogramIsHDR)"
+                  + " shows hdr histogram \(model.loupeDisplay.histogramIsHDR)"
                   + " inspector histogram \(model.showsHDRHistogram ? (model.hdrHistogramCounts == nil ? "hdr empty" : "hdr") : "sdr")")
-            print("debug-script: hdr badge text '\(HDRText.badge(model.loupeHDRStatus) ?? "")'"
-                  + " help '\(HDRText.help(model.loupeHDRStatus) ?? "")'")
+            print("debug-script: hdr badge text '\(HDRText.badge(model.loupeDisplay.hdrStatus) ?? "")'"
+                  + " help '\(HDRText.help(model.loupeDisplay.hdrStatus) ?? "")'")
         case "messages":
             // Every Activity row, oldest first, and whether an alert or sheet is up.
             for message in model.activity.messages {
@@ -1700,8 +1730,9 @@ enum DebugScript {
         case "responder":
             print("debug-script: key \(NSApp.keyWindow.map { "\(type(of: $0))" } ?? "nil") first \(window?.firstResponder.map { "\(type(of: $0))" } ?? "nil") shared undo \(window?.undoManager === model.undoManager)")
         case "undo":
-            let manager = model.undoManager
-            print("debug-script: undo '\(manager.canUndo ? manager.undoActionName : "-")' redo '\(manager.canRedo ? manager.redoActionName : "-")'")
+            // The names `expect undo` and `expect redo` compare.
+            print("debug-script: undo '\(DebugCheckCommands.undoName(model.undoManager))'"
+                  + " redo '\(DebugCheckCommands.redoName(model.undoManager))'")
         case "suggestions":
             let ids = model.actionTargetVersionIDs
             Task {
@@ -1717,7 +1748,7 @@ enum DebugScript {
             let months: String = model.captureMonths.map { "\($0.id)=\($0.count)" }.joined(separator: " ")
             print("debug-script: albums \(albums) | months \(months) | \(counts.joined(separator: " ")) | showing \(model.items.count)")
         case "disk":
-            print("debug-script: changed on disk \(model.diskChangeCount), writes \(model.writesSidecars)")
+            print("debug-script: changed on disk \(model.sidecarSync.diskChangeCount), writes \(model.sidecarSync.writesSidecars)")
         case "import":
             ImportDebugCommands.printState(model.cardImport)
         case "adjustments":
@@ -1727,7 +1758,8 @@ enum DebugScript {
             // By file name; `print copies` lists the names the grid shows.
             print("debug-script: items " + model.items.prefix(12).map { "\($0.baseName):\($0.rating.rawValue)" }.joined(separator: " "))
         default:
-            print("debug-script: nothing to print for \(what)")
+            // A query `expect` reads (`DebugCheckCommands`), as it reads it.
+            print(checks?.printLine(words) ?? "debug-script: nothing to print for \(what)")
         }
     }
 
@@ -1790,3 +1822,4 @@ private final class Backdrop: NSView {
         dirtyRect.fill()
     }
 }
+#endif

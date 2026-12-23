@@ -438,6 +438,10 @@ enum PublishText {
         for reason in AlreadyThereReason.allCases {
             if let count = counts.alreadyThere[reason], count > 0 { lines.append(alreadyThereLine(reason, count)) }
         }
+        if counts.leftAsSent > 0 {
+            lines.append(String(localized: "\(counts.leftAsSent) already there was left as it was sent; any change since then wasn't applied.",
+                                comment: "Publish results (issue #400)"))
+        }
         if counts.skipped > 0 { lines.append(String(localized: "\(counts.skipped) were skipped.", comment: "Publish results")) }
         if counts.stacked > 0 {
             lines.append(String(localized: "\(counts.stacked) were stacked on their originals.", comment: "Publish results"))
@@ -477,6 +481,33 @@ enum PublishText {
         }
     }
 
+    /// An earlier upload found and left as it was, though this run would have
+    /// sent other metadata with it (issue #400, design review D6). `now`: this
+    /// run's Metadata setting. A location is named only where it may be on the
+    /// server against that setting.
+    static func kept(_ kept: KeptUpload, now: ExportSettings.Metadata) -> String {
+        switch kept {
+        case .metadataSetting(let sent, let now) where sent == .all:
+            return String(localized: "sent earlier with Metadata set to “\(levelName(sent))”, so any location it had is still on the server. This publish's “\(levelName(now))” wasn't applied.",
+                          comment: "Publish results: All metadata, then another choice of the Metadata pop-up (issue #400)")
+        case .metadataSetting(let sent, let now):
+            return String(localized: "sent earlier with Metadata set to “\(levelName(sent))”, and left that way. This publish's “\(levelName(now))” wasn't applied.",
+                          comment: "Publish results: two choices of the Metadata pop-up (issue #400)")
+        case .details:
+            let line = String(localized: "sent earlier and left that way. Any change since to its title, caption, keywords or other metadata, or to Timeline or Archive, wasn't applied.",
+                              comment: "Publish results (issue #400)")
+            guard now != .all else { return line }
+            return line + " " + String(localized: "If it was sent with “\(levelName(.all))”, any location it had is still on the server.",
+                                       comment: "Publish results: follows the line on a photo left as it was sent; All metadata (issue #400)")
+        }
+    }
+
+    /// Under the list of those photos (design review D7).
+    static var keptFooter: String {
+        String(localized: "This app never changes or deletes a photo on the server. To replace one of these, delete it in Immich, then publish it again and choose New Copy.",
+               comment: "Publish results: under Already There, Left as Sent (issue #400)")
+    }
+
     static func alreadyThereCount(_ reason: AlreadyThereReason) -> String {
         switch reason {
         case .inTrash: String(localized: "In the server's trash", comment: "Publish results: count row")
@@ -514,6 +545,15 @@ enum PublishText {
                 + String(localized: "The watermark image is missing. Choose it again.")
         case .render(let reason):
             return String(localized: "not published: it couldn't be rendered.", comment: "Publish results") + " " + reason
+        case .missingLookTable(let table) where table.isEmpty:
+            return String(localized: "not published: its LUT is missing from the library. Import it again, or choose another LUT.",
+                          comment: "Publish results: a photo whose look-up table's library copy is gone (issue #397)")
+        case .missingLookTable(let table):
+            return String(localized: "not published: its LUT “\(table)” is missing from the library. Import it again, or choose another LUT.",
+                          comment: "Publish results: a photo whose look-up table's library copy is gone; the table's name (issue #397)")
+        case .kernelUnavailable(let step):
+            return String(localized: "not published: \(AdjustText.stepName(step)) could not be set up on this Mac. Turn it off to publish the photo without it.",
+                          comment: "Publish results: a step this Mac could not set up; the step (lens correction or a group title) (issue #397)")
         case .uploadRefused(.server(let status, let message)):
             // Design §10.2 as ruled (review D-4).
             return String(localized: "not published: the server didn't accept the upload (\(status)).", comment: "Publish results")
@@ -522,6 +562,18 @@ enum PublishText {
             return String(localized: "not published: the server didn't accept the upload.", comment: "Publish results") + " " + Self.cause(cause)
         case .uploadInterrupted:
             return String(localized: "not published: the upload didn't finish.", comment: "Publish results")
+        case .catalogUnreadable(let reason):
+            return String(localized: "not published: the library's catalog couldn't be read.",
+                          comment: "Publish results: a sentence with the reason follows (issue #400)") + " " + reason
+        case .catalogUnwritable(let reason):
+            return String(localized: "not published: the library's catalog couldn't be written to, so nothing was sent.",
+                          comment: "Publish results: a sentence with the reason follows (issue #400)") + " " + reason
+        case .lookupFailed(let cause):
+            return String(localized: "not published: the app couldn't tell whether the server already has it, so nothing was sent.",
+                          comment: "Publish results: the cause follows (issue #400)") + " " + Self.cause(cause)
+        case .lookupTooMany:
+            return String(localized: "not published: the server has too many photos from around this one's date to tell whether it already has it. Retry Failed can't get past this. Look for the photo in Immich, and if it isn't there, export it and upload it there.",
+                          comment: "Publish results (issue #400)")
         case .removedFromLibrary:
             return String(localized: "it was removed from the library before it was published.", comment: "Publish results")
         case .checkFailed(let cause):
@@ -862,6 +914,26 @@ enum PublishText {
     static var connectionChanged: String {
         String(localized: "This server's address or certificate changed. Nothing was published.",
                comment: "Publish sheet: under Server, after a Publish was given up")
+    }
+
+    /// Under the Destination pop-up, with Try Again, when what is remembered
+    /// for the server can't be read or is damaged (issue #401, design review
+    /// D12, D15).
+    static func savedSettingsUnread(server: String) -> String {
+        String(localized: "The saved choices and folder map for “\(server)” couldn't be read. Check the choices below before you publish.",
+               comment: "Publish sheet: under Destination, the server's name")
+    }
+
+    /// Under the Folder map row while that line shows (design review D17).
+    static var publishWithoutStacking: String {
+        String(localized: "To publish without stacking, turn off Stack with original.",
+               comment: "Publish sheet: under Folder map, when it couldn't be read")
+    }
+
+    /// Beside the buttons, after a Publish was given up (design review D16).
+    static var folderMapNotSaved: String {
+        String(localized: "The folder map couldn't be saved. Nothing was published.",
+               comment: "Publish sheet: beside the buttons, after Publish was pressed")
     }
 }
 

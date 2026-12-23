@@ -23,8 +23,22 @@ enum CatalogSchema {
         migrator.registerMigration("v16", migrate: addRemoteServices)
         migrator.registerMigration("v17", migrate: addHDRChoice)
         migrator.registerMigration("v18", migrate: addPublishing)
+        migrator.registerMigration("v19", migrate: addUploadAttempts)
+        for migration in extraMigrations {
+            migrator.registerMigration(migration.identifier, migrate: migration.run)
+        }
         return migrator
     }
+
+    /// A migration only a test registers.
+    struct ExtraMigration: Sendable {
+        var identifier: String
+        var run: @Sendable (Database) throws -> Void
+    }
+
+    /// For tests only: migrations after the last real one, in this task (one
+    /// that always fails, say; issue #395). Always empty in the app.
+    @TaskLocal static var extraMigrations: [ExtraMigration] = []
 
     private static func createInitialSchema(_ db: Database) throws {
         try db.create(table: "volume") { t in
@@ -465,6 +479,34 @@ enum CatalogSchema {
         }
         try db.alter(table: "editHistory") { t in
             t.add(column: "maskRasters", .text)
+        }
+    }
+
+    /// Uploads whose answer is not recorded yet (issue #400). A row is
+    /// committed before a file is sent and goes in the transaction that
+    /// records the server's answer in `remotePublication`, so a row left
+    /// behind is an upload the server may have taken without the library
+    /// knowing (a crash, a quit, a lost answer): the next publish of that
+    /// version to that address asks the server before it sends anything.
+    /// `checksum` is the file's as the server lists it (Immich: base64
+    /// SHA-1) and `fileDate` the date sent with it: what finds it there.
+    /// `account` is the server's id for the account it was sent to, null when
+    /// the key may not read it: two accounts of one server share an address.
+    /// The digests are the record's to be. Rows go with their version.
+    private static func addUploadAttempts(_ db: Database) throws {
+        try db.create(table: "remoteUploadAttempt") { t in
+            t.autoIncrementedPrimaryKey("id")
+            t.column("provider", .text).notNull()
+            t.column("address", .text).notNull()
+            t.column("versionId", .integer).notNull().indexed()
+                .references("version", onDelete: .cascade)
+            t.column("account", .text)
+            t.column("pictureDigest", .text).notNull()
+            t.column("metadataDigest", .text).notNull()
+            t.column("fileDigest", .text).notNull()
+            t.column("checksum", .text).notNull()
+            t.column("fileDate", .datetime).notNull()
+            t.column("startedAt", .datetime).notNull()
         }
     }
 

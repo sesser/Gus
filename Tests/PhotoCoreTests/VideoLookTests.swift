@@ -330,7 +330,7 @@ extension CatalogItem {
 /// (issue #369: R13, R14, R22's built-in half; AC7, AC14). Every export,
 /// frame and poster runs under a deadline (`Deadline`), and the suite under
 /// a time limit, so a hang fails here by name (PR #377's CI).
-@Suite("Video look rendering", .timeLimit(.minutes(10)), .videoWork)
+@Suite("Video look rendering", .videoTimeLimit, .videoWork)
 struct VideoLookRenderingTests {
     /// A look that moves every channel of a gray a long way: warmer, brighter,
     /// more saturated, through the warm table.

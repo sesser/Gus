@@ -1,3 +1,4 @@
+#if DEBUG_SCRIPT
 import CoreGraphics
 
 /// The debug script's verdict on one segmented control in the inspector at
@@ -38,3 +39,4 @@ public enum InspectorSegmentedWidth {
         return fillsWidth ? .compressed : .overflow
     }
 }
+#endif

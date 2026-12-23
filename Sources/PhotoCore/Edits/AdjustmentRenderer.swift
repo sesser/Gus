@@ -58,6 +58,45 @@ public struct AdjustmentRenderer: EditStackRenderer {
         render(Adjustments(stack: stack), to: image, context: context)
     }
 
+    public func degradations(for stack: EditStack, context: RenderContext) -> [RenderDegradation] {
+        degradations(Adjustments(stack: stack), context: context)
+    }
+
+    /// The steps `render` leaves out of `values` (issue #397), by the tests
+    /// the steps themselves make: a look-up table the store has no cube for
+    /// (`beforeSharpening`), and a step whose kernels don't run (the Lens
+    /// heading's, `LensKernels`; the spots', `SpotKernels`). Only what the
+    /// effective values render counts, so a table at intensity 0 or a group
+    /// turned off is none.
+    public func degradations(_ values: Adjustments, context: RenderContext) -> [RenderDegradation] {
+        let adjustments = values.effective
+        guard !adjustments.isDefault else { return [] }
+        var found: [RenderDegradation] = []
+        if let missing = missingLookTable(adjustments.lookTable) { found.append(missing) }
+        if !LensCorrectionPlan(adjustments, lens: context.lens).isIdentity, !LensKernels.isAvailable {
+            found.append(.kernelUnavailable(.lensCorrections))
+        }
+        if !adjustments.colorAlignment.isIdentity, !LensKernels.compiles {
+            found.append(.kernelUnavailable(.colorAlignment))
+        }
+        if !adjustments.colorFringes.isIdentity, !LensKernels.compiles {
+            found.append(.kernelUnavailable(.colorFringes))
+        }
+        if adjustments.spots.renderedSpots.contains(where: { $0.opacity > 0 }), !SpotKernels.isAvailable {
+            found.append(.kernelUnavailable(.spots))
+        }
+        return found
+    }
+
+    /// `table` when it would apply and the store has no cube for it: the
+    /// look-up table step's own test, negated.
+    func missingLookTable(_ table: LookTable) -> RenderDegradation? {
+        guard let identifier = table.identifier, table.intensity > 0, lookTables?.cube(for: identifier) == nil else {
+            return nil
+        }
+        return .missingLookTable(identifier: identifier, name: table.name)
+    }
+
     /// The lazy graph for `adjustments` over a decoded image: the stages
     /// below in order (`LiveRenderSession` renders them separately to reuse
     /// what a drag does not change).

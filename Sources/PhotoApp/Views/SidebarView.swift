@@ -108,13 +108,13 @@ struct SidebarView: View {
                         .badge(model.sidebarCounts[.builtIn(album)] ?? 0)
                         .tag(SidebarSelection.builtIn(album))
                 }
-                if model.diskChangeCount > 0 {
+                if model.sidecarSync.diskChangeCount > 0 {
                     Label {
                         Text("Changed on Disk")
                     } icon: {
                         Image(systemName: SidebarSymbols.symbol(for: .changedOnDisk)).foregroundStyle(.orange)
                     }
-                    .badge(model.diskChangeCount)
+                    .badge(model.sidecarSync.diskChangeCount)
                     .tag(SidebarSelection.changedOnDisk)
                     .help("Photos whose sidecar or file another app changed. Review them in the inspector.")
                 }

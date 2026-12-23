@@ -6,29 +6,171 @@ import GRDB
 public final class Catalog: Sendable {
     public let database: any DatabaseWriter
 
-    /// Opens (creating if needed) the catalog at `url` in WAL mode and runs migrations.
-    public static func open(at url: URL) throws -> Catalog {
+    /// A catalog whose schema this build can't use (issue #392). Nothing in
+    /// it was changed.
+    public enum IncompatibleSchema: Error, Equatable, Sendable, CustomStringConvertible {
+        /// A newer build migrated it: it records migrations this build
+        /// doesn't know (their identifiers, sorted).
+        case newer(unknownMigrations: [String])
+        /// It lacks migrations this build has (in their order). Only a
+        /// read-only open refuses this; `open` migrates it.
+        case older(missingMigrations: [String])
+
+        public var description: String {
+            switch self {
+            case .newer(let unknown):
+                "The catalog was changed by a newer version of the app (migrations \(unknown.joined(separator: ", ")) "
+                    + "are unknown to this one). Use a newer version; nothing was changed."
+            case .older(let missing):
+                "The catalog is older than this version of the app (migrations \(missing.joined(separator: ", ")) "
+                    + "have not run). Open it in the app first to update it; nothing was changed."
+            }
+        }
+    }
+
+    /// How long a connection waits for another connection, in this process
+    /// or another, to finish writing before it fails with `SQLITE_BUSY`.
+    /// Writes are short; the wait covers a write from `photocli` or a second
+    /// pool overlapping one of the app's (issue #392).
+    public static let busyTimeout: TimeInterval = 5
+
+    /// Opens (creating if needed) the catalog at `url` in WAL mode and runs
+    /// migrations. This is the one way a catalog on disk is migrated, so what
+    /// has to come before a migration is here, for every program (issue #395;
+    /// `CatalogBackups.prepareForOpening`): an existing catalog with
+    /// migrations to run is checked and copied to `Backups` beside it first.
+    ///
+    /// Throws, with nothing in the catalog changed, `IncompatibleSchema.newer`
+    /// when a newer build has migrated it, `DamagedCatalog` when it fails the
+    /// check or SQLite can't read it, and `CatalogBackupFailure` when the copy
+    /// can't be made. `now` is the time the copy is dated.
+    public static func open(at url: URL, now: Date = Date()) throws -> Catalog {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        let pool = try DatabasePool(path: url.path, configuration: makeConfiguration())
+        let backups = CatalogBackups(catalogFileURL: url)
+        try backups.prepareForOpening(now: now)
+        let pool: DatabasePool
+        do {
+            pool = try DatabasePool(path: url.path, configuration: makeConfiguration())
+            if let mismatch = try pool.read({ db in try schemaMismatch(db, requiringAll: false) }) {
+                throw mismatch
+            }
+        } catch where CatalogFile.isDamage(error) {
+            throw backups.damaged(CatalogFile.problem(error))
+        }
         return try Catalog(database: pool)
     }
 
+    /// A catalog folder a read-only open can't use: the catalog has no `-wal`
+    /// (or `-shm`) file and the folder can't be written, so SQLite can't make
+    /// them (a read-only volume, or a folder without write permission).
+    public struct UnwritableFolder: Error, Equatable, Sendable, CustomStringConvertible {
+        public var folder: String
+        /// The system's reason (`strerror`), such as "Permission denied".
+        public var reason: String
+
+        public var description: String {
+            "The catalog in \(folder) can't be read: SQLite has to create its -wal and -shm files beside it, "
+                + "and the folder can't be written (\(reason)). Make the folder writable, or copy the library "
+                + "to a disk you can write to."
+        }
+    }
+
     /// Opens an existing catalog for reading only: no catalog or folder is
-    /// created, no migration runs, nothing in the catalog is written, and any
-    /// write throws. SQLite may create the catalog's `-wal` and `-shm` files
-    /// if they are absent (a closed WAL database), and every reader writes the
-    /// `-shm` file (the WAL index), so the folder is not left untouched. For
-    /// reading a library the caller must not change; no command uses it since
-    /// #222 (a file render reads no library unless named). Kept for #234: the
-    /// read commands (`query`, `mask list`, `render --version`, `--dry-run`)
-    /// should open the catalog with it instead of migrating. Reads assume the
-    /// schema this build knows; a catalog too old or too new for a query makes
-    /// that query throw.
+    /// created, no migration runs, nothing in the catalog file is written, and
+    /// any write throws. The read commands (`query`, `mask list`, `render`,
+    /// `export`, `--dry-run`) open with it and take no library lock (#234).
+    ///
+    /// What it touches beside the catalog (#222, #392 Q2): a WAL database is
+    /// read through its `-wal` file and the `-shm` WAL index, and a read-only
+    /// connection can't create the `-wal` (SQLite fails with error 14). So
+    /// when the catalog is a WAL database (its header says so) with no `-wal`
+    /// (only `catalog.sqlite` was copied or restored), this creates an empty
+    /// one, with the catalog's permissions, which is the state SQLite itself
+    /// leaves; SQLite then creates the `-shm` and every read writes it. Both
+    /// stay after the read. An empty `-wal` holds no transactions, so the
+    /// catalog's contents are unchanged. A file that isn't a WAL database
+    /// (damaged, say) gets nothing beside it and fails to open as before. In
+    /// a folder that can't be written and lacks either file it throws
+    /// `UnwritableFolder`.
+    ///
+    /// Reads assume the schema this build knows, so a catalog that is not
+    /// exactly at this build's migrations throws `IncompatibleSchema`
+    /// (`newer` or `older`).
     public static func openForReading(at url: URL) throws -> Catalog {
+        let queue = try readOnlyQueue(at: url)
+        if let mismatch = try queue.read({ db in try schemaMismatch(db, requiringAll: true) }) {
+            throw mismatch
+        }
+        return Catalog(unmigrated: queue)
+    }
+
+    /// The read-only connection of `openForReading`, whatever the catalog's
+    /// schema.
+    static func readOnlyQueue(at url: URL) throws -> DatabaseQueue {
         var configuration = makeConfiguration()
         configuration.readonly = true
-        return Catalog(unmigrated: try DatabaseQueue(path: url.path, configuration: configuration))
+        // SQLite keeps the -wal and -shm beside the file a symlinked catalog
+        // points to, so that is where the -wal is made and checked for.
+        let resolved = url.resolvingSymlinksInPath()
+        var attempt = 0
+        while true {
+            attempt += 1
+            let walFailure = createEmptyWALIfMissing(for: resolved)
+            do {
+                return try DatabaseQueue(path: url.path, configuration: configuration)
+            } catch let error as DatabaseError where error.resultCode == .SQLITE_CANTOPEN {
+                let folder = resolved.deletingLastPathComponent().path
+                if let code = walFailure ?? (access(folder, W_OK) == 0 ? nil : errno) {
+                    throw UnwritableFolder(folder: folder, reason: String(cString: strerror(code)))
+                }
+                // The last writer closing can remove the -wal between its
+                // creation and the open (persistent WAL is off); once more.
+                guard attempt < 2 else { throw error }
+            }
+        }
+    }
+
+    /// Creates an empty `-wal` file beside a WAL-mode catalog when there is
+    /// none, with the catalog's permissions. Returns `errno` when it couldn't
+    /// (nil when it made one, one was there, or the file is not a WAL
+    /// database).
+    private static func createEmptyWALIfMissing(for url: URL) -> Int32? {
+        // Looked for first: `isWALDatabase` opens and closes the catalog's file,
+        // and closing any descriptor of it drops the locks this process's own
+        // connections hold (POSIX locks). While the app has it open, it is there.
+        guard access(url.path + "-wal", F_OK) != 0, isWALDatabase(url) else { return nil }
+        var info = stat()
+        let mode = stat(url.path, &info) == 0 ? mode_t(info.st_mode & 0o777) : 0o644
+        let descriptor = Darwin.open(url.path + "-wal", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)
+        guard descriptor >= 0 else { return errno == EEXIST ? nil : errno }
+        Darwin.close(descriptor)
+        return nil
+    }
+
+    /// Whether `url` starts with an SQLite header in WAL mode: the magic
+    /// string, then file format versions (bytes 18 and 19) of 2.
+    static func isWALDatabase(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 20), header.count == 20 else { return false }
+        return header.prefix(16) == Data("SQLite format 3\u{0}".utf8) && (header[18] == 2 || header[19] == 2)
+    }
+
+    /// Why this build can't use the catalog as it is, if it can't. A newer
+    /// catalog always counts; a missing migration only with `requiringAll`.
+    static func schemaMismatch(_ db: Database, requiringAll: Bool) throws -> IncompatibleSchema? {
+        let migrator = CatalogSchema.migrator
+        let applied = try migrator.appliedIdentifiers(db)
+        let unknown = applied.subtracting(migrator.migrations)
+        if !unknown.isEmpty {
+            return .newer(unknownMigrations: unknown.sorted())
+        }
+        let missing = migrator.migrations.filter { !applied.contains($0) }
+        if requiringAll, !missing.isEmpty {
+            return .older(missingMigrations: missing)
+        }
+        return nil
     }
 
     /// A private in-memory catalog, for tests and previews.
@@ -45,14 +187,22 @@ public final class Catalog: Sendable {
         self.database = database
     }
 
+    /// How the catalog's connections sync their commits; one write asks for
+    /// more and puts this back (`beginUploadAttempt`).
+    static let synchronous = "NORMAL"
+
     private static func makeConfiguration() -> Configuration {
         var configuration = Configuration()
         configuration.foreignKeysEnabled = true
         configuration.label = "catalog"
+        // Writes begin with BEGIN IMMEDIATE (GRDB's default for a writer), so
+        // SQLite's busy handler applies to them in WAL mode. A pool's readers
+        // already wait (GRDB gives them 10 s unless set).
+        configuration.busyMode = .timeout(busyTimeout)
         configuration.prepareDatabase { db in
             // WAL with NORMAL sync is durable across app crashes; only a power loss
             // can drop the last few transactions.
-            try db.execute(sql: "PRAGMA synchronous = NORMAL")
+            try db.execute(sql: "PRAGMA synchronous = \(Self.synchronous)")
         }
         return configuration
     }
@@ -411,42 +561,60 @@ extension Catalog {
 public struct StaleMetadata: Hashable, Sendable {
     public var imageID: Int64
     public var url: URL
+    /// Its volume's mount point.
+    public var volumeURL: URL
 }
 
 extension Catalog {
     /// Up to `limit` masters on the given (mounted) volumes whose metadata was
-    /// read by an older `ImageMetadata.revision`.
-    public func staleMetadata(onVolumes volumeIDs: Set<Int64>, limit: Int = 64) async throws -> [StaleMetadata] {
+    /// read by an older `ImageMetadata.revision`, in id order, after `lastID`.
+    public func staleMetadata(onVolumes volumeIDs: Set<Int64>, after lastID: Int64 = 0,
+                              limit: Int = 64) async throws -> [StaleMetadata] {
         guard !volumeIDs.isEmpty else { return [] }
         return try await database.read { db in
             let volumes = try VolumeRecord.fetchAll(db, keys: Array(volumeIDs))
             let mountPaths = Dictionary(uniqueKeysWithValues: volumes.compactMap { volume in volume.id.map { ($0, volume) } })
             let rows = try Row.fetchAll(db, sql: """
                 SELECT id, volumeId, relativePath FROM image
-                WHERE metadataRevision < ? AND volumeId IN (\(databaseQuestionMarks(count: volumeIDs.count)))
+                WHERE metadataRevision < ? AND id > ? AND volumeId IN (\(databaseQuestionMarks(count: volumeIDs.count)))
                 ORDER BY id LIMIT ?
-                """, arguments: StatementArguments([ImageMetadata.revision as (any DatabaseValueConvertible)?]
+                """, arguments: StatementArguments([ImageMetadata.revision as (any DatabaseValueConvertible)?, lastID]
                                                     + volumeIDs.map { $0 } + [limit]))
             return rows.compactMap { row in
                 guard let volume = mountPaths[row["volumeId"]] else { return nil }
-                return StaleMetadata(imageID: row["id"], url: volume.url(forRelativePath: row["relativePath"]))
+                return StaleMetadata(imageID: row["id"], url: volume.url(forRelativePath: row["relativePath"]),
+                                     volumeURL: URL(fileURLWithPath: volume.mountPath, isDirectory: true))
             }
         }
     }
 
     /// Stores freshly read metadata columns. Masters missing from `metadata`
-    /// (unreadable) are marked as read too, so they are not retried forever.
-    public func refreshMetadata(_ metadata: [Int64: ImageMetadata], checked imageIDs: [Int64]) async throws {
+    /// (deleted files) are marked as read with their values kept; `imageIDs`
+    /// must leave out those whose read failed (`StaleMetadataRefresh`).
+    ///
+    /// An empty answer never removes stored values: the file held them once, so
+    /// it is damaged. Those masters are left as they are, still due, and
+    /// returned. With nothing to lose, an empty answer is stored like any other.
+    @discardableResult
+    public func refreshMetadata(_ metadata: [Int64: ImageMetadata], checked imageIDs: [Int64]) async throws -> [Int64] {
         try await database.write { db in
+            var leftDue: [Int64] = []
             for imageID in imageIDs {
                 guard var image = try ImageRecord.fetchOne(db, key: imageID) else { continue }
                 if let values = metadata[imageID] {
+                    var unchanged = image
+                    unchanged.metadataRevision = ImageMetadata.revision
                     image.applyExtendedMetadata(values)
+                    if values == .empty, image != unchanged {
+                        leftDue.append(imageID)
+                        continue
+                    }
                 } else {
                     image.metadataRevision = ImageMetadata.revision
                 }
                 try image.update(db)
             }
+            return leftDue
         }
     }
 }
@@ -535,9 +703,13 @@ extension Catalog {
     /// a history entry named `historyLabel` when the stack changed, in the same
     /// transaction. Throws `UnreadableEditStacks`, writing nothing, when the
     /// stored stack cannot be read: it may hold edits of a newer build.
+    /// `rasters`, stored detection results the stack names, are written in
+    /// the same transaction, so the stack is never saved without them
+    /// (issue #399).
     public func setEditStack(_ stack: EditStack, forVersion id: Int64, historyLabel: String,
-                             at date: Date = Date()) async throws {
-        try await setEditStacks([id: stack], historyLabel: historyLabel, at: date)
+                             storing rasters: [MaskRaster] = [], at date: Date = Date()) async throws {
+        try await setEditStacks([id: stack], historyLabel: historyLabel, at: date, byteBudget: EditHistory.maxBytes,
+                                storing: rasters)
     }
 }
 

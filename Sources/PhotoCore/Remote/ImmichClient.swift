@@ -128,7 +128,7 @@ public final class ImmichClient: RemotePhotoSource {
             case .unreachable(let reason): .unreachable(reason: reason, isLocalHost: isLocal)
             case .transportRefused, .notAllowed: .unreachable(reason: "", isLocalHost: isLocal)
             case .cancelled: .unreachable(reason: "", isLocalHost: isLocal)
-            case .status, .malformed, .tooLarge: .notImmich
+            case .status, .busy, .malformed, .tooLarge: .notImmich
             case .disk(let reason): .unreachable(reason: reason, isLocalHost: isLocal)
             }
         }

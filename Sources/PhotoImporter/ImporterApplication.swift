@@ -3,11 +3,20 @@ import PhotoCore
 import PhotoUI
 import SwiftUI
 
+/// The importer's entry point: a release bundle refuses `--debug-script`
+/// before the SwiftUI app exists (issue #402), so no window is shown.
+@main
+enum ImporterLauncher {
+    @MainActor static func main() {
+        DebugScriptAvailability.refuseLaunchIfNeeded()
+        ImporterApplication.main()
+    }
+}
+
 /// The import window as an app of its own: copies from cards and folders into
 /// folders, with no library. The library app can import the copies later.
 /// The window, its model and the copying are the library app's, from PhotoUI
 /// and PhotoCore, so the two cannot drift apart.
-@main
 struct ImporterApplication: App {
     @NSApplicationDelegateAdaptor(ImporterDelegate.self) private var appDelegate
     @State private var model = ImporterApplication.makeModel()
@@ -18,7 +27,9 @@ struct ImporterApplication: App {
                 .onAppear {
                     ImporterDelegate.model = model
                     model.followCards()
+#if DEBUG_SCRIPT
                     ImporterDebugScript.startIfRequested(model: model)
+#endif
                 }
         }
         .defaultSize(width: 1200, height: 780)
@@ -70,23 +81,32 @@ final class ImporterDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+#if DEBUG_SCRIPT
 /// `--debug-script "<commands>"` for the importer, separated by ";":
 ///
 ///     wait <seconds>    snapshot <file.png>    helpmenu (the Help menu and its items)    quit
 ///     import …          (the library app's import commands, see ImportDebugCommands)
 ///     about …           (the About window and its license windows, see AboutDebugCommands)
+///     await import|file <path> [<seconds>]   (a copy has finished; a file is there)
+///     expect file <path> yes|no | files <folder> <n>   (see DebugScriptChecks)
+///     print file <path> | files <folder>                (the values `expect` reads; never fails the run)
+///
+/// A failed `expect`, an `await` that times out and an unknown command end the
+/// run at once, as in the library app (`DebugScriptCheck.Failure`).
 @MainActor
 enum ImporterDebugScript {
     private static var started = false
+    private static var checks: DebugScriptChecks?
 
     static func startIfRequested(model: CardImportModel) {
         guard let script = LaunchOptions.current.debugScript, !started else { return }
         started = true
         setvbuf(stdout, nil, _IOLBF, 0)
-        let commands = script.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+        let commands = DebugScriptCheck.commands(in: script)
+        checks = DebugScriptChecks(conditions: ["import": .when { !model.isImporting }], queries: [:])
         Task {
             try? await Task.sleep(for: .seconds(1))
-            for command in commands where !command.isEmpty {
+            for command in commands {
                 await run(command, model: model)
             }
         }
@@ -105,6 +125,10 @@ enum ImporterDebugScript {
         switch verb {
         case "wait":
             try? await Task.sleep(for: .seconds(Double(rest.first ?? "1") ?? 1))
+        case "await", "expect":
+            await DebugScriptChecks.run(checks, verb, rest)
+        case "print":
+            print(checks?.printLine(rest) ?? "debug-script: nothing to print for \(rest.first ?? "")")
         case "snapshot":
             if let window, let path = rest.first {
                 WindowSnapshot.write(window, to: URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
@@ -121,7 +145,8 @@ enum ImporterDebugScript {
             QuitGuard.allowsQuit = true
             NSApp.terminate(nil)
         default:
-            print("debug-script: unknown command \(verb)")
+            DebugScriptChecks.fail(.unknownCommand(verb))
         }
     }
 }
+#endif

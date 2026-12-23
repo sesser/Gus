@@ -7,8 +7,10 @@ import Synchronization
 ///
 /// The catalog is a WAL database, so other processes can always read it, but
 /// the running app does not notice changes another process writes. Write
-/// commands therefore refuse while the app holds this lock; read commands
-/// never take it. It is a `flock` on `Library/library.lock`: the system drops
+/// commands therefore refuse while the app holds this lock, and the app
+/// refuses to open a library another process holds it for
+/// (`LibraryOpening`); read commands never take it and open the catalog
+/// read-only. It is a `flock` on `Library/library.lock`: the system drops
 /// it when the holder exits or crashes, so it is never left behind. The file
 /// holds the holder's process id, for messages only.
 public final class LibraryLock: Sendable {

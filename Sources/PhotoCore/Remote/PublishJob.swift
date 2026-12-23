@@ -12,6 +12,11 @@ import os
 /// after the run began to end, and is recorded if accepted (R17). A fault
 /// (no server after the retries, a rejected key, a changed certificate, a
 /// missing permission) stops the run the same way (R22).
+///
+/// An upload is written down before it is sent and its answer recorded as it
+/// comes (issue #400), so one the catalog has no answer for is known: a
+/// later publish of that photo asks the server for the file and sends it
+/// only if it isn't there (`ItemContext.settleEarlierUploads`).
 public struct PublishJob: Sendable {
     public let catalog: Catalog
     public let renderer: ExportRenderer
@@ -47,7 +52,7 @@ public struct PublishJob: Sendable {
     /// the run ends. Nil or empty: none.
     public var shareLinkPassword: ShareLinkPassword?
 
-    private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "publish")
+    static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "publish")
 
     /// The folder every run's temporary folder is made in: this launch's
     /// own (`PublishTemporaryFolders`), so no other copy of the app removes it.
@@ -99,23 +104,21 @@ public struct PublishJob: Sendable {
     private func perform(_ run: PublishRun, retrying: Bool,
                          progress: @escaping @Sendable (PublishProgress) -> Void) async -> (run: PublishRun, calledOff: Bool) {
         var run = run
-        var versionIDs = run.items.map(\.versionID)
-        if retrying {
-            // A photo not uploaded that a later run published is left out
-            // (R23), by the rule Retry Failed's button follows (review D-12).
-            // A catalog that can't be read leaves nothing out.
-            let later = (try? await catalog.laterPublications(of: run)) ?? []
-            versionIDs = run.retryVersionIDs(laterPublished: later)
+        // Every photo as saved when the run starts (R2, R23).
+        let reads = await PublishCatalogReads(run: run, retrying: retrying,
+                                              exportJob: ExportJob(catalog: catalog, renderer: renderer, copyNaming: copyNaming))
+        let versionIDs = reads.versionIDs
+        var sources: [Int64: PublishSource] = [:]
+        var sourcesFailure: String?
+        do {
+            sources = try await catalog.publishSources(versionIDs: versionIDs, address: run.service.address)
+        } catch {
+            sourcesFailure = CatalogReason.text(error)
         }
         let folder = temporaryRoot.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
 
-        // Every photo as saved when the run starts (R2, R23).
-        let exportJob = ExportJob(catalog: catalog, renderer: renderer, copyNaming: copyNaming)
-        let exportItems = Dictionary(((try? await exportJob.items(for: versionIDs)) ?? []).map { ($0.versionID, $0) },
-                                     uniquingKeysWith: { first, _ in first })
-        let sources = (try? await catalog.publishSources(versionIDs: versionIDs, address: run.service.address)) ?? [:]
         let state = RunState(run: run)
         let albums = AlbumCoordinator(state: state, destination: destination, retry: retry)
         let sequencer = StackSequencer()
@@ -124,6 +127,23 @@ public struct PublishJob: Sendable {
         let ending = RemoteUploadEnding(bound: endingBound, onFullySent: onFullySent,
                                         onAwaitingChange: { counter.awaiting($0) },
                                         waitUntil: waitForEndingDeadline ?? RemoteUploadEnding.sleep(until:))
+
+        // Whose uploads these are (issue #400): written with each, and what
+        // tells the account's own files from a partner's. Without stacking
+        // nothing has read it yet; a run with nothing to upload needs none.
+        var account = Result<String, PublishFailure>.failure(.remote(.malformed))
+        let waiting = Set(versionIDs)
+        if let accountID {
+            account = .success(accountID)
+        } else if reads.failure == nil, run.items.contains(where: { !$0.isAccepted && waiting.contains($0.versionID) }) {
+            do throws(PublishFailure) {
+                account = .success(try await self.retrying({ counter.waiting($0) }) { () async throws(PublishFailure) in
+                    try await destination.account()
+                })
+            } catch {
+                account = .failure(error)
+            }
+        }
 
         if let beforeFirstPhoto { await beforeFirstPhoto() }
 
@@ -138,7 +158,8 @@ public struct PublishJob: Sendable {
         }
         let context = ItemContext(job: self, state: state, albums: albums, sequencer: sequencer, ending: ending,
                                   folder: folder, counter: counter, runDate: run.startedAt,
-                                  service: run.service, choices: run.choices, description: run.description)
+                                  service: run.service, choices: run.choices, description: run.description,
+                                  readFailure: reads.failure, sourcesFailure: sourcesFailure, account: account)
         var stop: PublishStop?
         /// Photos started so far, also their 1-based sequence.
         var sequence = 0
@@ -152,7 +173,7 @@ public struct PublishJob: Sendable {
                     guard stop == nil, !Task.isCancelled, let next = pending.next() else { return false }
                     sequence += 1
                     let item = (order: next.order, id: next.id, sequence: sequence)
-                    let exportItem = exportItems[next.id]
+                    let exportItem = reads.exportItems[next.id]
                     let source = sources[next.id]
                     group.addTask { await context.publish(order: item.order, versionID: item.id, sequence: item.sequence,
                                                           exportItem: exportItem, source: source, retrying: retrying) }
@@ -233,12 +254,20 @@ public struct PublishJob: Sendable {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    static func sha256(file: URL) throws -> String {
+    static func sha256(file: URL) throws -> String { try digests(file: file).sha256 }
+
+    /// `file`'s SHA-256 in hexadecimal, and its SHA-1 in base64, as Immich
+    /// lists it (`RemoteAsset.checksum`), in one reading.
+    static func digests(file: URL) throws -> (sha256: String, sha1: String) {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
-        var hasher = SHA256()
-        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        var sha256 = SHA256()
+        var sha1 = Insecure.SHA1()
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            sha256.update(data: chunk)
+            sha1.update(data: chunk)
+        }
+        return (sha256.finalize().map { String(format: "%02x", $0) }.joined(), Data(sha1.finalize()).base64EncodedString())
     }
 
     /// What decides the pixels (R17): the master, the edit stack, the render
@@ -261,6 +290,21 @@ public struct PublishJob: Sendable {
         encoder.outputFormatting = [.sortedKeys]
         let text = (try? encoder.encode(values)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         return sha256("\(settings.metadata.rawValue)|\(text)|\(fields.fileName)|\(PublishUploadBody.isoUTC(fields.createdAt))|\(fields.visibility.rawValue)")
+    }
+
+    /// What tells the upload that made `digest` from one with these values;
+    /// nil when nothing does. The digest can't be read back, but there are
+    /// only a few Metadata settings: when one of them gives it with
+    /// everything else as it is now, that setting is all that changed.
+    static func kept(_ digest: String, values: SidecarValues, settings: ExportSettings,
+                     fields: PublishUploadBody.Fields) -> KeptUpload? {
+        let sent = ExportSettings.Metadata.allCases.first { level in
+            var settings = settings
+            settings.metadata = level
+            return metadataDigest(values: values, settings: settings, fields: fields) == digest
+        }
+        guard let sent else { return .details }
+        return sent == settings.metadata ? nil : .metadataSetting(sent: sent, now: settings.metadata)
     }
 
     // MARK: Requests, tried again (R22)
@@ -567,6 +611,13 @@ struct ItemContext: Sendable {
     let service: RemoteServiceRecord
     let choices: PublishChoices
     let description: String?
+    /// Why the catalog couldn't be read as the run started, if it couldn't.
+    let readFailure: String?
+    /// The same for what finding originals needs.
+    let sourcesFailure: String?
+    /// The key's account, or why it isn't known: a key made only for
+    /// publishing may lack `user.read`.
+    let account: Result<String, PublishFailure>
 
     private var destination: any RemotePublishDestination { job.destination }
 
@@ -598,12 +649,15 @@ struct ItemContext: Sendable {
             // (design §9, review D-8).
             counter.step(.uploading, current: sequence)
         } else {
-            guard let exportItem, (try? await job.catalog.version(id: versionID)) != nil else {
-                await state.update(order) { $0.upload = .failed(.removedFromLibrary) }
+            let photo: ExportItem
+            switch await PublishCatalogReads.photo(versionID, exportItem: exportItem, failure: readFailure,
+                                                   catalog: job.catalog) {
+            case .ready(let ready):
+                photo = ready
+            case .failed(let failure):
+                await state.update(order) { $0.upload = .failed(failure) }
                 return nil
-            }
-            guard exportItem.isOnline else {
-                await state.update(order) { $0.upload = .failed(.offline(volumeName: exportItem.details.volume.name)) }
+            case .cancelled:
                 return nil
             }
             // The original is looked for first, so stacks for one original go
@@ -619,7 +673,7 @@ struct ItemContext: Sendable {
                 }
             }
             await sequencer.resolved(order, original: original.flatMap { if case .found(let id) = $0 { id } else { nil } })
-            let outcome = await upload(order: order, sequence: sequence, exportItem: exportItem)
+            let outcome = await upload(order: order, sequence: sequence, exportItem: photo)
             if let stop = outcome { return stop }
             item = await state.item(order)
             guard item.isAccepted else { return nil }
@@ -630,7 +684,7 @@ struct ItemContext: Sendable {
 
         // A record that failed is written again first (R17).
         if let record = item.unrecorded {
-            if await Self.record(record, in: job.catalog) == nil {
+            if await Self.record(record, answering: item.attemptID, in: job.catalog) == nil {
                 job.onRecorded?(versionID)
                 await state.update(order) {
                     $0.unrecorded = nil
@@ -692,20 +746,154 @@ struct ItemContext: Sendable {
                               accountID: account, folderMap: job.folderMap)
     }
 
+    /// What became of the photo's earlier uploads.
+    private enum Earlier {
+        /// None stands in the way: the photo may be sent. These attempts are
+        /// answered.
+        case clear([Int64])
+        /// The photo is on the server as it is now, or can't go on: its item
+        /// says which. The fault that stops the run, if one was met.
+        case ended(PublishStop?)
+    }
+
+    /// Asks the server about this photo's uploads whose answers the catalog
+    /// never got (issue #400): the app ended or lost the server between
+    /// sending the file and recording the answer. One that arrived is
+    /// recorded; if it is the picture this run would send, it is taken as the
+    /// server's answer to that file sent again ("duplicate"), and nothing is
+    /// sent. When the server can't say, nothing is sent either: a second copy
+    /// could not be taken back.
+    ///
+    /// Only the key's own account counts. An attempt made for another account
+    /// of this server is left alone, and one is removed as not there only
+    /// when both accounts are known to be the same.
+    private func settleEarlierUploads(order: Int, exportItem: ExportItem, values: SidecarValues,
+                                      fields: PublishUploadBody.Fields) async -> Earlier {
+        let versionID = exportItem.versionID
+        let attempts: [RemoteUploadAttempt]
+        let recorded: Set<String>
+        do {
+            attempts = try await job.catalog.uploadAttempts(address: service.address, versionID: versionID)
+            recorded = attempts.isEmpty ? [] : Set(try await job.catalog
+                .publications(address: service.address, versionIDs: [versionID])[versionID]?.map(\.remoteId) ?? [])
+        } catch {
+            if Task.isCancelled { return .ended(nil) }
+            let reason = CatalogReason.text(error)
+            await state.update(order) { $0.upload = .failed(.catalogUnreadable(reason)) }
+            return .ended(nil)
+        }
+        let picture = PublishJob.pictureDigest(exportItem, settings: choices.settings)
+        let account = try? self.account.get()
+        var answered: [Int64] = []
+        for attempt in attempts {
+            guard let attemptID = attempt.id else { continue }
+            if let account, let other = attempt.account, other != account { continue }
+            let match: RemoteUploadMatch
+            do throws(PublishFailure) {
+                match = try await job.retrying(waiting()) { () async throws(PublishFailure) in
+                    try await destination.uploadedAsset(checksum: attempt.checksum, near: attempt.fileDate, ownerID: account)
+                }
+            } catch {
+                if error.isCancelled { return .ended(nil) }
+                return .ended(await lookupFailed(error, order: order, stop: error.stop))
+            }
+            let found: String
+            switch match {
+            case .absent:
+                if account != nil, attempt.account == account { answered.append(attemptID) }
+                continue
+            case .tooMany:
+                PublishJob.log.error("Too many photos around an earlier upload's date to look for it")
+                await state.update(order) { $0.upload = .failed(.lookupTooMany) }
+                return .ended(nil)
+            case .ownerUnknown(let id):
+                // Recorded for this photo already: nothing is in doubt.
+                if recorded.contains(id) { continue }
+                guard case .failure(let why) = self.account else { continue }
+                return .ended(await lookupFailed(why, order: order, stop: nil))
+            case .found(let id):
+                if recorded.contains(id) {
+                    answered.append(attemptID)
+                    continue
+                }
+                found = id
+            }
+            // Dated when it was sent, so the run that sent it leaves the photo
+            // out of its own retry (`Catalog.laterPublications`).
+            var record = RemotePublicationRecord(
+                address: attempt.address, remoteId: found, versionId: versionID, serviceId: service.id,
+                answer: .duplicate, pictureDigest: attempt.pictureDigest, metadataDigest: attempt.metadataDigest,
+                fileDigest: attempt.fileDigest, publishedAt: attempt.startedAt)
+            // Metadata aside: a caption or metadata level changed since does
+            // not make it another picture. The copy there stays as it was
+            // sent, and the results say so (owner's ruling, 2026-12-22).
+            if attempt.pictureDigest == picture {
+                let kept = PublishJob.kept(attempt.metadataDigest, values: values, settings: choices.settings, fields: fields)
+                await state.update(order) { $0.kept = kept }
+                await accept(.duplicate(found), record: record, attemptID: attemptID, order: order)
+                return .ended(nil)
+            }
+            // Edited since: that upload is recorded, and the photo goes as it
+            // is now. When the upload was this run's own, its record must not
+            // count as a later run's: the photo would be left out of the next
+            // retry if this one fails. A record that can't be written leaves
+            // the attempt.
+            record.publishedAt = min(attempt.startedAt, runDate)
+            if await Self.record(record, answering: attemptID, in: job.catalog) == nil { job.onRecorded?(versionID) }
+        }
+        return .clear(answered)
+    }
+
+    /// The server couldn't say whether it has an earlier upload: the photo
+    /// isn't sent, and says why.
+    private func lookupFailed(_ failure: PublishFailure, order: Int, stop: PublishStop?) async -> PublishStop? {
+        PublishJob.log.error("Looking for an earlier upload failed: \(failure.kind, privacy: .public) \(String(describing: failure))")
+        await state.update(order) { $0.upload = .failed(.lookupFailed(PublishCause(failure))) }
+        return stop
+    }
+
+    /// Records the server's answer and marks the photo accepted. Recorded
+    /// even when the run is ending (R17): the catalog refuses a write from a
+    /// cancelled task, so it is made outside the run's task.
+    private func accept(_ outcome: RemoteUploadOutcome, record: RemotePublicationRecord, attemptID: Int64, order: Int) async {
+        let recordError = await Self.record(record, answering: attemptID, in: job.catalog)
+        if recordError == nil { job.onRecorded?(record.versionId) }
+        await state.update(order) { item in
+            item.upload = .accepted(outcome)
+            if case .duplicate = outcome { item.check = .pending }
+            if let recordError {
+                item.unrecorded = record
+                item.attemptID = attemptID
+                item.recordFailure = recordError
+            }
+        }
+    }
+
     /// Renders, uploads and records one photo. Returns a fault that stops the run.
     private func upload(order: Int, sequence: Int, exportItem: ExportItem) async -> PublishStop? {
         counter.step(.rendering, current: sequence)
+        let settings = choices.settings
+        let image = exportItem.details.image
+        let values = PublishJob.values(exportItem.values, description: description)
+        let fields = PublishUploadBody.Fields(
+            createdAt: PublishJob.uploadDate(captureDate: image.captureDate, offsetSeconds: image.captureOffsetSeconds,
+                                             modifiedAt: image.modifiedAt, timeZone: job.timeZone),
+            fileName: PublishRendering.fileName(exportItem, settings: settings, sequence: sequence, runDate: runDate),
+            visibility: choices.visibility)
+        let settled: [Int64]
+        switch await settleEarlierUploads(order: order, exportItem: exportItem, values: values, fields: fields) {
+        case .clear(let answered): settled = answered
+        case .ended(let stop): return stop
+        }
+        if Task.isCancelled { return nil }
         let itemFolder = folder.appending(path: "\(order)", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: itemFolder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: itemFolder) }
-        let settings = choices.settings
         let file: URL
-        let fileName: String
-        let values: SidecarValues
         switch PublishRendering.render(exportItem, settings: settings, description: description, sequence: sequence,
                                        runDate: runDate, renderer: job.renderer, in: itemFolder) {
         case .rendered(let rendered):
-            (file, fileName, values) = (rendered.file, rendered.fileName, rendered.values)
+            file = rendered.file
         case .failed(let failure):
             await state.update(order) { $0.upload = .failed(failure) }
             return nil
@@ -713,30 +901,52 @@ struct ItemContext: Sendable {
             return nil
         }
         if Task.isCancelled { return nil }
-        let image = exportItem.details.image
-        let fields = PublishUploadBody.Fields(
-            createdAt: PublishJob.uploadDate(captureDate: image.captureDate, offsetSeconds: image.captureOffsetSeconds,
-                                             modifiedAt: image.modifiedAt, timeZone: job.timeZone),
-            fileName: fileName, visibility: choices.visibility)
         let body = itemFolder.appending(path: "body.multipart", directoryHint: .notDirectory)
         let contentType: String
-        let fileDigest: String
+        let digests: (sha256: String, sha1: String)
         do {
             contentType = try PublishUploadBody.write(file: file, fields: fields, to: body)
-            fileDigest = try PublishJob.sha256(file: file)
+            digests = try PublishJob.digests(file: file)
             try? FileManager.default.removeItem(at: file)
         } catch {
             await state.update(order) { $0.upload = .failed(.render(error.localizedDescription)) }
             return nil
         }
+        // Written down before it is sent (issue #400): from here until its
+        // answer is recorded, the catalog knows the server may have it.
+        let attempt = RemoteUploadAttempt(
+            address: service.address, versionId: exportItem.versionID, account: try? account.get(),
+            pictureDigest: PublishJob.pictureDigest(exportItem, settings: settings),
+            metadataDigest: PublishJob.metadataDigest(values: values, settings: settings, fields: fields),
+            fileDigest: digests.sha256, checksum: digests.sha1, fileDate: fields.createdAt)
+        let attemptID: Int64
+        do {
+            attemptID = try await job.catalog.beginUploadAttempt(attempt, removing: settled)
+        } catch {
+            let reason = CatalogReason.text(error)
+            await state.update(order) { $0.upload = .failed(.catalogUnwritable(reason)) }
+            return nil
+        }
+        if Task.isCancelled {
+            await notStored(attemptID)
+            return nil
+        }
         counter.step(.uploading, current: sequence)
         let outcome: RemoteUploadOutcome
+        // A try the server may have taken the file in, whatever a later one says.
+        let maybeStored = OSAllocatedUnfairLock(initialState: false)
         do throws(PublishFailure) {
             let ending = self.ending
             outcome = try await job.retrying(waiting()) { () async throws(PublishFailure) in
-                try await destination.upload(bodyFile: body, contentType: contentType, ending: ending)
+                do throws(PublishFailure) {
+                    return try await destination.upload(bodyFile: body, contentType: contentType, ending: ending)
+                } catch {
+                    if !error.refusesUpload { maybeStored.withLock { $0 = true } }
+                    throw error
+                }
             }
         } catch {
+            if !maybeStored.withLock({ $0 }) { await notStored(attemptID) }
             if error.isCancelled { return nil }
             if let stop = error.stop {
                 // The photo that met the fault counts it as its failure.
@@ -751,22 +961,19 @@ struct ItemContext: Sendable {
         let record = RemotePublicationRecord(
             address: service.address, remoteId: outcome.assetID, versionId: exportItem.versionID, serviceId: service.id,
             answer: { if case .duplicate = outcome { .duplicate } else { .created } }(),
-            pictureDigest: PublishJob.pictureDigest(exportItem, settings: settings),
-            metadataDigest: PublishJob.metadataDigest(values: values, settings: settings, fields: fields),
-            fileDigest: fileDigest)
-        // Recorded even when the run is ending (R17): the catalog refuses a
-        // write from a cancelled task, so it is made outside the run's task.
-        let recordError = await Self.record(record, in: job.catalog)
-        if recordError == nil { job.onRecorded?(exportItem.versionID) }
-        await state.update(order) { item in
-            item.upload = .accepted(outcome)
-            if case .duplicate = outcome { item.check = .pending }
-            if let recordError {
-                item.unrecorded = record
-                item.recordFailure = recordError
-            }
-        }
+            pictureDigest: attempt.pictureDigest, metadataDigest: attempt.metadataDigest, fileDigest: attempt.fileDigest)
+        await accept(outcome, record: record, attemptID: attemptID, order: order)
         return nil
+    }
+
+    /// The server doesn't have the attempt's file: it goes. One that can't be
+    /// removed only costs the next publish a look on the server.
+    private func notStored(_ attemptID: Int64) async {
+        do {
+            try await job.catalog.removeUploadAttempt(id: attemptID)
+        } catch {
+            _ = CatalogReason.text(error)
+        }
     }
 
     /// The stack step: the original (looked for again if needed), its stack's
@@ -781,7 +988,8 @@ struct ItemContext: Sendable {
         }
         if match == nil || match == .found(assetID: assetID) {
             guard let source, let finder = finder() else {
-                await state.update(order) { $0.stacking = .failed(.findOriginal(.answerUnreadable)) }
+                let cause = sourcesFailure.map(PublishCause.system) ?? .answerUnreadable
+                await state.update(order) { $0.stacking = .failed(.findOriginal(cause)) }
                 return nil
             }
             do throws(PublishFailure) {
@@ -831,15 +1039,16 @@ struct ItemContext: Sendable {
         }
     }
 
-    /// Writes `record` whatever the run's cancellation; nil when written,
-    /// else the reason.
-    static func record(_ record: RemotePublicationRecord, in catalog: Catalog) async -> String? {
+    /// Writes `record` whatever the run's cancellation, removing the attempt
+    /// it answers; nil when written, else the reason.
+    static func record(_ record: RemotePublicationRecord, answering attemptID: Int64? = nil, in catalog: Catalog) async
+        -> String? {
         await Task.detached {
             do {
-                try await catalog.recordPublication(record)
+                try await catalog.recordPublication(record, answering: attemptID)
                 return nil
             } catch {
-                return error.localizedDescription
+                return CatalogReason.text(error)
             }
         }.value
     }
@@ -871,10 +1080,14 @@ enum PublishRendering {
         case cancelled
     }
 
+    /// The naming setting's name for the photo.
+    static func fileName(_ exportItem: ExportItem, settings: ExportSettings, sequence: Int, runDate: Date) -> String {
+        ExportNaming.fileName(for: exportItem.templateContext(sequence: sequence, exportDate: runDate), settings: settings)
+    }
+
     static func render(_ exportItem: ExportItem, settings: ExportSettings, description: String?, sequence: Int,
                        runDate: Date, renderer: ExportRenderer, in folder: URL) -> Outcome {
-        let context = exportItem.templateContext(sequence: sequence, exportDate: runDate)
-        let fileName = ExportNaming.fileName(for: context, settings: settings)
+        let fileName = fileName(exportItem, settings: settings, sequence: sequence, runDate: runDate)
         let file = folder.appending(path: ItemContext.safeFileName(fileName), directoryHint: .notDirectory)
         let values = PublishJob.values(exportItem.values, description: description)
         do {
@@ -884,6 +1097,10 @@ enum PublishRendering {
                                 to: file, replacing: false, hdr: false)
         } catch ExportRenderer.Failure.missingWatermark {
             return .failed(.missingWatermark)
+        } catch ExportRenderer.Failure.notRenderedAsEdited(.missingLookTable(_, let name)) {
+            return .failed(.missingLookTable(name: name))
+        } catch ExportRenderer.Failure.notRenderedAsEdited(.kernelUnavailable(let step)) {
+            return .failed(.kernelUnavailable(step: step))
         } catch PreviewGenerator.Failure.undecodable {
             return .failed(.unreadable)
         } catch is CancellationError {

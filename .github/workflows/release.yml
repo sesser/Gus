@@ -77,6 +77,10 @@ jobs:
           fi
 
       - name: Build app bundles
+        # Without the debug script and the fakes (issue #402);
+        # package-release.sh refuses bundles built any other way.
+        env:
+          RELEASE_BUNDLE: "1"
         run: Scripts/build-app.sh all
 
       - name: Package

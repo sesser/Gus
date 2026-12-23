@@ -28,18 +28,31 @@ public struct SourceShot: Hashable, Sendable, Identifiable {
     public var byteCount: Int64 { files.filter { !$0.isDuplicate }.map(\.size).reduce(0, +) }
 }
 
+/// What a card or folder holds.
+public struct SourceScan: Sendable {
+    public var shots: [SourceShot]
+    /// Folders and files that could not be read (`FileScan.unreadable`).
+    public var unreadable: [ImportFailure]
+}
+
 public enum SourceScanner {
     /// Every supported file under `root`, grouped into shots in capture order,
     /// with embedded metadata read (for templates and sorting).
     public static func scan(_ root: URL, reader: any MetadataReader, includingVideos: Bool = true) async throws -> [SourceShot] {
-        let scanned = try FileScanner.scan(root, includingVideos: includingVideos)
-        let metadata = try await reader.metadata(for: scanned.map(\.url))
-        let files = scanned.compactMap { file -> SourceFile? in
+        try await scanSource(root, reader: reader, includingVideos: includingVideos).shots
+    }
+
+    /// As `scan`, with what could not be read: the import window says so.
+    public static func scanSource(_ root: URL, reader: any MetadataReader,
+                                  includingVideos: Bool = true) async throws -> SourceScan {
+        let scan = try FileScanner.scan(root, includingVideos: includingVideos)
+        let metadata = try await reader.metadata(for: scan.files.map(\.url))
+        let files = scan.files.compactMap { file -> SourceFile? in
             guard let kind = FileKind(pathExtension: file.url.pathExtension) else { return nil }
             return SourceFile(url: file.url, size: file.fileSize, modifiedAt: file.modifiedAt, kind: kind,
                               metadata: metadata[file.url] ?? .empty)
         }
-        return shots(from: files)
+        return SourceScan(shots: shots(from: files), unreadable: scan.unreadable)
     }
 
     /// Groups files into shots: a RAW pairs with a JPEG (or else a HEIC) of the
@@ -56,7 +69,9 @@ public enum SourceScanner {
             }
             shots += remaining.map { SourceShot(files: [$0]) }
         }
-        return shots.sorted { ($0.date, $0.primary.name) < ($1.date, $1.primary.name) }
+        // The path last, so which of two identical files is imported is always
+        // the same one.
+        return shots.sorted { ($0.date, $0.primary.name, $0.id.path) < ($1.date, $1.primary.name, $1.id.path) }
     }
 
     /// Marks files whose content is already in the library. Only a file whose

@@ -56,6 +56,15 @@ public struct ScannedFile: Hashable, Sendable {
     public var volumeURL: URL
 }
 
+/// What a folder holds, and what of it could not be read.
+public struct FileScan: Sendable {
+    /// Sorted by path.
+    public var files: [ScannedFile] = []
+    /// Folders that can't be listed and supported files that can't be looked
+    /// at, with the system's reason: whatever they hold is not in `files`.
+    public var unreadable: [ImportFailure] = []
+}
+
 /// Recursively lists supported image files under a folder. Hidden files and the
 /// contents of packages (bundles, libraries of other apps) are skipped.
 public enum FileScanner {
@@ -63,30 +72,47 @@ public enum FileScanner {
         .isRegularFileKey, .fileSizeKey, .contentModificationDateKey, .volumeURLKey,
     ]
 
-    /// Sorted by path. Checks for cancellation as it goes.
-    public static func scan(_ root: URL, includingVideos: Bool = true) throws -> [ScannedFile] {
+    /// Checks for cancellation as it goes. Goes on past folders it can't read
+    /// and says which; throws when `root` itself is one.
+    public static func scan(_ root: URL, includingVideos: Bool = true) throws -> FileScan {
         let root = root.resolvingSymlinksInPath()
+        _ = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        var scan = FileScan()
         guard let enumerator = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: resourceKeys,
             options: [.skipsHiddenFiles, .skipsPackageDescendants],
-            errorHandler: { _, _ in true } // keep going past unreadable folders
-        ) else { return [] }
+            errorHandler: { url, error in
+                scan.unreadable.append(failure(url, error))
+                return true
+            }
+        ) else { throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: root]) }
 
-        var files: [ScannedFile] = []
         var visited = 0
         for case let url as URL in enumerator {
             visited += 1
             if visited.isMultiple(of: 512) { try Task.checkCancellation() }
-            guard SupportedFormats.isSupported(url, includingVideos: includingVideos),
-                  let values = try? url.resourceValues(forKeys: Set(resourceKeys)),
-                  values.isRegularFile == true,
-                  let volumeURL = values.volume
-            else { continue }
-            files.append(ScannedFile(url: url, fileSize: Int64(values.fileSize ?? 0),
-                                     modifiedAt: values.contentModificationDate ?? .distantPast,
-                                     volumeURL: volumeURL))
+            guard SupportedFormats.isSupported(url, includingVideos: includingVideos) else { continue }
+            let values: URLResourceValues
+            do {
+                values = try url.resourceValues(forKeys: Set(resourceKeys))
+            } catch {
+                scan.unreadable.append(failure(url, error))
+                continue
+            }
+            guard values.isRegularFile == true, let volumeURL = values.volume else { continue }
+            scan.files.append(ScannedFile(url: url, fileSize: Int64(values.fileSize ?? 0),
+                                          modifiedAt: values.contentModificationDate ?? .distantPast,
+                                          volumeURL: volumeURL))
         }
         try Task.checkCancellation()
-        return files.sorted { $0.url.path < $1.url.path }
+        scan.files.sort { $0.url.path < $1.url.path }
+        scan.unreadable.sort { $0.path < $1.path }
+        return scan
+    }
+
+    /// The path spelled as the resolved root's is: the enumerator adds the
+    /// `/private` that `resolvingSymlinksInPath` leaves off (`/var`, `/tmp`).
+    private static func failure(_ url: URL, _ error: any Error) -> ImportFailure {
+        ImportFailure(path: url.resolvingSymlinksInPath().path, reason: error.localizedDescription)
     }
 }

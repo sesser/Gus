@@ -20,12 +20,12 @@ with review of outside changes, copying imports from cards and folders, videos
 
 Phase 3, first pass: global adjustments in the loupe's Adjust tab (a profile
 group, removed later by #219; white balance, exposure with Auto, tone, presence, tone curve with histogram,
-sharpening, noise reduction, color grading), an Effects heading (look-up table
+sharpening, noise reduction, color grading), an Effects heading (LUT
 collections with a browser window, import and management; vignette; grain),
 per-group on/off check boxes, before/after, copy/paste and presets.
 Presets, second pass: a Color Mixer (hue, saturation and luminance of eight
 hue bands), preset collections, presets that apply only some groups,
-preset files with their look-up tables embedded (`PresetFile`: xz-compressed
+preset files with their LUTs embedded (`PresetFile`: xz-compressed
 JSON; the extension is a brand value, declared in Info.plist so the Finder
 opens them in the app, which imports them), and
 import of Lightroom `.lrtemplate`, `.xmp` and `.dng` presets
@@ -33,6 +33,67 @@ import of Lightroom `.lrtemplate`, `.xmp` and `.dng` presets
 `CameraRawMapping` converts and reports what has no equivalent).
 Folders dragged from Finder onto the library window import in place, one
 project per folder, queued behind each other (`FolderImportQueue`).
+
+LUT wording (`docs/features/lut-labels/`, issue #432, branch
+`feature/lut-labels`). Everything a person reads says LUT or LUTs: the app,
+`photocli` and debug-script messages, and the user guide, which spells out
+"look-up table" once, in its LUTs topic, so a Help search for it still finds
+that topic. Type names, the stored `lookTable` key and catalog table names,
+rendering and stored data are unchanged. In the Adjust tab's Effects section the
+LUT group has no heading: its on/off check box ends the LUT menu's row, hidden
+while no LUT is chosen, and Browse… always sits under the menu. Known limit
+(owner's ruling 2026-12-23): History entries saved before the change still read
+"Look-Up Table". Shipped; the owner signed off 2026-12-23 at `6112756a` and
+named no check as left open (`docs/features/lut-labels/qa.md`).
+
+Preset files and preset saves (#401, `docs/features/audit-smaller-integrity/`).
+A preset file may hold 1 GiB decompressed; a larger one is listed as "too
+large", and export has the same limit. Values out of range are clamped when a
+preset file is read (`Edits/ParameterRanges.swift`). Edit stacks and presets
+already in the catalog are not range-checked (owner's ruling 2026-12-22). The
+preset manager's changes are saved in order with the window's other writes; a
+failed one is said in Activity and the list shows what is saved. A group turned
+on is listed once it is saved. Known limit: reading the largest allowed file can
+take about 2 GB of memory.
+
+A newer build's edits (`docs/features/adjustment-unknown-keys/`, issue #396,
+branch `bug/adjustment-unknown-keys`; owner's ruling 2026-12-22). An older build
+keeps what it doesn't understand in a photo's edit stack and renders without it:
+whole operations (an unknown kind or a newer `kindVersion`) and, since #396,
+parameters it has no name for inside an adjustment it does know
+(`Adjustments.unknownParameters`, kept per kind;
+`UnknownParameterRuleTests` enforces it). The editor, batch edits, presets
+applied to a photo and `photocli` write them back. They belong to the photo they
+are on: resets, undo, History, Duplicate and turning a group off or on keep
+them, and paste and presets neither remove them nor copy them to another photo.
+A preset saved from a photo leaves them out; a stored preset renamed, moved,
+exported or imported keeps its own for the groups it carries. A change that
+changes nothing, one that would only reorder the stored operations included,
+leaves the stored stack, its ids and its render hash alone (a grid batch adds no
+History entry for such a photo), and `photocli develop` then reports `changed`
+and `written` false. On a video, `photocli develop --reset all` keeps the look
+and all its adjustments whole when the stack holds an operation this build
+doesn't know other than a trim or sound (a trim or sound it doesn't know is kept
+too), and the video stays uneditable here. No migration, no pipeline version
+bump, no golden changed. Known limits, accepted at sign-off or left as built:
+- Reset All keeps a newer build's setting, and nothing on screen says so; the
+  newer build still applies it.
+- A look goes whole: Remove Look, replacing a look and `--reset all` on this
+  build's own look drop a newer build's parameters inside it.
+- Saving a newer build's preset in an older build (renaming it, for one) drops
+  its newer groups and adjustments (not filed; the owner did not pick it).
+- If both builds share a preview cache, a preview the older build made can hide
+  a newer setting until the photo is edited or the cache is deleted (not filed,
+  likewise).
+- A new value of an existing parameter is read as its default and dropped by a
+  save; it needs a new `kindVersion`.
+- Builds from before #396 still strip unknown parameters.
+- `photocli develop` setting a Color Alignment parameter, and `mask set`, can
+  still report `written` true when nothing changed.
+
+The owner signed off 2026-12-22 (no hand check required;
+`docs/features/adjustment-unknown-keys/qa.md`). Not verified: a real later
+build (its stacks were simulated).
 
 Phase 4, first pass: export (File ▸ Export…, ⇧⌘E) of the selection to a
 folder as JPEG or 8/16-bit TIFF in sRGB, Display P3, Adobe RGB or ProPhoto
@@ -74,7 +135,7 @@ tone half way to two stops under mid grey, and is 0 when the lift is 0.05 stops
 or less. Blacks is only ever 0 or below, and 0 where it would move the median
 tone by under 0.05 EV (high-key photos). Before returning, the values are
 checked with a real render of the 256 px copy through the photo's whole stack
-(masks, Saturation, Vibrance, look-up tables and the rest): Exposure,
+(masks, Saturation, Vibrance, LUTs and the rest): Exposure,
 Highlights and Whites are pulled back until nothing is newly clipped (0.5
 percentage points tolerance). Known limits:
 - The check is made on the 256 px copy, so tiny specular highlights may still
@@ -105,9 +166,43 @@ Extension, `Catalog/Descriptions.swift`), edited for the whole selection as
 one undo step each, kept on `image`, synced to sidecars and written on export.
 Reading a file again only fills empty descriptive fields; the library's win.
 
+Files that can't be read (`docs/features/audit-smaller-integrity/`, issue #401,
+bug fix, branch `bug/audit-smaller-integrity`).
+- A sidecar that exists but can't be read or parsed is never replaced; the
+  failed write is said in Activity and stays queued.
+- A failed batch of the metadata refresh is read again file by file. A file
+  that can't be opened, that answers with nothing where the catalog has values,
+  or whose volume went away keeps its values and is tried again at the next
+  launch or volume change. A file deleted from a mounted volume is done with.
+- ExifTool dying no longer takes the app down. When the reader fails even for a
+  file that doesn't exist, the refresh run ends and marks nothing more.
+- A folder that can't be read is counted as a failure by a folder import and
+  named in its Activity row. The import window (both apps) names it in an alert
+  and an Activity warning when the source is scanned, up to 10 paths. A source
+  that can't be read at all is an error, not an empty source.
+
+Known limits:
+- A partly empty metadata answer still replaces the stored location, camera
+  serial, 35 mm focal length, flash, exposure and flash compensation, white
+  balance, exposure program and metering mode: it can't be told from a
+  deliberate edit outside the app.
+- A file that never opens, or is damaged where the catalog has values, is tried
+  for good, and only the log says so.
+- Values an earlier version emptied for such a file are not brought back.
+- A file ExifTool dies on still costs a folder import or a card scan the whole
+  run, and an Immich import that photo's metadata (#426, open).
+- An unreadable folder is named, but the import can still be started and the
+  card ejected.
+
+Shipped; the owner signed off 2026-12-23 at `ba018028` after the hand checks P1
+to P4 and being given P5 to P7, with no result recorded per check
+(`docs/features/audit-smaller-integrity/qa.md`). Not tried: a real Immich
+server, and a network volume or cloud-only file.
+
 Phase 5: golden-image tests and CPU references for the renderer, `photocli`
 over a command registry (render, adjustments, query, develop, rate, flag,
-label, export), the library lock, and a spike on runtime-compiled GPU kernels.
+label, export), the library lock (since reworked, see "Library lock and
+catalog opening"), and a spike on runtime-compiled GPU kernels.
 
 Phase 6: local adjustments with masks (linear and radial gradients, brush,
 luminance and color ranges; add, subtract, intersect, invert; Amount; local
@@ -121,8 +216,8 @@ UI redesign (`docs/UI_REDESIGN.md`, steps 1–15): built with the macOS 26
 SDK, VoiceOver for the grids and loupe, a menu bar on focused values,
 context menus, a customizable toolbar in place of the bottom bars, the loupe
 caption, system sidebar and inspector, a dynamic palette with Increase
-Contrast variants and dark only in the library window, Export, look-up
-tables and presets as sheets, the Import window on a toolbar, an options
+Contrast variants and dark only in the library window, Export, LUTs
+and presets as sheets, the Import window on a toolbar, an options
 inspector and the shared grid, token template fields, and review mode (F).
 
 Loupe film strip (`docs/UI_REDESIGN.md` §11, issue #25, PR #27): the
@@ -136,7 +231,7 @@ UI reconciliation (`docs/features/ui-redesign/`, design.md §6 E1–E28, PR
 views, Export enabled only when the targets include a photo, export results
 in Activity only (no alert), one File ▸ Stop (⌘.) naming the newest job, one
 Edit ▸ Deselect All (⇧⌘A) shared with the import window, View ▸ Play / Pause
-and a video loupe context menu, Adjust ▸ Import Look-Up Tables…, Reset Crop
+and a video loupe context menu, Adjust ▸ Import LUTs…, Reset Crop
 and Show / Hide Mask Overlay, one set of field labels (`FieldLabel`), delete
 confirmations for presets, and no dead Help item (Help ▸ Search stays).
 
@@ -189,13 +284,61 @@ opened the standard catalog read-only, and SQLite still wrote its `-shm`
 file. The owner's ruling of 2026-11-19 narrows his #166 ruling of
 2026-11-15 and accepts its cost: a file render without `--library-root` onto
 a master of the standard library now overwrites it. Other `photocli` commands
-still fall back on the standard library as documented. Follow-ups: #233 (an
+still fall back on the standard library as documented. Follow-up: #233 (an
 environment variable that guards agents' `photocli` runs against the standard
-library) and #234 (read commands open the catalog as a writer, so they can
-migrate it). A test launch (the same definition: another bundle identifier, no
+library; open). A test launch (the same definition: another bundle identifier, no
 bundle, `--debug-script` or `--benchmark-scroll`) also never reads the real
 app's Keychain item: `RemoteKeyStores.forLaunch` gives it an in-memory key
 store, so a scripted copy cannot reach the owner's saved server keys.
+
+Development and release bundles (`docs/features/debug-code-out-of-release/`,
+issue #402, branch `feature/debug-code-out-of-release`): there are two kinds of
+bundle, and the debug script belongs to one. A plain `Scripts/build-app.sh` (any
+target) makes the development bundle, with `--debug-script` and its commands,
+the fake Immich server and the fake Photos library. `RELEASE_BUNDLE=1` makes the
+released bundles without them (built in `.build-release`; PhotoApp does not link
+`PhotoFixtures`); any other value than `1`, `0` or unset stops the build.
+Wherever this file says "Debug script:" or describes a scripted launch, it means
+a development bundle (or `swift build`). A release bundle of either app given
+`--debug-script` writes one line on standard error and exits 64, before it opens
+a library or shows a window; this comes before the launch guard above.
+`Scripts/package-release.sh` refuses a bundle that still has the commands, the
+Release workflow sets the variable, and CI compiles the release variant (on
+pushes to `develop` and `master` and other people's pull requests). The library
+app's executable was 3.1 MB (7.7%) smaller, the importer's 0.4 MB (1.6%). Left
+in release builds on purpose: small debug accessors inside app types, which only
+the script sets, and `--benchmark-scroll`. No user-facing feature changed, no
+migration, no pipeline bump, no new package. The 0.2.0 release was built before
+this. Code: `Package.swift` (`DEBUG_SCRIPT`), PhotoCore
+`Launch/DebugScriptAvailability.swift`, `Scripts/build-app.sh`,
+`package-release.sh`; tests `DebugScriptAvailabilityTests`,
+`ReleaseBundleBoundaryTests`. Shipped, checks pending; the owner signed off
+2026-12-22. Open: P1, the Release workflow on the next tag (the run succeeds and
+the draft release has both zips; `docs/features/debug-code-out-of-release/qa.md`,
+on #82).
+
+Library lock and catalog opening (`docs/features/library-lock-fail-open/`,
+bug fix, #392, which closes #234): the app takes the library lock
+(`Library/library.lock`, 2 s wait) before it opens the catalog, and refuses
+instead of running unlocked (`Launch/LibraryOpening.swift`, called by
+`AppLauncher` before the UI exists). It shows an alert with one Quit button
+(none in a scripted launch, which gets standard error only) and exits: 75 when
+another process holds the lock (naming its process ID), 73 when the lock file
+can't be created (a read-only `Library` folder), 65 when a newer build has
+migrated the catalog (`Catalog.IncompatibleSchema.newer`). Nothing is created
+or changed on a refusal. An older catalog is still migrated by the app and by
+`photocli` write commands, since #395 only after it is checked and copied, with
+two more refusals (66 damaged, 74 no copy: see Catalog backups).
+`photocli` read commands (`query`, `mask list`,
+`render`, `export`, and `develop` or `mask add|set|remove` with `--dry-run`)
+open the catalog read-only and never migrate it; they refuse a catalog not at
+this build's migrations with the code `incompatibleCatalog`, and still need no
+lock. A read can leave an empty `catalog.sqlite-wal` and a `-shm` beside the
+catalog (beside the target of a symlinked catalog); it never writes the
+catalog file. In a folder that can't be written, with those files missing, a
+read fails with a message saying so. Every catalog connection now waits up to
+5 s for another writer instead of failing at once. `photobench` takes no lock
+(a development tool for scratch libraries).
 
 Chromatic aberration and color fringes (`docs/features/chromatic-aberration/`,
 PR #48): a Lens heading in the Adjust tab with two groups, applied to the
@@ -212,7 +355,8 @@ Magnifier (`Edits/PixelMagnifier.swift`, `PixelMagnifierTool`;
 pixels while picking, the pixel a click takes and its values, at a level kept
 as a preference. A view only, built for other tools; only the fringe eyedropper
 uses it so far. If the Lens kernels can't compile, the corrections are skipped
-with no message (RI-CR1, a known limitation). Exception to "tone changes don't
+(RI-CR1); since #397 such a render is shown but never cached, and an export
+or publish of the photo fails with the reason (see Degraded renders). Exception to "tone changes don't
 affect a pick" (DQ-5, #346): Exposure below 0 on a raw the system decoder reads
 is applied by the decoder, like White Balance, so a pick can go stale after a
 large change there and the Fringe Map shows it. Color Alignment's automatic
@@ -613,11 +757,11 @@ Luminar preset packs (`docs/features/luminar-preset-import/`, issue #203,
 branch `feature/luminar-preset-import`): the preset manager's Import (Adjust ▸
 Import Presets… and the Presets heading's Import…) takes `.lnpc` packs, several
 at once, beside the other formats. Each pack becomes one preset collection and
-one look-up table collection of the pack's name (never a folder's), presets in
+one LUT collection of the pack's name (never a folder's), presets in
 the pack's order, named in the system language when the pack has it, English
 otherwise. Importing a pack again replaces its presets by name in the same
 collection (the existing rule of `saveAdjustmentPresets`, ids kept) and lists
-no table twice (by SHA-256); a renamed collection is not recognized. A converted
+no LUT twice (by SHA-256); a renamed collection is not recognized. A converted
 preset sets only the groups it has, and one with nothing carried over imports
 with none. The conversion is approximate and the owner's (Skylum documents
 neither the format nor its scales): `Presets/Luminar/` (`LuminarPack`,
@@ -633,7 +777,7 @@ rest of the left-out list) set nothing and are listed. After a pack import the
 manager opens on its Import Report page (a button reopens the last one): per
 pack and per preset what was mapped, approximated or left out, what is not
 recognized (shown by the pack's identifier, verbatim) and which files were not
-imported and why; one file that can't be read never stops the others. A table
+imported and why; one file that can't be read never stops the others. A LUT
 tool that also sets contrast or saturation is listed under both Mapped and
 Approximated (design §13). The report waits while any other sheet, dialog or
 alert of the library window is up (`LibraryModal`, `LibraryModalTests`). The
@@ -642,22 +786,23 @@ one Luminar name list is the identifier-to-display-name table (36 tools,
 checked against the table by `PresetPackTableTests`); there is no file type,
 UTI or `Info.plist` entry for `.lnpc`, so the Finder never opens it in the app,
 and no Luminar asset ships. `PresetFile.installTables` now checks cubes
-concurrently (an import of 40 presets and 36 tables takes about 0.7 s; `.guspreset`
+concurrently (an import of 40 presets and 36 LUTs takes about 0.7 s; `.guspreset`
 imports behave as before, only faster). Limits: a pack's file at most 256 MiB, 512
 MiB decompressed, 64 MiB per member (4 MiB for text), 1,000 presets, no ZIP64 or
 encryption, regular files only (links followed). Known: two presets with the same
 name in one pack collapse to one, the first kept, compared without regard to case,
 and the report still counts both (RI-E3, kept by the owner, no suffix);
-Develop's Brightness shows as "Not recognized"; a table two packs share is
+Develop's Brightness shows as "Not recognized"; a LUT two packs share is
 listed in the first's collection; C11 (⌘⌫ pressed while a pack import ends, in
 the one catalog read before the removal confirmation, can open the manager
 before the confirmation) and C12 (`LibraryModalTests` reads `MainView` and
 `SidebarView` only and doesn't count `.fileImporter`, `.fileExporter` or
 `.fileMover`) are accepted. The code review lists what `/security-review`
 should read (the zip reader's bounds, CRC and budgets; the file-size and
-symbolic link checks; memory held across an import; the table checks run in
+symbolic link checks; memory held across an import; the LUT checks run in
 parallel): the branch adds parsers of outside files, and the other formats'
-existing reads have no size cap (older than this work). No migration, no
+existing reads have no size cap (older than this work; the app's own preset
+files have had a limit on decompressed size since #401). No migration, no
 `PreviewCacheKey.currentPipelineVersion` bump, no golden moved, no rendering
 changed. Shipped; the owner checked P1 to P5 (the open panel and the three
 ways in, the page's look and keys, the Finder not opening packs, the report
@@ -714,7 +859,8 @@ menu with a key still held shares one ⌘Z with the next change (C1 residual);
 a spot's center held inside the crop can sit a hair off at an extreme aspect
 ratio (C7, nit); a VoiceOver press on empty canvas adds no spot (adding needs a
 pointer, R-3; Add Spot at Center of View is #210); if the spot kernels can't
-compile, spots are skipped with no message (as RI-CR1); no `photocli spot`
+compile, spots are skipped (as RI-CR1) and, since #397, the render is shown
+but never cached and an export or publish of the photo fails with the reason; no `photocli spot`
 commands; spot names wait for #92 (presets and paste of spots). Not built:
 Remove brush (#208), Visualize Spots (#209). Shipped; the owner signed off
 2026-11-18, P1 to P7 done, 15 of 15 criteria pass (`docs/features/healing/qa.md`).
@@ -731,7 +877,8 @@ contrast than before; its value is kept and written back unchanged by every
 write (edit, undo, history revert, paste, batch, `photocli develop`), and only
 Reset All Adjustments (`Adjustments.resettingAll()`, the loupe's menu and ⋯
 command and the grid batch) clears it, by removing the whole `rawDecode`
-operation with its decoder version. A stored `decoderVersion` that is not the
+operation with its decoder version (only a newer build's unknown parameters in
+it stay, #396). A stored `decoderVersion` that is not the
 machine learning one is still honoured; machine learning noise reduction is
 chosen only with Use machine learning and works as before. Profile is no
 preset group: an old preset or `.guspreset` with `rawDecode` values imports
@@ -772,7 +919,7 @@ renders right after the Color Mixer and before Vibrance, Saturation and Color
 Grading (owner ruling RI-1: the Color Mixer runs after the tone table, so it can't
 also come before the Tone Curve; a per-channel Tone Curve therefore acts like an
 extra filter, and Saturation and Vibrance leave the grays unchanged). Masks, the
-look-up table, vignette, noise reduction, sharpening and grain render after it, so
+LUT, vignette, noise reduction, sharpening and grain render after it, so
 a mask's White Balance tints the gray (DQ-1) and grain stays neutral. Color
 Fringes swatches keep their true colors (`LensRenderer.swatch` leaves the group
 out). A normal group: per-group on/off, paste, presets, batches, virtual copies,
@@ -823,7 +970,8 @@ presets carry both groups, each receiving photo reading its own table; one
 that can't be corrected is left unchanged and Activity says so. Reset Lens
 returns the four groups to their start. Kernels that can't compile or a
 corrupt table are said on the group (Color Fringes and Color Alignment still
-skip silently, RI-CR1). No migration, `PreviewCacheKey.currentPipelineVersion`
+skip with no message on the group, RI-CR1; since #397 the render is shown but
+never cached and an export or publish fails with the reason). No migration, `PreviewCacheKey.currentPipelineVersion`
 stays 13 (a stack without the groups renders byte for byte as before; one that
 turns them on has a new render hash), five new goldens, CPU references in
 `Reference/LensCorrectionReference.swift`, no existing golden moved. Rulings
@@ -1032,8 +1180,8 @@ earlier copy; no sheet for a video or unreadable edits (the existing warning).
 The source is the editor's saved values in the loupe, else the catalog's after
 pending saves. Paste Adjustments (⇧⌘V) replaces exactly the copied items'
 values and on/off state (a group at its defaults in the source resets the
-target's) and nothing else: masks, the stored decode, unknown operations and
-the camera profile reference stay the target's. One undo step, "Paste
+target's) and nothing else: masks, the stored decode, unknown operations,
+unknown parameters (#396) and the camera profile reference stay the target's. One undo step, "Paste
 Adjustments", videos skipped, as before. Plain Copy then Paste no longer carries
 the crop or resets groups the source never changed. Lens groups paste as before
 (each photo reads its own table; Color Alignment measures each); the lens frame
@@ -1098,8 +1246,19 @@ Live Photo comes as its still, its video not downloaded and counted. Stop and
 the quit question work as in a card import; a failed photo (deleted on the
 server, corrupt, short, name the destination refuses) is counted with its
 reason and the job goes on; an unreachable server or a rejected key stops it
-after bounded retries and says which, keeping what verified. One Activity job
-with counts of imported, already imported, duplicates, left out and failed.
+after bounded retries and says which, keeping what verified. A busy server
+(#401, owner's rulings 2026-12-22): a download answered with 408, 429 or 500 is
+asked for up to 3 more times, after 2, 10 and 30 s (a `Retry-After` can lengthen
+a wait, to at most 60 s). A photo still refused with 408 or 429 stops the
+import. A 500 is that photo's failure and the import goes on, stopping only when
+the next photo attempted also ends in 500. A `.download-<UUID>.<ext>` file a
+crash left behind (the user's own, over a day old, directly in the destination)
+is removed by the next server import into that folder. A photo ExifTool dies on
+is imported without metadata, with no failure listed (#426, open). Known and
+left (#401): a run's total waiting has no limit, and after Stop the sidebar
+doesn't show what was imported until relaunch (not filed, owner's choice). One
+Activity job with counts of imported, already imported, duplicates, left out and
+failed.
 Catalog: migration v16, tables `remoteService` (provider, name, address,
 trusted fingerprint; no key) and `remoteLink` (service, remote asset id,
 remote fingerprint; one link per version, deleted with the photo in
@@ -1129,7 +1288,8 @@ Code: PhotoCore `Remote/` (`ServerAddress`, `RemoteKeyStore`, `RemoteTrust`,
 `Import/ServerSource.swift`, `ServerSheet.swift`, `ServerText.swift` and the
 Import window's server states; PhotoApp `DebugServerCommands.swift`;
 `Sources/PhotoFixtures/FakeImmichServer.swift` (an Immich in the test
-process). The library app's `Support/Info.plist` has `NSAppTransportSecurity`
+process; since #402 neither it nor the script commands are in a release
+bundle). The library app's `Support/Info.plist` has `NSAppTransportSecurity`
 ▸ `NSAllowsLocalNetworking` and `NSLocalNetworkUsageDescription`; the
 standalone importer has neither and no path to the server code, which it still
 links (R24; AC16 reads "no path to the connection code", RI-E3; #273). A test launch (`--debug-script`, another bundle
@@ -1163,8 +1323,9 @@ confirmation; per-certificate trust with no off switch; no Immich in the
 standalone importer), RI-E1 to RI-E3, the designer's DQ-1 to DQ-14 (design.md
 §14 and §15), and the held decisions the owner ruled on 2026-11-24: Tailscale's
 100.64.0.0/10 and MagicDNS names stay non-local (plain http to them is refused,
-use https), the fake test server stays linked into the app (C10; the release
-binary carries it and only a scripted launch starts it, on 127.0.0.1), and the
+use https), the fake test server stays linked into the app (C10; superseded by
+#402 on 2026-12-22: only the development bundle links it, where only a scripted
+launch starts it, on 127.0.0.1, and the release bundle has none), and the
 Info.plist permission text stays plain English outside the String Catalog (the
 catalog compiler writes only `Localizable.strings`). Known and left: downloads
 are one at a time; the check runs in the sheet and again when the saved server
@@ -1283,7 +1444,33 @@ Timeline or Archive (set by the upload; a stacked original leaves the timeline
 with an archived edit), Stack with original (on), Edit Folder Map…, Check
 Originals, and a description for the run that replaces each file's without
 changing the library; it remembers settings, album, visibility and stacking per
-server, not the description. Only the file, its name, capture date and
+server, not the description. Since #401
+(`docs/features/audit-smaller-integrity/`):
+- A run uses only what the sheet showed when Publish was pressed: photos,
+  destination, choices, description, share link and folder map (for Apple Photos
+  too). Choosing another destination while a Publish is being checked gives it
+  up.
+- The sheet's saves (folder map, remembered choices, a made album, export
+  presets) are made in order with the window's other writes, and a failed one is
+  said in Activity. A Publish waiting on a folder map that fails to save
+  publishes nothing and the sheet says so.
+- The form is off, with Cancel on, until the server's saved choices are loaded.
+- Saved choices or a folder map that can't be read, damaged ones included, show
+  a line with **Try Again** and are never written over. Until it works, the
+  folder map can't be edited, Publish and Check Originals are off while Stack
+  with original is on, and a run remembers neither its choices nor a new album.
+
+Known limits of these (accepted at sign-off or left as built):
+- After a failed read the form shows first-run choices and Export's current file
+  settings, which may differ from the saved ones, location included. The line
+  asks for a check, and publishing needs stacking turned off.
+- Damaged settings stay damaged: stacking is possible again only after the
+  server is removed and added again, which drops what was saved for it.
+- A single damaged value inside readable choices reads as its default.
+- A failed save from the sheet clears the window's Undo and Redo, as any failed
+  save does (#399).
+
+Only the file, its name, capture date and
 visibility are uploaded; with no date in the file (Copyright and contact only,
 None) the capture's wall-clock time is sent labelled UTC. Ratings, flags and
 labels are never sent. An original is the asset the photo was imported from (a
@@ -1307,7 +1494,8 @@ neither trashed nor hidden. The Import window shows published assets In Library.
 The run is one background Activity job (one publish at a time, Stop, File ▸ Stop
 Publishing ⌘., the quit question, not on the undo stack); each photo's album and
 stack follow its upload; a fully sent upload is waited on for up to 10 s when a
-run ends, others are cancelled at once. Temporary faults are retried; a rejected
+run ends, others are cancelled at once. An upload with no answer by then is
+looked for by the next publish (#400, below). Temporary faults are retried; a rejected
 key, changed certificate, missing permission or unreachable server stops the
 run; a lost album create never makes a second album. Results (Show Results…,
 File ▸ Publish Results…) list every failed, unfinished and unstacked photo;
@@ -1346,9 +1534,8 @@ rendering changed, no new package. Known and left: the Keychain item doesn't
 record the address its key was saved for, so a copy of a library, a second app
 process or a failed rollback can send a new key to a previous address (#303);
 an unchanged photo with a caption or capture time may export to different bytes
-after a relaunch, so New Copy adds a second copy (#302); an upload whose answer
-is lost as a run ends leaves a photo with no record; unfinished steps are not
-kept after quitting; after its own Server sheet is cancelled the publish sheet
+after a relaunch, so New Copy adds a second copy (#302); unfinished album and
+stack steps are not kept after quitting; after its own Server sheet is cancelled the publish sheet
 can keep an earlier check when the address was changed in the import window
 (Publish still uses the saved one); a key changed alone in the import window
 isn't noticed by an open sheet; a name-only Save whose catalog write fails says
@@ -1358,6 +1545,53 @@ the owner signed off 2026-11-26 at e73cb45 and published to their own server
 (AC17), no check named as left open (P1 to P6 and P8 were not recorded one by
 one, `docs/features/publishing-engine/qa.md`). Covered by CI only: VoiceOver,
 macOS 15 and macOS 26.
+
+Interrupted publishes and catalog read errors (`docs/features/publish-run-journal/`,
+issue #400, branch `bug/publish-run-journal`): each upload is written to the
+catalog before it is sent (migration v19, `remoteUploadAttempt`; if it can't be
+written, the file isn't sent) and cleared when its answer is recorded, or when
+the server refuses the file outright. After a crash, a quit, a lost connection
+or a failed record, the next publish or Retry Failed of that photo first looks
+for the file on the server, in the key's own account only, and doesn't send it
+again if it is there; it is recorded, filed and stacked. When the server can't
+tell, nothing is sent and the results say why (Retry Failed). A key without
+`user.read` publishes normally, but a photo with an interrupted upload is held
+if a file with its checksum is listed, until the key has that permission. If the
+picture was edited, or the size, format or quality changed, since, it is sent as
+a new photo without the Skip or New Copy question. If only the Metadata setting
+or other details (title, caption, keywords, Timeline or Archive) changed, the
+server's copy is kept as sent and nothing is sent: Publish Results ("Already
+There, Left as Sent"), Activity and the user guide say so, including that a
+location may still be on the server and how to replace the copy (delete it in
+Immich, then publish again with New Copy). Edit Server… counts unanswered
+uploads in its new-address warning. For Immich and Apple Photos alike, a catalog
+that can't be read is reported as a read error, never as "removed from the
+library", and nothing is sent for those photos. There is no resume offer
+(owner's ruling 2026-12-22: never repeat an upload). The allowlist is unchanged:
+the lookup is the existing search request, a new use of it that the owner
+approved. Code: PhotoCore `Remote/` (`PublishJob`, `ImmichPublishing`),
+`PublishCatalogReads`; tests in `PublishInterruptionTests` and
+`PublishLookupTextTests`.
+Known limits: the lookup covers about 26 hours either side of the photo's date,
+so a file whose date was changed on the server, or that was moved to the locked
+folder, is sent again, as can one the server is still taking in (identical bytes
+are still answered as a duplicate); a server or proxy that stores a file and then
+refuses it would get it again; a photo is not sent, and Retry Failed can't get
+past it, when more than 50,000 photos are dated within about an hour of it, or
+when a lookup reaches 500 search requests (about 100,000 photos within two or
+three hours of its date); each upload costs about 5 ms more; with stacking off, a
+publish to a server answering 503 takes about 14.5 s to stop (about 7 s before);
+an upload written while the key lacked `user.read` is looked for on every later
+publish of that photo until the server has it; Apple Photos still has its own
+lost-answer window (below), since add-only access can't ask Photos; a damaged
+row is reported with a code-like error name. (The publish sheet's saved choices
+and folder map no longer fail to read silently: #401, see Publish to Immich.)
+Shipped, checks pending: not run are the lookup against a real Immich server,
+and replacing a kept copy there (delete it, publish with New Copy and a stricter
+Metadata setting, confirm no location). A real power cut and two real accounts
+on one server are also untried. The owner signed off 2026-12-22 after being given
+the hand check of Publish Results, with no result for each item
+(`docs/features/publish-run-journal/qa.md`).
 
 Export gain-map photos in HDR (`docs/features/gain-map-hdr-export/`, issue
 #286, branch `feature/gain-map-hdr-export`; spike
@@ -1639,7 +1873,7 @@ keychain identity named by `SIGNING_IDENTITY` when set (failing before building
 if the keychain doesn't list it) and ad hoc otherwise. Code: PhotoCore
 `PhotoLibrary/` (`PhotoLibraryDestination`, `PhotoLibraryPublishJob`,
 `PhotoLibraryPublishing`; `PublishRendering` lifted out of `PublishJob`
-unchanged, which is otherwise untouched, and shares the run model and records);
+unchanged, sharing the run model and records);
 PhotoApp `SystemPhotoLibrary.swift` (the only file that imports `Photos`,
 constructed only by a normal bundled launch of the library app; every call
 re-checks the launch rule and fails closed, so `swift test`, `photocli` and
@@ -1662,9 +1896,8 @@ cleared, unless `SIGNING_IDENTITY` is set; whether a recorded identifier still
 resolves is unverified and nothing here depends on it; a deleted, restored or
 switched Photos library is not noticed; Photos is not known to refuse a
 duplicate file, so New Copy makes a second photo; quitting while Stopping asks
-nothing (as for Immich); an Immich publish stopped during a photo's catalog read
-reports it removed from the library (older, in `PublishJob`, see the follow-up
-issue). Shipped; the owner signed off 2026-12-04 at f9b6586 and ran every
+nothing (as for Immich). A catalog read that fails is reported as a read error,
+not as a removed photo (#400). Shipped; the owner signed off 2026-12-04 at f9b6586 and ran every
 person check, P1 to P14 (the permission prompt, denied and stale-grant routes,
 pixels and names in Photos, dates and metadata at each level, a second copy, 16-bit
 TIFF, iCloud, a shell launch, a real signing identity and the sheet's looks), all
@@ -1794,7 +2027,7 @@ Video looks (`docs/features/video-looks/`, issue #369, branch
 `docs/features/video-editing-export/design.md`). A video has at most one look:
 the color and tone parts of one preset (relative white balance, Light, Presence
 with Clarity and Dehaze, tone curve, Color Mixer, Black & White, color grading
-and its look-up table at the preset's strength), or one look-up table at full
+and its LUT at the preset's strength), or one LUT at full
 strength. Applying either replaces the whole look and keeps the trim; there are
 no sliders. Sharpening, noise reduction, vignette, grain, lens corrections and
 Kelvin, named-light or Auto white balance are skipped and named ("Videos
@@ -1802,11 +2035,11 @@ skipped: …") in Activity, the Look section and to VoiceOver, only when a video
 took the look. A preset with nothing for video changes no video and makes no
 undo step for one. A video whose stored edits this build can't read is left
 untouched and counted. A preset on a selection reaches photos and videos as one
-undo step, offline videos included (owner, 2026-12-08); a look-up table reaches
+undo step, offline videos included (owner, 2026-12-08); a LUT reaches
 a selection only through a preset. Controls: a Look section in the Adjust tab
-(the look's name, Choose Look-Up Table…, Remove Look, Show Original), the
+(the look's name, Choose LUT…, Remove Look, Show Original), the
 Presets section (for a video always a list, with no hover preview and no
-Save…), the look-up table browser for the loupe's video, Adjust ▸ Apply Preset,
+Save…), the LUT browser for the loupe's video, Adjust ▸ Apply Preset,
 Adjust ▸ Video ▸ Remove Look (every targeted video, one step) and the context
 menus. The loupe, trim mode, thumbnails and export show the look; the grid
 tooltip and VoiceOver say "Look applied" or "Trimmed, look applied". Show
@@ -1818,15 +2051,16 @@ share one composition that runs the photo renderer on each frame (HDR frames
 converted first by #373's compositor). Stored in the video's edit stack as a
 `videoLook` operation plus the photo modules it sets (no migration, no pipeline
 bump); a build with trim only refuses such a stack whole and never writes over
-it. The same branch changed the look-up table browser for photos too: a
-double-click now picks the table it applies (before, Apply afterwards could put
+it. The same branch changed the LUT browser for photos too: a
+double-click now picks the LUT it applies (before, Apply afterwards could put
 on the one clicked earlier, the owner's finding), closing the sheet clears the
 pick so every opening starts with Apply dimmed (§17.13), and the pick follows
 changes made on the Manage page. Known limits: a look with Dehaze and Shadows
 or Highlights renders 4K at about 30 fps on an M4 Pro, so playback may drop
 frames (never the look) on 60 fps clips or slower Macs; Dehaze measures each
-frame, so its strength can shift slightly as the picture changes; a look whose
-look-up table is missing from the library renders without it and says nothing;
+frame, so its strength can shift slightly as the picture changes; a video look
+whose LUT is missing from the library still plays and exports without
+it and says nothing (photos are different since #397: see Degraded renders);
 the grid's context menu has no Remove Look; a preset on only unreadable videos
 leaves an undo step that changes nothing; `photocli develop --reset` or `--set`
 on a video with a look can leave it uneditable. Shipped; the owner signed off
@@ -1892,6 +2126,199 @@ slow-motion clips, a slow network drive), so those rest on tests and scripted
 runs; HDR kinds were checked on generated files only
 (`docs/features/video-format-info/qa.md`).
 
+Failed saves (`docs/features/persist-failure-rollback/`, issue #399, branch
+`bug/persist-failure-rollback`). When a catalog write fails, the library window
+goes back to the catalog's values: the grid, the sidebar, the Info tab and an
+open photo or video editor show what is saved, and Undo and Redo are cleared for
+that window. The Activity area shows one "Save Changes" warning per burst of
+failures: "The change couldn't be saved. Photos are back to their saved values,
+and Undo and Redo were cleared.", with the system's reason. Writes queued behind
+the failed one still run. `Scripts/test-app.sh` has a seventh scenario,
+`failedsave`; an eighth, `addfolder` (#404, the split of `LibraryModel`), adds a
+folder without copying: it becomes a project, its files untouched, and is kept
+after a relaunch. Known limits: if the catalog can't be read either, the window
+can't be restored; during a long import the warning can arrive late; a later
+successful write can save a value the warning said wasn't saved. Some writes
+still drop errors (noted in #401, not filed): deleting an export preset from the
+Export sheet, storing keyword suggestions, and saving or deleting a metadata
+preset in the import window. Shipped; the
+owner signed off 2026-12-15. The Info tab's Metadata field (a failed title edit
+shows the saved title again) can't be scripted; it was a manual check at
+sign-off (`docs/features/persist-failure-rollback/qa.md`).
+
+Degraded renders (`docs/features/degraded-render-cached/`, issue #397, branch
+`bug/degraded-render-cached`). A render that leaves a step out (a photo's
+LUT missing from the library, or a lens or spot step whose kernels
+can't be set up on this Mac) or makes the picture another way (LibRaw's demosaic
+after the GPU's failed) is shown but never cached, on disk or in memory, so the
+photo renders again next time and the right picture appears once the cause is
+gone. Export and publishing (Immich and Apple Photos) write nothing for a photo
+with a missing LUT or a failed step and list it with the reason and what to
+do, naming the LUT or step; the rest of the batch goes on. The demosaic
+fallback is exported, and the log says so. `photocli render` refuses it
+(`notRenderedAsEdited`, writing nothing; a file rendered without `--library-root`
+reads no library, so a stack using a LUT is refused) and `photocli export`
+lists the photo under `failures`. A note under the Adjust tab's LUT menu names
+the LUT when it is missing; importing it again (the browser, `lutimport` or a
+preset file), a damaged library copy included, brings the look back at once in
+the open photo and in the grid and film-strip cells on screen, with no edit and
+no undo step. Only what the values would render counts: a LUT at intensity 0,
+a group turned off or a spot at opacity 0 is no degradation, and a raw LibRaw
+demosaics because the kernels don't take its pattern is cached as before. A
+preview cache file that can't be decoded is deleted and made again. No pipeline
+bump, no golden moved. Known limits (accepted by the owner 2026-12-20 and
+2026-12-21): such a photo is rendered again every time it is shown (grid, film
+strip, loupe prefetch) until the cause is gone, so a library with hundreds of
+photos using a missing LUT pays for it on every scroll; live frames show the
+step left out, as before; the side-by-side comparison's panes are not redrawn
+when the LUT is imported, until the comparison is left or the photo changes;
+video looks are unchanged (a video look whose LUT is missing still plays and
+exports without it, silently); the detection masks' edge refinement still falls
+back to the unrefined mask when its kernels fail, and is cached. The cells'
+redraw has no automated check (scripted launches only). Shipped; the owner
+signed off 2026-12-21 (`docs/features/degraded-render-cached/qa.md`).
+
+Catalog backups (`docs/features/catalog-backup/`, issue #395, branch
+`feature/catalog-backup`; PRD in the issue): the app keeps copies of the catalog
+in `Library/Backups`, beside it, each one self-contained file that passed
+SQLite's full integrity check, with generic names that give the date, time and
+kind (`before-update`, `weekly`). One is made before any pending migration on an
+existing catalog, and one at launch, in the background, when there is none or the
+newest is more than 7 days old. The newest 5 of both kinds are kept, the one
+just made always among them; files the app didn't make are left alone.
+`Catalog.open` makes the pre-update copy, so `photocli` write commands (and
+`photobench`, which takes no lock) make it too; `photocli` makes no weekly copy,
+and its read commands and `--dry-run` make none. A retry of a migration that
+fails at every launch relies on the earlier copy instead of using up the others.
+The full check also runs on the catalog before a migration and before a weekly
+copy; an ordinary launch checks nothing. Two new launch refusals, each leaving
+the catalog and its copies unchanged: a damaged catalog (a migration pending, or
+one SQLite can't open or read; a zero-byte catalog with copies present counts)
+exits 66, `damagedCatalog`, with an alert that says how to restore and has a
+Help button; a migration whose copy can't be made exits 74, `backupFailed`, with
+the system's reason. Two warnings, with the library open: damage found by the
+weekly check is an alert on the library window and an Activity warning, at each
+launch until it passes, and no copy is made or deleted; a weekly copy that fails
+is an Activity warning, tried again at the next launch. A scripted launch writes
+them to standard error instead of an alert; `--benchmark-scroll` runs neither
+the weekly check nor the copy. `photocli backup list` (name, date, size, kind
+and whether this build can use the copy; works while the app is open and with the
+catalog damaged or missing) and `photocli backup restore <name>` (refuses with
+`libraryLocked` while another process holds the library; refuses a damaged copy
+or one from a newer build; restores an older one without migrating it). The
+catalog a restore replaces is kept in `Backups`, `-wal` changes included, listed
+as replaced, not counted in the 5, never deleted by the app, and can itself be
+restored; a restore that fails or is stopped leaves the old catalog or the new
+one. There is no restore in the app; the user guide's Data locations topic has
+the steps for the Finder, since `photocli` isn't in the download. Code: PhotoCore
+`Catalog/Backup/` (`CatalogBackups`, `CatalogBackup`, `CatalogRestore`,
+`CatalogFile`), `Commands/BackupCommands.swift`; PhotoApp
+`Model/WeeklyBackup.swift`, `CatalogBackupText.swift`; PhotoUI
+`Help/LibraryHelp.swift`; `Scripts/test-app.sh` has a ninth scenario, `backup`.
+No migration, no `PreviewCacheKey.currentPipelineVersion` bump, no golden moved,
+no new package.
+
+Owner rulings and known limits:
+- A missing `catalog.sqlite` with copies present still opens an empty library
+  (ruled: leave as today).
+- The weekly rule stays as built (ruled 2026-12-22): a newest copy dated in the
+  future counts as due. On a Mac whose clock is behind the copies' dates, the
+  copy made before an update is pruned by the weekly run of the same launch
+  (after a `photocli` update, of the app's next launch), so no copy from before
+  the update is left. After a launch with the clock set ahead, each later launch
+  makes another copy while that date is still in the future, and within about
+  five the older good copies are gone.
+- A copy locked in the Finder is never deleted, so `Backups` can hold more
+  than 5.
+- Copies are on the same disk as the library and don't replace Time Machine or
+  another backup. They hold the catalog only: not originals, sidecars, LUT
+  files (`Library/LUTs`), previews, preferences or server keys.
+- A restore goes back in time: later edits, imports and albums are gone from the
+  library, newer sidecars are expected to show as outside changes, and photos
+  published since are no longer known as published, so publishing them again can
+  make duplicates.
+- Before an update the app waits, with no window yet, for the check and copy:
+  about 1.2 s for 100,000 photos (126 MB), 4 to 7 s for a 1.19 GB catalog
+  (accepted by the owner 2026-12-22).
+- An app left running makes no weekly copy until the next launch, and damage can
+  go unnoticed until a weekly copy is due.
+
+Shipped, checks pending: not verified by anyone are opening a restored copy in an
+actual older release, a real power cut, and a library on a network volume. The
+owner signed off 2026-12-22 after being given the hand checks P1 to P4 (the
+alerts and their Help button, the guide's steps in the Finder) and reported no
+problem, with no result for each check
+(`docs/features/catalog-backup/qa.md`).
+
+Card and folder imports that end early, duplicates and deleting originals
+(`docs/features/card-import-cancel-uncatalogued/`, issue #398, branch
+`bug/card-import-cancel-uncatalogued`), in the library app and the standalone
+importer.
+
+Ending early: each shot is catalogued as soon as its files are verified and in
+place (a copy is read back under its hidden name, then renamed), so a Stop, a
+quit, a pulled card or an error keeps what was copied and the next import takes
+the rest. A Stop inside a RAW+JPEG pair takes effect after the pair. A stopped
+card or folder import writes its preset sidecars (half of #275; the Immich half
+stays open there). Stop and Quit waits up to 10 s for the running shot in both
+apps. In the library app `{counter}` goes on after a Stop. The importer keeps
+its counter after a Stop, and when an import is cut off (source or destination
+lost), so that the next run finds the copies already there; other failures
+move it on.
+
+Duplicates (owner's ruling 2026-12-22): a file whose content is another file's
+of the same import, or came into the library since the scan, is not copied. The
+summary counts it apart from the imported files, the question before deleting
+says so, and its original is never deleted. The importer does this within one
+import only. A RAW+JPEG pair is compared file by file.
+
+Deleting originals: a source that already lies where the import would put it,
+or that can't be compared with the file found there, is not deleted, so a file
+is never counted as a verified copy of itself; a file found in place on a
+different mount, where either is a network drive, is taken for the source. The
+question, or an alert when there is nothing to delete, gives the number of files
+already in place. Right before each removal the file's size, date and volume
+are compared with what was copied, and a changed file is kept, with a count.
+When the imported card or folder is gone, or another is in its place, nothing is
+deleted and one alert says so; "Eject when done" leaves another card alone.
+
+Known limits and accepted costs:
+
+- In the importer, a stopped import from a card to a network drive, run again,
+  leaves the files copied the first time on the card. (The library app leaves
+  them there on any drive, because they are in the library.)
+- A file system that calls itself local while showing another folder (some
+  FUSE mounts) is believed. A source that is a hard link of the destination
+  file is kept.
+- An edit made while the delete question is up that keeps a file's size and
+  exact date is not noticed: the file is deleted, and its copy is the version
+  before the edit.
+- A FAT32 card put back after a time zone or daylight saving change keeps every
+  file, and so does a card without a UUID.
+- In the importer, a read error on the very last file looks like a pulled card
+  and holds the counter (the next card gets `0001-1` names). A full destination
+  disk still moves the counter on, so importing that card again with
+  `{counter}` names copies the first files again.
+- In the library app, the rest of a stopped card starts `{seq}` at 1 again and
+  gets `001-1` names.
+- A loose copy of a pair's JPEG that sorts first brings the RAW in without its
+  JPEG (with `{name}` naming into one folder and the same file name they still
+  pair).
+- A left-out file whose folder template gives it a folder of its own leaves
+  that folder empty. A file that conflicts with a path the library knows is
+  reported as not copied each time, until the naming changes or that photo is
+  removed.
+- A copy stays without a catalog row when another import catalogs the same
+  content at that moment. A crash or force quit can leave the shot being put in
+  place uncatalogued (by construction, not tested).
+- If Stop and Quit takes more than 10 s, preset sidecars not yet written are
+  skipped. In the importer, an error at that moment is shown nowhere.
+
+Shipped; the owner signed off 2026-12-23 after being given the hand checks P1,
+P2, P4, P5 and P6, with no result for each check. Not checked by anyone: a real
+SMB, NFS or AFP destination that drops
+(`docs/features/card-import-cancel-uncatalogued/qa.md`).
+
 ## Not yet
 
 Not yet: HDR or 10-bit video output, video
@@ -1942,4 +2369,8 @@ keywords, PTP cameras, a second backup destination. Writing metadata into
 originals was dropped (2026-11-04, `docs/roadmap.md`): originals are never
 written. MKV and AV1 export through ffmpeg, and videos in `photocli export`,
 were dropped (2026-12-10, #371; the owner has no use for them now and would
-revive it if someone else wants it).
+revive it if someone else wants it). For catalog backups (#395): browsing,
+restoring or settings for copies in the app, a chosen folder, second disk, cloud
+or compression for them, a scheduled or background backup job, repairing a
+damaged catalog or merging a copy with newer work, and copies of LUTs,
+sidecars or originals.

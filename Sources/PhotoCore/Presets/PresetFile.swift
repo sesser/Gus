@@ -1,3 +1,4 @@
+import Compression
 import Foundation
 import Synchronization
 
@@ -20,7 +21,14 @@ public struct PresetFile: Codable, Sendable {
         case notAPresetFile
         /// Written by a newer build than this one understands.
         case unsupportedFormatVersion(Int)
+        /// More than `contentLimit` once decompressed.
+        case tooLarge
     }
+
+    /// The most a file may hold, decompressed: xz can turn a few kilobytes
+    /// into gigabytes of memory (issue #401). Room for about 100 of the
+    /// largest usual look-up tables (65 points a side, about 10 MB each here).
+    static let contentLimit = 1 << 30
 
     public struct Preset: Codable, Sendable {
         public var name: String
@@ -68,7 +76,11 @@ public struct PresetFile: Codable, Sendable {
     }
 
     public init(data: Data) throws {
-        let data = try Self.decompressed(data)
+        try self.init(data: data, contentLimit: Self.contentLimit)
+    }
+
+    init(data: Data, contentLimit: Int) throws {
+        let data = try Self.decompressed(data, limit: contentLimit)
         guard let header = try? JSONDecoder().decode(Header.self, from: data), header.format == Self.formatName else {
             throw Failure.notAPresetFile
         }
@@ -84,24 +96,46 @@ public struct PresetFile: Codable, Sendable {
     }
 
     /// The file's contents: sorted JSON, compressed. Embedded tables are text
-    /// in base64, so they shrink by about seven times.
+    /// in base64, so they shrink by about seven times. Throws `tooLarge`
+    /// rather than write a file that would be refused when read.
     public func data() throws -> Data {
+        try data(contentLimit: Self.contentLimit)
+    }
+
+    func data(contentLimit: Int) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try (encoder.encode(self) as NSData).compressed(using: .lzma) as Data
+        let contents = try encoder.encode(self)
+        guard contents.count <= contentLimit else { throw Failure.tooLarge }
+        return try (contents as NSData).compressed(using: .lzma) as Data
     }
 
     /// The xz stream header; Foundation's LZMA writes and reads xz.
     private static let xzMagic: [UInt8] = [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00]
 
-    /// `data` decompressed when it is xz, otherwise as it is.
-    static func decompressed(_ data: Data) throws -> Data {
+    /// `data` decompressed when it is xz, otherwise as it is. Decompressed a
+    /// piece at a time, so a file over `limit` is refused before its contents
+    /// are in memory.
+    static func decompressed(_ data: Data, limit: Int) throws -> Data {
         guard data.starts(with: xzMagic) else { return data }
+        let pieceSize = 1 << 20
+        var contents = Data()
         do {
-            return try (data as NSData).decompressed(using: .lzma) as Data
+            var rest = data[...]
+            let filter = try InputFilter(.decompress, using: .lzma) { (count: Int) -> Data? in
+                defer { rest = rest.dropFirst(count) }
+                return rest.isEmpty ? nil : Data(rest.prefix(count))
+            }
+            while let piece = try filter.readData(ofLength: pieceSize), !piece.isEmpty {
+                guard contents.count + piece.count <= limit else { throw Failure.tooLarge }
+                contents.append(piece)
+            }
+        } catch let failure as Failure {
+            throw failure
         } catch {
             throw Failure.notAPresetFile
         }
+        return contents
     }
 
     /// Copies the embedded tables into `store` (each is checked and named by
@@ -136,10 +170,11 @@ public struct PresetFile: Codable, Sendable {
         (try? CubeLUT(parsing: String(decoding: data, as: UTF8.self))) != nil
     }
 
-    /// The presets, with table identifiers replaced through `tables`.
+    /// The presets, with table identifiers replaced through `tables` and
+    /// numbers no control can give brought into range.
     public func adjustmentPresets(tables: [String: String] = [:]) -> [AdjustmentPreset] {
         presets.map { preset in
-            var adjustments = Adjustments(presetStack: preset.settings)
+            var adjustments = Adjustments(presetStack: preset.settings.clampedToParameterRanges())
             if let identifier = adjustments.lookTable.identifier, let installed = tables[identifier] {
                 adjustments.lookTable.identifier = installed
             }

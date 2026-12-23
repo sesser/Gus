@@ -21,18 +21,25 @@ public final class WriteChain {
     /// Writes queued so far. A read's result is current while this is
     /// unchanged since it started reading.
     public private(set) var queuedCount = 0
+    /// Writes queued that have not finished yet.
+    private var unfinishedCount = 0
     /// The last write queued; it runs after every earlier one.
     private var tail: Task<Void, Never>?
 
     public init() {}
 
+    /// No write is queued or running now (the debug script's `await writes`).
+    public var isIdle: Bool { unfinishedCount == 0 }
+
     /// Runs `work` after every write queued before it.
     public func enqueue(_ work: @escaping @MainActor () async -> Void) {
         queuedCount += 1
+        unfinishedCount += 1
         let previous = tail
         tail = Task {
             await previous?.value
             await work()
+            unfinishedCount -= 1
         }
     }
 
@@ -67,12 +74,27 @@ public final class WriteChain {
     }
 
     /// Waits until no write is pending, including writes queued while it
-    /// waits, and returns the count of writes queued by then.
-    func settled() async -> Int {
+    /// waits, and returns the count of writes queued by then. Never await it
+    /// from inside a write: it would wait for that write itself.
+    @discardableResult
+    public func settled() async -> Int {
         while true {
             let mark = queuedCount
             await tail?.value
             if mark == queuedCount { return mark }
         }
+    }
+
+    /// `settled`, for work a person can stop: throws `CancellationError` as
+    /// soon as the calling task is cancelled, however long the writes take.
+    public func settledUnlessCancelled() async throws {
+        let (ended, end) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await settled()
+            end.finish()
+        }
+        // Ends when the writes have, or at once on cancellation.
+        for await _ in ended {}
+        try Task.checkCancellation()
     }
 }

@@ -8,9 +8,17 @@
 #   Scripts/build-app.sh importer              the standalone importer
 #   Scripts/build-app.sh all                   both
 #   CONFIGURATION=debug Scripts/build-app.sh   builds a debug bundle
+#   RELEASE_BUNDLE=1 Scripts/build-app.sh all  builds the bundles that are released (issue #402)
 #   SIGNING_IDENTITY="Apple Development: …" Scripts/build-app.sh
 #                                              signs with that keychain identity (its name, or
 #                                              part of it, or its SHA-1) instead of ad hoc
+#
+# Without RELEASE_BUNDLE=1 a bundle is a development one, with --debug-script and its
+# commands, the fake Immich server and the fake Photos library: what QA, test-app.sh,
+# the pre-push hook and sign-off use. A release bundle has none of them and refuses
+# --debug-script (Package.swift). The release workflow sets it, and
+# package-release.sh packages nothing else. It builds in .build-release, so its
+# objects never mix with the development ones. Both kinds are written to build/.
 #
 # A bundle signed with a stable identity keeps its privacy grants (Photos) across
 # rebuilds; an ad-hoc one is a new client to macOS each time its code changes.
@@ -21,6 +29,23 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 CONFIGURATION=${CONFIGURATION:-release}
 KIND=${1:-library}
 SIGNING_IDENTITY=${SIGNING_IDENTITY:-}
+
+# Package.swift reads the variable too, so it is exported, and anything but 1, 0 or
+# nothing is an error rather than a development bundle someone takes for a release.
+case ${RELEASE_BUNDLE:-0} in
+    0)
+        RELEASE_BUNDLE=0
+        SCRATCH_PATH=
+        ;;
+    1)
+        SCRATCH_PATH=.build-release
+        ;;
+    *)
+        echo "error: RELEASE_BUNDLE is '$RELEASE_BUNDLE': set it to 1 for a release bundle, or leave it unset" >&2
+        exit 2
+        ;;
+esac
+export RELEASE_BUNDLE
 
 # A named identity that isn't there fails the build; it never falls back to ad hoc.
 # Only the numbered identity lines count ('  1) <hash> "<name>"'), less their
@@ -92,7 +117,7 @@ cd "$ROOT"
 # the executable records its minimum (15.0) as its SDK.
 SDK_PATH=$(xcrun --sdk macosx --show-sdk-path)
 swift_build() {
-    swift build -c "$CONFIGURATION" \
+    swift build -c "$CONFIGURATION" ${SCRATCH_PATH:+--scratch-path "$SCRATCH_PATH"} \
         -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$SDK_PATH" "$@"
 }
 
