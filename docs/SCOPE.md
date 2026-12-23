@@ -1361,7 +1361,8 @@ neither trashed nor hidden. The Import window shows published assets In Library.
 The run is one background Activity job (one publish at a time, Stop, File ▸ Stop
 Publishing ⌘., the quit question, not on the undo stack); each photo's album and
 stack follow its upload; a fully sent upload is waited on for up to 10 s when a
-run ends, others are cancelled at once. Temporary faults are retried; a rejected
+run ends, others are cancelled at once. An upload with no answer by then is
+looked for by the next publish (#400, below). Temporary faults are retried; a rejected
 key, changed certificate, missing permission or unreachable server stops the
 run; a lost album create never makes a second album. Results (Show Results…,
 File ▸ Publish Results…) list every failed, unfinished and unstacked photo;
@@ -1400,9 +1401,8 @@ rendering changed, no new package. Known and left: the Keychain item doesn't
 record the address its key was saved for, so a copy of a library, a second app
 process or a failed rollback can send a new key to a previous address (#303);
 an unchanged photo with a caption or capture time may export to different bytes
-after a relaunch, so New Copy adds a second copy (#302); an upload whose answer
-is lost as a run ends leaves a photo with no record; unfinished steps are not
-kept after quitting; after its own Server sheet is cancelled the publish sheet
+after a relaunch, so New Copy adds a second copy (#302); unfinished album and
+stack steps are not kept after quitting; after its own Server sheet is cancelled the publish sheet
 can keep an earlier check when the address was changed in the import window
 (Publish still uses the saved one); a key changed alone in the import window
 isn't noticed by an open sheet; a name-only Save whose catalog write fails says
@@ -1412,6 +1412,53 @@ the owner signed off 2026-11-26 at e73cb45 and published to their own server
 (AC17), no check named as left open (P1 to P6 and P8 were not recorded one by
 one, `docs/features/publishing-engine/qa.md`). Covered by CI only: VoiceOver,
 macOS 15 and macOS 26.
+
+Interrupted publishes and catalog read errors (`docs/features/publish-run-journal/`,
+issue #400, branch `bug/publish-run-journal`): each upload is written to the
+catalog before it is sent (migration v19, `remoteUploadAttempt`; if it can't be
+written, the file isn't sent) and cleared when its answer is recorded, or when
+the server refuses the file outright. After a crash, a quit, a lost connection
+or a failed record, the next publish or Retry Failed of that photo first looks
+for the file on the server, in the key's own account only, and doesn't send it
+again if it is there; it is recorded, filed and stacked. When the server can't
+tell, nothing is sent and the results say why (Retry Failed). A key without
+`user.read` publishes normally, but a photo with an interrupted upload is held
+if a file with its checksum is listed, until the key has that permission. If the
+picture was edited, or the size, format or quality changed, since, it is sent as
+a new photo without the Skip or New Copy question. If only the Metadata setting
+or other details (title, caption, keywords, Timeline or Archive) changed, the
+server's copy is kept as sent and nothing is sent: Publish Results ("Already
+There, Left as Sent"), Activity and the user guide say so, including that a
+location may still be on the server and how to replace the copy (delete it in
+Immich, then publish again with New Copy). Edit Server… counts unanswered
+uploads in its new-address warning. For Immich and Apple Photos alike, a catalog
+that can't be read is reported as a read error, never as "removed from the
+library", and nothing is sent for those photos. There is no resume offer
+(owner's ruling 2026-12-22: never repeat an upload). The allowlist is unchanged:
+the lookup is the existing search request, a new use of it that the owner
+approved. Code: PhotoCore `Remote/` (`PublishJob`, `ImmichPublishing`),
+`PublishCatalogReads`; tests in `PublishInterruptionTests` and
+`PublishLookupTextTests`.
+Known limits: the lookup covers about 26 hours either side of the photo's date,
+so a file whose date was changed on the server, or that was moved to the locked
+folder, is sent again, as can one the server is still taking in (identical bytes
+are still answered as a duplicate); a server or proxy that stores a file and then
+refuses it would get it again; a photo is not sent, and Retry Failed can't get
+past it, when more than 50,000 photos are dated within about an hour of it, or
+when a lookup reaches 500 search requests (about 100,000 photos within two or
+three hours of its date); each upload costs about 5 ms more; with stacking off, a
+publish to a server answering 503 takes about 14.5 s to stop (about 7 s before);
+an upload written while the key lacked `user.read` is looked for on every later
+publish of that photo until the server has it; Apple Photos still has its own
+lost-answer window (below), since add-only access can't ask Photos; the publish
+sheet's own catalog reads still fail silently (it opens with first-run choices
+and no folder map); a damaged row is reported with a code-like error name.
+Shipped, checks pending: not run are the lookup against a real Immich server,
+and replacing a kept copy there (delete it, publish with New Copy and a stricter
+Metadata setting, confirm no location). A real power cut and two real accounts
+on one server are also untried. The owner signed off 2026-12-22 after being given
+the hand check of Publish Results, with no result for each item
+(`docs/features/publish-run-journal/qa.md`).
 
 Export gain-map photos in HDR (`docs/features/gain-map-hdr-export/`, issue
 #286, branch `feature/gain-map-hdr-export`; spike
@@ -1693,7 +1740,7 @@ keychain identity named by `SIGNING_IDENTITY` when set (failing before building
 if the keychain doesn't list it) and ad hoc otherwise. Code: PhotoCore
 `PhotoLibrary/` (`PhotoLibraryDestination`, `PhotoLibraryPublishJob`,
 `PhotoLibraryPublishing`; `PublishRendering` lifted out of `PublishJob`
-unchanged, which is otherwise untouched, and shares the run model and records);
+unchanged, sharing the run model and records);
 PhotoApp `SystemPhotoLibrary.swift` (the only file that imports `Photos`,
 constructed only by a normal bundled launch of the library app; every call
 re-checks the launch rule and fails closed, so `swift test`, `photocli` and
@@ -1716,9 +1763,8 @@ cleared, unless `SIGNING_IDENTITY` is set; whether a recorded identifier still
 resolves is unverified and nothing here depends on it; a deleted, restored or
 switched Photos library is not noticed; Photos is not known to refuse a
 duplicate file, so New Copy makes a second photo; quitting while Stopping asks
-nothing (as for Immich); an Immich publish stopped during a photo's catalog read
-reports it removed from the library (older, in `PublishJob`, see the follow-up
-issue). Shipped; the owner signed off 2026-12-04 at f9b6586 and ran every
+nothing (as for Immich). A catalog read that fails is reported as a read error,
+not as a removed photo (#400). Shipped; the owner signed off 2026-12-04 at f9b6586 and ran every
 person check, P1 to P14 (the permission prompt, denied and stale-grant routes,
 pixels and names in Photos, dates and metadata at each level, a second copy, 16-bit
 TIFF, iCloud, a shell launch, a real signing identity and the sheet's looks), all
