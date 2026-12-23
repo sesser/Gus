@@ -483,3 +483,100 @@ All images are detached (`hdiutil info`).
 
 - A full `swift test`: the engineer's run on `91e4206c` is in `status.md`.
 - The apps on screen, `Scripts/test-app.sh`, and a real card: qa-tester, and M6.
+
+## Sixth pass
+
+Owner: code-reviewer (a fresh one). Date: 2026-12-22.
+Reviewed: `40df482f`..`1f6b737c` (`7c08acc3` code and tests, `1f6b737c` status), the fix for QA's Q1.
+
+**Verdict: back to the engineer for C11, then the QA recheck.** Q1 itself, a
+pulled card, is fixed in every case I tried. C11 is the same fault for a
+destination drive. It takes one line and one test, and needs no further review
+pass if it is fixed as suggested.
+
+### New findings
+
+| # | Severity | Where | Finding | Failure |
+| --- | --- | --- | --- | --- |
+| C11 | Should | `Sources/PhotoCore/CardImport/CopyImporter.swift:303` | `status.md` and the comment on `wasCutOff` say that a destination that has gone holds the counter too. Only the *source's* volume is compared, and the errors of a lost destination are often not in `isLost`. `createFile` failing becomes "no permission" with no cause attached, and setting the date on the partial copy fails with "no such file". | Importer, RAW+JPEG, destination on a disk image, forced off during the last shot: `wasCutOff` is false and the counter moves on. With the drive back, the second import copies everything again: 6 or 7 files, 4 distinct, 12 of 12 (FAT32, exFAT and APFS, in `/Volumes` and on a folder). |
+
+**C11, how likely and how bad.** Only the last shot counts. Earlier, the next
+shot can't make its folder, the import ends early and the counter stays (seen
+in `/Volumes`). Nothing is lost. `develop` always moves the counter on.
+
+**C11, suggested fix.** Note `SourceVolume.of(options.destination)` when the
+import begins and compare it at each failure, as for the source. With that line
+in the copy, the same 12 cases gave 4 files, all distinct, and the 24 others
+stayed right. A test can force a destination image off from the progress
+callback during a pair's first file.
+
+### The questions asked
+
+- **How errors arrive:** `read` and `write` give a `POSIXError`. `FileHandle`
+  and `FileManager` give a `CocoaError` with the POSIX one underneath, which
+  `isLost` unwraps, at any depth. `NSURLErrorDomain` doesn't occur: only files are read.
+- **A pulled card:** I saw `EIO` as well as `ENXIO` for the read under way, then
+  "no such file", which the volume check catches. Both halves of the rule are
+  needed, and tests hold each.
+- **A network source that drops:** a WebDAV server killed part way was
+  unmounted by the system (mounted with `-S`, which does that at once) and the
+  import counted as cut off. By reading, a share that
+  stays mounted relies on the error list. `ENETUNREACH` is not in it; I could
+  not produce it.
+- **A full destination:** `ENOSPC` arrives as such, and the counter moves on. No
+  worse than `develop`, which always moves it. Including it would have been
+  reasonable: importing again otherwise copies the first files again onto a
+  disk that was just full. It would not be complete, since a small last file
+  may still fit. Not required here; the known limit is stated correctly.
+- **"Last file tried":** clear. Files are copied one at a time, in one loop, and
+  a pair's two files in turn. A preset's sidecar is written to the destination
+  and doesn't touch the flag. A Stop ends the import as interrupted, which
+  keeps the importer's counter anyway; pressed during the last file's failure,
+  the import ends normally and the flag decides.
+- **What `wasCutOff` changes:** the importer's counter and nothing else. It is read
+  in one place. Cataloging, `verifiedSources`, the counts, the texts and
+  Activity don't use it, and `deleteSources` is not in the diff.
+- **The case that can't be told apart:** nothing is overwritten. `freeNames`
+  takes a name only if it is free or holds the same content, and the final move
+  refuses an existing file. A clash shows as `0001-1`.
+- **The library app:** agreed. It never reads the flag. The second import takes only
+  the photos it doesn't have, and the gap in the numbers is as on `develop`.
+- **The seams:** `openSource` and `makeImporter` are internal, and no source file
+  sets them.
+- **The tests can't flake on timing.** In `aCardForcedOffCutsTheImportOff` the
+  progress callback waits for the detach before the import goes on. It detaches
+  in a `defer`, has no `DCIM` folder and is skipped where `hdiutil` can't
+  attach. The other two inject their errors. No sleeps. The evidence is this
+  structure; ten more runs are a check.
+
+### What I ran
+
+Probes and changed code ran in a scratch copy.
+
+| Check | Result |
+| --- | --- |
+| `CopyImportTests`, `CardImportModelTests`, in this worktree | 34 and 10 tests, passed; no retry |
+| The three new tests, 10 more times | Passed every time, none skipped |
+| The old folder check back | All three fail; the third in the importer's variant, as `status.md` says |
+| Only the volume check, or only the error list | Tests fail both ways |
+| Source image forced off at a fixed moment, put back, imported again (3 file systems, single files and pairs, `/Volumes` and a folder) | 18 of 18: every photo once |
+| Source image forced off at a random moment, the import still running (APFS; on FAT32 and exFAT the import was always done first) | 15 of 15: every photo once. In 7 of them C11's line was in |
+| Destination image forced off during the last shot | Single files 6 of 6 right; pairs 12 of 12 copied again (C11) |
+| Full destination, FAT32 and APFS | `ENOSPC`, counter moves on |
+| WebDAV server killed part way | Source: cut off |
+
+All images are detached (`hdiutil info`), and the web server is stopped.
+
+### Not verified
+
+- A full `swift test`: the engineer's run on `7c08acc3` is in `status.md`.
+- A real card or drive, and a real SMB, NFS or AFP server.
+- The built apps and `Scripts/test-app.sh`: qa-tester.
+
+### Not filed
+
+- With "Delete originals" on, a card pulled part way, put back while the
+  question is up and then cleared leaves the counter where it was, so the rest
+  of the card gets `0001-1` names. The second pass named this cost; nothing is lost.
+- A card that fails for a while and then reads its last file still moves the
+  counter on. As before.
