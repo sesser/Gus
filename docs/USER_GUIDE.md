@@ -362,19 +362,19 @@ it fails rather than drop the edits.
 
 ### Video looks
 
-A video can have a **look**: the color and tone of a preset, or a look-up
-table. Like a trim it is kept in the library and the original is never
-changed; the loupe plays it, trim mode shows it, the thumbnail shows it, and
-the export is what the loupe shows. A video has one look at a time: a preset or
-a look-up table replaces the whole look (the trim and sound stay), and a look
-has no sliders of its own: to change it, apply another preset or table.
+A video can have a **look**: the color and tone of a preset, or a LUT. Like a
+trim it is kept in the library and the original is never changed; the loupe
+plays it, trim mode shows it, the thumbnail shows it, and the export is what
+the loupe shows. A video has one look at a time: a preset or a LUT replaces the
+whole look (the trim and sound stay), and a look has no sliders of its own: to
+change it, apply another preset or LUT.
 
 - **Presets** (the Adjust tab's **Presets** heading, or **Adjust ▸ Apply
   Preset**) apply to the video in the loupe, and in the grid to every selected
   photo and video, offline ones too, as one undo step. Photos take the preset
   as always; a video takes its White Balance (Temperature and Tint, as
   changes), Light, Presence, Tone Curve, Color Mixer, Black & White, Color
-  Grading and Look-Up Table, at the preset's values. What a video can't take
+  Grading and LUT, at the preset's values. What a video can't take
   is named in Activity and under the look: "Videos skipped: Sharpening,
   Grain." (Sharpening, Noise Reduction, Lens, Vignette, Grain, a white
   balance set in Kelvin or by a named light, **White Balance (Kelvin)**, or
@@ -392,11 +392,11 @@ has no sliders of its own: to change it, apply another preset or table.
   video's look came from has the check mark. Hovering a preset doesn't
   preview it on a video, and a preset can't be saved from one.
 - The Adjust tab's **Look** section, under **Presets**, names the look
-  ("Preset: Name", "LUT: Name", or **No Look**). **Choose Look-Up Table…**
-  opens the look-up table browser, which previews each table on the video's
-  thumbnail frame without its look; click a table and **Apply**, or
-  double-click it, to make it the look, at full strength. Each time the
-  browser opens, no table is picked until you click one. **Remove Look** (also the arrow at the right of the Look
+  ("Preset: Name", "LUT: Name", or **No Look**). **Choose LUT…** opens the
+  LUT browser, which previews each LUT on the video's thumbnail frame without
+  its look; click a LUT and **Apply**, or double-click it, to make it the look,
+  at full strength. Each time the browser opens, no LUT is picked until you
+  click one. **Remove Look** (also the arrow at the right of the Look
   heading, the browser, and **Adjust ▸ Video ▸ Remove Look**, which in the
   grid acts on every selected video as one undo step) plays and exports the
   video without a look again.
@@ -416,7 +416,7 @@ has no sliders of its own: to change it, apply another preset or table.
 The grid's mark after the length says what was done to a video in its tooltip
 and to VoiceOver: "Look applied", "Trimmed" or "Trimmed, look applied". Each
 change is one step of **Edit ▸ Undo** and an entry in History ("Apply Preset"
-and the preset's name, "Look-Up Table", "Remove Look"). A busy look (Clarity,
+and the preset's name, "LUT", "Remove Look"). A busy look (Clarity,
 Dehaze, Shadows and Highlights) may drop frames while a 4K video plays, never
 the look; a paused frame is always the full picture.
 
@@ -450,9 +450,9 @@ section, under **Trim**, has two controls:
 | off | yes | only the file |
 | on | yes | both, each at its own level |
 
-The library keeps its own copy of an added file, as it does for look-up
-tables, so moving, renaming or deleting the file, or ejecting its drive,
-changes nothing. A file that can't be used is refused with the reason, and the
+The library keeps its own copy of an added file, as it does for LUTs, so
+moving, renaming or deleting the file, or ejecting its drive, changes
+nothing. A file that can't be used is refused with the reason, and the
 video is unchanged: one that can't be opened, one that isn't sound macOS can
 read, one with no sound, one whose sound stops before its end, one whose sound
 is kept in other files (a QuickTime reference movie), or one larger than 2 GB.
@@ -897,7 +897,7 @@ follows the photo as you adjust it.
 - **Lens**: see [Lens](#lens), [Color Fringes](#color-fringes) and
   [Color Alignment](#color-alignment).
 - **Masks**: see [Masks](#masks).
-- **Effects**: **Look-Up Table** (see [Look-up tables](#look-up-tables)),
+- **Effects**: **LUT** (see [LUTs](#luts)),
   **Vignette** (**Amount**, negative for darker edges and positive for lighter
   ones, **Size** and **Roundness**) and **Grain** (**Strength**; how much in
   the **Shadows**, **Midtones** and **Highlights**; **Roughness**, **Color**
@@ -1256,7 +1256,7 @@ lightens or darkens that color's gray (its hue and saturation then change
 nothing). A Red, Green or Blue channel curve in Tone Curve also comes before
 it, so it acts like one more filter rather than tinting the gray. Vibrance,
 Saturation (which do nothing to gray) and Color Grading, which tints the gray,
-come after it, and so do the masks, Look-Up Table, Vignette and Grain: a
+come after it, and so do the masks, LUT, Vignette and Grain: a
 mask's White Balance tints the gray where it applies (its Saturation and
 Vibrance do nothing there), and Grain stays gray unless its Color is up. The
 Color Fringes swatches keep showing their colors. Black & White is for the
@@ -1301,7 +1301,7 @@ sharpen the areas they cover, with the Radius, Detail and Masking set here.
 Turning Sharpening off turns the masks' Sharpness off too, so nothing is
 sharpened; each mask keeps its Sharpness value, which applies again when you turn
 Sharpening back on. Press Esc, click the toggle, or choose **Adjust ▸ Hide Sharpening Map** to see
-the photo again. While the map is shown, hovering a preset or look-up table
+the photo again. While the map is shown, hovering a preset or LUT
 shows the map with it. The map is only a view: it is not saved, has no undo step, and never
 reaches thumbnails, previews or exports. It ends when you move to another photo,
 crop, paint, pick colors, add a mask, show the original or the mask overlay,
@@ -1443,7 +1443,7 @@ brightness, so edges gain no dark or light outline. Colors away from
 high-contrast edges keep theirs, so a purple flower or a green leaf stays as it
 is even when its color is in a range; only its outline can be grayed if it is a
 high-contrast edge. The colors are matched on the photo as it comes from the
-file, before the other adjustments, so changing Saturation, a look-up table or
+file, before the other adjustments, so changing Saturation, a LUT or
 any later adjustment does not change what is grayed. (For a raw file, White
 Balance is applied as the file is decoded, before that point, and so is
 Exposure below 0 for the raws macOS decodes itself. After a large change to
@@ -1481,45 +1481,44 @@ they are. Lightroom presets that remove purple or green fringes, or remove
 chromatic aberration automatically, import as Color Fringes (Purple, Green) and
 Align automatically.
 
-### Look-up tables
+### LUTs
 
-A look-up table (a `.cube` file) gives a photo a ready-made color look. Under
-**Effects**, the **Look-Up Table** group's **Table** menu lists the tables by
+A LUT (look-up table, a `.cube` file) gives a photo a ready-made color look.
+Under **Effects**, the **LUT** group's **Table** menu lists the LUTs by
 collection, starting with the app's own **Built-in** collection (Warm, Cool,
 Fade, Mono, Sepia, Teal and Orange, Cross Process and Bleach). In the loupe,
-pointing at a table in the menu shows the photo with it, and choosing it
-applies it; **None** takes it off. **Intensity** (0 to 100) sets how strongly
-it applies, and **Color Space** is the color space the table was made for
-(most creative tables expect sRGB).
+pointing at a LUT in the menu shows the photo with it, and choosing it applies
+it; **None** takes it off. **Intensity** (0 to 100) sets how strongly it
+applies, and **Color Space** is the color space the LUT was made for (most
+creative LUTs expect sRGB).
 
-**Browse…** (or **Adjust ▸ Browse Look-Up Tables…**) opens the look-up table
-browser, which shows every table of one collection, or of **All Collections**,
-on the photo in the loupe. Click a table and **Apply** (Return), or
-double-click it, to apply it; a check mark shows the photo's table, **Remove
-from Photo** takes it off, and **Cancel** (Esc) closes the browser. For a video
-the browser chooses its look (see [Video looks](#video-looks)).
+**Browse…** (or **Adjust ▸ Browse LUTs…**) opens the LUT browser, which shows
+every LUT of one collection, or of **All Collections**, on the photo in the
+loupe. Click a LUT and **Apply** (Return), or double-click it, to apply it; a
+check mark shows the photo's LUT, **Remove from Photo** takes it off, and
+**Cancel** (Esc) closes the browser. For a video the browser chooses its look
+(see [Video looks](#video-looks)).
 
-**Import…** in the browser (or **Adjust ▸ Import Look-Up Tables…**) reads a
-folder of `.cube` files, or the files themselves. Its page sets where they go
-(**Add to** a **New Collection**, with its **Name**, or an existing one), their
-**Color space**, and each table's name, taken from the file's title or its file
-name (click a name to change it); a file that isn't a readable table is listed
-but not imported. **Import** copies the tables into the library, so moving or
-deleting the files afterwards changes nothing. **Manage…** renames collections
-and tables, changes a table's color space, adds tables to a collection (**Add
-Tables…**), and removes a table, or a whole collection after a confirmation.
-Photos that use a removed table keep their look, and no file on disk is
-deleted. **Back** (Esc) returns to the tables.
+**Import…** in the browser (or **Adjust ▸ Import LUTs…**) reads a folder of
+`.cube` files, or the files themselves. Its page sets where they go (**Add to**
+a **New Collection**, with its **Name**, or an existing one), their **Color
+space**, and each LUT's name, taken from the file's title or its file name
+(click a name to change it); a file that isn't a readable LUT is listed but not
+imported. **Import** copies the LUTs into the library, so moving or deleting
+the files afterwards changes nothing. **Manage…** renames collections and LUTs,
+changes a LUT's color space, adds LUTs to a collection (**Add LUTs…**), and
+removes a LUT, or a whole collection after a confirmation. Photos that use a
+removed LUT keep their look, and no file on disk is deleted. **Back** (Esc)
+returns to the LUTs.
 
-If the library's copy of a photo's table is gone, the photo is shown without
-it, and the **Look-Up Table** group says so under the **Table** menu, naming
-the table. To get the look back, import the table again (the same file gives
-the same table) or choose another. Until then the photo's preview is made
-again each time it is shown rather than kept, and exporting or publishing it
-fails with that reason.
+If the library's copy of a photo's LUT is gone, the photo is shown without it,
+and the **LUT** group says so under the **Table** menu, naming the LUT. To get
+the look back, import the LUT again (the same file gives the same LUT) or
+choose another. Until then the photo's preview is made again each time it is
+shown rather than kept, and exporting or publishing it fails with that reason.
 
-Presets can carry a look-up table, and a preset file exported from **Manage
-Presets…** carries its tables with it.
+Presets can carry a LUT, and a preset file exported from **Manage Presets…**
+carries its LUTs with it.
 
 ### Presets
 
@@ -1603,7 +1602,7 @@ listed.
 and alongside the other formats. Each pack becomes a collection named after
 the pack (whatever folder it is in), with its presets in the pack's order and
 named in the system's language when the pack has it, English otherwise; its
-look-up tables go in a look-up table collection of the same name. A pack's
+LUTs go in a LUT collection of the same name. A pack's
 tools are carried over to this app's controls where they have one, some
 approximately (Structure and Details Enhancer as Clarity, Supercontrast and
 the Matte look as a tone curve, Warmth and Color Balance as color grading,
@@ -1616,13 +1615,13 @@ approximated or left out (click a preset to see the tools), tools the app has
 no name for listed by the identifier the pack gives them under "Not
 recognized", and the files that were not imported and why (not a preset pack,
 damaged or incomplete, settings that can't be read, no presets, too large).
-A look-up table whose tool also changes contrast or saturation is listed as
+A LUT whose tool also changes contrast or saturation is listed as
 mapped, and again as approximated for its contrast and saturation.
 **Back** shows the presets, **Done** closes the sheet, and the manager's
 **Import Report** button shows the last report again until the app quits.
 Importing a pack again replaces its presets by name, keeping nothing changed
 in **Manage Presets…** since (the report says "replaced"), and adds no
-look-up table twice. The pack is read in memory; nothing is extracted or
+LUT twice. The pack is read in memory; nothing is extracted or
 written outside the library. Packs are imported only from **Import**: the app
 doesn't open them from the Finder.
 
@@ -1632,11 +1631,11 @@ doesn't open them from the Finder.
 exports and deletes presets and collections, and changes what each includes;
 changes apply at once (deleting a preset or a collection asks first), and Done
 closes it. An exported preset
-file carries the look-up tables its presets use, so it looks the same in
+file carries the LUTs its presets use, so it looks the same in
 another library; double-clicking one of this app's preset files in the Finder
 imports it.
 
-A preset file can hold up to 1 GB uncompressed, most of it look-up tables. A
+A preset file can hold up to 1 GB uncompressed, most of it LUTs. A
 larger export is refused, so export fewer presets at a time, and a file that
 would be larger when opened is not imported. In an imported file, a value
 outside its slider's range is set to the nearest end of the range.
@@ -1699,7 +1698,7 @@ photo says so. The loupe first shows the cached preview, then the HDR render
 from the original, so an HDR photo whose original is offline stays SDR. Their
 HDR view turns off while one of these adjustments is in use, on the photo or in
 a mask: Contrast, Whites, Blacks, Highlights above 0, Tone Curve, Color Mixer,
-Color Grading, a look-up table, Dehaze or Grain. This does not happen to
+Color Grading, a LUT, Dehaze or Grain. This does not happen to
 gain-map photos (see [HDR photos with a gain map](#hdr-photos-with-a-gain-map)). **View ▸ Hide HDR** turns HDR display off for every
 photo, and **View ▸ Show HDR** back on; the choices described in [HDR photos with a gain map](#hdr-photos-with-a-gain-map) are kept.
 
@@ -1967,8 +1966,8 @@ when the setting is on but the file type or color space rules it out). The
 counts are the plan: a photo that then fails or is skipped is reported in
 Activity.
 
-A photo that can't be exported as edited is not exported: its look-up table
-is missing from the library (see [Look-up tables](#look-up-tables)), or this
+A photo that can't be exported as edited is not exported: its LUT
+is missing from the library (see [LUTs](#luts)), or this
 Mac can't set up a lens correction, Color Alignment, Color Fringes or Spots
 it uses. Nothing is written for it, Activity lists it with the reason and
 what to do, and the rest of the export goes on. Publishing does the same.
@@ -2451,7 +2450,7 @@ Each copy is checked when it is made: one that doesn't pass isn't kept.
 
 #### What the copies don't cover
 
-- Your photos and videos, their sidecars, look-up table files, previews (the
+- Your photos and videos, their sidecars, LUT files, previews (the
   app makes them again), settings and server keys.
 - The loss of the disk: the copies are on the same one as the library. Keep a
   Time Machine or other backup of your Mac as well.
@@ -2643,7 +2642,7 @@ any file with the same contents as one. It stops with the code
 `outputIsMaster` and writes nothing. A file rendered without `--library-root`
 reads no library at all, not even the standard one, so there only the file
 being rendered is refused: name the library to have its originals protected.
-A version that can't be rendered as edited, because its look-up table isn't
+A version that can't be rendered as edited, because its LUT isn't
 in the library read (a file rendered without `--library-root` reads none) or
 this Mac can't set up one of its steps (a lens correction, Color
 Alignment, Color Fringes or Spots), is not rendered: `render`

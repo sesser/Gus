@@ -762,9 +762,9 @@ struct LibraryCommands: Commands {
                 .disabled(!can())
             // Preset items, then the look-up table items (design.md N5, D-Q4).
             Divider()
-            Button("Import Look-Up Tables…") { model?.lookTableLibrary.chooseImportFromMenu() }
+            Button("Import LUTs…") { model?.lookTableLibrary.chooseImportFromMenu() }
                 .disabled(!can())
-            Button("Browse Look-Up Tables…") { model?.showsLookTableSheet = true }
+            Button("Browse LUTs…") { model?.showsLookTableSheet = true }
                 .disabled(!can())
         }
     }

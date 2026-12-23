@@ -116,7 +116,7 @@ enum DebugVideoCommands {
             let name = words.dropFirst().joined(separator: " ")
             await model.lookTableLibrary.reload()
             guard let entry = model.lookTableLibrary.collections.lazy.flatMap(\.entries).first(where: { $0.name == name }) else {
-                print("debug-script: video lut: no look-up table named \(name)")
+                print("debug-script: video lut: no LUT named \(name)")
                 return
             }
             model.lookTableLibrary.apply(entry, to: LookTableTarget(model))

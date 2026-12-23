@@ -10,9 +10,9 @@ import Testing
 struct DegradedRenderTextTests {
     @Test func theCaptionNamesTheTableAndSaysWhatToDo() {
         #expect(LookTableText.missing("Red Wash")
-                == "“Red Wash” is missing from the library, so this photo is shown without it. Import it again, or choose another table.")
+                == "“Red Wash” is missing from the library, so this photo is shown without it. Import it again, or choose another LUT.")
         #expect(LookTableText.missing("")
-                == "This table is missing from the library, so this photo is shown without it. Import it again, or choose another table.")
+                == "This LUT is missing from the library, so this photo is shown without it. Import it again, or choose another LUT.")
     }
 
     @Test func exportLines() {
@@ -20,9 +20,9 @@ struct DegradedRenderTextTests {
             ExportModel.text(ExportSummary.Failure(fileName: "IMG_1.jpg", reason: reason))
         }
         #expect(line(.missingLookTable(name: "Red Wash"))
-                == "IMG_1.jpg: its look-up table “Red Wash” is missing from the library. Import it again, or choose another table.")
+                == "IMG_1.jpg: its LUT “Red Wash” is missing from the library. Import it again, or choose another LUT.")
         #expect(line(.missingLookTable(name: ""))
-                == "IMG_1.jpg: its look-up table is missing from the library. Import it again, or choose another table.")
+                == "IMG_1.jpg: its LUT is missing from the library. Import it again, or choose another LUT.")
         #expect(line(.kernelUnavailable(step: .lensCorrections))
                 == "IMG_1.jpg: lens correction could not be set up on this Mac. Turn it off to export the photo without it.")
         #expect(line(.kernelUnavailable(step: .spots))
@@ -31,9 +31,9 @@ struct DegradedRenderTextTests {
 
     @Test func publishLines() {
         #expect(PublishText.failure(.missingLookTable(name: "Red Wash"), already: false)
-                == "not published: its look-up table “Red Wash” is missing from the library. Import it again, or choose another table.")
+                == "not published: its LUT “Red Wash” is missing from the library. Import it again, or choose another LUT.")
         #expect(PublishText.failure(.missingLookTable(name: ""), already: false)
-                == "not published: its look-up table is missing from the library. Import it again, or choose another table.")
+                == "not published: its LUT is missing from the library. Import it again, or choose another LUT.")
         #expect(PublishText.failure(.kernelUnavailable(step: .colorFringes), already: false)
                 == "not published: Color Fringes could not be set up on this Mac. Turn it off to publish the photo without it.")
         #expect(PublishText.failure(.kernelUnavailable(step: .colorAlignment), already: false)

@@ -228,7 +228,7 @@ final class PresetLibraryModel {
             lines.append(String(localized: "Some settings have no equivalent here and were left out or approximated (number of presets): \(features.formatted(.list(type: .and)))."))
         }
         if result.addedTables > 0 {
-            lines.append(String(localized: "Look-up tables added to the library: \(result.addedTables)"))
+            lines.append(String(localized: "LUTs added to the library: \(result.addedTables)"))
         }
         if !result.failures.isEmpty {
             let files = result.failures.prefix(8).map { "\($0.url.lastPathComponent) (\($0.reason))" }
@@ -247,13 +247,13 @@ final class PresetLibraryModel {
         let panel = NSSavePanel()
         panel.allowedContentTypes = UTType(filenameExtension: PresetFile.fileExtension).map { [$0] } ?? []
         panel.nameFieldStringValue = "\(suggestedName).\(PresetFile.fileExtension)"
-        panel.message = String(localized: "Look-up tables the presets use are saved in the file.")
+        panel.message = String(localized: "LUTs the presets use are saved in the file.")
         Task {
             guard await WindowModal.run(panel), let url = panel.url else { return }
             do {
                 try write(presets, to: url)
             } catch PresetFile.Failure.tooLarge {
-                library?.report(String(localized: "Could not export the presets: their look-up tables make the file too large. Export fewer presets at a time.",
+                library?.report(String(localized: "Could not export the presets: their LUTs make the file too large. Export fewer presets at a time.",
                                        comment: "Activity message"), action: ActivityTitle.exportPresets, warning: true)
             } catch {
                 library?.report(String(localized: "Could not export the presets: \(error.localizedDescription)"), action: ActivityTitle.exportPresets,

@@ -137,6 +137,19 @@ struct LocalizationTests {
         #expect(missing.isEmpty, "missing from Localizable.xcstrings:\n\(missing.map(\.description).joined(separator: "\n"))")
     }
 
+    /// #432: what a person reads says "LUT". Translator comments are left out: the app never shows them.
+    @Test func noUIStringSpellsOutLookUpTable() throws {
+        let spelledOut = try NSRegularExpression(pattern: #"look[- ]?up[\s-]+table"#, options: .caseInsensitive)
+        for (key, value) in try Self.catalog() {
+            let localizations = try #require((value as? [String: Any])?["localizations"], "no English value for \"\(key)\"")
+            let data = try JSONSerialization.data(withJSONObject: localizations)
+            for text in [key, String(decoding: data, as: UTF8.self)] {
+                let found = spelledOut.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+                #expect(found == nil, "\"\(key)\" should say LUT")
+            }
+        }
+    }
+
     @Test func everyCatalogEntryHasAnEnglishValueWithMatchingArguments() throws {
         let specifier = try NSRegularExpression(pattern: #"%(?:\d+\$)?(?:lld|ld|llu|lu|d|u|@|lf|f)"#)
         func arguments(_ text: String) -> Int {

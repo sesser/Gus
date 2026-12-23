@@ -413,7 +413,7 @@ struct InAppHelpTests {
         for words in ["the library's catalog, the one file that holds your projects, albums, ratings, keywords, edits",
                       "before an update of the app changes the catalog", "the newest copy is more than a week old",
                       "in `Backups`, in the library folder beside the catalog", "the newest \(CatalogBackups.keptCopies), of both kinds",
-                      "Your photos and videos, their sidecars, look-up table files, previews", "The loss of the disk",
+                      "Your photos and videos, their sidecars, LUT files, previews", "The loss of the disk",
                       "The library goes back to the day of the copy", "changes nothing and quits", "the app warns you, each time you open it",
                       "and `catalog.sqlite-wal` and `catalog.sqlite-shm` if they are there",
                       "Rename the pasted file to exactly `catalog.sqlite`", "except one you locked in the Finder",
@@ -424,6 +424,14 @@ struct InAppHelpTests {
         for name in ["catalog-2026-12-21-143005-weekly.sqlite", "catalog-2026-12-21-143005-before-update.sqlite"] {
             #expect(topic.contains(name) && CatalogBackup.parse(name) != nil)
         }
+    }
+
+    @Test("#432: the guide spells out look-up table once, where the LUTs topic opens")
+    func lookUpTableIsSpelledOutOnce() throws {
+        let spelledOut = try NSRegularExpression(pattern: #"look[- ]?up[\s-]+table"#, options: .caseInsensitive)
+        let guide = Self.guide
+        #expect(spelledOut.numberOfMatches(in: guide, range: NSRange(guide.startIndex..., in: guide)) == 1)
+        #expect(guide.contains("\n### LUTs\n\nA LUT (look-up table, a `.cube` file) "))
     }
 
     @Test("#395: the guide gives the statuses and codes the app and photocli use")

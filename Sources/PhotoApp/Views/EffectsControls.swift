@@ -75,7 +75,7 @@ private struct LookTableControls: View {
                 LabeledPopUp(title: String(localized: "Color Space")) {
                     AppKitPopUp(items: LookTable.ColorSpace.allCases.map { .init(title: LookTableText.title($0), tag: $0.rawValue) },
                                 selection: table.colorSpace.rawValue) { tag in
-                        editor.change(String(localized: "Look-Up Table"), phase: .committed) {
+                        editor.change(String(localized: "LUT"), phase: .committed) {
                             $0.lookTable.colorSpace = LookTable.ColorSpace(rawValue: tag) ?? .sRGB
                         }
                     }
@@ -86,7 +86,7 @@ private struct LookTableControls: View {
 
     private func tableMenu(_ table: LookTable) -> some View {
         AppKitMenuButton(title: library.displayName(for: table), entries: menu(selected: table.identifier),
-                         help: String(localized: "Choose a look-up table"),
+                         help: String(localized: "Choose a LUT"),
                          endPreview: { [editor] menuClosed in
                              if menuClosed { editor.endPreview() } else { editor.preview(nil) }
                          })
@@ -94,7 +94,7 @@ private struct LookTableControls: View {
 
     private var browseButton: AppKitButton {
         AppKitButton(title: String(localized: "Browse…"), style: .push,
-                     help: String(localized: "See every table on this photo, import and manage tables")) {
+                     help: String(localized: "See every LUT on this photo, import and manage LUTs")) {
             model.showsLookTableSheet = true
         }
     }
@@ -103,7 +103,7 @@ private struct LookTableControls: View {
         var entries: [AppKitMenuButton.Entry] = [
             .check(String(localized: "None", comment: "No look-up table"), isOn: selected == nil,
                    preview: { [editor] in editor.preview { $0.lookTable = LookTable() } }) {
-                editor.change(String(localized: "Look-Up Table"), phase: .committed) { $0.lookTable = LookTable() }
+                editor.change(String(localized: "LUT"), phase: .committed) { $0.lookTable = LookTable() }
             },
             .separator,
         ]

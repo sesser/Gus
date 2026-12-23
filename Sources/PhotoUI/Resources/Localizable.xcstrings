@@ -375,24 +375,24 @@
         }
       }
     },
-    "%@: its look-up table is missing from the library. Import it again, or choose another table." : {
+    "%@: its LUT is missing from the library. Import it again, or choose another LUT." : {
       "comment" : "Activity: a photo whose look-up table's library copy is gone was not exported (issue #397)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@: its look-up table is missing from the library. Import it again, or choose another table."
+            "value" : "%@: its LUT is missing from the library. Import it again, or choose another LUT."
           }
         }
       }
     },
-    "%@: its look-up table “%@” is missing from the library. Import it again, or choose another table." : {
+    "%@: its LUT “%@” is missing from the library. Import it again, or choose another LUT." : {
       "comment" : "Activity: a photo whose look-up table's library copy is gone was not exported; file name, table name (issue #397)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@: its look-up table “%@” is missing from the library. Import it again, or choose another table."
+            "value" : "%@: its LUT “%@” is missing from the library. Import it again, or choose another LUT."
           }
         }
       }
@@ -883,7 +883,7 @@
         }
       }
     },
-    "%lld look-up tables" : {
+    "%lld LUTs" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -891,13 +891,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld look-up table"
+                  "value" : "%lld LUT"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld look-up tables"
+                  "value" : "%lld LUTs"
                 }
               }
             }
@@ -906,7 +906,7 @@
       },
       "comment" : "Import report: look-up tables a pack's presets use"
     },
-    "%lld look-up tables added" : {
+    "%lld LUTs added" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -914,13 +914,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld look-up table added"
+                  "value" : "%lld LUT added"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld look-up tables added"
+                  "value" : "%lld LUTs added"
                 }
               }
             }
@@ -2729,13 +2729,13 @@
         }
       }
     },
-    "Add Tables…" : {
+    "Add LUTs…" : {
       "comment" : "Look-up table manage sheet: adds files to a collection",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Tables…"
+            "value" : "Add LUTs…"
           }
         }
       }
@@ -3258,13 +3258,13 @@
         }
       }
     },
-    "This table is missing from the library, so this photo is shown without it. Import it again, or choose another table." : {
+    "This LUT is missing from the library, so this photo is shown without it. Import it again, or choose another LUT." : {
       "comment" : "Adjust tab, Look-Up Table group: the photo's table, with no recorded name, has no copy in the library (issue #397)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This table is missing from the library, so this photo is shown without it. Import it again, or choose another table."
+            "value" : "This LUT is missing from the library, so this photo is shown without it. Import it again, or choose another LUT."
           }
         }
       }
@@ -5587,24 +5587,24 @@
         }
       }
     },
-    "not published: its look-up table is missing from the library. Import it again, or choose another table." : {
+    "not published: its LUT is missing from the library. Import it again, or choose another LUT." : {
       "comment" : "Publish results: a photo whose look-up table's library copy is gone (issue #397)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "not published: its look-up table is missing from the library. Import it again, or choose another table."
+            "value" : "not published: its LUT is missing from the library. Import it again, or choose another LUT."
           }
         }
       }
     },
-    "not published: its look-up table “%@” is missing from the library. Import it again, or choose another table." : {
+    "not published: its LUT “%@” is missing from the library. Import it again, or choose another LUT." : {
       "comment" : "Publish results: a photo whose look-up table's library copy is gone; the table's name (issue #397)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "not published: its look-up table “%@” is missing from the library. Import it again, or choose another table."
+            "value" : "not published: its LUT “%@” is missing from the library. Import it again, or choose another LUT."
           }
         }
       }
@@ -7471,13 +7471,13 @@
         }
       }
     },
-    "Browse Look-Up Tables…" : {
+    "Browse LUTs…" : {
       "comment" : "Adjust menu: opens the look-up table browser",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Browse Look-Up Tables…"
+            "value" : "Browse LUTs…"
           }
         }
       }
@@ -7922,13 +7922,13 @@
         }
       }
     },
-    "Choose a folder of .cube look-up tables, or the files themselves." : {
+    "Choose a folder of .cube LUTs, or the files themselves." : {
       "comment" : "Open panel message",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a folder of .cube look-up tables, or the files themselves."
+            "value" : "Choose a folder of .cube LUTs, or the files themselves."
           }
         }
       }
@@ -7965,13 +7965,13 @@
         }
       }
     },
-    "Choose a look-up table" : {
+    "Choose a LUT" : {
       "comment" : "Adjust tab, Effects heading: tooltip of the table menu",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a look-up table"
+            "value" : "Choose a LUT"
           }
         }
       }
@@ -8733,24 +8733,24 @@
         }
       }
     },
-    "Could not export the presets: their look-up tables make the file too large. Export fewer presets at a time." : {
+    "Could not export the presets: their LUTs make the file too large. Export fewer presets at a time." : {
       "comment" : "Activity message",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Could not export the presets: their look-up tables make the file too large. Export fewer presets at a time."
+            "value" : "Could not export the presets: their LUTs make the file too large. Export fewer presets at a time."
           }
         }
       }
     },
-    "Could not import the look-up tables: %@" : {
+    "Could not import the LUTs: %@" : {
       "comment" : "Status message; the argument is the error",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Could not import the look-up tables: %@"
+            "value" : "Could not import the LUTs: %@"
           }
         }
       }
@@ -11047,24 +11047,24 @@
         }
       }
     },
-    "Import Look-Up Tables" : {
+    "Import LUTs" : {
       "comment" : "Look-up table import sheet title",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Import Look-Up Tables"
+            "value" : "Import LUTs"
           }
         }
       }
     },
-    "Import Look-Up Tables…" : {
+    "Import LUTs…" : {
       "comment" : "Adjust menu: chooses .cube files, then shows the look-up table sheet on its import page",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Import Look-Up Tables…"
+            "value" : "Import LUTs…"
           }
         }
       }
@@ -11289,7 +11289,7 @@
         }
       }
     },
-    "Imported %lld look-up tables." : {
+    "Imported %lld LUTs." : {
       "comment" : "Status message",
       "localizations" : {
         "en" : {
@@ -11298,13 +11298,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Imported %lld look-up table."
+                  "value" : "Imported %lld LUT."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Imported %lld look-up tables."
+                  "value" : "Imported %lld LUTs."
                 }
               }
             }
@@ -11600,7 +11600,7 @@
         }
       }
     },
-    "Its %lld tables leave the list. Photos that use them keep their look." : {
+    "Its %lld LUTs leave the list. Photos that use them keep their look." : {
       "comment" : "Alert message when removing a look-up table collection",
       "localizations" : {
         "en" : {
@@ -11609,13 +11609,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Its %lld table leaves the list. Photos that use it keep their look."
+                  "value" : "Its %lld LUT leaves the list. Photos that use it keep their look."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Its %lld tables leave the list. Photos that use them keep their look."
+                  "value" : "Its %lld LUTs leave the list. Photos that use them keep their look."
                 }
               }
             }
@@ -12161,57 +12161,57 @@
         }
       }
     },
-    "Look-Up Table" : {
+    "LUT" : {
       "comment" : "Adjust tab group; also an undo action name",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Look-Up Table"
+            "value" : "LUT"
           }
         }
       }
     },
-    "Look-Up Table “%@”" : {
+    "LUT “%@”" : {
       "comment" : "Activity row title: a missing look-up table",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Look-Up Table “%@”"
+            "value" : "LUT “%@”"
           }
         }
       }
     },
-    "Look-Up Tables" : {
+    "LUTs" : {
       "comment" : "Window title",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Look-Up Tables"
+            "value" : "LUTs"
           }
         }
       }
     },
-    "Look-up tables added to the library: %lld" : {
+    "LUTs added to the library: %lld" : {
       "comment" : "Preset import summary",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Look-up tables added to the library: %lld"
+            "value" : "LUTs added to the library: %lld"
           }
         }
       }
     },
-    "Look-up tables the presets use are saved in the file." : {
+    "LUTs the presets use are saved in the file." : {
       "comment" : "Export Presets save panel message",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Look-up tables the presets use are saved in the file."
+            "value" : "LUTs the presets use are saved in the file."
           }
         }
       }
@@ -12425,13 +12425,13 @@
         }
       }
     },
-    "Manage Look-Up Tables" : {
+    "Manage LUTs" : {
       "comment" : "Look-up table manage sheet title",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage Look-Up Tables"
+            "value" : "Manage LUTs"
           }
         }
       }
@@ -13457,13 +13457,13 @@
         }
       }
     },
-    "Not a readable table" : {
+    "Not a readable LUT" : {
       "comment" : "Look-up table import sheet: a file that cannot be imported",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not a readable table"
+            "value" : "Not a readable LUT"
           }
         }
       }
@@ -13995,13 +13995,13 @@
         }
       }
     },
-    "Photos that use a removed table keep their look." : {
+    "Photos that use a removed LUT keep their look." : {
       "comment" : "Look-up table manage sheet",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Photos that use a removed table keep their look."
+            "value" : "Photos that use a removed LUT keep their look."
           }
         }
       }
@@ -15433,13 +15433,13 @@
         }
       }
     },
-    "Remove this table from the collection" : {
+    "Remove this LUT from the collection" : {
       "comment" : "Look-up table manage sheet: tooltip",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove this table from the collection"
+            "value" : "Remove this LUT from the collection"
           }
         }
       }
@@ -15589,13 +15589,13 @@
         }
       }
     },
-    "Rename or remove collections and tables" : {
+    "Rename or remove collections and LUTs" : {
       "comment" : "Tooltip of the look-up table Manage button",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rename or remove collections and tables"
+            "value" : "Rename or remove collections and LUTs"
           }
         }
       }
@@ -16116,13 +16116,13 @@
         }
       }
     },
-    "See every table on this photo, import and manage tables" : {
+    "See every LUT on this photo, import and manage LUTs" : {
       "comment" : "Tooltip of the look-up table Browse button",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "See every table on this photo, import and manage tables"
+            "value" : "See every LUT on this photo, import and manage LUTs"
           }
         }
       }
@@ -17665,13 +17665,13 @@
         }
       }
     },
-    "Table name" : {
+    "LUT name" : {
       "comment" : "Look-up table manage sheet: placeholder of a table's name field",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Table name"
+            "value" : "LUT name"
           }
         }
       }
@@ -17819,13 +17819,13 @@
         }
       }
     },
-    "The color space the tables were made for. Most creative tables expect sRGB." : {
+    "The color space the LUTs were made for. Most creative LUTs expect sRGB." : {
       "comment" : "Look-up table import sheet: tooltip",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The color space the tables were made for. Most creative tables expect sRGB."
+            "value" : "The color space the LUTs were made for. Most creative LUTs expect sRGB."
           }
         }
       }
@@ -19584,13 +19584,13 @@
         }
       }
     },
-    "“%@” is missing from the library, so this photo is shown without it. Import it again, or choose another table." : {
+    "“%@” is missing from the library, so this photo is shown without it. Import it again, or choose another LUT." : {
       "comment" : "Adjust tab, Look-Up Table group: the photo's table has no copy in the library; the table's name (issue #397)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” is missing from the library, so this photo is shown without it. Import it again, or choose another table."
+            "value" : "“%@” is missing from the library, so this photo is shown without it. Import it again, or choose another LUT."
           }
         }
       }
@@ -25073,13 +25073,13 @@
         }
       }
     },
-    "Choose Look-Up Table…" : {
+    "Choose LUT…" : {
       "comment" : "Inspector, Look section: opens the look-up table browser for the video",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose Look-Up Table…"
+            "value" : "Choose LUT…"
           }
         }
       }
@@ -25184,13 +25184,13 @@
         }
       }
     },
-    "Open a photo or video in the loupe to preview look-up tables on it." : {
+    "Open a photo or video in the loupe to preview LUTs on it." : {
       "comment" : "Look-up table browser, when no photo or video is ready in the loupe",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open a photo or video in the loupe to preview look-up tables on it."
+            "value" : "Open a photo or video in the loupe to preview LUTs on it."
           }
         }
       }
@@ -25206,13 +25206,13 @@
         }
       }
     },
-    "Choose a look-up table as this video's look" : {
+    "Choose a LUT as this video's look" : {
       "comment" : "Help tag of the Look section's Choose Look-Up Table… button",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a look-up table as this video's look"
+            "value" : "Choose a LUT as this video's look"
           }
         }
       }

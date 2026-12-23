@@ -868,7 +868,7 @@ enum AdjustText {
         case .colorMixer: String(localized: "Color Mixer", comment: "Adjust tab heading")
         case .blackAndWhite: BlackAndWhiteText.title
         case .colorGrade: String(localized: "Color Grading", comment: "Adjust tab heading")
-        case .lookTable: String(localized: "Look-Up Table")
+        case .lookTable: String(localized: "LUT")
         case .vignette: String(localized: "Vignette", comment: "Adjust tab group")
         case .grain: String(localized: "Grain", comment: "Adjust tab group")
         case .distortion: String(localized: "Distortion", comment: "Adjust tab group under Lens: straightens lines a lens bends; also undo names (Turn On Distortion) and the preset group list")

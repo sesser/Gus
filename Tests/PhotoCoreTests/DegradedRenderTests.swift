@@ -438,7 +438,7 @@ struct DegradedRenderTests {
             let render = await library.run("render", "--version", String(library.versionIDs[0]), "--out", out.path)
             #expect(render.output.exitCode != 0)
             #expect(render.json["code"]?.stringValue == "notRenderedAsEdited")
-            #expect(render.json["error"]?.stringValue?.contains("Red Wash") == true)
+            #expect(render.json["error"]?.stringValue?.contains("its LUT \u{201C}Red Wash\u{201D}") == true)
             #expect(!FileManager.default.fileExists(atPath: out.path))
             // A file rendered with no library has no table to read.
             let stackFile = destination.appending(path: "stack.json")
@@ -446,6 +446,7 @@ struct DegradedRenderTests {
             let plain = await library.cli.run(["render", library.photos.appending(path: "IMG_0002.jpg").path,
                                                "--stack", stackFile.path, "--out", out.path])
             #expect(plain.exitCode != 0 && plain.standardError.contains("notRenderedAsEdited"))
+            #expect(plain.standardError.contains("its LUT "), "\(plain.standardError)")
             #expect(!FileManager.default.fileExists(atPath: out.path))
         }
     }

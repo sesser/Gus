@@ -113,7 +113,7 @@ final class LookTableLibraryModel {
             return
         }
         let table = lookTable(entry, replacing: editor.adjustments.lookTable)
-        editor.change(String(localized: "Look-Up Table"), phase: .committed) { $0.lookTable = table }
+        editor.change(String(localized: "LUT"), phase: .committed) { $0.lookTable = table }
     }
 
     /// A click on a tile: it is chosen, waiting for Apply.
@@ -260,7 +260,7 @@ final class LookTableLibraryModel {
         panel.allowedContentTypes = [.init(filenameExtension: LookTableStore.fileExtension) ?? .data]
         panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "Choose")
-        panel.message = String(localized: "Choose a folder of .cube look-up tables, or the files themselves.")
+        panel.message = String(localized: "Choose a folder of .cube LUTs, or the files themselves.")
         return panel
     }
 
@@ -301,10 +301,10 @@ final class LookTableLibraryModel {
                 browsedCollection = collection.uuid
                 expanded.insert(collection.uuid)
             }
-            library.report(String(localized: "Imported \(result.added) look-up tables."), action: ActivityTitle.importLookTables)
+            library.report(String(localized: "Imported \(result.added) LUTs."), action: ActivityTitle.importLookTables)
         } catch {
             Self.log.error("Importing look-up tables failed: \(error.localizedDescription, privacy: .public)")
-            library.report(String(localized: "Could not import the look-up tables: \(error.localizedDescription)"),
+            library.report(String(localized: "Could not import the LUTs: \(error.localizedDescription)"),
                            action: ActivityTitle.importLookTables, warning: true)
         }
     }
@@ -422,9 +422,9 @@ enum LookTableText {
     /// has no copy of (issue #397); `name` is the one its edits recorded.
     static func missing(_ name: String) -> String {
         name.isEmpty
-            ? String(localized: "This table is missing from the library, so this photo is shown without it. Import it again, or choose another table.",
+            ? String(localized: "This LUT is missing from the library, so this photo is shown without it. Import it again, or choose another LUT.",
                      comment: "Adjust tab, Look-Up Table group: the photo's table, with no recorded name, has no copy in the library (issue #397)")
-            : String(localized: "“\(name)” is missing from the library, so this photo is shown without it. Import it again, or choose another table.",
+            : String(localized: "“\(name)” is missing from the library, so this photo is shown without it. Import it again, or choose another LUT.",
                      comment: "Adjust tab, Look-Up Table group: the photo's table has no copy in the library; the table's name (issue #397)")
     }
 
