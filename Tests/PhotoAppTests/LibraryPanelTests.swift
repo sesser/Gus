@@ -273,9 +273,7 @@ struct PresetLibraryTests {
             #expect(saved.adjustments.exposure.ev == 0.4)
             #expect(saved.groups == (try await library.savedAdjustments(a)).modifiedGroups)
 
-            var renamed = saved
-            renamed.name = "Brighter"
-            model.presetLibrary.update(renamed)
+            model.presetLibrary.change(saved, .name("Brighter"))
             await waitUntil { model.presetLibrary.presets.first?.name == "Brighter" }
 
             model.presetLibrary.renameCollection("Mine", to: " Ours ")

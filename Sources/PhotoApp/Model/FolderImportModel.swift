@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import OSLog
 import PhotoCore
+import PhotoUI
 
 /// What adding folders needs from the library window, and no more (issue
 /// #404, L5), as `CardImportLibrary` is for the import window.
@@ -111,6 +112,8 @@ final class FolderImportModel {
         guard let library else { return }
         let importer = library.importer
         var folderErrors: [(name: String, error: any Error)] = []
+        /// What each folder's scan couldn't read, in words.
+        var unreadable: [String] = []
         while let folder = queue.next() {
             batchFolderName = Importer.defaultProjectName(for: folder)
             generation += 1
@@ -123,6 +126,10 @@ final class FolderImportModel {
                     Task { @MainActor in self.didProgress(progress, generation: generation) }
                 }
                 queue.record(summary)
+                if !summary.unreadable.isEmpty {
+                    unreadable.append(UnreadableText.activity(summary.unreadable, of: Importer.defaultProjectName(for: folder),
+                                                              root: folder))
+                }
                 await finishFolder(summary)
             } catch is CancellationError {
                 progress = nil
@@ -147,7 +154,8 @@ final class FolderImportModel {
         let totals = queue.finish()
         let ignored = ignoredDropCount
         ignoredDropCount = 0
-        await finishBatch(totals, folderCount: folderCount, ignored: ignored, folderErrors: folderErrors)
+        await finishBatch(totals, folderCount: folderCount, ignored: ignored, folderErrors: folderErrors,
+                          unreadable: unreadable)
     }
 
     private func updateBatch() {
@@ -183,7 +191,7 @@ final class FolderImportModel {
     }
 
     private func finishBatch(_ totals: FolderImportQueue.Totals, folderCount: Int, ignored: Int,
-                             folderErrors: [(name: String, error: any Error)]) async {
+                             folderErrors: [(name: String, error: any Error)], unreadable: [String]) async {
         guard let library else { return }
         await library.refreshKeywords()
         var message: String
@@ -204,6 +212,8 @@ final class FolderImportModel {
         if ignored > 0 {
             message += " " + String(localized: "Ignored \(ignored) items that are not folders.")
         }
+        // "Could not import: 1" may be a folder of many photos: it is named.
+        message = ([message] + unreadable).joined(separator: "\n")
         library.report(message, action: ActivityTitle.addFolders(folderCount, name: batchFolderName),
                        warning: totals.failed > 0 || !folderErrors.isEmpty)
         // The first new project opens; the rest are listed in the sidebar.

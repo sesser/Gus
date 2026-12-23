@@ -338,7 +338,7 @@ struct VolumeTests {
             let file = root.appending(path: "x/y.jpg")
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data([1]).write(to: file)
-            let scanned = try #require(try FileScanner.scan(root).first)
+            let scanned = try #require(try FileScanner.scan(root).files.first)
             let descriptor = try VolumeResolver.descriptor(forVolumeAt: scanned.volumeURL)
             #expect(descriptor.identity.hasPrefix("uuid:"))
             let relative = try #require(VolumeResolver.relativePath(of: scanned.url, inVolumeAt: descriptor.mountPath))

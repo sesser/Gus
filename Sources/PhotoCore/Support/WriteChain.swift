@@ -84,4 +84,17 @@ public final class WriteChain {
             if mark == queuedCount { return mark }
         }
     }
+
+    /// `settled`, for work a person can stop: throws `CancellationError` as
+    /// soon as the calling task is cancelled, however long the writes take.
+    public func settledUnlessCancelled() async throws {
+        let (ended, end) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await settled()
+            end.finish()
+        }
+        // Ends when the writes have, or at once on cancellation.
+        for await _ in ended {}
+        try Task.checkCancellation()
+    }
 }

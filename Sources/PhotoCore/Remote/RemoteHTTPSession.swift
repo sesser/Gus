@@ -17,6 +17,10 @@ public enum RemoteError: Error, Equatable, Sendable {
     /// An HTTP status other than 2xx; a redirect is one too, since redirects
     /// are never followed (R7).
     case status(Int)
+    /// A download was answered with one of `RemoteBusy.statuses`, and how
+    /// long its `Retry-After` asks to wait, if it has one. Only downloads
+    /// give it; every other request gives `status`.
+    case busy(status: Int, retryAfter: Duration?)
     /// The answer could not be read as the API's.
     case malformed
     /// The download could not be written here: the system's reason.
@@ -709,7 +713,10 @@ final class DownloadSink: TaskSink {
             let length = response.expectedContentLength
             state.expectedLength = length >= 0 ? length : nil
             guard (200..<300).contains(http.statusCode) else {
-                state.refusal = .status(http.statusCode)
+                state.refusal = RemoteBusy.statuses.contains(http.statusCode)
+                    ? .busy(status: http.statusCode,
+                            retryAfter: RemoteBusy.retryAfter(http.value(forHTTPHeaderField: "Retry-After"), now: Date()))
+                    : .status(http.statusCode)
                 return false
             }
             guard ContentCoding.isIdentity(http) else {

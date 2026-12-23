@@ -58,6 +58,9 @@ public struct ImportSummary: Sendable {
     public var project: ProjectRecord?
     public var progress: ImportProgress
     public var failures: [ImportFailure]
+    /// Those of `failures` the scan couldn't read: folders, whose photos were
+    /// not counted, and files (`FileScan.unreadable`).
+    public var unreadable: [ImportFailure]
     public var insertedVersionIDs: [Int64]
     public var timings: ImportTimings
 }
@@ -96,7 +99,8 @@ public final class Importer: Sendable {
         report(progress)
 
         let scanStart = clock.now
-        let files = try FileScanner.scan(folder)
+        let scan = try FileScanner.scan(folder)
+        let files = scan.files
         timings.scan = clock.now - scanStart
         progress.phase = .importing
         progress.filesFound = files.count
@@ -104,6 +108,11 @@ public final class Importer: Sendable {
 
         let projectName = options.projectName ?? Self.defaultProjectName(for: folder)
         var run = Run(projectName: projectName, sourcePath: folder.path)
+        for failure in scan.unreadable {
+            Self.log.error("Left out \(failure.path, privacy: .public): \(failure.reason, privacy: .public)")
+        }
+        run.failures = scan.unreadable
+        progress.failed = scan.unreadable.count
 
         // Files are grouped by volume so each chunk maps onto one volume row.
         let byVolume = Dictionary(grouping: files, by: \.volumeURL)
@@ -125,7 +134,7 @@ public final class Importer: Sendable {
         timings.total = clock.now - started
         report(progress)
         Self.log.info("Imported \(progress.imported) of \(progress.filesFound) files from \(folder.path, privacy: .public)")
-        return ImportSummary(project: run.project, progress: progress, failures: run.failures,
+        return ImportSummary(project: run.project, progress: progress, failures: run.failures, unreadable: scan.unreadable,
                              insertedVersionIDs: run.insertedVersionIDs, timings: timings)
     }
 

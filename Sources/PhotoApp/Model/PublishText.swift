@@ -915,6 +915,26 @@ enum PublishText {
         String(localized: "This server's address or certificate changed. Nothing was published.",
                comment: "Publish sheet: under Server, after a Publish was given up")
     }
+
+    /// Under the Destination pop-up, with Try Again, when what is remembered
+    /// for the server can't be read or is damaged (issue #401, design review
+    /// D12, D15).
+    static func savedSettingsUnread(server: String) -> String {
+        String(localized: "The saved choices and folder map for “\(server)” couldn't be read. Check the choices below before you publish.",
+               comment: "Publish sheet: under Destination, the server's name")
+    }
+
+    /// Under the Folder map row while that line shows (design review D17).
+    static var publishWithoutStacking: String {
+        String(localized: "To publish without stacking, turn off Stack with original.",
+               comment: "Publish sheet: under Folder map, when it couldn't be read")
+    }
+
+    /// Beside the buttons, after a Publish was given up (design review D16).
+    static var folderMapNotSaved: String {
+        String(localized: "The folder map couldn't be saved. Nothing was published.",
+               comment: "Publish sheet: beside the buttons, after Publish was pressed")
+    }
 }
 
 // MARK: - Apple Photos (issue #299, design §2 to §8)

@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import OSLog
 import PhotoCore
 import PhotoUI
 import UniformTypeIdentifiers
@@ -17,6 +18,7 @@ import UniformTypeIdentifiers
 @Observable
 final class PresetLibraryModel {
     @ObservationIgnored weak var library: LibraryModel?
+    private static let log = Logger(subsystem: AppBranding.bundleIdentifier, category: "library")
 
     /// Every preset, by collection and name (`Catalog.adjustmentPresets`).
     var presets: [AdjustmentPreset] = []
@@ -32,9 +34,18 @@ final class PresetLibraryModel {
 
     // MARK: Listing
 
+    /// Lists the presets as saved once no write is left, so a change still on
+    /// its way is never followed by a list from before it. A list that can't
+    /// be read leaves the one shown.
     func refresh() async {
-        guard let catalog = library?.catalog else { return }
-        presets = (try? await catalog.adjustmentPresets()) ?? []
+        guard let library else { return }
+        let catalog = library.catalog
+        do {
+            try await library.writes.read { try await catalog.adjustmentPresets() } apply: { presets = $0 }
+        } catch is CancellationError {
+        } catch {
+            Self.log.error("Loading presets failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Presets in no collection first, then each collection.
@@ -62,6 +73,9 @@ final class PresetLibraryModel {
             guard let values = await library.focusedAdjustments() else { return }
             let preset = AdjustmentPreset(name: name, collection: collection, groups: groups ?? values.modifiedGroups,
                                           adjustments: values)
+            // After the changes made before it: a deletion still waiting would
+            // take the new preset along with the row it replaces.
+            await library.writes.settled()
             do {
                 _ = try await catalog.saveAdjustmentPreset(preset)
             } catch {
@@ -85,39 +99,49 @@ final class PresetLibraryModel {
 
     // MARK: Managing
 
-    /// Writes a changed preset (name, collection or groups) in place.
-    func update(_ preset: AdjustmentPreset) {
-        guard preset.id != nil, !preset.name.trimmingCharacters(in: .whitespaces).isEmpty,
-              let catalog = library?.catalog else { return }
-        Task {
-            _ = try? await catalog.saveAdjustmentPresets([preset])
-            await refresh()
-        }
+    /// Shows a change to the presets at once and saves it in its turn among
+    /// the window's writes, then lists them as saved. A failure is said as
+    /// every failed save is (`LibraryModel.persist`, issue #399), and the list
+    /// then shows what is saved.
+    ///
+    /// The write states only what changed, never a row copied from the list:
+    /// the list can be older than writes still on their way.
+    private func change(_ show: (inout [AdjustmentPreset]) -> Void,
+                        saving write: @escaping @Sendable (Catalog) async throws -> Void) {
+        guard let library else { return }
+        let catalog = library.catalog
+        show(&presets)
+        library.persist { try await write(catalog) }
+        Task { await refresh() }
+    }
+
+    /// Changes a preset's name, collection or one of its groups. A group
+    /// turned on is listed only once saved: a listed preset holds no values
+    /// for a group that was off, and would apply and export its defaults.
+    func change(_ preset: AdjustmentPreset, _ change: AdjustmentPresetChange) {
+        guard let id = preset.id else { return }
+        if case .name(let name) = change, name.trimmingCharacters(in: .whitespaces).isEmpty { return }
+        self.change { presets in
+            if case .includes(_, true) = change { return }
+            for index in presets.indices where presets[index].id == id { change.apply(to: &presets[index]) }
+        } saving: { try await $0.changeAdjustmentPreset(id: id, change) }
     }
 
     func delete(_ preset: AdjustmentPreset) {
-        guard let id = preset.id, let catalog = library?.catalog else { return }
-        Task {
-            try? await catalog.deleteAdjustmentPreset(id: id)
-            await refresh()
-        }
+        guard let id = preset.id else { return }
+        change { $0.removeAll { $0.id == id } } saving: { try await $0.deleteAdjustmentPreset(id: id) }
     }
 
     func renameCollection(_ collection: String, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard name != collection, let catalog = library?.catalog else { return }
-        Task {
-            try? await catalog.renameAdjustmentPresetCollection(collection, to: name)
-            await refresh()
-        }
+        guard name != collection else { return }
+        change { presets in
+            for index in presets.indices where presets[index].collection == collection { presets[index].collection = name }
+        } saving: { try await $0.renameAdjustmentPresetCollection(collection, to: name) }
     }
 
     func deleteCollection(_ collection: String) {
-        guard let catalog = library?.catalog else { return }
-        Task {
-            try? await catalog.deleteAdjustmentPresets(inCollection: collection)
-            await refresh()
-        }
+        change { $0.removeAll { $0.collection == collection } } saving: { try await $0.deleteAdjustmentPresets(inCollection: collection) }
     }
 
     // MARK: Importing
@@ -165,6 +189,8 @@ final class PresetLibraryModel {
         guard let library else { return nil }
         let language = PresetImport.systemLanguage
         let scan = await Task.detached(priority: .userInitiated) { PresetImport.scan(urls, language: language) }.value
+        // As in `save`: a collection removed before the import goes first.
+        await library.writes.settled()
         let result: PresetImport.Result
         do {
             result = try await PresetImport.run(scan, catalog: library.catalog, store: library.lookTables)
@@ -226,6 +252,9 @@ final class PresetLibraryModel {
             guard await WindowModal.run(panel), let url = panel.url else { return }
             do {
                 try write(presets, to: url)
+            } catch PresetFile.Failure.tooLarge {
+                library?.report(String(localized: "Could not export the presets: their look-up tables make the file too large. Export fewer presets at a time.",
+                                       comment: "Activity message"), action: ActivityTitle.exportPresets, warning: true)
             } catch {
                 library?.report(String(localized: "Could not export the presets: \(error.localizedDescription)"), action: ActivityTitle.exportPresets,
                        warning: true)

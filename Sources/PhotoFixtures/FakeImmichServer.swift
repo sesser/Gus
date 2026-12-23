@@ -170,6 +170,8 @@ public final class FakeImmichServer: Sendable {
         /// The request is answered `status` without being carried out, this
         /// many times (429, 503 for a temporary condition).
         case answer(method: String, path: String, status: Int, times: Int)
+        /// Every `answer` carries this `Retry-After` header.
+        case retryAfter(String)
         /// Uploads are carried out and their answers held until
         /// `releaseHeldAnswers()` (R17, AC23).
         case holdUploadAnswer
@@ -590,7 +592,9 @@ public final class FakeImmichServer: Sendable {
         if let canned {
             let answered = snapshot.onAnswered
             let path = request.path
-            send(.json(["message": "Status \(canned)", "statusCode": canned], status: canned), on: connection) { answered?(path) }
+            var response = Response.json(["message": "Status \(canned)", "statusCode": canned], status: canned)
+            for case .retryAfter(let value) in snapshot.faults { response.headers["Retry-After"] = value }
+            send(response, on: connection) { answered?(path) }
             return
         }
         var response = answer(request, key: key, state: snapshot)

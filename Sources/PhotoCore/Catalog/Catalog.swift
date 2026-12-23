@@ -561,42 +561,60 @@ extension Catalog {
 public struct StaleMetadata: Hashable, Sendable {
     public var imageID: Int64
     public var url: URL
+    /// Its volume's mount point.
+    public var volumeURL: URL
 }
 
 extension Catalog {
     /// Up to `limit` masters on the given (mounted) volumes whose metadata was
-    /// read by an older `ImageMetadata.revision`.
-    public func staleMetadata(onVolumes volumeIDs: Set<Int64>, limit: Int = 64) async throws -> [StaleMetadata] {
+    /// read by an older `ImageMetadata.revision`, in id order, after `lastID`.
+    public func staleMetadata(onVolumes volumeIDs: Set<Int64>, after lastID: Int64 = 0,
+                              limit: Int = 64) async throws -> [StaleMetadata] {
         guard !volumeIDs.isEmpty else { return [] }
         return try await database.read { db in
             let volumes = try VolumeRecord.fetchAll(db, keys: Array(volumeIDs))
             let mountPaths = Dictionary(uniqueKeysWithValues: volumes.compactMap { volume in volume.id.map { ($0, volume) } })
             let rows = try Row.fetchAll(db, sql: """
                 SELECT id, volumeId, relativePath FROM image
-                WHERE metadataRevision < ? AND volumeId IN (\(databaseQuestionMarks(count: volumeIDs.count)))
+                WHERE metadataRevision < ? AND id > ? AND volumeId IN (\(databaseQuestionMarks(count: volumeIDs.count)))
                 ORDER BY id LIMIT ?
-                """, arguments: StatementArguments([ImageMetadata.revision as (any DatabaseValueConvertible)?]
+                """, arguments: StatementArguments([ImageMetadata.revision as (any DatabaseValueConvertible)?, lastID]
                                                     + volumeIDs.map { $0 } + [limit]))
             return rows.compactMap { row in
                 guard let volume = mountPaths[row["volumeId"]] else { return nil }
-                return StaleMetadata(imageID: row["id"], url: volume.url(forRelativePath: row["relativePath"]))
+                return StaleMetadata(imageID: row["id"], url: volume.url(forRelativePath: row["relativePath"]),
+                                     volumeURL: URL(fileURLWithPath: volume.mountPath, isDirectory: true))
             }
         }
     }
 
     /// Stores freshly read metadata columns. Masters missing from `metadata`
-    /// (unreadable) are marked as read too, so they are not retried forever.
-    public func refreshMetadata(_ metadata: [Int64: ImageMetadata], checked imageIDs: [Int64]) async throws {
+    /// (deleted files) are marked as read with their values kept; `imageIDs`
+    /// must leave out those whose read failed (`StaleMetadataRefresh`).
+    ///
+    /// An empty answer never removes stored values: the file held them once, so
+    /// it is damaged. Those masters are left as they are, still due, and
+    /// returned. With nothing to lose, an empty answer is stored like any other.
+    @discardableResult
+    public func refreshMetadata(_ metadata: [Int64: ImageMetadata], checked imageIDs: [Int64]) async throws -> [Int64] {
         try await database.write { db in
+            var leftDue: [Int64] = []
             for imageID in imageIDs {
                 guard var image = try ImageRecord.fetchOne(db, key: imageID) else { continue }
                 if let values = metadata[imageID] {
+                    var unchanged = image
+                    unchanged.metadataRevision = ImageMetadata.revision
                     image.applyExtendedMetadata(values)
+                    if values == .empty, image != unchanged {
+                        leftDue.append(imageID)
+                        continue
+                    }
                 } else {
                     image.metadataRevision = ImageMetadata.revision
                 }
                 try image.update(db)
             }
+            return leftDue
         }
     }
 }
