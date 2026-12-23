@@ -2154,6 +2154,75 @@ alerts and their Help button, the guide's steps in the Finder) and reported no
 problem, with no result for each check
 (`docs/features/catalog-backup/qa.md`).
 
+Card and folder imports that end early, duplicates and deleting originals
+(`docs/features/card-import-cancel-uncatalogued/`, issue #398, branch
+`bug/card-import-cancel-uncatalogued`), in the library app and the standalone
+importer.
+
+Ending early: each shot is catalogued as soon as its files are verified and in
+place (a copy is read back under its hidden name, then renamed), so a Stop, a
+quit, a pulled card or an error keeps what was copied and the next import takes
+the rest. A Stop inside a RAW+JPEG pair takes effect after the pair. A stopped
+card or folder import writes its preset sidecars (half of #275; the Immich half
+stays open there). Stop and Quit waits up to 10 s for the running shot in both
+apps. In the library app `{counter}` goes on after a Stop. The importer keeps
+its counter after a Stop, and when an import is cut off (source or destination
+lost), so that the next run finds the copies already there; other failures
+move it on.
+
+Duplicates (owner's ruling 2026-12-22): a file whose content is another file's
+of the same import, or came into the library since the scan, is not copied. The
+summary counts it apart from the imported files, the question before deleting
+says so, and its original is never deleted. The importer does this within one
+import only. A RAW+JPEG pair is compared file by file.
+
+Deleting originals: a source that already lies where the import would put it,
+or that can't be compared with the file found there, is not deleted, so a file
+is never counted as a verified copy of itself; a file found in place on a
+different mount, where either is a network drive, is taken for the source. The
+question, or an alert when there is nothing to delete, gives the number of files
+already in place. Right before each removal the file's size, date and volume
+are compared with what was copied, and a changed file is kept, with a count.
+When the imported card or folder is gone, or another is in its place, nothing is
+deleted and one message says so; "Eject when done" leaves another card alone.
+
+Known limits and accepted costs:
+
+- In the importer, a stopped import from a card to a network drive, run again,
+  leaves the files copied the first time on the card. (The library app leaves
+  them there on any drive, because they are in the library.)
+- A file system that calls itself local while showing another folder (some
+  FUSE mounts) is believed. A source that is a hard link of the destination
+  file is kept.
+- An edit made while the delete question is up that keeps a file's size and
+  exact date is not noticed: the file is deleted, and its copy is the version
+  before the edit.
+- A FAT32 card put back after a time zone or daylight saving change keeps every
+  file, and so does a card without a UUID.
+- In the importer, a read error on the very last file looks like a pulled card
+  and holds the counter (the next card gets `0001-1` names). A full destination
+  disk still moves the counter on, so importing that card again with
+  `{counter}` names copies the first files again.
+- In the library app, the rest of a stopped card starts `{seq}` at 1 again and
+  gets `001-1` names.
+- A loose copy of a pair's JPEG that sorts first brings the RAW in without its
+  JPEG (with `{name}` naming into one folder and the same file name they still
+  pair).
+- A left-out file whose folder template gives it a folder of its own leaves
+  that folder empty. A file that conflicts with a path the library knows is
+  reported as not copied each time, until the naming changes or that photo is
+  removed.
+- A copy stays without a catalog row when another import catalogs the same
+  content at that moment. A crash or force quit can leave the shot being put in
+  place uncatalogued (by construction, not tested).
+- If Stop and Quit takes more than 10 s, preset sidecars not yet written are
+  skipped. In the importer, an error at that moment is shown nowhere.
+
+Shipped; the owner signed off 2026-12-23 after being given the hand checks P1,
+P2, P4, P5 and P6, with no result for each check. Not checked by anyone: a real
+SMB, NFS or AFP destination that drops
+(`docs/features/card-import-cancel-uncatalogued/qa.md`).
+
 ## Not yet
 
 Not yet: HDR or 10-bit video output, video
