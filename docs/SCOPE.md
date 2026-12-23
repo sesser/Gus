@@ -34,6 +34,16 @@ import of Lightroom `.lrtemplate`, `.xmp` and `.dng` presets
 Folders dragged from Finder onto the library window import in place, one
 project per folder, queued behind each other (`FolderImportQueue`).
 
+Preset files and preset saves (#401, `docs/features/audit-smaller-integrity/`).
+A preset file may hold 1 GiB decompressed; a larger one is listed as "too
+large", and export has the same limit. Values out of range are clamped when a
+preset file is read (`Edits/ParameterRanges.swift`). Edit stacks and presets
+already in the catalog are not range-checked (owner's ruling 2026-12-22). The
+preset manager's changes are saved in order with the window's other writes; a
+failed one is said in Activity and the list shows what is saved. A group turned
+on is listed once it is saved. Known limit: reading the largest allowed file can
+take about 2 GB of memory.
+
 A newer build's edits (`docs/features/adjustment-unknown-keys/`, issue #396,
 branch `bug/adjustment-unknown-keys`; owner's ruling 2026-12-22). An older build
 keeps what it doesn't understand in a photo's edit stack and renders without it:
@@ -143,6 +153,39 @@ copyright, usage terms and the creator's contact details (IPTC Core and
 Extension, `Catalog/Descriptions.swift`), edited for the whole selection as
 one undo step each, kept on `image`, synced to sidecars and written on export.
 Reading a file again only fills empty descriptive fields; the library's win.
+
+Files that can't be read (`docs/features/audit-smaller-integrity/`, issue #401,
+bug fix, branch `bug/audit-smaller-integrity`).
+- A sidecar that exists but can't be read or parsed is never replaced; the
+  failed write is said in Activity and stays queued.
+- A failed batch of the metadata refresh is read again file by file. A file
+  that can't be opened, that answers with nothing where the catalog has values,
+  or whose volume went away keeps its values and is tried again at the next
+  launch or volume change. A file deleted from a mounted volume is done with.
+- ExifTool dying no longer takes the app down. When the reader fails even for a
+  file that doesn't exist, the refresh run ends and marks nothing more.
+- A folder that can't be read is counted as a failure by a folder import and
+  named in its Activity row. The import window (both apps) names it in an alert
+  and an Activity warning when the source is scanned, up to 10 paths. A source
+  that can't be read at all is an error, not an empty source.
+
+Known limits:
+- A partly empty metadata answer still replaces the stored location, camera
+  serial, 35 mm focal length, flash, exposure and flash compensation, white
+  balance, exposure program and metering mode: it can't be told from a
+  deliberate edit outside the app.
+- A file that never opens, or is damaged where the catalog has values, is tried
+  for good, and only the log says so.
+- Values an earlier version emptied for such a file are not brought back.
+- A file ExifTool dies on still costs a folder import or a card scan the whole
+  run, and an Immich import that photo's metadata (#426, open).
+- An unreadable folder is named, but the import can still be started and the
+  card ejected.
+
+Shipped; the owner signed off 2026-12-23 at `ba018028` after the hand checks P1
+to P4 and being given P5 to P7, with no result recorded per check
+(`docs/features/audit-smaller-integrity/qa.md`). Not tried: a real Immich
+server, and a network volume or cloud-only file.
 
 Phase 5: golden-image tests and CPU references for the renderer, `photocli`
 over a command registry (render, adjustments, query, develop, rate, flag,
@@ -746,7 +789,8 @@ before the confirmation) and C12 (`LibraryModalTests` reads `MainView` and
 should read (the zip reader's bounds, CRC and budgets; the file-size and
 symbolic link checks; memory held across an import; the table checks run in
 parallel): the branch adds parsers of outside files, and the other formats'
-existing reads have no size cap (older than this work). No migration, no
+existing reads have no size cap (older than this work; the app's own preset
+files have had a limit on decompressed size since #401). No migration, no
 `PreviewCacheKey.currentPipelineVersion` bump, no golden moved, no rendering
 changed. Shipped; the owner checked P1 to P5 (the open panel and the three
 ways in, the page's look and keys, the Finder not opening packs, the report
@@ -1190,8 +1234,19 @@ Live Photo comes as its still, its video not downloaded and counted. Stop and
 the quit question work as in a card import; a failed photo (deleted on the
 server, corrupt, short, name the destination refuses) is counted with its
 reason and the job goes on; an unreachable server or a rejected key stops it
-after bounded retries and says which, keeping what verified. One Activity job
-with counts of imported, already imported, duplicates, left out and failed.
+after bounded retries and says which, keeping what verified. A busy server
+(#401, owner's rulings 2026-12-22): a download answered with 408, 429 or 500 is
+asked for up to 3 more times, after 2, 10 and 30 s (a `Retry-After` can lengthen
+a wait, to at most 60 s). A photo still refused with 408 or 429 stops the
+import. A 500 is that photo's failure and the import goes on, stopping only when
+the next photo attempted also ends in 500. A `.download-<UUID>.<ext>` file a
+crash left behind (the user's own, over a day old, directly in the destination)
+is removed by the next server import into that folder. A photo ExifTool dies on
+is imported without metadata, with no failure listed (#426, open). Known and
+left (#401): a run's total waiting has no limit, and after Stop the sidebar
+doesn't show what was imported until relaunch (not filed, owner's choice). One
+Activity job with counts of imported, already imported, duplicates, left out and
+failed.
 Catalog: migration v16, tables `remoteService` (provider, name, address,
 trusted fingerprint; no key) and `remoteLink` (service, remote asset id,
 remote fingerprint; one link per version, deleted with the photo in
@@ -1377,7 +1432,33 @@ Timeline or Archive (set by the upload; a stacked original leaves the timeline
 with an archived edit), Stack with original (on), Edit Folder Map…, Check
 Originals, and a description for the run that replaces each file's without
 changing the library; it remembers settings, album, visibility and stacking per
-server, not the description. Only the file, its name, capture date and
+server, not the description. Since #401
+(`docs/features/audit-smaller-integrity/`):
+- A run uses only what the sheet showed when Publish was pressed: photos,
+  destination, choices, description, share link and folder map (for Apple Photos
+  too). Choosing another destination while a Publish is being checked gives it
+  up.
+- The sheet's saves (folder map, remembered choices, a made album, export
+  presets) are made in order with the window's other writes, and a failed one is
+  said in Activity. A Publish waiting on a folder map that fails to save
+  publishes nothing and the sheet says so.
+- The form is off, with Cancel on, until the server's saved choices are loaded.
+- Saved choices or a folder map that can't be read, damaged ones included, show
+  a line with **Try Again** and are never written over. Until it works, the
+  folder map can't be edited, Publish and Check Originals are off while Stack
+  with original is on, and a run remembers neither its choices nor a new album.
+
+Known limits of these (accepted at sign-off or left as built):
+- After a failed read the form shows first-run choices and Export's current file
+  settings, which may differ from the saved ones, location included. The line
+  asks for a check, and publishing needs stacking turned off.
+- Damaged settings stay damaged: stacking is possible again only after the
+  server is removed and added again, which drops what was saved for it.
+- A single damaged value inside readable choices reads as its default.
+- A failed save from the sheet clears the window's Undo and Redo, as any failed
+  save does (#399).
+
+Only the file, its name, capture date and
 visibility are uploaded; with no date in the file (Copyright and contact only,
 None) the capture's wall-clock time is sent labelled UTC. Ratings, flags and
 labels are never sent. An original is the asset the photo was imported from (a
@@ -1490,9 +1571,9 @@ three hours of its date); each upload costs about 5 ms more; with stacking off, 
 publish to a server answering 503 takes about 14.5 s to stop (about 7 s before);
 an upload written while the key lacked `user.read` is looked for on every later
 publish of that photo until the server has it; Apple Photos still has its own
-lost-answer window (below), since add-only access can't ask Photos; the publish
-sheet's own catalog reads still fail silently (it opens with first-run choices
-and no folder map); a damaged row is reported with a code-like error name.
+lost-answer window (below), since add-only access can't ask Photos; a damaged
+row is reported with a code-like error name. (The publish sheet's saved choices
+and folder map no longer fail to read silently: #401, see Publish to Immich.)
 Shipped, checks pending: not run are the lookup against a real Immich server,
 and replacing a kept copy there (delete it, publish with New Copy and a stricter
 Metadata setting, confirm no location). A real power cut and two real accounts
@@ -2045,7 +2126,10 @@ the failed one still run. `Scripts/test-app.sh` has a seventh scenario,
 folder without copying: it becomes a project, its files untouched, and is kept
 after a relaunch. Known limits: if the catalog can't be read either, the window
 can't be restored; during a long import the warning can arrive late; a later
-successful write can save a value the warning said wasn't saved. Shipped; the
+successful write can save a value the warning said wasn't saved. Some writes
+still drop errors (noted in #401, not filed): deleting an export preset from the
+Export sheet, storing keyword suggestions, and saving or deleting a metadata
+preset in the import window. Shipped; the
 owner signed off 2026-12-15. The Info tab's Metadata field (a failed title edit
 shows the saved title again) can't be scripted; it was a manual check at
 sign-off (`docs/features/persist-failure-rollback/qa.md`).
