@@ -55,6 +55,19 @@ In Library and never imported).
 RAW+JPEG pairs are one tile. **Import N Photos** in the toolbar
 (or Return) starts; it becomes **Stop** (⌘.) while copying, with progress
 beside it. Every copy is read back and compared by hash before it counts.
+**Stop** keeps everything copied and checked so far; if one file of a RAW+JPEG
+pair is done, the other is copied before the import stops.
+<!-- book: library-only -->
+Those files are in the library, so importing the card again takes only the
+rest.
+<!-- /book -->
+<!-- book: importer-only -->
+They stay in the destination folder.
+<!-- /book -->
+
+Files with the same content are copied only once in an import. The summary at
+the end counts each one left out as a duplicate, not as an imported file, and
+it is not deleted even if you have the originals deleted.
 
 ### Import options
 
@@ -72,6 +85,28 @@ It also sets the project: a new one named from a template, or an existing one.
 <!-- /book -->
 Optionally, the originals that were copied and checked
 are deleted from the card (after a confirmation) and the card is ejected.
+Each file is checked again just before it is deleted, and one that no longer
+matches what was copied is kept. If the card you imported is no longer there when
+you confirm, or another one is in its place, nothing is deleted.
+A file you are importing that already lies where the import would put it, as
+can happen when you import a folder inside the destination, is not deleted,
+because it and the imported photo are one file. When the source and the
+destination are on different drives and one of them is a network drive, the app
+can't always tell a second copy at the destination from the same file reached
+another way, so when it finds a file already there it does not delete the one
+on the source.
+<!-- book: library-only -->
+Photos already in the library are not imported again, so they are not deleted
+either: after **Stop**, importing the card again leaves on the card the photos
+that the first import copied.
+<!-- /book -->
+<!-- book: importer-only -->
+If you **Stop** an import from a card to a network drive and run it again, the
+photos copied the first time stay on the card. Once you have opened them on the
+drive, you can delete them from the card yourself. If the source is a folder
+rather than a card, first make sure that it and the destination really are two
+folders: a network drive can show one folder in two places.
+<!-- /book -->
 
 <!-- book: library-only -->
 

@@ -140,6 +140,10 @@ records, Publish to Immich and Publish to Apple Photos rows), from its
 Updated 2026-12-22 (Ship pass) for the bug fix adjustment-unknown-keys (#396:
 the Edit stack row), from its `status.md`, `code-review.md` and `qa.md`.
 
+Updated 2026-12-23 (Ship pass) for the bug fix card-import-cancel-uncatalogued
+(#398: the Card and folder import, Copy and verify, Delete from card, Duplicate
+hiding and Importer app rows), from its `status.md` and `qa.md`.
+
 Markers:
 
 - **[inferred from code]**: no document states it; the claim rests on code alone.
@@ -176,11 +180,11 @@ Abbreviations: P1–P6 = `docs/archive/PHASE1_PLAN.md` … `PHASE6_PLAN.md`; UIR
 |---|---|---|
 | Add Folder Without Copying… (⇧⌘I) | Imports a folder in place as a new project; duplicates by hash skipped | P1 Import; UG; UIR decision 15 (rename) |
 | Folder drops | Folders dragged from Finder onto the browser or Projects list import in place, queued | P3 As built; UG |
-| Card and folder import with copying (⌘I) | Import window: source pop-up, check box per shot, templates, project, job code, metadata preset | P2 §7; UIR §8 Import window; UG |
+| Card and folder import with copying (⌘I) | Import window: source pop-up, check box per shot, templates, project, job code, metadata preset. Each shot is catalogued once its files are verified and in place, so a Stop, quit or pulled card keeps what was copied; a Stop inside a RAW+JPEG pair takes effect after the pair; a stopped import writes its preset sidecars, and `{counter}` goes on | P2 §7; UIR §8 Import window; UG; `card-import-cancel-uncatalogued/` (#398) |
 | Auto-open on card insert | Volume with `DCIM` opens the Import window; Settings toggle | P2 §7; `Views/SettingsView.swift` |
-| Copy and verify | Copy to temp name while hashing, rename, re-read with `F_NOCACHE`, re-hash; only verified files count | P2 §7, As built; CL |
-| Delete from card, eject | Deletes only verified copies after confirmation; eject remembered | P2 §7 |
-| Duplicate hiding | Only size-matched files hashed before import; "Show Photos Already in Library" | P2 §7; UIR §8 |
+| Copy and verify | Copy to temp name while hashing, re-read with `F_NOCACHE`, re-hash, then rename; only verified files count | P2 §7, As built; CL; #398 |
+| Delete from card, eject | Deletes only verified copies after confirmation, never a source that is (or may be) the file at the destination; size, date and volume re-checked before each removal; nothing deleted when the card or folder was removed or replaced; eject remembered | P2 §7; #398 |
+| Duplicate hiding | Only size-matched files hashed before import; "Show Photos Already in Library". The same content twice in one import is copied once, counted as a duplicate and never deleted from the source | P2 §7; UIR §8; #398 |
 | Naming templates as token fields | `{capture:…}`, `{import:…}`, `{make}`, `{seq:4}`, `{counter:5}`, `{job}` … shown as pills | P2 §7; UIR decision 19 |
 | Metadata presets on import | Creator, copyright with tokens, usage terms, contact; written to sidecars only | P2 §7; `CardImport/MetadataPresets.swift` |
 | Keep picks on rescan | Toggling videos or Rescan keeps shots the user left out | Issue #19; UIR step 10; `CardImport/ImportSelection.swift` |
@@ -195,7 +199,7 @@ Abbreviations: P1–P6 = `docs/archive/PHASE1_PLAN.md` … `PHASE6_PLAN.md`; UIR
 
 | Capability | What it does | Source |
 |---|---|---|
-| Importer app | Same Import window, model and commands with no library: copies only, no duplicate marking, preset metadata into new sidecars; no Immich source, no server item, no publishing (Immich or Apple Photos), and no `NSAppTransportSecurity`, local-network or Photos usage key in its `Info.plist` (it has no path to the connection or Photos code) | CL; UIR §8; `Sources/PhotoImporter` |
+| Importer app | Same Import window, model and commands with no library: copies only, no duplicate marking (the same content twice within one import is still copied once), preset metadata into new sidecars; keeps its `{counter}` after a Stop or a cut-off import, and Stop and Quit waits up to 10 s for the running shot (#398); no Immich source, no server item, no publishing (Immich or Apple Photos), and no `NSAppTransportSecurity`, local-network or Photos usage key in its `Info.plist` (it has no path to the connection or Photos code) | CL; UIR §8; `Sources/PhotoImporter` |
 | Close confirmation | Window-modal alert while copying (`WindowCloseGuard`); known risk if SwiftUI replaces the window delegate | UIR status |
 
 ## Grid, browsing and culling

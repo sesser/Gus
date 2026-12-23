@@ -175,7 +175,7 @@ public enum ImportDebugCommands {
         let selected = model.selectedShots.map(\.primary.name).joined(separator: ",")
         var parts = ["import source \(model.source?.name ?? "-") card \(model.source?.isCard == true)"]
         parts.append("shots \(model.shots.count) duplicates \(model.duplicateCount) selected \(model.selectedShots.count) [\(selected)]")
-        parts.append("deletion \(model.pendingDeletion?.count ?? 0) alert \(model.alertText ?? model.serverAlert?.title ?? "-") done \(model.doneText ?? "-")")
+        parts.append("deletion \(model.pendingDeletion?.files.count ?? 0) alert \(model.alertText ?? model.serverAlert?.title ?? "-") done \(model.doneText ?? "-")")
         parts.append("error \(model.readError ?? "-") camera \(camera ?? "-") options \(model.showsOptions)")
         parts.append("folders \(model.folderTemplate) files \(model.fileTemplate) project \(model.projectNameTemplate)")
         parts.append("copying \(model.isCopying) selectAll \(model.canSelectAll) deselectAll \(model.canDeselectAll)")

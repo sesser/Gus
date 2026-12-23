@@ -45,11 +45,7 @@ public struct ImportWindow: View {
                 Button("Delete", role: .destructive) { model.confirmDeletion(true) }
                 Button("Keep Them", role: .cancel) { model.confirmDeletion(false) }
             } message: {
-                if model.copiesOnly {
-                    Text("Every one of them was copied and checked.")
-                } else {
-                    Text("Every one of them was copied and checked. Photos that were already in the library are not deleted.")
-                }
+                Text(model.deletionMessage)
             }
             .alert(model.alertText ?? "", isPresented: Binding(get: { model.alertText != nil },
                                                                set: { if !$0 { model.alertText = nil } })) {
@@ -83,7 +79,7 @@ public struct ImportWindow: View {
     }
 
     private var deletionTitle: String {
-        String(localized: "Delete \(model.pendingDeletion?.count ?? 0) files from \(model.source?.name ?? "")?")
+        String(localized: "Delete \(model.pendingDeletion?.files.count ?? 0) files from \(model.pendingDeletion?.source.name ?? "")?")
     }
 
     /// "6 of 412 selected · Sony ILCE-7M3, shutter count 4,374"; after an

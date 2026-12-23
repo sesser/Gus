@@ -326,7 +326,8 @@ enum RenderCommands {
     /// read-only open of the standard catalog writes its `-shm` file. So only
     /// the input is refused there.
     static func refuseOriginal(_ out: URL, source: URL, library: OpenLibrary?) async throws(CommandError) {
-        if MasterFiles([source]).contains(out) || isSameFile(out, source) {
+        // Unknown is "different": --out is usually not there yet.
+        if MasterFiles([source]).contains(out) || SameFile.check(out, source, ifUnknown: false) {
             throw CommandError(.outputIsMaster, """
                 --out is the file being rendered, \(source.path); originals are never written. Choose another file.
                 """)
@@ -344,16 +345,6 @@ enum RenderCommands {
                 Choose another file.
                 """)
         }
-    }
-
-    /// Whether two paths reach the same file (links followed, hard links
-    /// included). False when either is missing.
-    static func isSameFile(_ first: URL, _ second: URL) -> Bool {
-        let key: Set<URLResourceKey> = [.fileResourceIdentifierKey]
-        guard let one = try? first.resolvingSymlinksInPath().resourceValues(forKeys: key).fileResourceIdentifier,
-              let other = try? second.resolvingSymlinksInPath().resourceValues(forKeys: key).fileResourceIdentifier
-        else { return false }
-        return one.isEqual(other)
     }
 
     /// Writes next to the target, then moves into place: the file appears complete or not at all.

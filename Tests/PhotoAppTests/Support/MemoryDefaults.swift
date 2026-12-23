@@ -8,16 +8,16 @@ import Foundation
 ///
 /// Overridden, and so held here only: `object(forKey:)`, `set(_:forKey:)`
 /// (for `Any?`, `Bool`, `Int` and `Double`), `removeObject(forKey:)`, and the
-/// typed readers `string`, `data`, `array`, `dictionary`, `bool`, `integer`
-/// and `double(forKey:)`. That covers everything `PublishModel` calls.
+/// typed readers `string`, `data`, `array`, `stringArray`, `dictionary`,
+/// `bool`, `integer` and `double(forKey:)`. That covers everything
+/// `PublishModel` and `CardImportModel` call.
 ///
 /// Not overridden, and so still `UserDefaults`' own behavior on the standard
 /// search list this instance is made with (`init(suiteName: nil)`):
 /// `register(defaults:)` writes the process-wide registration domain,
 /// `dictionaryRepresentation()` reads the standard domains, not these
 /// values, and `setPersistentDomain` and `removePersistentDomain` reach
-/// cfprefsd. Also not overridden: `url`, `float` and `stringArray(forKey:)`,
-/// and `set(_:forKey:)` for `Float` and `URL`; whether Foundation routes
+/// cfprefsd. Also not overridden: `url` and `float(forKey:)`, and `set(_:forKey:)` for `Float` and `URL`; whether Foundation routes
 /// them through the overrides above is its own detail, not checked here. A
 /// model that starts using any of these needs an override here first.
 final class MemoryDefaults: UserDefaults, @unchecked Sendable {
@@ -48,6 +48,7 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     override func string(forKey defaultName: String) -> String? { object(forKey: defaultName) as? String }
     override func data(forKey defaultName: String) -> Data? { object(forKey: defaultName) as? Data }
     override func array(forKey defaultName: String) -> [Any]? { object(forKey: defaultName) as? [Any] }
+    override func stringArray(forKey defaultName: String) -> [String]? { object(forKey: defaultName) as? [String] }
     override func dictionary(forKey defaultName: String) -> [String: Any]? {
         object(forKey: defaultName) as? [String: Any]
     }
