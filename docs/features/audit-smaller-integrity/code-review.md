@@ -713,3 +713,173 @@ decided after the `choicesServiceID` test and `canPublish` stays off.
 
 `/security-review` need not run again: no request, parser, file writing or key
 handling changes.
+
+## Seventh pass
+
+Date: 2026-12-22, by a fresh reviewer. Reviewed: `3f2c0a57`..`d3dd2cae` (the fixes
+of C19 to C22 and D12 to D14), with all of `PublishModel.swift`, and the merge
+`ca34488d` for whether it builds and passes.
+
+### Verdict
+
+**Back to the engineer**, for one Must and one Should. The merge is sound. C19 to
+C22, D13 and D14 are fixed as described, but the press doesn't hold the
+destination: a run can go to a server the sheet didn't show, with the other
+server's choices (C23). And after a failed read, choices the person makes can be
+replaced (C24). Both are new with `8045fce2`, and both fixes are small.
+
+### C19 to C22, D12 to D14
+
+| # | State |
+|---|---|
+| C19 | **Fixed for everything but the destination** (C23). Photos, choices, description, share link and map come from the press, for a server and for Apple Photos, through the check, the question and the run |
+| C20, D12 | **Fixed.** `canPublish` and `canCheckOriginals` refuse, so the model enforces it. What Try Again does to the form: C24 |
+| C21 | **Fixed** |
+| C22 | **Fixed.** The test does what the sixth pass's recipe says |
+| D13 | **Fixed** |
+| D14 | **Fixed.** Decided after the `choicesServiceID` test; Publish and **Edit Folder Map…** stay off. C14's and C15's tests are unchanged and pass |
+
+### New findings
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C23 | Must | `PublishModel.swift:1223`, `:1224` (`requestPublish`), `:58` (`Pressed`); `PublishSheet.swift:123`, `:288` | `Pressed` has no destination. `requestPublish` reads `photoLibraryChosen` and `service` when its task gets its turn, and `choose()` doesn't give up a Publish being confirmed. A pick in **Destination** is a task too, so a pick followed at once by **Publish** gives: press (server A shown), then `choose(B)`, then the run on B. | Reproduced on the model: the form showed Home, Timeline; the photo went to **Away** as Timeline, though Away's saved choice was Archive, and Away's saved choices were then replaced by Home's. The same with a pick of Apple Photos: the photo went there. Before `8045fce2` the order is safe: `confirm()` checked `canPublish` in its own turn and started nothing (`confirm()` still does) | The bar: the server the form showed |
+| C24 | Should | `PublishModel.swift:571`, `:512` | After a failed read `choicesServiceID` stays nil, so every later load of that server fills the form again, also one that fails again. | Reproduced. (a) After a failed read the person sets Archive, metadata None, stacking off, and presses **Try Again**, which fails too: Timeline, metadata All, stacking on, although nothing was read. Damaged settings do this on every press. (b) The same choices, then the server's address changes in the import window: the form goes to the saved Timeline and metadata All, the line disappears and **Publish** is on. The guide says the sheet "keeps your choices" then. By reading, **Edit Server…** does the same. Before `8045fce2` the choices stayed | C14: no late load replaces a choice |
+| C25 | Nit | `PublishText.swift:922` | The known limit, below: the line doesn't say that the form isn't showing the saved choices. | Archive saved, one failed read, **Stack with original** turned off, **Publish**: the photos go to the Timeline, as the form shows | |
+| C26 | Nit | `PublishModel.swift:1712` | The retry reads the folder map even for a run without stacking, and a damaged map now throws. | Reproduced: a run without stacking has a failed photo, the stored map is damaged: **Retry Failed** checks the server, sends nothing, says nothing and stays offered, every time. Read the map only when `run.choices.stacking` | The sheet itself allows that run without the map |
+| C27 | Nit | `PublishModel.swift:1527` | A run started over unread settings doesn't save its choices, but the album it makes is saved over the remembered one. | Reproduced: album "Saved" and Archive stored, one failed read, a run without stacking to a new album "Trip": "Trip" and Archive are stored. The write reads the row itself, so nothing else is lost. `status.md` says such a run remembers nothing | Nothing is written over what wasn't read |
+
+**How likely is C23?** Rare: the second event must be waiting when the first is
+handled, as with Return on the pop-up and Return again while the app is busy.
+That it can happen at all I checked with a small AppKit program: of two events
+already queued, the second was handled before the first one's main-actor task in 50
+of 50 tries. It is the reason `press()` is in the button's action. Not tried in the
+app. It needs no failing catalog, unlike C19 and C20.
+
+**A fix for C23:** put the destination (the server record, or Apple Photos) in
+`Pressed` and use only that; and let `choose()` and `choosePhotoLibrary()` give up a
+Publish being confirmed, as a changed address does, so a person who has just picked
+another destination publishes nowhere. A test needs no gate:
+`Task { await publish.choose(away) }`, `publish.press()`, then
+`Task { await publish.confirm(pressed) }`.
+
+**A fix for C24:** on a failed read, fill the form only if it was not already filled
+for this server by an earlier failed read. For (b), load the saved choices only from
+**Try Again**, or only while the person has changed nothing.
+
+### The known limit: first-run choices after a failed read
+
+- **The bar holds.** What runs is what the form shows, and the form shows Timeline.
+- **It takes a deliberate step.** First-run choices turn stacking on, so **Publish**
+  is off until the person turns **Stack with original** off.
+- **The line is a little short.** It says the saved choices couldn't be read, not
+  that the form shows others. It is at the top of a form that scrolls, and only
+  **Publish**'s hint repeats it. File settings are Export's current ones too, so
+  photos can carry a location the saved choice left out.
+
+I would accept it, as C25 (Nit), once C24 is fixed. Better: a second sentence in
+the line. That is the designer's and the owner's to decide. Refusing Publish
+altogether would lock out a server whose settings are damaged until it is removed.
+
+**Try Again that works** replaces the form with the saved choices: the person asked
+for that, so it is a fair exception to C14. One that fails, or a change in another
+window, is not (C24).
+
+### C19: what was asked
+
+| Read after the press | Is it the form's? |
+|---|---|
+| `photoLibraryChosen`, `service` | **Yes: C23** |
+| `serviceID` after the check, `photoLibraryChosen` after each wait | Only to give up |
+| `savedChoices` in `start()` | No: the remembered share link pair, for what is saved |
+| `savedSettingsUnread` in `start()` | No: only whether the choices are saved |
+| `photoLibrary`, `editor.watermarks` | No: the launch's library and the watermark store |
+
+- **The wait.** With the chain held, the server got no request from the press on (4
+  before, 4 during, 4 after). Cancel ended it at once with the chain still held: no
+  run, no question. The map itself was saved afterwards, as **Done** promised.
+- **Can it hang?** Only behind a write that never ends, and Cancel ends it.
+- **Stacking off.** No wait: the run completed with the chain held, and searched for
+  no original.
+- **Retry Failed** uses the run's own server, settings, album, visibility and
+  stacking, never the form's. The folder map is the one saved now (R23), after
+  pending saves. It still refuses for a removed server or a changed address, and is
+  called off if the map can't be read (#400); see C26.
+
+### C20: what was asked
+
+**What counts as damaged.** Text that isn't JSON, is empty, is `null` or isn't of the
+right kind, and a map with one bad pair. No row, or an empty column, is "nothing
+saved". Older choices with keys missing still read, `{}` too. One bad value inside
+readable choices reads as its default without the line (`"visibility":"hidden"` gives
+Timeline): a stated limit.
+
+| Write | While the settings are unread |
+|---|---|
+| Folder map, **Done** | Blocked: the page can't be opened, and a failed read closes it |
+| **Done** while a recheck is still reading | Allowed. The page was opened on the map as read |
+| Choices, when a run starts | Not saved |
+| Album a run made | **Saved: C27** |
+| Export presets | Not the server's settings |
+
+### `aMapThatIsNotSavedIsUnknownUntilRead`
+
+It tests what it says. The failed save marks the map unknown and starts the restore in
+one step, and the second held write keeps both until the test goes on, so the polled
+state can't be missed. With the one line of the fix off it fails, so it doesn't pass
+vacuously.
+
+### What I ran
+
+| What | Result |
+|---|---|
+| `swift build`, merged tree | Complete |
+| Full `swift test`, once, merged tree | 2470 tests (2323 in 285 suites, 127.8 s; 147 in 22 suites, 13.3 s): 0 failed, 1 known issue (#346). No #376 hang |
+| Publish (#400's too), write chain, preset, adjustment, import, failed-save, help and localization suites, in a copy | 384 and 91 passed |
+| `PublishWriteTests` (31) with one fix switched off at a time, in the copy | Table below |
+| `PublishWriteTests` and the write chain's, 20 times | 20 of 20, load average about 7 to 22 |
+| Probes for C23, C24, C26, C27, the wait and the stored shapes | As above |
+| Both Help Books from the guide, in the copy | Built: 59 and 3 topics |
+
+| Fix switched off | Tests that fail |
+|---|---|
+| The run takes the press's values | `theRunHasTheValuesOfThePress` |
+| Waiting for the map's save | `aMapThatIsNotSavedGivesThePublishUp`, `aMapThatIsNotSavedAsksNothing`, `aMapSavedDuringThePressIsUsed` |
+| Giving up when that save fails | `aMapThatIsNotSavedGivesThePublishUp`, `aMapThatIsNotSavedAsksNothing` |
+| The map is unknown after a failed save | `aMapThatIsNotSavedIsUnknownUntilRead` |
+| Publish refuses without the map | `anUnreadMapIsNotPublishedWithAsEmpty`, `damagedSettingsAreNotReadAsNone`, `aMapThatIsNotSavedIsUnknownUntilRead` |
+| Choices not saved over unread ones | `anUnreadMapIsNotPublishedWithAsEmpty`, `damagedSettingsAreNotReadAsNone` |
+| Damaged JSON throws | `damagedSettingsAreNotReadAsNone` |
+| D14 | `aLoadThatKeepsTheChoicesLeavesTheFormOn` |
+
+**Determinism.** The held-chain tests rest on the structural argument (the held write
+fixes the order), which I accept. The 20 runs are support, not proof of a rate.
+
+**#400 is untouched:** no attempt row, lookup or kept upload changes, nothing in
+`Remote/` does, and its suites pass.
+
+### Not verified
+
+- The app was not launched. C23 was shown on the model and with a separate AppKit
+  program, not by pressing keys in the sheet.
+- The line, **Try Again** and the dimmed form were not looked at.
+- That C23 and C24 are new with `8045fce2`: from the old code by reading.
+- A real server, the real Photos library, the Xcode 26.3 build, the bundles and
+  `Scripts/test-app.sh` since the merge.
+
+### Checked and fine
+
+- The merge: no conflicts, 2136 keys in the String Catalog, the new one with the
+  server's name as its argument.
+- `DebugPublishCommands.swift` is still wholly in `#if DEBUG_SCRIPT`.
+- The guide's two new sentences match the behavior.
+
+### Not filed
+
+- Apple Photos' remembered choices, if damaged in the preferences, read as none and
+  are replaced by the next run. As before this branch.
+- A Publish given up because its map wasn't saved says nothing in the sheet: the
+  engineer's open question to the designer.
+
+`/security-review` need not run again: no request, parser of outside files, file
+writing or key handling changes.
