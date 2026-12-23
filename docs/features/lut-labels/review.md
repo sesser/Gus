@@ -63,6 +63,21 @@ See "Design question" below for why.
 The **Effects** line (about line 900, "**LUT** (see [LUTs](#luts))") is right
 as it is.
 
+## Fixes confirmed (335e67b9)
+
+F1 to F3 are fixed as written; nothing is reopened. Checked in the current
+files (no shell, so not as a diff; the app was not run).
+
+- **F1:** both `LabeledPopUp` titles in `EffectsControls.swift` (lines 45 and
+  52) are `LUT`; no `"Table"` literal or catalog key is left under `Sources`;
+  the `LUT` key's comment reads "Adjust tab group and the label of its menu;
+  also an undo action name".
+- **F2, F3:** both sentences in the guide's LUTs topic read as asked, and the
+  guide has no other "**Table** menu".
+
+The verdict is now **Pass**, including the rows of the requirements table that
+turned on F1 to F3. M1 to M6 are unchanged and still open for a person.
+
 ## The three titles changed by inference
 
 All three are confirmed; change nothing.

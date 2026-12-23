@@ -73,4 +73,26 @@ Both are already in `status.md`; neither is a defect in the diff.
 
 ## Follow-up
 
-(None yet.)
+No code-review findings to confirm.
+
+## Second pass
+
+2026-12-23. Reviewed `335e67b9` only (the fixes for `review.md` F1 to F3);
+`f59e5ee6` before it adds review files only. `swift build` complete;
+`swift test --filter 'LocalizationTests|InAppHelpTests|Help|Guide|BrandingTests'`:
+69 tests in 7 suites passed. The full suite, `Scripts/build-app.sh all` and
+`Scripts/test-app.sh` are the engineer's runs after the fix.
+
+No findings. Ready for QA.
+
+- F1: both `LabeledPopUp` titles are `LUT`. No `"Table"` literal is left in
+  `Sources/`, and nothing in `Scripts/`, `Tests/`, `.claude/rules/` or the debug
+  script addresses the menu by that label.
+- String Catalog, compared structurally with the parent: valid JSON, no
+  duplicate key, 2143 entries to 2142. Only `Table` is removed, none is added,
+  and the one changed entry is the `LUT` key's comment (the designer's text).
+  Order and top-level fields are unchanged.
+- F2 and F3 read as the designer wrote them. Headings, `<!-- -->` marker lines
+  and links are identical to the parent, and no "**Table** menu" is left.
+- The rest of the commit is `status.md`. No other file changed, and the commit
+  is signed.
