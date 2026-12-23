@@ -403,3 +403,18 @@ LUT keep their look."
 The video at the end of run V's scroll bar launch: **Choose LUT…**, tip "Choose
 a LUT as this video's look" (that launch ran after Red's copy was deleted, and
 said "Red is missing from the library.").
+
+### Owner's sign-off
+
+- **Signed off:** 2026-12-23, by the owner, as relayed by the main session. After
+  being given the "For a person" list (P1 to P4) for `6112756a` and asked "Do
+  you sign off on this, with old History entries left as they are?", the owner
+  answered "Sign off".
+- **Commit signed off:** `6112756a` (`feature/lut-labels`, issue #432). Code
+  under test: `85136d56`; the last source change was `34f09b8b`, and the commits
+  after it change only files in this folder.
+- **Checks left open:** none named by the owner. No findings reported. Which of
+  P1 to P4 the owner ran was not reported.
+- **Ruling on the Requirements issue:** History entries saved before this change
+  keep reading "Look-Up Table": no display-time swap and no migration.
+- **Still pending:** criterion 5 (`README.md`, `docs/SCOPE.md`), at Ship.
