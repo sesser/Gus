@@ -43,6 +43,8 @@ public struct VideoExporter: Sendable {
     public let looks: VideoLookRenderer
     /// Where an added audio file's copy is read (the library's store).
     public let audioFiles: AudioFileStore?
+    /// Stops the readers of an export that ends early.
+    var readerTeardown = ReaderTeardown()
 
     /// - Parameters:
     ///   - lookTables: Where a look's table is read (the library's store);
@@ -96,7 +98,8 @@ public struct VideoExporter: Sendable {
         let session = try Transcode(asset: asset, range: range, videoTrack: videoTrack, composition: composition,
                                     sound: sound, audioFormat: audioFormat, outputSize: outputSize,
                                     frameRate: Double(frameRate), settings: settings, metadata: items,
-                                    fileType: settings.format == .mp4 ? .mp4 : .mov, to: temporary)
+                                    fileType: settings.format == .mp4 ? .mp4 : .mov, to: temporary,
+                                    readerTeardown: readerTeardown)
         try await withTaskCancellationHandler {
             try await session.run(progress: progress)
         } onCancel: {
@@ -187,15 +190,16 @@ public struct VideoExporter: Sendable {
 /// readers, writer and their inputs and outputs are not `Sendable`; this
 /// object owns them, and each output-input pair is only touched on its own
 /// serial queue (the writer's `requestMediaDataWhenReady`) while it is
-/// pumped, and by `run` before and after. `cancel` only sets a locked flag,
-/// from any thread. That is the whole of the sharing, hence
-/// `@unchecked Sendable`.
+/// pumped, and by `run` before and after; an export that ends early is taken
+/// apart on one more queue (`ReaderTeardown`), after which `run` touches nothing.
+/// `cancel` only sets a locked flag, from any thread. That is the whole of
+/// the sharing, hence `@unchecked Sendable`.
 ///
 /// `cancel` must not call `cancelReading` itself: AVFoundation forbids it
 /// while `copyNextSampleBuffer` runs on another thread (`AVAssetReader.h`),
 /// and doing so left a pump waiting in `copyNextSampleBuffer` for good or
 /// crashed it (issue #376). The pumps see the flag before their next read
-/// and stop; `run` cancels the readers once both have returned.
+/// and stop; `run` has the readers cancelled once both have returned.
 final class Transcode: @unchecked Sendable {
     private let reader: AVAssetReader
     private let soundReader: AVAssetReader?
@@ -204,12 +208,14 @@ final class Transcode: @unchecked Sendable {
     private let audio: (output: AVAssetReaderOutput, input: AVAssetWriterInput)?
     private let range: CMTimeRange
     private let cancelled = OSAllocatedUnfairLock(initialState: false)
+    private let readerTeardown: ReaderTeardown
 
     init(asset: AVAsset, range: CMTimeRange, videoTrack: AVAssetTrack, composition: AVVideoComposition,
          sound: VideoSound.Export?, audioFormat: (channels: Int, sampleRate: Double)?, outputSize: CGSize,
          frameRate: Double, settings: VideoExportSettings, metadata: [AVMetadataItem], fileType: AVFileType,
-         to url: URL) throws {
+         to url: URL, readerTeardown: ReaderTeardown) throws {
         self.range = range
+        self.readerTeardown = readerTeardown
         reader = try AVAssetReader(asset: asset)
         reader.timeRange = range
         let videoOutput = AVAssetReaderVideoCompositionOutput(videoTracks: [videoTrack], videoSettings: [
@@ -286,16 +292,21 @@ final class Transcode: @unchecked Sendable {
     private var isCancelled: Bool { cancelled.withLock { $0 } }
 
     func run(progress: @escaping @Sendable (Double) -> Void) async throws {
+        do {
+            try await transcode(progress: progress)
+        } catch {
+            await tearDown()
+            throw error
+        }
+    }
+
+    /// Reads and writes the whole range. Whatever it throws, it leaves the
+    /// readers and the writer as they are, for `tearDown`, with no read in
+    /// flight.
+    private func transcode(progress: @escaping @Sendable (Double) -> Void) async throws {
         guard writer.startWriting() else { throw failure(writer.error) }
-        guard reader.startReading() else {
-            writer.cancelWriting()
-            throw failure(reader.error)
-        }
-        if let soundReader, !soundReader.startReading() {
-            reader.cancelReading()
-            writer.cancelWriting()
-            throw failure(soundReader.error)
-        }
+        guard reader.startReading() else { throw failure(reader.error) }
+        if let soundReader, !soundReader.startReading() { throw failure(soundReader.error) }
         writer.startSession(atSourceTime: range.start)
         let start = range.start.seconds
         let length = max(range.duration.seconds, 0.001)
@@ -306,14 +317,8 @@ final class Transcode: @unchecked Sendable {
         _ = await (pictures, sound)
 
         // Both pumps have returned, so no read is in flight.
-        if isCancelled || Task.isCancelled {
-            reader.cancelReading()
-            soundReader?.cancelReading()
-            writer.cancelWriting()
-            throw CancellationError()
-        }
+        if isCancelled || Task.isCancelled { throw CancellationError() }
         for reader in [reader, soundReader].compactMap(\.self) where reader.status == .failed {
-            writer.cancelWriting()
             throw failure(reader.error)
         }
         // The last frame lasts to the out point: the file is as long as the range.
@@ -321,6 +326,15 @@ final class Transcode: @unchecked Sendable {
         await writer.finishWriting()
         guard writer.status == .completed else { throw failure(writer.error) }
         progress(1)
+    }
+
+    /// Takes apart an export that ended early: the writer first, whose end is
+    /// what lets its file be removed (R24), then the readers, which may not
+    /// stop (`ReaderTeardown`).
+    private func tearDown() async {
+        await readerTeardown.run({ [self] in [reader, soundReader].compactMap(\.self) }, after: { [self] in
+            writer.cancelWriting()
+        })
     }
 
     private func pumpSound() async {
