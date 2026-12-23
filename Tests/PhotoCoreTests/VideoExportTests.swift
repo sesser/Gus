@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import OSLog
 import PhotoFixtures
 import Testing
 @testable import PhotoCore
@@ -476,6 +477,173 @@ struct VideoExportTests {
         #expect(!names.contains(url.lastPathComponent))
         #expect(!names.contains { $0.hasPrefix(".\(url.lastPathComponent).") },
                 "\(names.filter { $0.hasPrefix(".") })")
+    }
+
+    /// Issue #376: a Stop ends and leaves nothing though AVFoundation never
+    /// finishes cancelling the readers, as on CI run 51114543972, where three
+    /// exports waited in `cancelReading` for good and held every thread of
+    /// Swift's cooperative pool. That happens inside Core Media and could not
+    /// be brought about here, so the cancel is replaced by one that waits
+    /// until the Stop is over, and the time allowed for it cut short. The Stop
+    /// is sent from the picture's own pump, so it lands within the clip, with
+    /// both readers still reading. That they were left behind is logged.
+    @Test func aStopEndsThoughTheReadersDoNot() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "long.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 20,
+                                                                      framesPerSecond: 30, toneFrequency: 300))
+            let stopIsOver = DispatchSemaphore(value: 0)
+            let cancels = AsyncStream<String>.makeStream()
+            var exporter = VideoExporter()
+            exporter.readerTeardown.grace = 0.1
+            exporter.readerTeardown.cancelReading = { reader in
+                stopIsOver.wait()
+                reader.cancelReading()
+                cancels.continuation.yield(String(cString: __dispatch_queue_get_label(nil)))
+            }
+            // One for each reader, whatever fails, so none is left waiting.
+            let release = { @Sendable in for _ in 0..<2 { stopIsOver.signal() } }
+
+            let started = Date()
+            let running = OSAllocatedUnfairLock<Task<Void, any Error>?>(initialState: nil)
+            let task = Task { [exporter] in
+                try await exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                          settings: .init(size: .original), metadata: .none,
+                                          to: root.appending(path: "stopped.mov"), replacing: false) { fraction in
+                    if fraction > 0.01 { running.withLock { $0 }?.cancel() }
+                }
+            }
+            running.withLock { $0 = task }
+            do {
+                _ = try await Deadline.run("stopping an export whose readers don't stop") {
+                    await #expect(throws: CancellationError.self) { try await task.value }
+                }
+            } catch {
+                release()
+                throw error
+            }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["long.mov"])
+
+            // The picture's reader and the sound's are cancelled all the same,
+            // off the cooperative pool.
+            release()
+            let queues = try await Deadline.run("cancelling the readers after the Stop") {
+                var labels: [String] = []
+                for await label in cancels.stream {
+                    labels.append(label)
+                    if labels.count == 2 { break }
+                }
+                return labels
+            }
+            #expect(queues == [ReaderTeardown.queueLabel, ReaderTeardown.queueLabel])
+
+            // The limit in the line is this test's own, so no other export's matches.
+            try await Deadline.run("reading the log line about the readers left behind") {
+                while try !Self.logged("had not stopped 0.1 s after it was cancelled", since: started) {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
+    }
+
+    /// Issue #376 (QA Q1): an export whose source can't be read part-way
+    /// throws, ends and leaves no file. The clip's middle fifth is
+    /// overwritten, so its sound stops decoding there, after the readers and
+    /// the writer have started. `Failure.failed` comes only from `Transcode`,
+    /// whose `run` takes the export apart for anything thrown inside it, so
+    /// expecting it shows that path was taken.
+    ///
+    /// Not caught: a missing teardown. `export` removes its hidden file
+    /// itself, and the readers have both ended by then (the picture's reads on
+    /// to the end of the clip). The next test is for that.
+    @Test func aSourceThatFailsPartWayLeavesNothing() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "damaged.mov")
+            try await SyntheticVideo.write(to: source, options: .init(width: 640, height: 360, seconds: 4,
+                                                                      framesPerSecond: 30, toneFrequency: 300))
+            // The media is there; the index, at the end of the file, stays whole.
+            // Without sound this would not fail: AVFoundation leaves out the
+            // frames it can't decode and says nothing.
+            var bytes = try Data(contentsOf: source)
+            let middle = (bytes.count * 2 / 5)..<(bytes.count * 3 / 5)
+            bytes.replaceSubrange(middle, with: Data(repeating: 0xFF, count: middle.count))
+            try bytes.write(to: source)
+
+            // Whether the hidden file was there while frames were written.
+            let wrote = OSAllocatedUnfairLock(initialState: false)
+            let failure = try await Deadline.run("exporting a clip damaged part-way") {
+                await #expect(throws: VideoExporter.Failure.self) {
+                    try await Self.exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                                   settings: .init(size: .original), metadata: .none,
+                                                   to: root.appending(path: "out.mov"), replacing: false) { _ in
+                        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+                        if names.contains(where: { $0.hasPrefix(".out.mov.") }) { wrote.withLock { $0 = true } }
+                    }
+                }
+            }
+            #expect(Self.isReadOrWriteFailure(failure), "\(String(describing: failure))")
+            #expect(wrote.withLock { $0 }, "it failed after it had started writing")
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["damaged.mov"])
+        }
+    }
+
+    /// Issue #376 (QA Q1): an export that fails with a reader still reading
+    /// has that reader cancelled, off the cooperative pool, before it ends,
+    /// and leaves no file. The clip's sound is in a format no decoder exists
+    /// for, so the sound's reader refuses to start when the picture's already
+    /// has, and nothing has read from that one yet, so it can't have ended.
+    /// Without the teardown no reader is cancelled and this fails.
+    ///
+    /// Not caught: a missing `cancelWriting`, since `export` removes the
+    /// hidden file itself. Nor does it fail part-way through the clip; that
+    /// is the test above.
+    @Test func aFailureCancelsTheReaderStillReading() async throws {
+        try await RepositoryFiles.withTemporaryDirectory { root in
+            let source = root.appending(path: "undecodable.mov")
+            let noSuchFormat: AudioFormatID = 0x7A7A_7A7A   // 'zzzz'
+            try await SyntheticVideo.write(to: source, options: .init(seconds: 1, passthroughAudio: [noSuchFormat]))
+            struct Cancel: Equatable {
+                var isPicture: Bool
+                var queue: String
+            }
+            let cancels = OSAllocatedUnfairLock<[Cancel]>(initialState: [])
+            var exporter = VideoExporter()
+            // Longer than the deadline below, so the export can't end before a
+            // slow cancel is recorded, and one that never returns fails there
+            // by name, with stacks, not as a missing teardown.
+            exporter.readerTeardown.grace = 2 * Deadline.seconds
+            exporter.readerTeardown.cancelReading = { reader in
+                reader.cancelReading()
+                let cancel = Cancel(isPicture: reader.outputs.first is AVAssetReaderVideoCompositionOutput,
+                                    queue: String(cString: __dispatch_queue_get_label(nil)))
+                cancels.withLock { $0.append(cancel) }
+            }
+            let failure = try await Deadline.run("exporting a clip whose sound can't be decoded") { [exporter] in
+                await #expect(throws: VideoExporter.Failure.self) {
+                    try await exporter.export(source: source, edits: .none, values: SidecarValues(),
+                                              settings: .init(size: .original), metadata: .none,
+                                              to: root.appending(path: "out.mov"), replacing: false)
+                }
+            }
+            #expect(Self.isReadOrWriteFailure(failure), "\(String(describing: failure))")
+            #expect(cancels.withLock { $0 } == [Cancel(isPicture: true, queue: ReaderTeardown.queueLabel)])
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["undecodable.mov"])
+        }
+    }
+
+    /// `Failure.failed`, whatever AVFoundation's words for it.
+    private static func isReadOrWriteFailure(_ failure: VideoExporter.Failure?) -> Bool {
+        if case .failed = failure { true } else { false }
+    }
+
+    /// Whether this process logged `text` under "video". The log daemon may
+    /// take a while to have a new line, so the caller asks again.
+    private static func logged(_ text: String, since date: Date) throws -> Bool {
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        return try store.getEntries(at: store.position(date: date),
+                                    matching: NSPredicate(format: "subsystem == %@ AND category == %@",
+                                                          AppBranding.bundleIdentifier, "video"))
+            .contains { $0.composedMessage.contains(text) }
     }
 
     /// AC12 (R17, owner ruling 2026-12-08): with no remembered choice the
