@@ -96,7 +96,14 @@ private struct PublishMainPage: View {
         if publish.shareLink.isOn, !publish.missing.shareLink.isEmpty {
             return PublishText.shareLinkNeeds(publish.missing.shareLink)
         }
+        // The folder map couldn't be read (issue #401, design review D12).
+        if publish.stacking, let line = savedSettingsUnreadLine { return line }
         return PublishText.passwordHint(publish.shareLink.passwordIssue) ?? publish.startIssue ?? ""
+    }
+
+    private var savedSettingsUnreadLine: String? {
+        guard publish.savedSettingsUnread, let service = publish.service else { return nil }
+        return PublishText.savedSettingsUnread(server: service.name)
     }
 
     private var buttons: some View {
@@ -112,7 +119,9 @@ private struct PublishMainPage: View {
             Button("Cancel", role: .cancel) { model.showsPublishSheet = false }
                 .keyboardShortcut(.cancelAction)
             Button(PublishText.title(publish.versionIDs.count)) {
-                Task { await publish.confirm() }
+                // What is shown is taken here, not when the task gets its turn.
+                guard let pressed = publish.press() else { return }
+                Task { await publish.confirm(pressed) }
             }
             .keyboardShortcut(.defaultAction)
             .disabled(!publish.canPublish)
@@ -323,6 +332,14 @@ private struct PublishForm: View {
             if publish.connectionChangedLine {
                 AnnouncedIssue(text: PublishText.connectionChanged)
             }
+            // The form's choices aren't the saved ones, and the folder map is
+            // unknown (issue #401, design review D12).
+            if publish.savedSettingsUnread, let service = publish.service {
+                VStack(alignment: .leading, spacing: 6) {
+                    AnnouncedIssue(text: PublishText.savedSettingsUnread(server: service.name))
+                    Button("Try Again") { Task { await publish.readSavedSettingsAgain() } }
+                }
+            }
             checkState
             if !publish.missing.server.isEmpty {
                 AnnouncedIssue(text: PublishText.cantPublish(publish.missing.server))
@@ -345,6 +362,9 @@ private struct PublishForm: View {
         if publish.chosenServerRemoved { return PublishText.chosenServerRemoved }
         if publish.photoLibraryChosen { return PublishText.photoLibraryAccessIssue(publish.photoAccess) ?? "" }
         if publish.connectionChangedLine { return PublishText.connectionChanged }
+        if publish.savedSettingsUnread, let service = publish.service {
+            return PublishText.savedSettingsUnread(server: service.name)
+        }
         if case .failed(let result) = publish.check { return PublishText.checkTitle(result, service: publish.service) }
         return publish.missing.server.isEmpty ? "" : PublishText.cantPublish(publish.missing.server)
     }
@@ -521,12 +541,15 @@ private struct PublishForm: View {
                 if publish.service != nil {
                     LabeledContent("Folder map") {
                         HStack {
-                            Text(PublishText.folderCount(publish.folderMap.count)).foregroundStyle(.secondary)
+                            // No count while the map isn't known (review D12).
+                            if publish.folderMapIsLoaded {
+                                Text(PublishText.folderCount(publish.folderMap.count)).foregroundStyle(.secondary)
+                            }
                             Button("Edit Folder Map…") { publish.showFolderMapPage() }
                                 .disabled(!publish.canEditFolderMap)
                         }
                     }
-                    if publish.folderMap.isEmpty, publish.noneLinked {
+                    if publish.folderMapIsLoaded, publish.folderMap.isEmpty, publish.noneLinked {
                         InfoLine(text: PublishText.noOriginalYet)
                     }
                 }

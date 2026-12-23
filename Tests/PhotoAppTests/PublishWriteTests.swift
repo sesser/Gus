@@ -468,6 +468,350 @@ struct PublishWriteTests {
         }
     }
 
+    private func holdMainThread() { Thread.sleep(forTimeInterval: 0.05) }
+
+    /// Settings read while a folder map is kept are read again: the older map
+    /// never replaces it (code review C22).
+    @Test func aFolderMapKeptDuringAReadStays() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            for _ in 0..<5 {
+                saveMap(Self.mapA, publish)
+                await fixture.library.settle()
+                publish.showFolderMapPage()
+                publish.editingMap = Self.mapB
+                let choosing = Task { await publish.choose(fixture.service, keepingChoices: true) }
+                await waitUntil { publish.isLoading }
+                // The read ends while the main thread is busy; Done comes before it lands.
+                holdMainThread()
+                publish.closeFolderMapPage(saving: true)
+                await choosing.value
+                await fixture.library.settle()
+                #expect(publish.folderMap == Self.mapB)
+                #expect(try await fixture.settings().folderMap == Self.mapB)
+            }
+        }
+    }
+
+    // MARK: What runs is what was shown at the press (code review C19)
+
+    /// Maps the photo's own folder to `serverPath`.
+    private func map(to serverPath: String, _ publish: PublishModel) throws -> [PublishFolderMapping] {
+        let file = try #require(publish.sources.values.first?.files.first)
+        return [PublishFolderMapping(volumeIdentity: file.volumeIdentity,
+                                     folderPath: (file.relativePath as NSString).deletingLastPathComponent,
+                                     lastKnownPath: "/A", serverPath: serverPath)]
+    }
+
+    private func searches(_ server: FakeImmichServer) -> [String] {
+        server.requests.filter { $0.path == "/api/search/metadata" }
+            .map { String(decoding: $0.body, as: UTF8.self).replacingOccurrences(of: "\\/", with: "/") }
+    }
+
+    /// The map shown is still being saved at the press, and isn't: nothing is
+    /// published with the one before it.
+    @Test func aMapThatIsNotSavedGivesThePublishUp() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let mapA = try map(to: "/srv/a", publish), mapB = try map(to: "/srv/b", publish)
+            saveMap(mapA, publish)
+            await fixture.library.settle()
+            let gate = Gate()
+            defer { gate.open() }
+            fixture.library.model.persist { await gate.wait() }
+            try await fixture.refuse("INSERT", on: "remotePublishSettings")
+            saveMap(mapB, publish)
+            #expect(publish.canPublish)
+            fixture.server.add(.holdCheck)
+            let publishing = Task { await publish.confirm() }
+            try await turns(fixture)
+            #expect(publish.isConfirming)
+            try await fixture.expectWarning { gate.open() }
+            await waitUntil { publish.folderMap == mapA }
+            fixture.server.clearFaults()
+            fixture.server.releaseHeldChecks()
+            #expect(await publishing.value == false)
+            await waitUntil { !publish.isPublishing }
+            #expect(publish.runs.isEmpty && fixture.server.uploads.isEmpty && searches(fixture.server).isEmpty)
+            // Given up, not stuck: pressed again it runs with the map shown.
+            await waitUntil { publish.canPublish }
+            #expect(await publish.confirm())
+            await waitUntil { !publish.isPublishing && publish.runs.last?.ending != nil }
+            #expect(searches(fixture.server).contains { $0.contains("/srv/a") })
+            #expect(!searches(fixture.server).contains { $0.contains("/srv/b") })
+        }
+    }
+
+    /// The same with the Skip or New Copy question to come: it isn't asked
+    /// over a map that may not be saved.
+    @Test func aMapThatIsNotSavedAsksNothing() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let mapA = try map(to: "/srv/a", publish), mapB = try map(to: "/srv/b", publish)
+            saveMap(mapA, publish)
+            #expect(await publish.confirm())
+            await waitUntil { !publish.isPublishing && publish.runs.last?.ending != nil }
+            await fixture.library.settle()
+            publish.begin()
+            await waitUntil { publish.canPublish }
+            let gate = Gate()
+            defer { gate.open() }
+            fixture.library.model.persist { await gate.wait() }
+            try await fixture.refuse("INSERT", on: "remotePublishSettings")
+            saveMap(mapB, publish)
+            let publishing = Task { await publish.confirm() }
+            for _ in 0..<10 where publish.question == nil { try await turns(fixture) }
+            #expect(publish.question == nil && publish.isConfirming)
+            try await fixture.expectWarning { gate.open() }
+            await waitUntil { publish.folderMap == mapA }
+            #expect(await publishing.value == false)
+            if publish.question != nil { publish.answer(skip: false) }
+            await waitUntil { !publish.isConfirming && !publish.isPublishing }
+            #expect(publish.question == nil && publish.runs.count == 1)
+        }
+    }
+
+    /// Between a failed save and reading what is saved, the map shown is
+    /// neither: Publish waits. A map kept on a page opened meanwhile is saved.
+    @Test func aMapThatIsNotSavedIsUnknownUntilRead() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let model = fixture.library.model
+            let first = Gate(), second = Gate()
+            defer { first.open(); second.open() }
+            model.persist { await first.wait() }
+            try await fixture.refuse("INSERT", on: "remotePublishSettings")
+            saveMap(Self.mapA, publish)
+            publish.showFolderMapPage()
+            publish.editingMap = Self.mapB
+            // Holds the read that puts the map back.
+            model.persist { await second.wait() }
+            first.open()
+            await waitUntil { model.isRestoringAfterFailedSave }
+            #expect(!publish.folderMapIsLoaded && !publish.canPublish && !publish.canCheckOriginals)
+            try fixture.library.catalog.database.write { db in try db.execute(sql: "DROP TRIGGER refuseINSERT") }
+            publish.closeFolderMapPage(saving: true)
+            #expect(publish.folderMapIsLoaded && publish.canPublish)
+            second.open()
+            await fixture.library.settle()
+            #expect(try await fixture.settings().folderMap == Self.mapB)
+            #expect(publish.folderMap == Self.mapB)
+        }
+    }
+
+    /// A map saved in time runs, though its save was pending at the press.
+    @Test func aMapSavedDuringThePressIsUsed() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let mapB = try map(to: "/srv/b", publish)
+            let gate = Gate()
+            defer { gate.open() }
+            fixture.library.model.persist { await gate.wait() }
+            saveMap(mapB, publish)
+            let publishing = Task { await publish.confirm() }
+            try await turns(fixture)
+            #expect(publish.isConfirming && publish.runs.isEmpty)
+            gate.open()
+            #expect(await publishing.value)
+            await waitUntil { !publish.isPublishing && publish.runs.last?.ending != nil }
+            #expect(searches(fixture.server).contains { $0.contains("/srv/b") })
+            #expect(try await fixture.settings().folderMap == mapB)
+        }
+    }
+
+    private func fillForm(_ publish: PublishModel) {
+        publish.visibility = .archive
+        publish.stacking = false
+        publish.album = .none
+        publish.editor.settings.metadata = .none
+        publish.description = "Mine"
+    }
+
+    /// Changes what the form shows, as a late change would.
+    private func changeForm(_ publish: PublishModel) {
+        publish.visibility = .timeline
+        publish.stacking = true
+        publish.album = .new(name: "Other")
+        publish.newAlbumName = "Other"
+        publish.editor.settings.metadata = .all
+        publish.description = "Other"
+    }
+
+    private func expectPressed(_ run: PublishRun?) throws {
+        let run = try #require(run)
+        #expect(run.choices.visibility == .archive && !run.choices.stacking && run.choices.album == .none)
+        #expect(run.choices.settings.metadata == .none && run.description == "Mine")
+    }
+
+    /// Whatever changes in the form after the press, during the check or while
+    /// the question is up, the run has the values shown at the press.
+    @Test func theRunHasTheValuesOfThePress() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            fillForm(publish)
+            fixture.server.add(.holdCheck)
+            let publishing = Task { await publish.confirm() }
+            await waitUntil { publish.isConfirming }
+            await pollUntil { fixture.server.requests.filter { $0.path == "/api/server/version" }.count == 2 }
+            changeForm(publish)
+            fixture.server.clearFaults()
+            fixture.server.releaseHeldChecks()
+            #expect(await publishing.value)
+            await waitUntil { !publish.isPublishing && publish.runs.last?.ending != nil }
+            try expectPressed(publish.runs.last)
+
+            await fixture.library.settle()
+            publish.begin()
+            await waitUntil { publish.canPublish }
+            fillForm(publish)
+            #expect(await publish.confirm() == false)
+            #expect(publish.question != nil)
+            changeForm(publish)
+            publish.answer(skip: false)
+            await waitUntil { publish.runs.count == 2 && !publish.isPublishing && publish.runs.last?.ending != nil }
+            try expectPressed(publish.runs.last)
+        }
+    }
+
+    // MARK: Saved settings that can't be read (code review C20, design D12)
+
+    private func rename(_ from: String, to: String, _ fixture: Fixture) throws {
+        try fixture.library.catalog.database.write { db in try db.execute(sql: "ALTER TABLE \(from) RENAME TO \(to)") }
+    }
+
+    /// One failed read, then a working catalog: with stacking on nothing is
+    /// published or searched for without the map, until Try Again has read it.
+    @Test func anUnreadMapIsNotPublishedWithAsEmpty() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let catalog = fixture.library.catalog
+            try await catalog.saveFolderMap(Self.mapA, serviceID: fixture.serviceID)
+            try await catalog.savePublishChoices(PublishChoices(settings: ExportSettings(), album: .none, visibility: .archive,
+                                                                stacking: true), serviceID: fixture.serviceID)
+            try rename("remotePublishSettings", to: "moved", fixture)
+            await publish.choose(fixture.service)
+            try rename("moved", to: "remotePublishSettings", fixture)
+            await waitUntil { if case .passed = publish.check { true } else { false } }
+            #expect(publish.savedSettingsUnread && !publish.folderMapIsLoaded)
+            #expect(publish.stacking && !publish.canPublish && !publish.canCheckOriginals)
+            #expect(await publish.confirm() == false)
+            #expect(publish.runs.isEmpty)
+            // Without stacking the map isn't needed; the line stays, and what
+            // is stored isn't replaced by choices that were never read.
+            publish.stacking = false
+            #expect(publish.canPublish && publish.savedSettingsUnread)
+            #expect(await publish.confirm())
+            await waitUntil { !publish.isPublishing && publish.runs.last?.ending != nil }
+            await fixture.library.settle()
+            #expect(try await fixture.settings().choices?.visibility == .archive)
+            #expect(try await fixture.settings().choices?.stacking == true)
+        }
+    }
+
+    @Test func tryAgainReadsTheSavedSettings() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let catalog = fixture.library.catalog
+            try await catalog.saveFolderMap(Self.mapA, serviceID: fixture.serviceID)
+            try await catalog.savePublishChoices(PublishChoices(settings: ExportSettings(), album: .none, visibility: .archive,
+                                                                stacking: true), serviceID: fixture.serviceID)
+            try rename("remotePublishSettings", to: "moved", fixture)
+            await publish.choose(fixture.service)
+            await publish.readSavedSettingsAgain()
+            #expect(publish.savedSettingsUnread)
+            try rename("moved", to: "remotePublishSettings", fixture)
+            await publish.readSavedSettingsAgain()
+            #expect(!publish.savedSettingsUnread && publish.folderMapIsLoaded)
+            #expect(publish.folderMap == Self.mapA && publish.visibility == .archive)
+            await waitUntil { publish.canPublish && publish.canCheckOriginals }
+        }
+    }
+
+    /// Stored text that isn't a map, or isn't choices, is not an empty map or
+    /// a server never published to, and stays as it is.
+    @Test(arguments: ["folderMap", "choices"])
+    func damagedSettingsAreNotReadAsNone(column: String) async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let catalog = fixture.library.catalog
+            try await catalog.saveFolderMap(Self.mapA, serviceID: fixture.serviceID)
+            let damaged = "[{\"volume"
+            try catalog.database.write { db in
+                try db.execute(sql: "UPDATE remotePublishSettings SET \(column) = ?", arguments: [damaged])
+            }
+            await publish.choose(fixture.service)
+            await waitUntil { if case .passed = publish.check { true } else { false } }
+            #expect(publish.savedSettingsUnread && !publish.canPublish && !publish.canEditFolderMap)
+            publish.showFolderMapPage()
+            publish.closeFolderMapPage(saving: true)
+            publish.stacking = false
+            #expect(await publish.confirm())
+            await waitUntil { !publish.isPublishing && publish.runs.last?.ending != nil }
+            await fixture.library.settle()
+            let stored = try catalog.database.read { db in
+                try String.fetchOne(db, sql: "SELECT \(column) FROM remotePublishSettings")
+            }
+            #expect(stored == damaged)
+        }
+    }
+
+    /// A read that fails while the folder map page is open closes it, with
+    /// the line in the sheet: no Done can drop the edit unsaid (C21).
+    @Test func aFailedReadClosesTheFolderMapPage() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            saveMap(Self.mapA, publish)
+            await fixture.library.settle()
+            publish.visibility = .archive
+            publish.showFolderMapPage()
+            publish.editingMap = Self.mapB
+            try rename("remotePublishSettings", to: "moved", fixture)
+            await publish.choose(fixture.service, keepingChoices: true)
+            #expect(publish.page == .main && publish.savedSettingsUnread)
+            // The choices are the person's; only the map is unknown.
+            #expect(publish.visibility == .archive)
+            try rename("moved", to: "remotePublishSettings", fixture)
+            await publish.readSavedSettingsAgain()
+            #expect(!publish.savedSettingsUnread && publish.folderMap == Self.mapA && publish.visibility == .archive)
+        }
+    }
+
+    // MARK: What the form shows while it loads (design D13, D14)
+
+    /// A later opening shows nothing of the last one's server.
+    @Test func aLaterOpeningForgetsTheLastServer() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            saveMap(Self.mapA, publish)
+            await fixture.library.settle()
+            publish.sheetClosed()
+            publish.begin()
+            #expect(publish.serviceID == nil && publish.folderMap.isEmpty && !publish.folderMapIsLoaded)
+            await waitUntil { publish.canPublish }
+            #expect(publish.serviceID == fixture.serviceID && publish.folderMap == Self.mapA)
+        }
+    }
+
+    /// Checked again with the choices kept: the form stays on, Publish and
+    /// Edit Folder Map… wait, and what is typed meanwhile stays.
+    @Test func aLoadThatKeepsTheChoicesLeavesTheFormOn() async throws {
+        try await withSheet { fixture throws in
+            let publish = fixture.publish
+            let gate = Gate()
+            defer { gate.open() }
+            fixture.library.model.persist { await gate.wait() }
+            let choosing = Task { await publish.choose(fixture.service, keepingChoices: true) }
+            try await turns(fixture)
+            #expect(!publish.formIsOff && !publish.canPublish && !publish.canEditFolderMap)
+            publish.description = "Typed"
+            publish.visibility = .archive
+            gate.open()
+            await choosing.value
+            await waitUntil { publish.canPublish }
+            #expect(publish.description == "Typed" && publish.visibility == .archive)
+        }
+    }
+
     // MARK: Retry Failed
 
     /// Stop on a Retry Failed that waits for a change to be saved ends it at

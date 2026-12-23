@@ -22101,6 +22101,17 @@
         }
       }
     },
+    "The saved choices and folder map for “%@” couldn't be read." : {
+      "comment" : "Publish sheet: under Destination, the server's name (issue #401)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved choices and folder map for “%@” couldn't be read."
+          }
+        }
+      }
+    },
     "This server's address or certificate changed. Nothing was published." : {
       "comment" : "Publishing (issue #28)",
       "localizations" : {

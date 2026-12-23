@@ -915,6 +915,14 @@ enum PublishText {
         String(localized: "This server's address or certificate changed. Nothing was published.",
                comment: "Publish sheet: under Server, after a Publish was given up")
     }
+
+    /// Under the Destination pop-up, with Try Again, when what is remembered
+    /// for the server can't be read or is damaged (issue #401, design review
+    /// D12).
+    static func savedSettingsUnread(server: String) -> String {
+        String(localized: "The saved choices and folder map for “\(server)” couldn't be read.",
+               comment: "Publish sheet: under Destination, the server's name")
+    }
 }
 
 // MARK: - Apple Photos (issue #299, design §2 to §8)

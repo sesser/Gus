@@ -2008,7 +2008,11 @@ press **Publish**. The sheet:
   destination or add a server; **Show in**, stacking, the file settings and
   the description stay. The same happens if you were editing that server from
   this sheet: **Save** saves nothing, and the publish sheet comes back as just
-  described.
+  described. If the library can't read what it saved for the server, the sheet
+  says **The saved choices and folder map for “‹server›” couldn't be read.**
+  with **Try Again**; until it can, **Publish** and **Check Originals** are
+  dimmed while **Stack with original** is on. Without stacking you can publish
+  with the choices the sheet shows.
 - **Album**: **None**, **New Album…** (a name; an album of that name may already
   exist, and the sheet says a second one will be made), or one of your albums.
   **Show in**: **Timeline** or **Archive**, set when the photo is uploaded. With
