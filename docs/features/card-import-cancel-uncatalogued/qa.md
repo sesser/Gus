@@ -565,3 +565,18 @@ Both numbers are the number of photo and video files on the card.
   the same.
 
 No follow-up issues proposed.
+
+## Owner sign-off (2026-12-23)
+
+The owner signed off on #398 at `75c0c781` (source as QA's second pass tested it, `8d975b2d`), after being given the
+hand checks P1, P2, P4, P5 and P6. Recorded as the owner's word, without a result per check; P3 (the Help Book pages)
+and the optional P7 were not asked for.
+
+Accepted with the sign-off: the card-swap deletion bug (C7, on `develop` too) is fixed on this branch; in the
+standalone importer, re-running a stopped import to a network drive leaves the already-copied files on the card (C5);
+a file left out as a duplicate is never deleted with the originals; and the known limits in `status.md` (an edit that
+keeps a file's exact size and date while the question is up isn't noticed; a FAT32 card put back after a time-zone
+change keeps every file; a read error on the last file looks like a pulled card; a full destination disk still moves
+the importer's counter on).
+
+Not checked by anyone: a real SMB, NFS or AFP destination that drops. #275 stays open for its Immich half.
