@@ -2268,7 +2268,7 @@ question, or an alert when there is nothing to delete, gives the number of files
 already in place. Right before each removal the file's size, date and volume
 are compared with what was copied, and a changed file is kept, with a count.
 When the imported card or folder is gone, or another is in its place, nothing is
-deleted and one message says so; "Eject when done" leaves another card alone.
+deleted and one alert says so; "Eject when done" leaves another card alone.
 
 Known limits and accepted costs:
 

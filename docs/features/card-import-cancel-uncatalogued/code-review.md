@@ -580,3 +580,81 @@ All images are detached (`hdiutil info`), and the web server is stopped.
   of the card gets `0001-1` names. The second pass named this cost; nothing is lost.
 - A card that fails for a while and then reads its last file still moves the
   counter on. As before.
+
+## Merge with develop after #401 (`9005a378`)
+
+Owner: code-reviewer (a fresh one). Date: 2026-12-23.
+Reviewed: the merge of `origin/develop` (`4bf04a52`, with #401) into this
+branch (`71912907`), only where the two meet. The coordinator's full
+`swift test`, both bundles and `Scripts/test-app.sh` were not repeated.
+
+**Verdict: the merge is sound; the pull request can be opened.** One nit, in a
+sentence of `SCOPE.md`, which can be dropped.
+
+### New findings
+
+| # | Severity | Where | Finding | Failure |
+| --- | --- | --- | --- | --- |
+| C12 | Nit | `docs/SCOPE.md`, "Deleting originals" ("nothing is deleted and one message says so") | True of the alert, no longer of Activity. Since #401 a source that is gone is an error, not an empty source, so the scan after the import adds a row. | Rename the source folder while the question is up, then Delete: one alert ("No files were deleted. …"), but two Activity warnings, the second "Could not read ren: The folder “ren” doesn’t exist." Both are true, and the grid now says why it is empty. "One alert says so" would be right. No code change needed. |
+
+### The questions asked
+
+- **Can the alerts hide one another?** No. The delete question, `alertText` and
+  `serverAlert` are three states with an alert each. When two are set, the
+  second comes up after the first is answered. Seen in both apps: another
+  source with a locked folder chosen while the question is up; a folder locked
+  while the question is up; a folder locked during the copy.
+- **`pendingDeletion`:** the unreadable-folder alert neither sets nor clears it.
+  With another source chosen meanwhile, the question still named the first
+  folder, and Delete emptied only that one.
+- **Is the question right after an unreadable folder?** Yes. What can't be read
+  is never in the shots, so it is never copied, verified or offered. Files that
+  become unreadable during the copy are failures and stay (12 files, 2 copied:
+  the question said 2, and 10 stayed).
+- **`wasCutOff` and the counter:** unchanged. The scan's list never reaches
+  `CopyImporter`, and a refused permission is not in `isLost`. In the importer a
+  folder locked during the copy moves the counter on, as "other failures" do.
+- **Can #401 let a source be deleted that #398 keeps?** No. `CopyImporter`,
+  `VerifiedSource` and `SameFile` are the same as before the merge. The scan
+  gives the same file URLs; only the paths in the failure list are respelled.
+  The path in the sort order, which decides which of two identical files is
+  copied, survived the merge.
+- **The hand-resolved debug line:** right for both sides. `.files.count` fits
+  this branch's type and `serverAlert?.title` is #401's. If both alerts are
+  waiting it prints `alertText`; `import alert` reads the sheet on screen.
+  `Scripts/test-app.sh` doesn't use the import window. The QA scripts of both
+  features print these fields and never `expect` them.
+- **Strings:** valid JSON, no duplicate key. 2,128 keys in the base, 5 added
+  here and 10 by #401: 2,143. No entry of either side is missing or changed.
+- **Guide:** the import chapter reads in order (what can't be opened, choosing,
+  Stop, duplicates, deleting), and its book markers are balanced.
+- **`SCOPE.md` and `_inventory.md`:** both sides' edits are there. Nothing
+  contradicts apart from C12.
+
+### What I ran
+
+Copies of the built development bundles with identifiers of their own, on
+scratch libraries and folders.
+
+| Check | Result |
+| --- | --- |
+| A folder with two photos, a copy of one in a subfolder and a locked subfolder, Delete originals on, both apps | The alert names the folder before the import. "Delete 2 files …? … 1 duplicate was not copied and is not deleted." The two are deleted; the duplicate and both files in the locked folder stay. "Imported 2 files. 1 duplicate was not copied." |
+| Another source with a locked folder chosen while the question is up, both apps | Question first, then the alert; only the first source's 3 files deleted |
+| A folder locked while the question is up, then Delete, both apps | "1 file could not be deleted …", then the unreadable-folder alert; the locked file stays |
+| A folder locked during the copy: library app with Delete on, importer with `{counter:4}` | As above; both alerts shown, one after the other |
+| The source folder renamed while the question is up, library app | Nothing deleted; C12 |
+| `CopyImportTests`, `CardImportModelTests`, `UnreadableFolderTests`, `UnreadableSourceTests`, `ServerImportTextTests`, `LocalizationTests` | 42 and 14 tests, passed |
+
+### Not verified
+
+- A card (`DCIM`), a disk image or a network source: folders only. That a card
+  mounting while the question is up behaves like a source chosen by the script
+  is from the code (`refreshSources` sets the same property).
+- "Eject when done" together with an unreadable folder: read, not run.
+- The look of the alerts; and a server import, beyond its tests.
+
+### Not filed
+
+- When a folder becomes unreadable after its photos were copied, the second
+  alert still says that what it lists "is left out of the import". It errs on
+  the safe side, and #401 alone does the same.
