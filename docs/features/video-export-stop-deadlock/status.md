@@ -4,8 +4,8 @@ Issue: #376 · Complexity: Hard
 
 Status: Done (2026-12-22), on `bug/video-export-stop-deadlock`, cut from
 `develop` at `06ace366`. The owner signed off on commit `7ec33a18` on 2026-12-22
-and ruled to keep the 5 s limit (**Questions**). One finding to close before the
-pull request: C7, under **Review findings**.
+and ruled to keep the 5 s limit (**Questions**). C7, the last finding
+open before the pull request, was closed by a CI run (**Review findings**).
 
 This is the third hang recorded on #376, and the only one fixed here:
 
@@ -146,7 +146,7 @@ branch. A temporary print in that branch (scratch copy, not committed) showed
 it in every one of 120 runs, with the same states each time: sound failed;
 picture ended in the first test, still reading in the second. What the tests
 do rest on is how AVFoundation answers these two clips. That was seen on macOS
-27.3 only; CI's macOS 26 has not run them yet (C7, open).
+27.3, and in one run on CI's macOS 26 (C7, closed).
 
 ## Limits
 
@@ -224,6 +224,33 @@ After the third review pass (C6; the test's limit only, no source change):
 | Video suites (144 tests in 19 suites, and 1 in 1) | 1 of 1, 19 s |
 | Full `swift test` (limit 9.5 minutes) | 1 of 1, 180 s with the build check: 2,232 tests in 277 suites with 1 known issue (#346), and 100 tests in 17 suites |
 
+Before the push (`develop` at `cd1043ec` merged in, no conflicts: `97fa9507`),
+run by the main session:
+
+| Run | Result |
+|---|---|
+| Full `swift test` | passed: 2,261 and 105 tests, 1 known issue |
+| `Scripts/build-app.sh all` | exit 0 |
+| Pre-push hook | passed: both Xcodes, the Intel build, `test-app.sh` 9 of 9 |
+
+On CI (C7): `build.yml` run
+[51212103309](https://github.com/sesser/Gus/actions/runs/51212103309), started
+by `workflow_dispatch` on 2026-12-23 UTC at `97fa9507`, macOS 26 with Xcode
+26.3. Both jobs succeeded. Times include the wait at the video gate on a slow
+runner:
+
+| Test step | Result |
+|---|---|
+| `aFailureCancelsTheReaderStillReading` | passed after 135.7 s |
+| `aSourceThatFailsPartWayLeavesNothing` | passed after 401.1 s |
+| `stoppingNeverLeavesAnExportWaiting` | passed after 417.2 s |
+| `aStopEndsThoughTheReadersDoNot` | passed after 424.1 s |
+| Whole run | passed after 723.7 s: 2,366 tests in 296 suites with 1 known issue (#346) |
+
+The run's log has no watchdog message, no signal-11 retry and no "left behind"
+line. This is one run: it shows that the two failure tests' clips behave on
+macOS 26 as on 27.3, and says nothing about how often Core Media's stall occurs.
+
 A first version of the fix did not wait for the readers at all. 1,480 Stops of
 it left no file and none hung, but one of 15 idle runs of the video suites
 failed: an export that was never stopped (`burst.mov` in
@@ -260,8 +287,8 @@ included in the fix.
   C6, incremental: "Build complete! (17.98s)", exit 0.
 - No new warnings in either. The two there are pre-existing
   (`SmartAlbumTests.swift:165`, `VirtualCopiesTests.swift:170`).
-- Not run: `Scripts/build-app.sh`, `Scripts/test-app.sh`, and a Stop in the
-  app.
+- `Scripts/build-app.sh all` and `Scripts/test-app.sh` passed before the push
+  (**Runs**). Not run: a Stop in the app.
 
 ## Questions
 
@@ -295,10 +322,10 @@ Third pass, of the two failure tests:
 | # | State | What was done |
 |---|---|---|
 | C6 | Fixed; for the reviewer to confirm | `aFailureCancelsTheReaderStillReading` sets `readerTeardown.grace` to `2 * Deadline.seconds`, and Determinism is corrected. The reviewer proposed `Deadline.seconds`. Two timers of the same length, started moments apart, leave their order to Dispatch, and if the teardown's came first the failure would again look like a missing teardown. That was not seen (8 of 8 failed by name with both at 10 s); doubling it rules it out. The app's 5 s is unchanged. |
-| C7 | **Open, to close before the pull request** | Neither failure test has run on CI's macOS 26. It needs the branch pushed and a CI run, which is the owner's decision: `gh workflow run build.yml --ref bug/video-export-stop-deadlock`. If both pass, record the run here. |
+| C7 | Closed 2026-12-23 (UTC) | Both failure tests passed on CI's macOS 26, in `build.yml` run 51212103309 at `97fa9507`. See **Runs**. |
 
-If one fails there because AVFoundation answers its clip differently, the
-reviewer's fallback for C7 is to skip that test where its premise doesn't hold:
+Not needed, as both passed. If one ever fails there because AVFoundation
+answers its clip differently, the reviewer's fallback for C7 is to skip that test where its premise doesn't hold:
 an `.enabled(if:)` with a reason, whose condition writes the clip and asks a
 reader set up as `Transcode`'s, under a `Deadline`, whether it refuses to start
 (or fails part-way). The condition must not go through `VideoExporter`, or a
