@@ -1,4 +1,4 @@
 // Version numbers, kept apart from Branding.xcconfig so a rename never touches them.
 
-MARKETING_VERSION = 0.2.0
-CURRENT_PROJECT_VERSION = 3
+MARKETING_VERSION = 0.3.0
+CURRENT_PROJECT_VERSION = 4

@@ -22,12 +22,12 @@ I built this with Claude. AI did the work, I did the orchestration.
 
 ## Download
 
-Get the latest release, 0.2.0, from the
+Get the latest release, 0.3.0, from the
 [releases page](https://github.com/sesser/Gus/releases/latest). It needs an
 Apple silicon Mac (Intel Macs are not supported) with macOS 15 or later.
 
-- `Gus-0.2.0.zip`: Gus, the photo library app.
-- `Gus-Importer-0.2.0.zip`: Gus Importer, a separate, optional app that copies
+- `Gus-0.3.0.zip`: Gus, the photo library app.
+- `Gus-Importer-0.3.0.zip`: Gus Importer, a separate, optional app that copies
   photos from a card or folder without a library. You don't need it to use Gus.
 
 Unzip it and move the app to Applications.
