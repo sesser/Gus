@@ -3007,12 +3007,23 @@
       }
     },
     "Adjust" : {
-      "comment" : "Inspector tab with the photo's adjustments",
+      "comment" : "Inspector tab with the photo's adjustments; also the Settings window pane that orders its sections",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Adjust"
+          }
+        }
+      }
+    },
+    "Adjust tab sections" : {
+      "comment" : "VoiceOver: the list in Settings ▸ Adjust",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust tab sections"
           }
         }
       }
@@ -3254,6 +3265,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Already in the library"
+          }
+        }
+      }
+    },
+    "Drag to set the order of the sections in the Adjust tab for photos. The order does not change how photos look." : {
+      "comment" : "Settings ▸ Adjust, above the list of sections",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag to set the order of the sections in the Adjust tab for photos. The order does not change how photos look."
+          }
+        }
+      }
+    },
+    "General" : {
+      "comment" : "Settings window pane",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        }
+      }
+    },
+    "Reorder Sections…" : {
+      "comment" : "Context menu of a photo Adjust tab section heading: opens Settings on the Adjust pane, where the sections are ordered",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reorder Sections…"
+          }
+        }
+      }
+    },
+    "Restore Defaults" : {
+      "comment" : "Settings ▸ Adjust button: the sections' original order",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Defaults"
           }
         }
       }
@@ -12734,7 +12789,7 @@
       }
     },
     "Move Down" : {
-      "comment" : "Mask row context menu: applied later",
+      "comment" : "Mask row context menu: applied later; also the Settings ▸ Adjust button that moves a section down",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12899,7 +12954,7 @@
       }
     },
     "Move Up" : {
-      "comment" : "Mask row context menu: applied earlier",
+      "comment" : "Mask row context menu: applied earlier; also the Settings ▸ Adjust button that moves a section up",
       "localizations" : {
         "en" : {
           "stringUnit" : {

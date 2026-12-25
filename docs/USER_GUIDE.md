@@ -850,11 +850,20 @@ Photos are adjusted in the loupe, in the inspector's **Adjust** tab (**View ▸
 Adjust**, ⌥⌘2). In the grid the tab offers **Open in Loupe** and lists the
 presets, which apply to every selected photo. Adjustments are kept in the
 library, never in the original; the loupe, thumbnails and exports show them.
-The tab's headings, in order: **Presets**, **Crop & Straighten**, **Spots**,
-**Light**, **Tone Curve**, **Color Mixer**, **Black & White**, **Color
-Grading**, **Details**, **Lens**, **Masks** and **Effects**. Click a heading to
-fold or unfold it (the app remembers which are open); right-click it for
-**Turn Off** or **Turn On**, **Reset**, **Collapse All** and **Expand All**.
+The tab's headings start in this order: **Presets**, **Crop & Straighten**,
+**Spots**, **Light**, **Tone Curve**, **Color Mixer**, **Black & White**,
+**Color Grading**, **Details**, **Lens**, **Masks** and **Effects**. Click a
+heading to fold or unfold it (the app remembers which are open); right-click it
+for **Turn Off** or **Turn On**, **Reset**, **Collapse All**, **Expand All** and
+**Reorder Sections…**.
+
+You can put the headings in the order you work in. Choose **Settings** (⌘,) and
+then **Adjust**, or right-click (or Control-click) a heading of a photo's Adjust
+tab and choose **Reorder Sections…**, which opens the same page. Drag a name up
+or down the list, or select it and click **Move Up** or **Move Down**; the tab
+follows at once. **Restore Defaults** returns the starting order. The order
+applies to every photo and library on this Mac, does not change how photos
+look, and leaves a video's Adjust tab as it is.
 
 A heading, and each group of controls under it, that you have changed shows a
 check box (the LUT's is at the end of its own row, under **Effects**): uncheck
@@ -909,7 +918,7 @@ A video has its own Adjust tab: see [Trimming a video](#trimming-a-video),
 
 ### Crop and straighten
 
-**Crop & Straighten** follows **Presets** at the top of the Adjust tab. **Crop** shows
+Under the Adjust tab's **Crop & Straighten** heading, **Crop** shows
 the whole photo in the loupe under a crop frame with a rule-of-thirds grid: drag
 inside the frame to move it, a corner or an edge to resize it, and outside it to
 straighten. The buttons under it hold the frame to 1:1, 3:2, 4:3 or 16:9 (pick
@@ -957,7 +966,7 @@ a selection, the other photos are still changed).
 
 ### Spots
 
-**Spots** (after Crop & Straighten, folded until first used) removes dust
+**Spots** (folded until first used) removes dust
 specks and small blemishes. **Edit Spots** (the heading's button, `H`,
 **Adjust ▸ Spots ▸ Edit Spots**, the loupe's context menu, or a toolbar item
 from View ▸ Customize Toolbar…) turns the tool on in the loupe: the pointer
@@ -1226,8 +1235,7 @@ made before keep the old look until the photo is edited or the cache is deleted.
 
 ### Black & White
 
-**Black & White** (between Color Mixer and Color Grading, folded until you open
-it) turns the photo gray the way a colored filter on the lens does for black
+**Black & White** (folded until you open it) turns the photo gray the way a colored filter on the lens does for black
 and white film. Its check box is always shown: select it and the photo turns
 gray by each color's brightness (every filter at 0); deselect it to compare with
 the color photo, and your values are kept. Moving a slider or choosing a filter
@@ -1333,7 +1341,7 @@ how many photos were written without it, and why.
 
 ### Lens
 
-**Lens** (after Details) corrects what a lens does to a photo. It has four
+**Lens** corrects what a lens does to a photo. It has four
 groups, each with its own check box: **Distortion** and **Lens Vignetting**
 first, then **Color Fringes** and **Color Alignment**. All are off until you use
 them, and a photo you never touch renders exactly as before.
@@ -1524,7 +1532,7 @@ carries its LUTs with it.
 
 ### Presets
 
-**Presets** (the Adjust tab's first heading, and **Adjust ▸ Apply Preset**)
+**Presets** (the Adjust tab's **Presets** heading, and **Adjust ▸ Apply Preset**)
 apply saved adjustments to the photo in the loupe or to every selected photo
 (videos take a preset's color and tone: see [Video looks](#video-looks)).
 The heading lists the presets by collection, under the collections' own

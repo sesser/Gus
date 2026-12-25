@@ -7,6 +7,8 @@ struct AppKitButton: NSViewRepresentable {
     enum Style {
         /// A small push button.
         case push
+        /// A push button of the regular size, as a Settings window has them.
+        case regularPush
         /// No bezel: a symbol, a title, or both.
         case borderless
         /// A small push-on/push-off accessory-bar button whose bezel shows
@@ -38,7 +40,13 @@ struct AppKitButton: NSViewRepresentable {
     /// centered (a heading whose whole row is the click target).
     var leadingAligned = false
     var isEnabled = true
+    /// Tells a kind of button from others of the same title.
+    var identifier: NSUserInterfaceItemIdentifier?
     let action: () -> Void
+
+    /// The title button of an inspector heading (the debug script reads the
+    /// headings on screen by it).
+    static let headingIdentifier = NSUserInterfaceItemIdentifier("inspector.heading")
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -59,6 +67,10 @@ struct AppKitButton: NSViewRepresentable {
             button.bezelStyle = .push
             button.isBordered = true
             button.controlSize = .small
+        case .regularPush:
+            button.bezelStyle = .push
+            button.isBordered = true
+            button.controlSize = .regular
         case .borderless:
             button.isBordered = false
             button.controlSize = .regular
@@ -69,8 +81,11 @@ struct AppKitButton: NSViewRepresentable {
             button.controlSize = .small
             button.state = isOn ? .on : .off
         }
-        let isSmall = if case .borderless = style { false } else { true }
-        let font = isSmall ? NSFont.systemFont(ofSize: NSFont.systemFontSize(for: .small)) : font
+        let font = switch style {
+        case .borderless: self.font
+        case .regularPush: NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        case .push, .toggle: NSFont.systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        }
         if let symbol {
             let configuration = NSImage.SymbolConfiguration(pointSize: font.pointSize * (title.isEmpty ? 1 : 0.8),
                                                             weight: symbolWeight)
@@ -99,6 +114,7 @@ struct AppKitButton: NSViewRepresentable {
         if let accessibilityValue { button.setAccessibilityValue(accessibilityValue) }
         if let accessibilityHint { button.setAccessibilityHelp(accessibilityHint) }
         button.isEnabled = isEnabled
+        button.identifier = identifier
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
