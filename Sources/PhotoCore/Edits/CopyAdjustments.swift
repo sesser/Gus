@@ -54,8 +54,9 @@ public enum CopyRow: Hashable, Sendable {
     case crop
     case section(Adjustments.Section)
 
-    /// The Adjust tab's headings in the order the tab shows them
-    /// (`AdjustView`), Presets and Masks left out.
+    /// The Adjust tab's headings in the tab's starting order, Presets and
+    /// Masks left out. The sheet keeps this order whatever order the person
+    /// has given the tab (`AdjustSectionOrder`).
     public static let tabOrder: [Adjustments.Section] = [
         .spots, .develop, .tone, .colorMixer, .blackAndWhite, .colorGrading, .details, .lens, .effects,
     ]

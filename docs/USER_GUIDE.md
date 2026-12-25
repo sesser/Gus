@@ -30,7 +30,7 @@ app can import the copies later.
 The import window opens by itself when a card (any volume with a `DCIM`
 folder) is inserted.
 <!-- book: library-only -->
-You can turn that off in **Settings**.
+You can turn that off in **Settings** ▸ **General**.
 <!-- /book -->
 The source pop-up in the toolbar lists cards and chosen folders
 (⌘O chooses another folder, ⌘R rescans); the subtitle
@@ -698,7 +698,7 @@ them only if you type in it. Return, Tab or a click elsewhere saves; Esc puts
 the text back; ⌥Return starts a new line in the longer fields. Each change is
 one undo step. The values are kept in the library, written to the XMP sidecars
 (see [XMP sidecars](#xmp-sidecars)) and into exports; while sidecars are turned
-off in **Settings**, the section says other apps won't see them.
+off in **Settings** ▸ **General**, the section says other apps won't see them.
 
 ### Albums and smart albums
 
@@ -834,7 +834,7 @@ changed is overwritten: at launch, when a volume mounts and with **File ▸ Chec
 for Changes on Disk**, sidecars and originals changed outside the app are listed
 under **Changed on Disk** in the sidebar's Library section, and the inspector compares the library's
 values with the file's so you can keep either, or choose per field (keywords can
-be merged). Writing can be turned off in **Settings**.
+be merged). Writing can be turned off in **Settings** ▸ **General**.
 
 ### Offline photos
 
@@ -1569,8 +1569,9 @@ or applying a preset neither removes it nor copies it to another photo.
 menu and as a toolbar item) asks what to copy from the photo: the focused photo
 in the grid, the photo on screen in the loupe, or the active photo while
 comparing. Its sheet lists **Crop & Straighten** and the Adjust tab's headings
-in the tab's order, each group with a check box; a heading's box checks or
-unchecks all its groups and shows a dash when only some are checked. A group the
+in the tab's starting order, whatever order you have given the tab, each group
+with a check box; a heading's box checks or unchecks all its groups and shows a
+dash when only some are checked. A group the
 photo has changed starts checked, except **Crop & Straighten**, **Spots** and
 the **Lens** groups, which start unchecked; a group it has not changed says
 **No changes**, and **Resets on paste** once you check it, since pasting it
