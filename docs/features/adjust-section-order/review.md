@@ -8,13 +8,44 @@ nothing was built or run.
 
 ## Verdict
 
-**One fix needed (F1, user guide).** The UI matches the design: two system
+**Pass, with the checks by hand below (M1–M4) and S1 still to run.** F1 and F2
+are closed and there is no new finding (see **Confirmation of the fixes**).
+
+The first pass found one fix needed (F1, user guide). The UI matches the design: two system
 Settings panes, a system `List` with `onMove`, Move Up, Move Down and Restore
 Defaults, and **Reorder Sections…** on the 12 photo headings only. Nothing
 custom was built where the design asked for a system component. No Design
 questions and no Requirements issues.
 
+## Confirmation of the fixes
+
+Date: 2026-12-25. Source review only; the script results are the engineer's, from
+`status.md`.
+
+| Finding | State | Seen |
+|---------|-------|------|
+| F1 | Closed | The guide's "Copy and paste adjustments" says the sheet lists the headings "in the tab's starting order, whatever order you have given the tab"; the `CopyRow.tabOrder` doc comment says the same |
+| F2 | Closed | "Importing from a card or folder", "Titles, descriptions and contact details" and "XMP sidecars" say **Settings** ▸ **General** |
+
+**Restore Defaults and the list (code review's C2).** Matches design section 3,
+no new finding. The `List` is no longer rebuilt; each row's identity includes
+`order.replacements` and each row is tagged with its section.
+
+- Selection (§3.2): the selection is the section, not the row's identity, so it
+  outlasts the new rows. Scenario `sections` reads `settingsrow effects` and the
+  matching button states after **Restore Defaults**.
+- Focus: the same table stays, so it keeps the keyboard and the arrows go on
+  working. The scenario checks `settingsfocus list`. This closes the lost focus
+  noted under **Not filed** in the first pass.
+- **Move Up** and **Move Down** (§3.3): a move does not change `replacements`, so
+  rows keep their identity; the dimming rules are as before.
+- Drag (§3.2): `onMove` is unchanged and still selects the moved section.
+- M1–M4 and S1 are unchanged. S1 is not in scenario `sections` yet, so it is
+  still qa-tester's to script.
+
 ## Findings for the engineer
+
+Both closed; the text below is the first pass's.
 
 **F1. The user guide now says something false about Copy Adjustments.**
 `docs/USER_GUIDE.md`, "Copy and paste adjustments": the sheet lists **Crop &
@@ -60,7 +91,7 @@ Write **Settings** ▸ **General**.
 | §5 | The eight strings and their comments exactly as listed | Pass |
 | §6 | List labeled `Adjust tab sections`; buttons named by title and dimmed; no meaning from color or motion | Pass in source |
 | §7 | Script reaches items 1–8; the Settings window is left out of `window` | Pass |
-| §8 | Guide: starting order, Settings ▸ Adjust, both buttons, Restore Defaults, scope, the heading menu; two position claims dropped | Pass for what §8 listed; F1 |
+| §8 | Guide: starting order, Settings ▸ Adjust, both buttons, Restore Defaults, scope, the heading menu; two position claims dropped | Pass (F1 closed) |
 
 ## Acceptance criteria
 
@@ -70,7 +101,7 @@ Write **Settings** ▸ **General**.
 | AC3 | Pass |
 | AC6, AC7 | Code review's and QA's; the order type places missing, unknown, repeated and unreadable entries as R7 says |
 | AC8 | Pass (scenario, including the two launches that must fail) |
-| AC9 | Fails on F1 for R9; the rest is in the guide, and terms match the UI |
+| AC9 | Pass (F1 closed); terms match the UI |
 | AC10 | Pass for the scripted parts; the by-hand part: M2 |
 
 ## The design's three unconfirmed points
@@ -102,9 +133,6 @@ designed). Only a real right-click remains (M2).
 
 ## Not filed
 
-- Restore Defaults rebuilds the list (the `reentrant operation` fix), so the
-  list probably loses keyboard focus until clicked or tabbed to (not
-  confirmed). The selection is kept, and it is a rare action.
 - An order moved back to the default by hand stays saved, with Restore Defaults
   dimmed. A later build's new section is still placed by R7.
 
