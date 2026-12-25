@@ -15,7 +15,7 @@ import PhotoUI
 ///     contextmenu heading <heading> [<item>]   (prints the heading's context menu, or runs that item of it)
 ///     settings open|close                (the app menu's Settings…, and the window's close button)
 ///     settings pane general|adjust       (the Settings toolbar's item)
-///     settings select <name>             (selects that section's row in the Adjust pane's list)
+///     settings select <name>             (gives the list the keyboard and selects that section's row, as a click does)
 ///     settings click <button title>      (a mouse click on Move Up, Move Down or Restore Defaults)
 ///     settings buttons | print | snapshot <file.png>
 ///
@@ -27,6 +27,7 @@ import PhotoUI
 ///     expect headingmenu <heading> <item>,…   its context menu's items in order, `-` for a separator
 ///     expect settings closed|general|adjust   read from the window on screen: its title is the pane's
 ///     expect settingsrow <name>|-        the row selected in the Settings list
+///     expect settingsfocus list|-        whether the Settings list has the keyboard
 ///     expect settingsenabled <title>,…|-  the Settings pane's enabled buttons
 ///     expect cropping yes|no             a crop is in use
 @MainActor
@@ -87,6 +88,7 @@ enum DebugSectionOrderCommands {
                   let row = model.adjustSections.sections.firstIndex(where: { $0.rawValue == rest[0] }) else {
                 DebugScriptChecks.fail(.usage("settings: no row '\(rest[0])' on screen"))
             }
+            settingsWindow?.makeFirstResponder(table)
             table.selectRowIndexes([row], byExtendingSelection: false)
             try? await Task.sleep(for: .milliseconds(300))
         case "click" where !rest.isEmpty:
@@ -171,6 +173,9 @@ enum DebugSectionOrderCommands {
                     return "-"
                 }
                 return model.adjustSections.sections[row].rawValue
+            },
+            "settingsfocus": .init { _ in
+                settingsTable.map { $0 === settingsWindow?.firstResponder } == true ? "list" : "-"
             },
             "settingsenabled": .init { _ in list(settingsButtons.filter(\.isEnabled).map(\.title)) },
             "cropping": .init { _ in model.editor.cropSession == nil ? "no" : "yes" },

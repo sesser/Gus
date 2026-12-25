@@ -438,13 +438,15 @@ scenario_sections() {
     settings select effects; expect settingsenabled Move Down,Restore Defaults; settings click Move Down;
     expect sections $moved; expect settingsrow effects; expect settingsenabled Move Up,Move Down,Restore Defaults;
     settings click Restore Defaults; expect sections $standard; expect sectionorder $standard;
-    expect settingsenabled Move Up;
+    expect settingsenabled Move Up; expect settingsrow effects; expect settingsfocus list;
     expect cropping yes; adjust crop cancel; heading press develop; expect headingstate develop open;
     settings pane general; expect settings general; settings close; expect settings closed;
     contextmenu heading crop Reorder Sections…; await settings adjust; expect settings adjust;
     settings pane general; expect settings general;
     contextmenu heading masks Reorder Sections…; await settings adjust; expect settings adjust;
     settings close; sectionorder set $chosen; expect sections $chosen; await writes; quit" || return
+  # AppKit's warning when many rows of the Settings list move at once.
+  grep -qF "reentrant operation" "$work/sections.err" && note "the Settings list logs a reentrant operation"
   # Another library: the order is the app's.
   launch sections-relaunch "$work/sections-other" 0 "$open expect sections $chosen; expect sectionorder $chosen;
     sectionorder restore; expect sections $standard; quit" || return

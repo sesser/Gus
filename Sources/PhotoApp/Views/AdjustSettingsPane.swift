@@ -30,10 +30,25 @@ struct AdjustSettingsPane: View {
         .onDisappear { selection = nil }
     }
 
+    /// A row's identity. Replacing the order as a whole gives every row a new
+    /// one, so the table removes and inserts them: moving many rows in one
+    /// update makes AppKit log a reentrant table delegate call (to become an
+    /// assert). The table itself stays, and with it the keyboard focus.
+    private struct Row: Hashable {
+        let section: AdjustTabSection
+        let generation: Int
+    }
+
+    private var rows: [Row] {
+        order.sections.map { Row(section: $0, generation: order.replacements) }
+    }
+
     private var list: some View {
         List(selection: $selection) {
-            ForEach(order.sections) { section in
-                Text(AdjustText.heading(section))
+            ForEach(rows, id: \.self) { row in
+                Text(AdjustText.heading(row.section))
+                    // The selection is the section, so it outlasts the row.
+                    .tag(row.section)
             }
             .onMove { source, destination in
                 // The moved row stays selected.
@@ -42,10 +57,6 @@ struct AdjustSettingsPane: View {
             }
         }
         .listStyle(.bordered)
-        // Built anew when many rows move at once: updating them in place makes
-        // AppKit log a reentrant table delegate call (to become an assert).
-        // The selection is the pane's, so it stays.
-        .id(order.replacements)
         .alternatingRowBackgrounds(.disabled)
         .scrollBounceBehavior(.basedOnSize)
         .environment(\.defaultMinListRowHeight, Self.rowHeight)

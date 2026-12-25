@@ -10,7 +10,7 @@ import PhotoCore
 final class AdjustSectionOrderModel {
     private(set) var order: AdjustSectionOrder
     /// Counts the times the order was replaced as a whole, not moved: Settings
-    /// builds its list anew then.
+    /// gives its rows new identities then.
     private(set) var replacements = 0
     @ObservationIgnored private let defaults: UserDefaults
 
