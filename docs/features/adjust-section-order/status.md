@@ -7,7 +7,8 @@ Owner: swift-macos-engineer. Branch `feature/adjust-section-order`, from
 the UI is `design.md`.
 
 **Status: Done** (2026-12-25). Every criterion is built and checked, nothing is
-blocked. The checks only a person can make are listed below.
+blocked, and the code and design review findings are fixed (see **Review
+findings**). The checks only a person can make are listed below.
 
 States: Not started · In progress · Done · Blocked · Deferred.
 
@@ -70,7 +71,7 @@ tool stays on, the selected mask stays selected, and the Tone Curve channel
 `sectionorder set|restore`, `heading press`, `contextmenu heading <name>
 [<item>]`, `settings open|close|pane|select|click|buttons|print|snapshot`,
 `await settings|sections`, and `expect sections|sectionorder|headingstate|
-headingmenu|settings|settingsrow|settingsenabled|cropping`. The forms are in
+headingmenu|settings|settingsrow|settingsfocus|settingsenabled|cropping`. The forms are in
 `DebugSectionOrderCommands.swift`. An open Settings window is left out of the
 script's `window`.
 
@@ -97,9 +98,11 @@ no scrolling (content 298 pt, visible 298 pt).
   NSTableView delegate. This warning will become an assert in the future" when
   **Restore Defaults** moved many rows of the list at once (reproduced by a
   scripted click; also with the list's styling and `onMove` removed, one at a
-  time). The list is now built anew when the order is replaced as a whole
-  (`AdjustSectionOrderModel.replacements`); the selection is kept. Move Up and
-  Move Down never logged it. A drag couldn't be scripted: see the checks below.
+  time). Every row now gets a new identity when the order is replaced as a whole
+  (`AdjustSectionOrderModel.replacements`), so the table removes and inserts
+  rows and moves none; the selection and the keyboard focus are kept (at first
+  the whole list was built anew, which lost the focus: C2). Move Up and Move
+  Down never logged it. A drag couldn't be scripted: see the checks below.
 
 ## For a person
 
@@ -130,7 +133,37 @@ Trim, Audio; the PRD's non-goal lists Audio before Trim. The tab is unchanged.
 
 ## Review findings
 
-None yet.
+First pass: `code-review.md` (C1, C2) and `review.md` (F1, F2), both of
+`2be0a1fd`.
+
+| Finding | Outcome |
+|---------|---------|
+| C1 / F1 (Should fix, R9) | Fixed. The guide's "Copy and paste adjustments" says the sheet lists the headings in the tab's starting order, whatever order you have given the tab; `CopyRow.tabOrder`'s doc comment says the same. The sheet is unchanged |
+| F2 (Nit) | Fixed. The three guide topics say **Settings** ▸ **General** |
+| C2 (Nit) | Fixed. `.id` moved off the `List`: the rows' identity now includes `replacements`, and each row is tagged with its section, so the table stays. `settings select` now gives the list the keyboard, `expect settingsfocus` reads it, and scenario `sections` checks it after **Restore Defaults**, and that no "reentrant operation" line was logged |
+
+C2's evidence:
+
+- A standalone copy of the list on macOS 27, two-row swaps and full reversals
+  with three different rows selected: new row identities kept the same table,
+  the focus and the selection with no warning. `.id` on the `List` lost the
+  focus; no new identities logged the warning.
+- Scenario `sections` failed before the fix (`expect settingsfocus: expected
+  'list', actual '-'`) and passes with it. With the rows' `generation` pinned to
+  0 for one run it failed with `the Settings list logs a reentrant operation`,
+  so that check is not empty.
+
+Fixes after review take `docs/WORKFLOW.md` step 4's second pass.
+
+### Build and tests after the fixes
+
+| Run | Result |
+|-----|--------|
+| `swift build` | clean, no warnings |
+| `swift test` | 2366 tests in 286 suites (the same known issue) and 172 in 24 suites passed |
+| `Scripts/build-app.sh` | passed; library Help Book built (59 topics) |
+| `Scripts/test-app.sh` (all) | 10 of 10 scenarios passed, 63 s |
+| `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | passed |
 
 ## Not filed
 
