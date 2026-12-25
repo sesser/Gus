@@ -94,3 +94,37 @@ on this Mac (macOS 27):
   other script commands do.
 
 ## Follow-up
+
+Second pass, 2026-12-25: `2be0a1fd`..`d2c36c15` (`6821b80c`, the design
+review's confirmation, changes only `review.md`). `swift build` clean; `swift
+test` passed, 2366 tests in 286 suites (1 known issue) and 172 in 24 suites.
+
+**Verdict: ready for qa-tester.** C1 and C2 are fixed; no new findings.
+
+| Finding | State | Commit | Checked |
+|---------|-------|--------|---------|
+| C1 | Fixed | `bbdceac0` | The guide and `CopyRow.tabOrder`'s doc comment now say the sheet keeps the tab's starting order. The Swift change is the comment only, so the sheet behaves as before. |
+| C2 | Fixed | `333d2214` | The `List` keeps its identity; only the rows change theirs, and each is tagged with its section. Evidence below. |
+
+The design review's F2 (same commit as C1) is guide text only: **Settings** ▸
+**General** in the three topics, and both settings named there are on that pane.
+
+C2's evidence, run in a throwaway clone of the branch:
+
+- Scenario `sections` passes on the branch.
+- With the pane of `2be0a1fd` put back under the new script, it fails:
+  `expect settingsfocus: expected 'list', actual '-'`.
+- With the rows' `generation` pinned to 0, it fails: `the Settings list logs a
+  reentrant operation`. Both checks therefore test what they name.
+- A temporary probe (an arrow-key command and one more scenario, not on the
+  branch) passed with no such line: four different rows selected across
+  `sectionorder set` and Restore Defaults kept their selection and the focus,
+  the arrow keys then moved from the selected row, Move Up and Move Down worked
+  on the new row identities, and three replacements in a row did too.
+- A drag and Move Up / Move Down leave `replacements` alone, so row identities
+  do not change under `.onMove`. A real drag is still a check by hand
+  (`status.md`, For a person 1).
+
+The new debug pieces (`expect settingsfocus`, `settings select` focusing the
+list) are inside the file's `#if DEBUG_SCRIPT`; the one non-debug change is in
+the pane itself.
