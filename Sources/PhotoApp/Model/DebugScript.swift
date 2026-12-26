@@ -9,7 +9,8 @@ import PhotoUI
 ///     await <condition> [<argument>] [<seconds>]   (waits until it holds, 30 s at most: grid, keyboard, writes,
 ///                           loupe, render, import, export, publish, file <path>)
 ///     expect <query> [<argument>] <value>   (items, library, projects, selection, focus, mode, undo, redo,
-///                           rating|flag|label <photo>, adjust <name>, preview, missingtable, file <path>, files <folder>;
+///                           rating|flag|label <photo>, adjust <name>, preview, missingtable, file <path>, files <folder>,
+///                           and those in DebugSectionOrderCommands;
 ///                           see DebugCheckCommands; `print <query> [<argument>]` shows the value it reads,
 ///                           but items, selection, projects and undo print their older lines)
 ///     wait <seconds>        snapshot <file.png>     key <key> [<key>…]
@@ -75,8 +76,12 @@ import PhotoUI
 ///     sidebarsection [albums|dates|keywords|projects show|hide|expand|collapse]   (prints the hidden sidebar
 ///                           sections; expand and collapse fold a section as its header does)
 ///     sidebarpane on|off    (shows or hides the sidebar, as View ▸ Show / Hide Sidebar does)
-///     contextmenu cell <n>|loupe|at <x> <y>|video [controls]|slider <title> [<item>[/<sub>]]   (prints a right-click's menu there,
-///                           or runs an item; video controls aims at AVKit's control bar)
+///     contextmenu cell <n>|loupe|at <x> <y>|video [controls]|slider <title>|heading <heading> [<item>[/<sub>]]
+///                           (prints a right-click's menu there, or runs an item; video controls aims at AVKit's
+///                           control bar; heading is an inspector heading by name, see DebugSectionOrderCommands)
+///     sectionorder set <name>,…|restore   heading press <heading>   settings open|close|pane <name>|select <name>|
+///            click <title>|buttons|print|snapshot <file>   (the Adjust tab's section order, its headings and the
+///            Settings window; see DebugSectionOrderCommands)
 ///     editvalue <title>     (puts the keyboard in the value field of the inspector slider with that title)
 ///     accessibility <role>|any [<n> press|<action name>] | focused   (lists the window's accessibility
 ///                           elements with that role, e.g. AXImage, or runs an action on the nth; see AccessibilityProbe)
@@ -288,10 +293,10 @@ enum DebugScript {
 
     static var window: NSWindow? {
         // The library window, not the import or look-up table window, nor
-        // the About window or a license window.
+        // the Settings window, the About window or a license window.
         NSApp.windows.first { $0.isVisible && $0.contentView != nil && $0.className.contains("Window")
             && $0.title != String(localized: "Import") && $0.title != String(localized: "LUTs")
-            && !AboutWindowRegistry.owns($0) }
+            && !DebugSectionOrderCommands.isSettings($0) && !AboutWindowRegistry.owns($0) }
     }
 
     /// The window of a popover that is on screen (the Activity item's).
@@ -910,6 +915,12 @@ enum DebugScript {
             // File ▸ Remove Project from Library…'s action for the selected project: asks first.
             if let project = model.selectedProject { model.removeProjectFromLibrary(project.id) }
             try? await Task.sleep(for: .milliseconds(700))
+        case "sectionorder":
+            await DebugSectionOrderCommands.sectionOrder(rest, model: model)
+        case "heading":
+            await DebugSectionOrderCommands.heading(rest)
+        case "settings":
+            await DebugSectionOrderCommands.settings(rest, model: model)
         case "compare":
             // The menu's path; it changes no photo, so it gets no undo group.
             await DebugComparisonCommands.run(rest, model: model, window: window)
@@ -1114,7 +1125,7 @@ enum DebugScript {
     /// A mouse down and up at a window point, through the event queue. Both
     /// at once: a control's tracking loop waits for the mouse up. SwiftUI
     /// buttons inside a scroll view ignore these synthetic clicks.
-    private static func postClick(at point: NSPoint, in window: NSWindow) {
+    static func postClick(at point: NSPoint, in window: NSWindow) {
         for (index, type) in [NSEvent.EventType.leftMouseDown, .leftMouseUp].enumerated() {
             guard let event = NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [],
@@ -1287,6 +1298,16 @@ enum DebugScript {
             if onControls { path.removeFirst() }
             point = view.map { $0.convert(NSPoint(x: $0.bounds.midX, y: onControls ? ($0.isFlipped ? $0.bounds.maxY - 30 : 30)
                                                       : $0.bounds.midY), to: nil) } ?? .zero
+        case "heading":
+            // Its own menu: an inspector heading by name (`DebugSectionOrderCommands`).
+            let name = path.first ?? ""
+            path = Array(path.dropFirst())
+            guard let menu = DebugSectionOrderCommands.contextMenu(of: name) else {
+                print("debug-script: no context menu")
+                return
+            }
+            show(menu, running: path)
+            return
         case "slider":
             let title = path.first ?? ""
             path.removeFirst()
@@ -1303,6 +1324,11 @@ enum DebugScript {
             print("debug-script: no context menu")
             return
         }
+        show(menu, running: path)
+    }
+
+    /// Prints a context menu, or runs the item at `path` in it.
+    private static func show(_ menu: NSMenu, running path: [String]) {
         let target = path.joined(separator: " ").split(separator: "/").map(String.init)
         if target.isEmpty {
             func show(_ menu: NSMenu, _ prefix: String) {
@@ -1528,7 +1554,7 @@ enum DebugScript {
         }
     }
 
-    private static func printButtons(in view: NSView, window: NSWindow) {
+    static func printButtons(in view: NSView, window: NSWindow) {
         if let button = view as? NSControl, button is NSButton || button is NSSegmentedControl,
            !view.isHiddenOrHasHiddenAncestor {
             let frame = button.convert(button.bounds, to: nil)

@@ -3,7 +3,7 @@ import PhotoCore
 import PhotoUI
 import SwiftUI
 
-/// The Adjust tab's first heading: the crop frame, its proportions, quarter
+/// The Adjust tab's Crop & Straighten heading: the crop frame, its proportions, quarter
 /// turns and straightening. The crop button lights up while the loupe shows
 /// the crop frame; Done saves and folds the heading away.
 struct CropSection: View {
@@ -18,7 +18,7 @@ struct CropSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: String(localized: "Crop & Straighten", comment: "Adjust tab heading"), isExpanded: $isExpanded,
+            SectionHeader(title: AdjustText.heading(.crop), isExpanded: $isExpanded,
                           family: .adjust, reset: isModified ? { editor.resetCrop() } : nil) {
                 AppKitButton(symbol: "arrow.counterclockwise", style: .borderless, tint: .secondaryLabelColor,
                              help: String(localized: "Reset Crop"), isEnabled: isModified) {

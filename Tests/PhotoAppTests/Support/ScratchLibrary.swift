@@ -87,7 +87,8 @@ final class ScratchLibrary {
                                       generator: generator)
         let model = LibraryModel(locations: locations, catalog: catalog, importer: importer, previews: previews,
                                  lookTables: lookTables, maskRasters: maskRasters,
-                                 suggester: suggester ?? VisionKeywordSuggester())
+                                 suggester: suggester ?? VisionKeywordSuggester(),
+                                 adjustSections: AdjustSectionOrderModel(defaults: MemoryDefaults()))
         let library = ScratchLibrary(root: root, photos: photos, locations: locations, lock: lock, model: model)
 
         // The process's own rules kept everything else off: if a test runner

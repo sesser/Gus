@@ -39,7 +39,11 @@ import PhotoUI
 @MainActor
 enum DebugCheckCommands {
     static func checks(model: LibraryModel, window: @escaping @MainActor () -> NSWindow?) -> DebugScriptChecks {
-        DebugScriptChecks(conditions: conditions(model: model, window: window), queries: queries(model: model))
+        // The section order's and Settings window's own are in `DebugSectionOrderCommands`.
+        DebugScriptChecks(conditions: conditions(model: model, window: window)
+                            .merging(DebugSectionOrderCommands.conditions()) { own, _ in own },
+                          queries: queries(model: model)
+                            .merging(DebugSectionOrderCommands.queries(model: model)) { own, _ in own })
     }
 
     // MARK: Conditions

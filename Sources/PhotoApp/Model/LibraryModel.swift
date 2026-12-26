@@ -159,6 +159,8 @@ final class LibraryModel {
     let remoteKeyStore: any RemoteKeyStore = RemoteKeyStores.forLaunch()
     let cardImport: CardImportModel
     let editor = AdjustmentEditor()
+    /// The order of the loupe's Adjust tab (Settings ▸ Adjust).
+    let adjustSections: AdjustSectionOrderModel
     /// Catalog writes in the order they were made, and the rule for reads
     /// whose results must agree with them (`persist`, `WriteChain.read`).
     let writes = WriteChain()
@@ -734,8 +736,10 @@ final class LibraryModel {
 
     init(locations: LibraryLocations, catalog: Catalog, importer: Importer, previews: PreviewService,
          lookTables: LookTableStore, maskRasters: MaskRasterStore,
-         suggester: any KeywordSuggester = VisionKeywordSuggester()) {
+         suggester: any KeywordSuggester = VisionKeywordSuggester(),
+         adjustSections: AdjustSectionOrderModel = AdjustSectionOrderModel()) {
         self.locations = locations
+        self.adjustSections = adjustSections
         keywordSuggestions = KeywordSuggestionModel(suggester: suggester)
         self.catalog = catalog
         self.importer = importer

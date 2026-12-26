@@ -12,7 +12,7 @@ struct MasksSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: String(localized: "Masks", comment: "Adjust tab heading"), isExpanded: $isExpanded,
+            SectionHeader(title: AdjustText.heading(.masks), isExpanded: $isExpanded,
                           family: .adjust) {
                 AppKitButton(symbol: editor.showsMaskOverlay ? "eye.fill" : "eye", style: .borderless,
                              tint: editor.showsMaskOverlay ? .controlAccentColor : .secondaryLabelColor,

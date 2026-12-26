@@ -596,6 +596,20 @@ struct InspectorExpanded: DynamicProperty {
     }
 }
 
+private struct ReorderSectionsKey: EnvironmentKey {
+    static var defaultValue: (@MainActor () -> Void)? { nil }
+}
+
+extension EnvironmentValues {
+    /// Opens where the Adjust tab's sections are ordered. With none, a heading's
+    /// context menu has no Reorder Sections… item: the video, grid and Info
+    /// headings have none (issue #436, R10).
+    var reorderSections: (@MainActor () -> Void)? {
+        get { self[ReorderSectionsKey.self] }
+        set { self[ReorderSectionsKey.self] = newValue }
+    }
+}
+
 /// A heading's row, 28 pt high (section 4 of docs/UI_REDESIGN.md): the
 /// disclosure triangle in a 16 pt slot, the title, then the check box column
 /// and a 20 pt trailing control (reset). Its context menu turns the heading
@@ -612,13 +626,16 @@ struct SectionHeader<Check: View, Trailing: View>: View {
     var trailingWidth: CGFloat? = InspectorMetrics.resetSlot
     @ViewBuilder let check: Check
     @ViewBuilder let trailing: Trailing
+    /// Set around the photo Adjust tab's sections only.
+    @Environment(\.reorderSections) private var reorderSections
 
     var body: some View {
         let help = isExpanded ? String(localized: "Collapse") : String(localized: "Expand")
         HStack(spacing: 0) {
             AppKitDisclosure(isExpanded: $isExpanded, help: help)
                 .frame(width: InspectorMetrics.disclosureSlot)
-            AppKitButton(title: title, style: .borderless, font: .systemFont(ofSize: 13, weight: .semibold), help: help) {
+            AppKitButton(title: title, style: .borderless, font: .systemFont(ofSize: 13, weight: .semibold), help: help,
+                         identifier: AppKitButton.headingIdentifier) {
                 isExpanded.toggle()
             }
             .padding(.leading, 4)
@@ -636,6 +653,10 @@ struct SectionHeader<Check: View, Trailing: View>: View {
             if turnOff != nil || reset != nil { Divider() }
             Button("Collapse All") { InspectorExpansion.shared.setAll(family, expanded: false) }
             Button("Expand All") { InspectorExpansion.shared.setAll(family, expanded: true) }
+            if let reorderSections {
+                Divider()
+                Button("Reorder Sections…", action: reorderSections)
+            }
         }
     }
 }
@@ -891,6 +912,24 @@ enum AdjustText {
         case .colorAlignment: title(Adjustments.Group.colorAlignment)
         case .colorFringes: title(Adjustments.Group.colorFringes)
         case .spots: title(Adjustments.Group.spots)
+        }
+    }
+
+    /// A heading of the photo Adjust tab, also as Settings ▸ Adjust lists it.
+    static func heading(_ section: AdjustTabSection) -> String {
+        switch section {
+        case .presets: String(localized: "Presets")
+        case .crop: String(localized: "Crop & Straighten", comment: "Adjust tab heading")
+        case .spots: title(Adjustments.Section.spots)
+        case .develop: title(Adjustments.Section.develop)
+        case .tone: title(Adjustments.Section.tone)
+        case .colorMixer: title(Adjustments.Section.colorMixer)
+        case .blackAndWhite: title(Adjustments.Section.blackAndWhite)
+        case .colorGrading: title(Adjustments.Section.colorGrading)
+        case .details: title(Adjustments.Section.details)
+        case .lens: title(Adjustments.Section.lens)
+        case .masks: String(localized: "Masks", comment: "Adjust tab heading")
+        case .effects: title(Adjustments.Section.effects)
         }
     }
 

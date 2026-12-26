@@ -1170,7 +1170,8 @@ issue #243, branch `feature/copy-adjustments-selective`): Adjust ▸ Copy
 Adjustments… (⇧⌘C, the grid, loupe and video loupe context menus, the Adjust
 tab's ⋯ menu, the palette's toolbar item) opens a sheet (`LibraryModal
 .copyAdjustments`) with a check box per Adjust tab heading and group plus Crop &
-Straighten, in the tab's order and names (22 boxes; a heading's box is mixed
+Straighten, in the tab's starting order (whatever order the tab has been given,
+#436) and with its names (22 boxes; a heading's box is mixed
 when only some groups are checked; Check All and Uncheck All). Crop & Straighten,
 Spots and the four Lens groups start unchecked; of the rest a group is checked
 when the source changed it (a group off in the source but holding values counts)
@@ -2319,9 +2320,47 @@ P2, P4, P5 and P6, with no result for each check. Not checked by anyone: a real
 SMB, NFS or AFP destination that drops
 (`docs/features/card-import-cancel-uncatalogued/qa.md`).
 
+Choose the order of the Adjust tab's sections
+(`docs/features/adjust-section-order/`, issue #436, branch
+`feature/adjust-section-order`): Settings now has two panes, **General** (the
+two settings it had) and **Adjust**, and reopens on the pane last used.
+**Adjust** lists the 12 sections of a photo's Adjust tab in the loupe (Presets,
+Crop & Straighten, Spots, Light, Tone Curve, Color Mixer, Black & White, Color
+Grading, Details, Lens, Masks, Effects, which is the starting order); any can be
+moved anywhere by dragging or with **Move Up** and **Move Down**, and
+**Restore Defaults** removes the saved order. Each of those 12 headings has
+**Reorder Sections…** in its context menu, which opens Settings on **Adjust**.
+A move shows at once in an open window and leaves the photo's edits, Undo, open
+and folded headings and a crop, spot or mask tool in use as they were. The order
+is layout only: rendering, previews and exports are the same in any order. It is
+an app preference (`adjust.sectionOrder`), so it applies to every library on the
+Mac; no catalog change, no migration, no pipeline bump. A section a later build
+adds goes after the one before it in the starting order; unknown and repeated
+entries are ignored, and an unreadable value gives the starting order.
+`Scripts/test-app.sh` has a tenth scenario, `sections`.
+
+Rulings and limits:
+
+- A video's Adjust tab (Presets, Look, Trim, Audio) is fixed and its headings
+  have no **Reorder Sections…**; the Info tab's have none either, and nor does
+  the Presets heading shown in the grid.
+- The Copy Adjustments sheet, the menus, History and the Info tab keep their
+  order.
+- Changing the order is not an Edit ▸ Undo step; **Restore Defaults** returns
+  the starting order, not an earlier custom one.
+- Sections can't be dragged in the inspector itself or hidden, and the groups
+  inside a section can't be reordered. No per-library order and no syncing
+  between Macs.
+
+Shipped; the owner signed off 2026-12-26 after being given the hand checks P1 to
+P4 (a drag, a real right-click and Settings coming to the front, keyboard
+navigation, a look at both panes), with no result for each check and none named
+as left open (`docs/features/adjust-section-order/qa.md`).
+
 ## Not yet
 
-Not yet: HDR or 10-bit video output, video
+Not yet: hiding Adjust tab sections, dragging them in the inspector or
+reordering the groups inside one, HDR or 10-bit video output, video
 adjustment sliders, crop, joining or cutting from the middle, more than one added
 audio file, fades, looping or a start offset for it, a timeline or log
 grading (non-goals of #100), help in other languages, contextual help buttons (#341), albums in Apple Photos (full access), replacing a photo there, finding

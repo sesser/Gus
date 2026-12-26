@@ -7,11 +7,19 @@ import SwiftUI
 /// collapsible headings. Editing happens in the loupe.
 struct AdjustView: View {
     let model: LibraryModel
-
-    private var editor: AdjustmentEditor { model.editor }
+    // Read here, outside `AppKitScrollView`, whose hosting view is not given
+    // this environment.
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(SettingsPane.defaultsKey) private var settingsPane = SettingsPane.general
 
     var body: some View {
         content
+    }
+
+    /// A heading's Reorder Sections…: Settings, on its Adjust pane.
+    private func reorderSections() {
+        settingsPane = .adjust
+        openSettings()
     }
 
     @ViewBuilder
@@ -91,53 +99,75 @@ struct AdjustView: View {
                 ContentUnavailableView("Can't Edit This Photo", systemImage: "exclamationmark.triangle",
                                        description: Text(AdjustText.unreadableMessage(failure)))
             case .ready:
-                // The workflow's order (render order is unchanged).
+                // The person's order (Settings ▸ Adjust); render order is unchanged.
                 AppKitScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        PresetsSection(model: model)
-                        InspectorSeparator()
-                        CropSection(editor: editor)
-                        InspectorSeparator()
-                        SpotsSection(editor: editor)
-                        InspectorSeparator()
-                        AdjustSection(.develop, editor: editor) {
-                            DevelopControls(editor: editor)
-                        }
-                        InspectorSeparator()
-                        AdjustSection(.tone, editor: editor) {
-                            ToneCurveControls(editor: editor)
-                                .showsTurnedOff(.toneCurve, editor: editor)
-                        }
-                        InspectorSeparator()
-                        AdjustSection(.colorMixer, editor: editor) {
-                            ColorMixerControls(editor: editor)
-                                .showsTurnedOff(.colorMixer, editor: editor)
-                        }
-                        InspectorSeparator()
-                        BlackAndWhiteSection(editor: editor)
-                        InspectorSeparator()
-                        AdjustSection(.colorGrading, editor: editor) {
-                            ColorGradeControls(editor: editor)
-                                .showsTurnedOff(.colorGrade, editor: editor)
-                        }
-                        InspectorSeparator()
-                        AdjustSection(.details, editor: editor) {
-                            DetailControls(model: model)
-                        }
-                        InspectorSeparator()
-                        AdjustSection(.lens, editor: editor) {
-                            LensControls(model: model)
-                        }
-                        InspectorSeparator()
-                        MasksSection(editor: editor)
-                        InspectorSeparator()
-                        AdjustSection(.effects, editor: editor) {
-                            EffectsControls(model: model)
+                        // Identified by section, not place, so a section keeps its state when it moves.
+                        ForEach(model.adjustSections.sections) { section in
+                            if section != model.adjustSections.sections.first {
+                                InspectorSeparator()
+                            }
+                            PhotoAdjustSection(section: section, model: model)
                         }
                     }
+                    .environment(\.reorderSections, reorderSections)
                     .padding(InspectorMetrics.padding)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            }
+        }
+    }
+}
+
+/// One heading of the loupe's photo Adjust tab, with its controls.
+private struct PhotoAdjustSection: View {
+    let section: AdjustTabSection
+    let model: LibraryModel
+
+    private var editor: AdjustmentEditor { model.editor }
+
+    var body: some View {
+        switch section {
+        case .presets:
+            PresetsSection(model: model)
+        case .crop:
+            CropSection(editor: editor)
+        case .spots:
+            SpotsSection(editor: editor)
+        case .develop:
+            AdjustSection(.develop, editor: editor) {
+                DevelopControls(editor: editor)
+            }
+        case .tone:
+            AdjustSection(.tone, editor: editor) {
+                ToneCurveControls(editor: editor)
+                    .showsTurnedOff(.toneCurve, editor: editor)
+            }
+        case .colorMixer:
+            AdjustSection(.colorMixer, editor: editor) {
+                ColorMixerControls(editor: editor)
+                    .showsTurnedOff(.colorMixer, editor: editor)
+            }
+        case .blackAndWhite:
+            BlackAndWhiteSection(editor: editor)
+        case .colorGrading:
+            AdjustSection(.colorGrading, editor: editor) {
+                ColorGradeControls(editor: editor)
+                    .showsTurnedOff(.colorGrade, editor: editor)
+            }
+        case .details:
+            AdjustSection(.details, editor: editor) {
+                DetailControls(model: model)
+            }
+        case .lens:
+            AdjustSection(.lens, editor: editor) {
+                LensControls(model: model)
+            }
+        case .masks:
+            MasksSection(editor: editor)
+        case .effects:
+            AdjustSection(.effects, editor: editor) {
+                EffectsControls(model: model)
             }
         }
     }
