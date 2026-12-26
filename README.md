@@ -132,6 +132,9 @@ the download.
   saturation, Auto Tone (one press sets Exposure, Highlights, Shadows,
   Whites and Blacks while holding the highlights, on one photo or a
   selection), a tone curve, a color mixer and color grading
+- Put the sections of a photo's Adjust tab in the order you work in, in
+  Settings ▸ Adjust or from a section heading's Reorder Sections…, without
+  changing how photos look
 - Black and white with film filters: turn the group on and pick Yellow,
   Orange, Red, Green or Blue (or mix the five sliders) to say how colors turn
   into grays, as a colored filter on the lens did. It applies to the whole
@@ -418,10 +421,10 @@ optimized build. CI builds and tests every push to `develop` and `master` and
 pull requests from other people, and compiles the release variant there too. It
 skips my own pull requests, which the hook has already tested.
 
-`Scripts/test-app.sh` runs the app checks on their own: nine scripted scenarios
-(launch, checks, culling, editor, refusal, export, failedsave, addfolder, backup) against a scratch
-copy of the bundle and scratch libraries, in about half a minute. It never opens your
-library. `--bundle PATH` checks a development bundle you already built (a release
+`Scripts/test-app.sh` runs the app checks on their own: ten scripted scenarios
+(launch, checks, culling, editor, refusal, export, failedsave, addfolder, backup,
+sections) against a scratch copy of the bundle and scratch libraries, in about a
+minute. It never opens your library. `--bundle PATH` checks a development bundle you already built (a release
 bundle has no debug script), `--keep` keeps the scratch files, and scenario names
 run just those, in the order given.
 
