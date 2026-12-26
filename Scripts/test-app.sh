@@ -8,7 +8,8 @@
 #   Scripts/test-app.sh --bundle PATH   runs against that bundle, builds nothing
 #   Scripts/test-app.sh --keep          keeps the temporary folder (logs, libraries) and says where
 #   Scripts/test-app.sh NAME …          runs only those scenarios, in that order
-#                                       (launch checks culling editor refusal export failedsave addfolder backup)
+#                                       (launch checks culling editor refusal export failedsave addfolder backup
+#                                       sections)
 #
 # Every launch runs a copy of the bundle with its own bundle identifier (its
 # preferences are deleted before and after) on a library made by photobench in
@@ -53,8 +54,9 @@ described=(
   failedsave "a rating whose save fails goes back to the saved one, undo emptied, one warning"
   addfolder "a folder added without copying becomes a project, its files untouched, kept after a relaunch"
   backup "a copy before an update and one a week; a damaged catalog exits 66, a copy that can't be made 74"
+  sections "the Adjust tab's section order: set, moved and restored, kept after a relaunch; Reorder Sections…"
 )
-scenarios=(launch checks culling editor refusal export failedsave addfolder backup)
+scenarios=(launch checks culling editor refusal export failedsave addfolder backup sections)
 for name in $only; do
   (( ${scenarios[(Ie)$name]} )) || { echo "test-app: no scenario $name (there are: $scenarios)" >&2; exit 64 }
 done
@@ -402,6 +404,71 @@ scenario_backup() {
   grep -q "a backup copy could not be made before updating its catalog (Permission denied). Nothing was changed; quitting.$" "$work/backup-nocopy.err" ||
     note "the refusal doesn't say why there is no copy"
   [[ $(sqlite3 "$work/nocopy/Library/catalog.sqlite" "SELECT count(*) FROM grdb_migrations") == 1 ]] || note "the catalog was updated without a copy"
+}
+
+# (i) The Adjust tab's section order (issue #436): the tab and Settings ▸ Adjust
+# show the default, then a chosen order, with the edit, Undo, a folded heading
+# and a crop in use left alone; Move Down and Restore Defaults by click; the
+# order kept for another library after a relaunch; and every photo heading's
+# Reorder Sections…, which no video, Info or grid heading has.
+scenario_sections() {
+  fresh sections || return
+  fresh sections-other || return
+  local standard=presets,crop,spots,develop,tone,colorMixer,blackAndWhite,colorGrading,details,lens,masks,effects
+  local chosen=effects,crop,spots,develop,tone,colorMixer,blackAndWhite,colorGrading,details,lens,masks,presets
+  local moved=crop,effects,spots,develop,tone,colorMixer,blackAndWhite,colorGrading,details,lens,masks,presets
+  local plain="Collapse All,Expand All"
+  local menus="" name
+  # Black & White, off until turned on, has Turn On above its group.
+  for name in ${(s:,:)standard}; do
+    local first=""
+    [[ $name == blackAndWhite ]] && first="Turn On,-,"
+    menus+="expect headingmenu $name $first$plain,-,Reorder Sections…; "
+  done
+  local open="await grid; focus IMG_00002; loupe; await loupe; inspector on; tab adjust; await render;"
+
+  # The grid's Presets heading first: it has no Reorder Sections….
+  launch sections "$work/sections" 0 "sectionorder restore; await grid; focus IMG_00002; inspector on; tab adjust; await sections presets;
+    expect headingmenu presets $plain; $open $menus
+    settings open; settings pane adjust; expect settings adjust; expect sectionorder $standard; expect settingsenabled -;
+    expect sections $standard;
+    heading press develop; expect headingstate develop folded; adjust crop begin; adjust exposure 0.5; await render; await writes;
+    sectionorder set $chosen; expect sections $chosen; expect sectionorder $chosen; expect cropping yes;
+    expect adjust exposure 0.5; expect undo Debug exposure; expect headingstate develop folded; expect headingstate tone open;
+    settings select effects; expect settingsenabled Move Down,Restore Defaults; settings click Move Down;
+    expect sections $moved; expect settingsrow effects; expect settingsenabled Move Up,Move Down,Restore Defaults;
+    settings click Restore Defaults; expect sections $standard; expect sectionorder $standard;
+    expect settingsenabled Move Up; expect settingsrow effects; expect settingsfocus list;
+    expect cropping yes; adjust crop cancel; heading press develop; expect headingstate develop open;
+    settings pane general; expect settings general; settings close; expect settings closed;
+    contextmenu heading crop Reorder Sections…; await settings adjust; expect settings adjust;
+    settings pane general; expect settings general;
+    contextmenu heading masks Reorder Sections…; await settings adjust; expect settings adjust;
+    settings close; sectionorder set $chosen; expect sections $chosen; await writes; quit" || return
+  # AppKit's warning when many rows of the Settings list move at once.
+  grep -qF "reentrant operation" "$work/sections.err" && note "the Settings list logs a reentrant operation"
+  # Another library: the order is the app's.
+  launch sections-relaunch "$work/sections-other" 0 "$open expect sections $chosen; expect sectionorder $chosen;
+    sectionorder restore; expect sections $standard; quit" || return
+  launch sections-restored "$work/sections-other" 0 "$open expect sections $standard; quit" || return
+  launch sections-wrong "$work/sections-other" 1 "$open expect sections $chosen; quit"
+  grep -qF "debug-script: FAILED expect sections:" "$work/sections-wrong.err" ||
+    note "a wrong order doesn't fail the run"
+  launch sections-wrong-pane "$work/sections-other" 1 "await grid; expect settings adjust; quit"
+  grep -qF "debug-script: FAILED expect settings: expected 'adjust', actual 'closed'" "$work/sections-wrong-pane.err" ||
+    note "a wrong Settings pane doesn't fail the run"
+
+  "$photobench" generate --output "$work/clip" --jpeg 0 --dng 0 --heic 0 --videos 1 --video-seconds 1 > /dev/null &&
+    "$photobench" import --library-root "$work/sections-video" --source "$work/clip" --imageio > /dev/null ||
+    { note "photobench couldn't make the video library"; return }
+  menus=""
+  for name in presets Look Trim Audio; do menus+="expect headingmenu $name $plain; "; done
+  local info=""
+  for name in Keywords Metadata Contact; do info+="expect headingmenu $name $plain; "; done
+  # `await loupe` is the photo loupe's: the video's waits for its headings.
+  launch sections-video "$work/sections-video" 0 "await grid; focus 0; inspector on; tab adjust; await sections presets;
+    expect headingmenu presets $plain; loupe; tab adjust; await sections presets,Look,Trim,Audio; $menus
+    tab info; await sections Keywords,Metadata,Contact; $info quit"
 }
 
 began=$EPOCHREALTIME

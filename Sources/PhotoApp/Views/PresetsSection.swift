@@ -15,7 +15,7 @@ struct PresetsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: String(localized: "Presets"), isExpanded: $isExpanded, family: .adjust)
+            SectionHeader(title: AdjustText.heading(.presets), isExpanded: $isExpanded, family: .adjust)
             if isExpanded {
                 VStack(alignment: .leading, spacing: 10) {
                     buttons
