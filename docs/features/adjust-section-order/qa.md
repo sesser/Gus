@@ -455,4 +455,17 @@ Defaults** at the end if you don't want that.
 
 ## Follow-up
 
-(Confirmations of fixes and the owner's sign-off.) None yet.
+(Confirmations of fixes and the owner's sign-off.)
+
+### Owner's sign-off
+
+- **Signed off:** 2026-12-26, by the owner, as relayed by the main session. After
+  being given the "For a person" list (P1 to P4) with the run commands, the
+  owner's whole reply was "Sign off".
+- **Commit signed off:** `dab96257` (`feature/adjust-section-order`, issue
+  #436). The last source commit is `333d2214`; the commits after it change only
+  files in this folder.
+- **Checks left open:** none named by the owner. No findings reported. Which of
+  P1 to P4 the owner ran was not reported.
+- **Follow-up issues:** none proposed by any stage, so there was nothing for the
+  owner to pick.
