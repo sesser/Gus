@@ -470,6 +470,43 @@ struct BackupImportTests {
         }
     }
 
+    /// The same for photos that are in the library already: their copies are
+    /// what the backup is compared with (code review C4).
+    @Test func aHardLinkToTheLibrarysCopyIsNotABackup() async throws {
+        try await with(cataloged: true) { setup in
+            _ = try await CopyImporter(catalog: setup.catalog).run(shots: try await setup.scan(), sourceRoot: setup.card,
+                                                                   options: CopyImportOptions(destination: setup.photos))
+            try FileManager.default.createDirectory(at: setup.backup.appending(path: Self.day), withIntermediateDirectories: true)
+            for path in setup.copies.keys {
+                try FileManager.default.linkItem(at: setup.photos.appending(path: path), to: setup.backup.appending(path: path))
+            }
+            let report = try #require(try await setup.run().backup)
+            #expect(report.covered == 4 && report.coveredNew == 0 && report.backedUp == 0 && report.alreadyThere == 0)
+            #expect(report.notBackedUp.allSatisfy { if case .other = $0.reason { true } else { false } })
+            #expect(setup.copies.count == 4)
+        }
+    }
+
+    /// The library refuses the pair: its copies are taken away again, and the
+    /// report says so of both files (code review C6).
+    @Test func copiesTheLibraryRefusesAreNotCounted() async throws {
+        try await with(cataloged: true) { setup in
+            let catalog = try #require(setup.catalog)
+            try await catalog.database.write { db in
+                try db.execute(sql: """
+                    CREATE TEMP TRIGGER refuseImage BEFORE INSERT ON image WHEN NEW.relativePath LIKE '%/b.%'
+                    BEGIN SELECT RAISE(ABORT, 'the test refuses this insert'); END
+                    """)
+            }
+            let end = try await #require(throws: CopyImportInterrupted.self) { _ = try await setup.run() }
+            #expect(!end.isStop && setup.copies.keys.sorted() == [Self.day + "a.JPG"])
+            let report = try #require(end.result.backup)
+            #expect(report.notCopied.map(\.url.lastPathComponent) == ["b.DNG", "b.JPG", "c.JPG"])
+            #expect(report.notCopied.map { $0.reason == .notReached } == [false, false, true])
+            #expect(Self.reasons(report.notBackedUp) == ["b.DNG": .notReached, "b.JPG": .notReached, "c.JPG": .notReached])
+        }
+    }
+
     /// A file found in the backup folder counts only when what is stored there
     /// matches, whatever its size and date.
     @Test func aDamagedBackupIsNotTakenForOne() async throws {

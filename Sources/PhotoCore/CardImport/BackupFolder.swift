@@ -62,8 +62,10 @@ struct BackupFolder: Sendable {
         return now.inode == folder.inode && SourceVolume.of(url) == volume
     }
 
-    func url(of path: [String]) -> URL {
-        path.enumerated().reduce(url) {
+    func url(of path: [String]) -> URL { Self.url(of: path, in: url) }
+
+    private static func url(of path: [String], in folder: URL) -> URL {
+        path.enumerated().reduce(folder) {
             $0.appending(path: $1.element, directoryHint: $1.offset == path.count - 1 ? .notDirectory : .isDirectory)
         }
     }
@@ -102,9 +104,12 @@ struct BackupFolder: Sendable {
             switch found {
             case .other: return (.failed(isAvailable ? .nameTaken : .folderUnavailable), hash)
             case .same:
-                // One physical file is not two copies, whatever leads to it.
-                guard try leadsNowhereElse(place.deletingLastPathComponent()), !Self.isOneFile(place, item.file.url),
-                      item.copy.map({ !Self.isOneFile(place, $0) }) ?? true else { throw CocoaError(.fileWriteFileExists) }
+                // One physical file is not two copies, whatever leads to it:
+                // not the original's, and not the one at the destination, a
+                // file's of the library included (it has the same path there).
+                let others = [item.file.url, item.copy, Self.url(of: item.path, in: destination)].compactMap { $0 }
+                guard try leadsNowhereElse(place.deletingLastPathComponent()),
+                      !others.contains(where: { Self.isOneFile(place, $0) }) else { throw CocoaError(.fileWriteFileExists) }
                 return isAvailable ? (.alreadyThere, hash) : (.failed(.folderUnavailable), hash)
             case .none: break
             }

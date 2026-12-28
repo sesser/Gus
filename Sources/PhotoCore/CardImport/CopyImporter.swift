@@ -638,7 +638,10 @@ public final class CopyImporter: Sendable {
                                                        importRunID: target.runID, importedAt: importDate)
             }
         } catch {
-            for item in landed where item.isNew { try? FileManager.default.removeItem(at: item.url) }
+            for item in landed where item.isNew {
+                try? FileManager.default.removeItem(at: item.url)
+                state.backup?.failedToCopy(item.file, BackupFolder.reason(error, isBackup: false))
+            }
             throw error
         }
         state.result.insertedVersionIDs += inserted.insertedVersionIDs
