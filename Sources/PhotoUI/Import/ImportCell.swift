@@ -12,6 +12,7 @@ final class ImportCell: NSCollectionViewItem {
     private let cellView = ImportCellView()
     private var loadTask: Task<Void, Never>?
     private(set) var shotID: URL?
+    private var shownFile: SourceThumbnails.Key?
 
     override func loadView() {
         view = cellView
@@ -33,6 +34,7 @@ final class ImportCell: NSCollectionViewItem {
         loadTask?.cancel()
         loadTask = nil
         shotID = nil
+        shownFile = nil
         cellView.setImage(nil)
     }
 
@@ -42,21 +44,27 @@ final class ImportCell: NSCollectionViewItem {
     func configure(with shot: SourceShot, included: Bool, colorSpace: CGColorSpace?, pixelSize: Int,
                    server: ServerMarks? = nil,
                    remote: (@MainActor (URL, Int, CGColorSpace?) async -> CGImage?)? = nil) {
-        let isNew = shotID != shot.id
+        let url = shot.primary.url
+        let isRemote = RemoteAssetURL.isRemote(url)
+        // The same place can hold another card's file (`SourceThumbnails.Key`).
+        let file = isRemote ? nil : SourceThumbnails.Key(shot.primary)
+        let isAnotherFile = shotID == shot.id && shownFile != file
+        let isNew = shotID != shot.id || isAnotherFile
         shotID = shot.id
+        shownFile = file
+        if isAnotherFile { cellView.setImage(nil) }
         cellView.apply(shot, included: included, server: server)
         guard isNew || (cellView.image == nil && !cellView.thumbnailFailed) else { return }
         loadTask?.cancel()
-        let url = shot.primary.url
         loadTask = Task { [weak self] in
-            let image = if let remote, RemoteAssetURL.isRemote(url) {
+            let image = if let remote, isRemote {
                 await remote(url, pixelSize, colorSpace)
             } else {
-                await SourceThumbnails.shared.thumbnail(for: url, pixelSize: pixelSize, colorSpace: colorSpace)
+                await SourceThumbnails.shared.thumbnail(for: shot.primary, pixelSize: pixelSize, colorSpace: colorSpace)
             }
             guard let self, !Task.isCancelled, self.shotID == shot.id else { return }
             self.cellView.setImage(image)
-            if image == nil, RemoteAssetURL.isRemote(url) { self.cellView.thumbnailDidFail() }
+            if image == nil, isRemote { self.cellView.thumbnailDidFail() }
         }
     }
 }
@@ -405,11 +413,26 @@ final class ImportCellView: NSView {
 /// off the main thread, and kept while the app runs (up to a bound).
 actor SourceThumbnails {
     static let shared = SourceThumbnails()
-    private var cache: [URL: CGImage] = [:]
+    /// A file as it was scanned. Its place alone doesn't tell: cards of one
+    /// camera share their name and their file names.
+    struct Key: Hashable {
+        var url: URL
+        var size: Int64
+        var modifiedAt: Date
+
+        init(_ file: SourceFile) {
+            url = file.url
+            size = file.size
+            modifiedAt = file.modifiedAt
+        }
+    }
+
+    private var cache: [Key: CGImage] = [:]
     private static let limit = 4000
 
-    func thumbnail(for url: URL, pixelSize: Int, colorSpace: CGColorSpace?) async -> CGImage? {
-        if let cached = cache[url], cached.width >= pixelSize || cached.height >= pixelSize { return cached }
+    func thumbnail(for file: SourceFile, pixelSize: Int, colorSpace: CGColorSpace?) async -> CGImage? {
+        let url = file.url, key = Key(file)
+        if let cached = cache[key], cached.width >= pixelSize || cached.height >= pixelSize { return cached }
         var image: CGImage?
         if FileKind(pathExtension: url.pathExtension) == .video {
             image = try? await VideoFrames.poster(of: url, longEdge: pixelSize)
@@ -435,7 +458,7 @@ actor SourceThumbnails {
         }
         if let image {
             if cache.count > Self.limit { cache.removeAll() }
-            cache[url] = image
+            cache[key] = image
         }
         return image
     }
