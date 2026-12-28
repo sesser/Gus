@@ -508,8 +508,8 @@ copied to the destination**.
   failures as **name: reason** and the existing **And %lld more.** Lines 1 to
   3, 7, 8 and the card sentence are the sheet's only. It is a warning row when
   anything covered is not backed up or not copied, a library file is
-  elsewhere, nothing was covered, or line 6a applies. VoiceOver hears the
-  headline and the first verdict line.
+  elsewhere, nothing was covered, or line 6 or 6a applies (§16.16). VoiceOver
+  hears the headline and the first verdict line.
 - With only line 6a to report, a library app's row reads, as a warning:
   **Imported 412 files.** / **412 files are backed up.** / **“CARD” also holds
   photos or videos that the import doesn’t list. They are not backed up.** /
@@ -728,6 +728,9 @@ In the topic **Backing up during an import**:
   so. They are not backed up: copy them yourself. It knows these files by their
   names and only for certain formats, so no warning doesn't mean that there is
   nothing else."
+- DQ8 (§16.15), both books, directly after the sentences above: "The import
+  never looks inside a Photos library, so what is in one is neither copied nor
+  warned about."
 
 ## 16. Rulings
 
@@ -851,7 +854,9 @@ the chosen folder and what is in it, never anything above it.
   `jpg`, `jpeg`, `heic`, `heif`, `tif`, `tiff`, `png`, `mov`, `mp4`, `m4v`.
 - **Other formats**, used by this look only: `pef`, `srw`, `x3f`, `3fr`, `fff`,
   `iiq`, `rwl`, `nrw`, `srf`, `sr2`, `kdc`, `dcr`, `mrw`, `erf`, `mef`, `mos`,
-  `gpr`, `insp`, `mts`, `m2ts`, `avi`, `mxf`, `braw`, `crm`, `r3d`, `insv`.
+  `gpr`, `insp`, `hif`, `mts`, `m2ts`, `avi`, `mxf`, `braw`, `crm`, `r3d`,
+  `insv`. `hif` (the HEIF stills of some cameras, which the app doesn't read)
+  was added by the main session on 2026-12-28; the owner may overrule it.
 - A file counts by its extension alone, in any letter case, whatever its size
   or folder. No folder is left out by its name. Only a regular file counts; a
   symbolic link is neither counted nor followed.
@@ -864,6 +869,10 @@ the chosen folder and what is in it, never anything above it.
   own rule, and it covers `._` files and the trash of a card.
 - **Packages are looked into**, unlike in the scan: a folder that macOS shows
   as one file can hold a camera's videos, and AC14 must hold for them.
+- **A Photos library is the one folder the look does not open** (`.photoslibrary`,
+  and the older `.photolibrary` and `.migratedphotolibrary`): the app never
+  reads a Photos library. Nothing is said about one, neither line 6 nor line 6a,
+  and no triangle (§16.15).
 - **Show Videos** changes nothing here. A video under `DCIM` that it hides is
   counted as left out (§9.3 line 5), not by this look; an unlisted one counts
   whether Show Videos is on or off.
@@ -967,6 +976,32 @@ The check can wait as long as a sleeping disk or a network share does, and
 these are the controls that answer it, so they must not wait for it. This takes
 the place of checking again and going on with a folder that changed under the
 press. Setting the same folder again drops nothing.
+
+#### 16.15 DQ8: a Photos library inside the source (§16.8)
+
+Ruled 2026-12-28: as built. The look does not open a Photos library and says
+nothing about it.
+
+- The app never reads in one, so its contents are not part of what the import
+  can read, and every sentence stays true: line 7 says **the import can read**,
+  and a card's last sentence says that files outside `DCIM` are not copied.
+- Line 6 (**Some of “%@” can’t be read**) is the wording for a failure. It would
+  put a triangle, with nothing to do about it, on every import from a folder
+  that holds a library, Pictures among them, and a warning every time stops
+  being read (§9.2).
+- In a chosen folder this matches every other package: the app's own formats in
+  it are the scan's business, and the scan passes over packages.
+- The cost: a disk that holds a Photos library can end with a checkmark, and
+  nothing of the library is copied. The guide says so (§15).
+- Not taken: counting the library by its name, without opening it, so that line
+  6a shows. It needs no read, but it goes beyond R18 for a chosen folder and
+  would warn of an empty library. The owner can ask for it.
+
+#### 16.16 Parts that can't be read make the Activity row a warning (§10)
+
+§10's list of warning cases left out line 6. The sheet has a triangle for it,
+and the look raises no alert of its own at the scan (§16.8), so the row is a
+warning too.
 
 ## 17. Requirement map
 

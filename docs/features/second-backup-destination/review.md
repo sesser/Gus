@@ -2,14 +2,64 @@ Issue: #97 · Complexity: Hard
 
 # Checked backup copy on card import: design review
 
-Branch `feature/second-backup-destination`. Both passes were made by reading the
+Branch `feature/second-backup-destination`. All passes were made by reading the
 code, the string catalog, the user guide, the tests and `status.md`. Nothing was
 run or seen: "pass" means the code does what the design says, and anything that
 depends on how it looks or takes keys is "manual". First pass 2026-12-28;
 second pass 2026-12-28, after commits `cdd62065` and `72170549`; third pass
-2026-12-28, after `078e73e7` and `2fd4abec`. The **Third pass** section holds
-the current verdict. The design requirements table and the manual checks below
-are kept current; the findings of earlier passes are left as written.
+2026-12-28, after `078e73e7` and `2fd4abec`; fourth pass 2026-12-28, on R17 and
+R18 (`cff8dde3`). The **Fourth pass** section holds the current verdict. The
+design requirements table and the manual checks below are kept current; the
+findings of earlier passes are left as written.
+
+## Fourth pass
+
+### Verdict
+
+**R17 and R18 are built as designed.** Two small items are left, neither in the
+new lines themselves: F11, a gap in my own §10, and F12, one guide sentence that
+comes with the DQ8 ruling. The design review **closes when both are in**; code
+review can confirm them, and I don't need another pass.
+
+DQ8 is ruled as built (design §16.15): the look does not open a Photos library
+and says nothing about it. `hif` is recorded in §16.8 among the other formats,
+as added by the main session.
+
+F10 of the third pass is in the code: the open window looks again on every
+mount, and after a dropped Import.
+
+### Findings for the engineer
+
+**F11 (minor): parts that can't be read don't make the Activity row a warning
+(§10, §16.16).** `BackupSummary.isWarning` leaves out `hasUnreadableParts`. When
+only the look finds such a part (the scan names its own in a warning row, the
+look raises none, §16.8), the sheet has a triangle and line 6 while the library
+app's lasting row reads as an ordinary one. §10 listed the warning cases without
+line 6; that was my omission. Fix: add `hasUnreadableParts` to `isWarning`, and
+assert it where `BackupSummaryTests` already sets the flag.
+
+**F12 (minor): the guide doesn't say that a Photos library is not looked into
+(§15, §16.15).** "If the import sees photos or videos that it doesn't list … the
+summary says so" lets a person expect a warning for one. Add, in both books,
+directly after "…so no warning doesn't mean that there is nothing else.": "The
+import never looks inside a Photos library, so what is in one is neither copied
+nor warned about."
+
+### R17 and R18 against the design
+
+| Item | Result | From the code and the catalog |
+|---|---|---|
+| Line 6a, words (§9.3, §14.1) | Pass | Exactly as ruled, curly quotes and apostrophe included; the card's or folder's name; no number |
+| Line 6a, place and condition | Pass | After line 6 and before lines 7 and 8; on a card the sentence about other folders still comes last. It removes line 7 and **Backup complete**, gives the triangle and leaves the headline |
+| R17 line, words (§16.1) | Pass | Exactly as ruled, without the importer's advice |
+| R17 line, place and condition | Pass | Directly under **Don’t erase…**; library app only, a template token in use, and at least one file in **Not copied to the destination** that is not in **Not backed up**. The importer's line and condition are unchanged. Sheet only |
+| Subtitle with line 6a (§10) | Pass | Alone, "Imported N files", with no suffix; with a failure "· N not backed up"; with left-out or elsewhere files "· N others not backed up", which leaves the unlisted out |
+| Activity with line 6a (§10) | Pass | The line comes after lines 4, 5 and 6; the row is a warning; no line 7 |
+| Headline with line 6a (§9.2) | Pass | **All N files in this import are backed up**, under a triangle |
+| Nothing complete before the look ends (§13 rule 8) | Pass | Starting the copy clears the subtitle and the old summary. A finished and an interrupted import both wait for the look before the deletion question, ejecting, subtitle, Activity and sheet. A summary with no answer from the look counts as unreadable, so it fails closed |
+| What counts (§16.8) | Pass | Listed formats outside `DCIM` on a card, the other formats everywhere, packages opened, hidden files and links left alone, a folder that can't be listed or a cancelled look reported as line 6 |
+| Guide, R17 | Pass | §15's text exactly, in the library book only; the importer's block is unchanged |
+| Guide, R18 | Pass, but see F12 | §15's text exactly, in both books, between the sentence on other folders and the advice on erasing |
 
 ## Third pass
 
@@ -166,16 +216,18 @@ it drops that Import at once.
 | §9 | Summary ends every backup import and replaces the old alerts; waits for a closed window | Pass |
 | §9.1 | 480 pt, List only with rows, all rows, two sections, path and reason, Done only | Pass (§16.3); height, keys, focus: M5, M6 |
 | §9.2 | Symbol, headline, cause, wrapping | Pass |
-| §9.3, §16.8 | Verdict lines, order and conditions, card sentence | Pass. §16.1 pending RQ1, the look through the card pending RQ2 |
+| §9.3, §16.8 | Verdict lines, order and conditions, card sentence | Pass |
+| §16.1 | The library app's second-copy line (R17) | Pass; look: M17 |
+| §16.8, §16.15 | The look through the rest of the source and its line (R18) | Pass; look: M13, M16 |
 | §9.4, §9.5 | Counts, originals, ejection, reasons | Pass |
-| §10, §16.12 | Subtitle: text, suffixes, goes when the selection or source changes | **Fail** for one path (F10); the rest passes |
+| §10, §16.12 | Subtitle: text, suffixes, goes when the selection or source changes | Pass (F10 built) |
 | §10 | Show Import Summary enablement | Pass |
-| §10 | Activity row, its order, warning state, announcement | Pass |
+| §10, §16.16 | Activity row, its order, warning state, announcement | **Fail** for the warning state when a part can't be read (F11); the rest passes |
 | §11 | Menu items, no new shortcuts | Pass. In the library app the item sits with the import window's File items, not beside Stop, which is shared with other jobs: accepted. M9 |
 | §12 | Labels, "Warning" prefix, header, hidden symbol, row label and value, announcements | Pass from code |
-| §13 | Truthfulness rules | Rule 4 pass (§16.11). Rule 1 (C4) is for code review's second pass |
-| §14 | Strings and plurals | Pass for those checked (§16.6) |
-| §15 | Guide topics | Pass |
+| §13 | Truthfulness rules | Rules 4 (§16.11) and 8 pass. Rule 1 (C4) is for code review's second pass |
+| §14 | Strings and plurals | Pass for those checked (§16.6, and the R17 and R18 lines) |
+| §15, §16.15 | Guide topics | **Fail** for the Photos library sentence (F12); the rest passes |
 | §16.9 | A run that covers no file: triangle, headline, no line 1 or 7, no Backup complete, Activity warning | Pass |
 | §16.10 | An Import belongs to what was on screen | Pass, see above |
 | §16.11 | The importer's counter stays when a file lacks either copy | Pass |
@@ -188,7 +240,7 @@ summary is truthful, and nothing is deleted without the answer.
 
 ## Manual checks
 
-Current after the third pass. QA scripts what it can; the rest is for the owner.
+Current after the fourth pass. QA scripts what it can; the rest is for the owner.
 No VoiceOver, macOS 15 or 26 or HDR checks. None has been done by eye; where the
 engineer's scripted runs covered part of one, it says so.
 
@@ -224,20 +276,19 @@ engineer's scripted runs covered part of one, it says so.
   longer says "Backup complete". In the library app do it also with two cards
   (or disk images) of the same name, pulling the first, with **Open the import
   window when a card is inserted** on and then off: each time the open window
-  shows the second card's photos and pictures, without the line (F1, F10). The
-  run with the setting on was scripted; the run with it off waits for F10.
+  shows the second card's photos and pictures, without the line (F1, F10). Both
+  runs were scripted, the one with the setting off after F10.
 - **M11** (owner) A camera card and an external disk, the disk unplugged during
   an import; two volumes of one drive give the warning.
 - **M12** (owner, optional) A network folder as the backup folder. If the check
   before the import takes long enough to see, choose another backup folder
   during it: the Import button comes back at once and nothing is copied
   (§16.14).
-- **M13** A card with a JPEG and an unread format in `DCIM` and a video under
-  `PRIVATE`: the summary speaks only of what the import can read in `DCIM`, and
-  the sentence about other folders shows, directly under the verdict lines. The
-  symbol and sentences were scripted in the importer. If RQ2 adds the
-  look-through, its line shows with a triangle, and the owner checks that a real
-  card with no videos does not show it.
+- **M13** (owner) A real card straight from a camera, holding only photos the
+  import lists, with the camera's own settings and index files: the summary has
+  a checkmark and no line about photos the import doesn't list. A line here is a
+  false alarm; note which files outside `DCIM`, or in an unread format, caused
+  it. Made-up cards were scripted, a real one was not.
 - **M14** With the same-disk question up, mount a second card: it does not take
   over, and Import Anyway imports the first (scripted in the importer). Again,
   pulling the first card before answering: nothing is copied and no further
@@ -247,6 +298,22 @@ engineer's scripted runs covered part of one, it says so.
   files. “‹card›” was ejected." and is not cut off, also with the duplicates
   sentence and a long card name, at the narrowest window (§16.13). The text was
   scripted.
+- **M16** The summary with the line on unlisted photos: a card (a disk image
+  will do) with photos under `DCIM` and an `.mp4` under `PRIVATE`, one photo
+  left out, the backup on another disk. Triangle; then, in this order, the
+  left-out line, "“‹card›” also holds photos or videos that the import doesn’t
+  list. They are not backed up.", and the sentence about files outside `DCIM`,
+  each wrapped in full and reading as separate paragraphs. The subtitle ends
+  "1 other not backed up", never "Backup complete". The line, symbol, subtitle
+  and Activity warning were scripted with nothing left out.
+- **M17** (library app) The second-copy line. In a scratch library, set the
+  subfolder template to the word `locked` and the file name to `{seq:3}`, make a
+  folder `locked` in the destination folder and set it to Read only in Finder's
+  Get Info, then import with a backup folder. Expected: "N files were not copied
+  to the destination"; "Don’t erase the originals…" and directly under it "Your
+  templates can name files differently next time, so the backup folder may get a
+  second copy of some files.", both wrapped in full, above the list. Set the
+  folder back afterwards. Not tried: the tests make the failure another way.
 
 ## What is working, keep it
 
@@ -259,27 +326,42 @@ engineer's scripted runs covered part of one, it says so.
 
 ## Requirements
 
-Both are open, for the product manager.
+RQ1 and RQ2 are closed by the owner's rulings (PRD R17 and R18). One small item
+is left for the product manager, and it blocks nothing:
 
-- **RQ1** (`status.md`): R10 when a destination copy failed. §16.1 depends on it.
-- **RQ2**: the PRD takes files the import doesn't list to be camera support
-  files, but they can be photos and videos (Non-goals, R7), and its goal says
-  the summary alone tells whether the card can be erased. It can't. Default:
-  the goal and non-goal say the summary speaks for what the import reads, and
-  R7 adds the look through the rest of the card (§16.8, proposed).
+- **RQ3**: R18 looks through "the rest of the source" and names no exception,
+  but a Photos library is never opened (design §16.15). Default, one sentence in
+  R18: "It does not look inside a Photos library, which the app never reads."
 
 ## Proposed issue
 
-Held: the owner asked for no separate issues yet.
+The DCIM-only bug (videos a camera records outside `DCIM` are not listed) was
+filed as #440.
 
-- **Bug: Card import does not list videos a camera records outside `DCIM`.**
-  Body: "Some cameras, Sony among them, record video under `PRIVATE`, not
-  `DCIM`. The import window reads only `DCIM` on a card, so those videos are
-  never shown, copied or backed up, and nothing says so. A person who erases
-  the card after importing loses them."
-  Reason: lost data in normal use, already true on `develop`.
+Proposed, not filed, for the owner to pick:
+
+- **Title:** Card import does not list `.HIF` stills. **Type:** Bug.
+  **Body:** "Several cameras write HEIF stills with the extension `.HIF`. The
+  app takes HEIF only as `.heic` or `.heif`, so a card or folder import never
+  shows, copies or catalogs a `.HIF` file. Without a backup folder nothing says
+  so; with one (#97), every such import only warns that the source holds photos
+  or videos the import doesn't list. A person who erases the card after
+  importing loses these stills. Expected: `.HIF` stills are listed and imported
+  like other HEIF files, and `hif` leaves the list of other formats in
+  `docs/features/second-backup-destination/design.md` §16.8."
+  **Reason:** lost data in normal use, already true on `develop`.
 
 ## Not filed
+
+- In a chosen folder without `DCIM`, photos in the app's own formats inside a
+  package are neither listed nor warned about (`status.md`, Known limits;
+  §16.8's folder row leaves it so). A rare source, and line 7 speaks only of
+  what the import can read.
+- While the end of an import waits for the look, the window keeps a full
+  progress bar with no word of why, and Stop then reads "Stopping after this
+  photo…" with no photo left. The look is usually over before the copy, so it
+  takes a very large folder or a slow disk or network to see it, and nothing
+  reads as complete meanwhile.
 
 - A backup folder changed during a slow check can show the old folder's status
   line until the new folder has been looked at; it corrects itself.
