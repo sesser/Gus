@@ -132,7 +132,7 @@ private struct ImportToolbar: ToolbarContent {
                 Label("Rescan", systemImage: "arrow.clockwise")
             }
             .help("Rescan")
-            .disabled(!model.hasSource || model.isImporting)
+            .disabled(!model.hasSource || model.holdsSource)
         }
         ToolbarItem(placement: .status) {
             ImportActivity(model: model)
@@ -148,7 +148,7 @@ private struct ImportToolbar: ToolbarContent {
                 if model.browse == nil {
                     Divider()
                     Toggle("Show Videos", isOn: $model.includesVideos)
-                        .disabled(model.isImporting)
+                        .disabled(model.holdsSource)
                     if !model.copiesOnly {
                         Toggle("Show Photos Already in Library", isOn: $model.showsDuplicates)
                     }
@@ -250,7 +250,7 @@ private struct SourceMenu: View {
             }
         }
         .help("Source")
-        .disabled(model.isImporting)
+        .disabled(model.holdsSource)
     }
 }
 

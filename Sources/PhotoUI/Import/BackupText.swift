@@ -58,6 +58,7 @@ enum BackupText {
         case .notCopied(let count): String(localized: "\(count) files were not copied to the destination")
         case .allBackedUp(1): String(localized: "The file in this import is backed up")
         case .allBackedUp(let count): String(localized: "All \(count) files in this import are backed up")
+        case .nothingBackedUp: String(localized: "No files were backed up")
         }
     }
 
@@ -78,8 +79,16 @@ enum BackupText {
         }
     }
 
-    static func verdict(_ verdict: BackupSummary.Verdict, source: String) -> String {
-        switch verdict {
+    /// The lines about the source. A card's say last what the import doesn't
+    /// read on it (design §16.8).
+    static func verdictLines(_ summary: BackupSummary) -> [String] {
+        summary.verdicts.map { verdict($0, of: summary) }
+            + (summary.isCard ? [String(localized: "Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied.")] : [])
+    }
+
+    private static func verdict(_ verdict: BackupSummary.Verdict, of summary: BackupSummary) -> String {
+        let source = summary.sourceName
+        return switch verdict {
         case .dontErase: String(localized: "Don’t erase the originals in “\(source)” yet. To finish, import from it again.")
         case .namesMayChange: String(localized: "Your templates can name files differently next time, which makes second copies. To avoid that, import the same photos with the same job code, on the same day.")
         case .sharesSourceDisk: String(localized: "The backup folder is on the same disk as “\(source)”. Erasing that disk erases the backup too.")
@@ -89,7 +98,8 @@ enum BackupText {
              hidden > 0 ? String(localized: "\(hidden) of them are videos that Show Videos is hiding.") : nil]
                 .compactMap { $0 }.joined(separator: " ")
         case .unreadable: String(localized: "Some of “\(source)” can’t be read. Nothing there is backed up.")
-        case .everythingBackedUp: String(localized: "Every photo and video on “\(source)” is backed up.")
+        case .everythingBackedUp where summary.isCard: String(localized: "Every photo and video the import can read in the DCIM folder of “\(source)” is backed up.")
+        case .everythingBackedUp: String(localized: "Every photo and video the import can read in “\(source)” is backed up.")
         case .sharesDestinationDisk: String(localized: "The backup folder is on the same disk as the destination folder. If that disk fails, both copies are lost.")
         }
     }
@@ -117,7 +127,7 @@ enum BackupText {
         case .folderUnavailable: String(localized: "The backup folder is not available.")
         case .noSpace: String(localized: "There is no room left on the disk.")
         case .mismatch: String(localized: "The copy does not match the original.")
-        case .nameTaken: String(localized: "A different file with this name is already in the backup folder.")
+        case .nameTaken: String(localized: "A different file with this name is already in the backup folder. Move or rename it, or choose another backup folder.")
         case .sourceUnreadable: String(localized: "The original can’t be read.")
         case .notReached: String(localized: "The import ended before this file.")
         case .other(let text): String(localized: "The copy failed: \(text)")
@@ -146,10 +156,11 @@ enum BackupText {
         if !summary.onlyBackedUp { lines.append(String(localized: "Imported \(summary.imported) files.")) }
         let missing = summary.report.notBackedUp.count
         lines.append(missing > 0 ? String(localized: "\(missing) files are not backed up.")
+                     : summary.report.covered == 0 ? String(localized: "No files were backed up.")
                                  : String(localized: "\(summary.report.backedUp) files are backed up."))
         for verdict in summary.verdicts {
             switch verdict {
-            case .elsewhere, .leftOut, .unreadable: lines.append(self.verdict(verdict, source: summary.sourceName))
+            case .elsewhere, .leftOut, .unreadable: lines.append(self.verdict(verdict, of: summary))
             default: break
             }
         }
@@ -165,6 +176,6 @@ enum BackupText {
 
     /// What VoiceOver hears when the import ends.
     static func spoken(_ summary: BackupSummary) -> String {
-        [headline(summary) + ".", summary.verdicts.first.map { verdict($0, source: summary.sourceName) }].compactMap { $0 }.joined(separator: " ")
+        [headline(summary) + ".", summary.verdicts.first.map { verdict($0, of: summary) }].compactMap { $0 }.joined(separator: " ")
     }
 }

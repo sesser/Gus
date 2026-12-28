@@ -3,6 +3,7 @@ import Foundation
 @testable import PhotoCore
 import PhotoFixtures
 @testable import PhotoUI
+import Synchronization
 import Testing
 
 /// The import window's model with a backup folder (issue #97), in the library
@@ -46,14 +47,43 @@ struct BackupImportModelTests {
             await model.backupTask?.value
         }
 
-        /// Presses Import, and Import Anyway: everything here is on one disk.
-        func run() async {
+        /// Presses Import and waits for the same-disk question: everything
+        /// here is on one disk.
+        func ask() async {
             model.startImport()
-            await waitUntil { self.model.backupAlert != nil }
-            model.backupAlert = nil
-            await waitUntil { !self.model.isCheckingBackup }
-            model.startBackupImport(acceptsSharedDisk: true)
+            await waitUntil { self.model.backupAlert != nil && !self.model.isCheckingBackup }
+        }
+
+        /// Presses Import, then Import Anyway.
+        func run() async {
+            await ask()
+            model.answerDiskQuestion(model.diskQuestion, importsAnyway: true)
             await waitUntil { self.model.showsImportSummary || self.model.pendingDeletion != nil }
+        }
+
+        /// The backup folder on a disk of its own from now on.
+        @discardableResult
+        func separateDisk() -> StubCheck {
+            let check = StubCheck()
+            model.checkBackupFolder = { _, _, _, _ in try await check.run() }
+            return check
+        }
+
+        /// Another card, mounted or about to be.
+        func secondCard() throws -> URL {
+            let second = library.root.appending(path: "Second", directoryHint: .isDirectory)
+            let folder = second.appending(path: "DCIM/100TEST", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try SyntheticImages.writeJPEG(to: folder.appending(path: "z.JPG"), width: 64, height: 48, seed: 99,
+                                          exif: .init(dateTimeOriginal: "2024:05:01 10:00:00"))
+            return second
+        }
+
+        /// The check of the last Import is over, and any scan.
+        func settle() async {
+            await model.backupStartTask?.value
+            await waitUntil { !self.model.isScanning }
+            await model.backupTask?.value
         }
 
         /// Closes the summary and waits for the scan that follows an import.
@@ -66,6 +96,31 @@ struct BackupImportModelTests {
         func names(_ folder: URL) -> [String] {
             (FileManager.default.enumerator(atPath: folder.path)?.allObjects ?? []).compactMap { $0 as? String }
                 .filter { ($0 as NSString).pathExtension != "" }.sorted()
+        }
+    }
+
+    /// Stands in for the backup folder's check: a folder on a disk of its own,
+    /// and an answer that can be held back, as by a sleeping disk.
+    final class StubCheck: Sendable {
+        private let state = Mutex<(gate: Gate?, isHeld: Bool)>((nil, false))
+
+        /// The next check waits until the gate opens.
+        func holdNext() -> Gate {
+            let gate = Gate()
+            state.withLock { $0 = (gate, false) }
+            return gate
+        }
+
+        /// A check is waiting.
+        var isHeld: Bool { state.withLock { $0.isHeld } }
+
+        func run() async throws -> BackupFolderStatus {
+            let gate = state.withLock { state -> Gate? in
+                defer { state = (nil, state.gate != nil) }
+                return state.gate
+            }
+            await gate?.wait()
+            return .usable(BackupDiskSharing())
         }
     }
 
@@ -135,7 +190,9 @@ struct BackupImportModelTests {
             await waitUntil { !model.isCheckingBackup }
             #expect(!model.isImporting && setup.names(setup.photos).isEmpty)
             // Cancel, then again.
-            model.backupAlert = nil
+            #expect(model.holdsSource)
+            model.answerDiskQuestion(model.diskQuestion, importsAnyway: false)
+            #expect(model.backupAlert == nil && !model.holdsSource && !model.isImporting)
             await setup.run()
             #expect(setup.names(setup.backup) == ["a.JPG", "b.JPG", "c.JPG"].map { Self.day + $0 })
             let summary = try #require(model.importSummary)
@@ -144,7 +201,234 @@ struct BackupImportModelTests {
         }
     }
 
+    /// A press while the last question was never answered (its window was
+    /// closed) asks again (design review F4).
+    @Test func aQuestionLeftUnansweredIsAskedAgain() async throws {
+        try await with { setup in
+            let model = setup.model
+            await setup.turnOn()
+            await setup.ask()
+            let first = try #require(model.diskQuestion)
+            model.startImport()
+            #expect(model.backupAlert == nil)
+            await waitUntil { model.diskQuestion != nil }
+            // Import Anyway is for the press it was asked about.
+            #expect(model.diskQuestion != first)
+            model.answerDiskQuestion(first, importsAnyway: true)
+            #expect(model.diskQuestion != nil && !model.isCheckingBackup && !model.isImporting)
+        }
+    }
+
+    // MARK: What Import was pressed for (design §16.10, code review C2, C3)
+
+    /// A rescan while the folder is checked: nothing is copied, and nothing is
+    /// said to be backed up.
+    @Test func aRescanDuringTheCheckDropsTheImport() async throws {
+        try await with { setup in
+            let model = setup.model
+            model.startImport()
+            await waitUntil { model.duplicateCount == 3 }
+            let check = setup.separateDisk()
+            await setup.turnOn()
+            #expect(model.importAction == .backUp(3))
+            let gate = check.holdNext()
+            defer { gate.open() }
+            model.startImport()
+            await pollUntil { check.isHeld }
+            model.rescan(keepingPicks: true)
+            gate.open()
+            await setup.settle()
+            #expect(!model.isImporting && model.importSummary == nil && setup.names(setup.backup).isEmpty)
+            // The button works again.
+            #expect(!model.isCheckingBackup && model.importAction == .backUp(3))
+            model.startImport()
+            await waitUntil { model.showsImportSummary }
+            #expect(model.importSummary?.report.copied == 3 && setup.names(setup.backup).count == 3)
+        }
+    }
+
+    /// A card that mounts while the question is up is listed, and Import
+    /// Anyway imports the one that was asked about.
+    @Test func aCardMountedDuringTheQuestionDoesNotTakeOver() async throws {
+        try await with(copiesOnly: true) { setup in
+            let model = setup.model, second = try setup.secondCard()
+            model.mountedCards = { [] }
+            await setup.turnOn()
+            await setup.ask()
+            let question = model.diskQuestion
+            model.refreshSources(preferring: second)
+            #expect(model.source?.name == "Card" && model.sources.map(\.name).contains("Second"))
+            // Nor does anything else change what the question is about.
+            let menu = ImportMenuState(model)
+            #expect(menu.holdsSource && !menu.isImporting && !menu.canDeselectAll && !model.canSelectAll)
+            model.click(model.shots[0], extend: false)
+            #expect(model.selectedShots.count == 3)
+            model.answerDiskQuestion(question, importsAnyway: true)
+            await waitUntil { model.showsImportSummary }
+            #expect(model.importSummary?.sourceName == "Card")
+            #expect(setup.names(setup.photos) == ["a.JPG", "b.JPG", "c.JPG"].map { Self.day + $0 })
+            // It is over, so a card takes over again.
+            await setup.close()
+            model.refreshSources(preferring: second)
+            #expect(model.source?.name == "Second")
+        }
+    }
+
+    /// The card is pulled while the question is up: the answer does nothing.
+    @Test func anAnswerForAnotherSourceDoesNothing() async throws {
+        try await with(copiesOnly: true) { setup in
+            let model = setup.model, second = try setup.secondCard()
+            await setup.turnOn()
+            await setup.ask()
+            let question = model.diskQuestion
+            model.source = ImportSource.describe(second)
+            await waitUntil { !model.isScanning }
+            model.answerDiskQuestion(question, importsAnyway: true)
+            await setup.settle()
+            #expect(!model.isImporting && model.importSummary == nil && model.backupAlert == nil)
+            #expect(setup.names(setup.photos).isEmpty && setup.names(setup.backup).isEmpty)
+        }
+    }
+
+    /// Another card with the same name took its place, so the source reads the
+    /// same: the answer copies nothing, and the window shows that card.
+    @Test func anAnswerAfterTheCardWasSwappedDoesNothing() async throws {
+        try await with { setup in
+            let model = setup.model
+            await setup.turnOn()
+            await setup.ask()
+            let question = model.diskQuestion
+            try FileManager.default.moveItem(at: setup.card.appending(path: "a.JPG"), to: setup.card.appending(path: "x.JPG"))
+            model.volumeOf = { _ in SourceVolume(identity: "another card") }
+            model.answerDiskQuestion(question, importsAnyway: true)
+            await setup.settle()
+            #expect(!model.isImporting && model.importSummary == nil && model.backupAlert == nil && !model.holdsSource)
+            #expect(model.shots.map(\.primary.name).sorted() == ["b.JPG", "c.JPG", "x.JPG"])
+            #expect(setup.names(setup.photos).isEmpty && setup.names(setup.backup).isEmpty)
+        }
+    }
+
     // MARK: AC5: the summary
+
+    /// What the import doesn't read is never said to be backed up (code review
+    /// C1, design §16.8).
+    @Test(arguments: [true, false]) func theSummarySpeaksOnlyOfWhatTheImportReads(isCard: Bool) async throws {
+        try await with(copiesOnly: true, photos: []) { setup in
+            let model = setup.model
+            let photos = setup.card.appending(path: isCard ? "DCIM/100MSDCF" : "Shoot", directoryHint: .isDirectory)
+            let clips = setup.card.appending(path: "PRIVATE/M4ROOT/CLIP", directoryHint: .isDirectory)
+            for folder in [photos, clips] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+            try SyntheticImages.writeJPEG(to: photos.appending(path: "a.JPG"), width: 64, height: 48, seed: 1,
+                                          exif: .init(dateTimeOriginal: "2024:05:01 10:00:00"))
+            try Data(repeating: 1, count: 100).write(to: photos.appending(path: "b.PEF"))
+            if isCard { try Data(repeating: 2, count: 100).write(to: clips.appending(path: "C0001.MP4")) }
+            setup.separateDisk()
+            model.source = nil
+            model.source = ImportSource.describe(setup.card)
+            await waitUntil { !model.isScanning }
+            await setup.turnOn()
+            model.startImport()
+            await waitUntil { model.showsImportSummary }
+            let summary = try #require(model.importSummary)
+            #expect(setup.names(setup.backup) == [Self.day + "a.JPG"] && summary.symbol == .complete)
+            #expect(BackupText.verdictLines(summary) == (isCard ? [
+                "Every photo and video the import can read in the DCIM folder of “Card” is backed up.",
+                "Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied.",
+            ] : ["Every photo and video the import can read in “Card” is backed up."]))
+            #expect(model.doneText == "Imported 1 files · Backup complete")
+        }
+    }
+
+    /// Every covered file turned out to be in the library elsewhere: nothing
+    /// is said to be backed up (design §16.9).
+    @Test func aRunThatCoversNothingSaysSo() {
+        var report = BackupReport()
+        report.elsewhere = 2
+        let summary = BackupSummary(sourceName: "Card", sourceRoot: URL(fileURLWithPath: "/Volumes/Card"), isCard: false, report: report, imported: 0)
+        #expect(BackupText.headline(summary) == "No files were backed up")
+        #expect(BackupText.activity(summary).hasPrefix("No files were backed up.\n2 files on “Card” are in the library"))
+        #expect(BackupText.verdictLines(summary).count == 1 && BackupText.subtitle(summary) == "Backed up 0 files · 2 others not backed up")
+    }
+
+    /// What can finish such a file is said, since importing again can't
+    /// (design §16.2).
+    @Test func aTakenNameSaysWhatToDo() {
+        #expect(BackupText.reason(.nameTaken) == "A different file with this name is already in the backup folder."
+                + " Move or rename it, or choose another backup folder.")
+    }
+
+    // MARK: The subtitle (design §10, design review F1)
+
+    /// "Backup complete" is about the card that was imported, never the next.
+    @Test(arguments: [true, false]) func theSubtitleGoesWhenAnotherCardIsShown(ejects: Bool) async throws {
+        try await with(copiesOnly: true) { setup in
+            let model = setup.model, second = try setup.secondCard()
+            model.mountedCards = { [] }
+            setup.separateDisk()
+            await setup.turnOn()
+            if ejects {
+                // The import ejects its card, and the other one is next.
+                model.source = ImportSource(url: setup.card, name: "Card", isCard: false, isEjectable: true)
+                await waitUntil { !model.isScanning }
+                model.ejectsWhenDone = true
+                model.eject = { _ in true }
+                model.mountedCards = { [ImportSource.describe(second)] }
+            }
+            model.startImport()
+            await waitUntil { model.showsImportSummary }
+            if !ejects {
+                #expect(model.doneText == "Imported 3 files · Backup complete")
+                model.refreshSources(preferring: second)
+            }
+            #expect(model.source?.name == "Second" && model.doneText == nil)
+            #expect(model.importSummary?.sourceName == "Card" && model.importSummary?.ejected == (ejects ? true : nil))
+        }
+    }
+
+    /// With no other card in, it stays after the card was ejected.
+    @Test func theSubtitleStaysAfterAnEject() async throws {
+        try await with(copiesOnly: true) { setup in
+            let model = setup.model
+            model.mountedCards = { [] }
+            setup.separateDisk()
+            await setup.turnOn()
+            model.source = ImportSource(url: setup.card, name: "Card", isCard: false, isEjectable: true)
+            await waitUntil { !model.isScanning }
+            model.ejectsWhenDone = true
+            model.eject = { _ in true }
+            model.startImport()
+            await waitUntil { model.showsImportSummary }
+            #expect(model.source == nil && model.doneText == "Imported 3 files · Backup complete")
+        }
+    }
+
+    /// An import from a server takes the last card's verdict with it (design
+    /// review F2).
+    @Test func aServerImportDiscardsTheSummary() async throws {
+        try await with(photos: ["a.JPG"]) { setup in
+            let model = setup.model
+            await setup.turnOn()
+            await setup.run()
+            await setup.close()
+            #expect(model.canShowImportSummary)
+            let server = try await FakeImmichServer()
+            server.setAssets(try FakeImmichServer.jpegAssets(count: 1))
+            var record = RemoteServiceRecord(name: "Home", address: try ServerAddress.parse(server.address).get().normalized)
+            record.allowsUnencrypted = true
+            guard case .saved(let saved) = await setup.library.catalog.saveRemoteService(
+                record, key: FakeImmichServer.validKey, keys: setup.library.model.remoteKeyStore) else {
+                Issue.record("the server was not saved")
+                return
+            }
+            model.chooseServer(saved)
+            await waitUntil { model.shots.count == 1 && model.browse?.loadedFirstPage == true }
+            model.selectAll()
+            model.startImport()
+            #expect(model.isImporting && model.importSummary == nil)
+            await waitUntil { model.progress == nil && model.doneText != nil }
+            #expect(!model.canShowImportSummary)
+        }
+    }
 
     /// One photo left out, one failure, a hidden video.
     @Test(arguments: [true, false]) func theSummaryCountsAndNames(copiesOnly: Bool) async throws {
@@ -168,7 +452,7 @@ struct BackupImportModelTests {
             #expect(summary.report.notBackedUp.map(\.reason) == [.mismatch])
             #expect(summary.leftOut == 2 && summary.hiddenVideos == 1)
             #expect(BackupText.headline(summary) == "1 files are not backed up")
-            #expect(summary.verdicts.map { BackupText.verdict($0, source: "Card") } == [
+            #expect(BackupText.verdictLines(summary) == [
                 "Don’t erase the originals in “Card” yet. To finish, import from it again.",
                 "The backup folder is on the same disk as “Card”. Erasing that disk erases the backup too.",
                 "2 files on “Card” were left out of this import and are not backed up. 1 of them are videos that Show Videos is hiding.",
@@ -284,10 +568,8 @@ struct BackupImportModelTests {
                     done.wait()
                 }))
             }
-            model.startImport()
-            await waitUntil { model.backupAlert != nil }
-            await waitUntil { !model.isCheckingBackup }
-            model.startBackupImport(acceptsSharedDisk: true)
+            await setup.ask()
+            model.answerDiskQuestion(model.diskQuestion, importsAnyway: true)
             await pollUntil { reached.isSet }
             #expect(!model.isStopping && ImportMenuContext(model: model, state: ImportMenuState(model)).canStopImport)
             model.cancelImport()
@@ -406,6 +688,33 @@ struct BackupImportModelTests {
         }
     }
 
+    /// The same when the copy at the destination is the one that failed: the
+    /// sheet says to import again, and that finds the backup under its name
+    /// (code review C5, design §16.11).
+    @Test(arguments: [true, false]) func aRunThatLeavesFilesNotCopiedKeepsTheImportersCounter(copiesOnly: Bool) async throws {
+        try await with(copiesOnly: copiesOnly) { setup in
+            let model = setup.model
+            model.folderTemplate = ""
+            model.fileTemplate = "{counter:3}"
+            await setup.turnOn()
+            model.makeImporter = { catalog, sidecars in
+                CopyImporter(catalog: catalog, sidecars: sidecars, steps: .init(wrote: { url in
+                    if url.path.contains("/Imported/"), url.lastPathComponent.hasPrefix(".002") { throw POSIXError(.ENOSPC) }
+                }))
+            }
+            await setup.run()
+            #expect(model.importSummary?.headline == .notCopied(1) && setup.names(setup.backup).count == 3)
+            #expect(model.counter == (copiesOnly ? 1 : 4))
+            guard copiesOnly else { return }
+            model.makeImporter = { CopyImporter(catalog: $0, sidecars: $1) }
+            await setup.close()
+            await setup.run()
+            #expect(model.importSummary?.report.isComplete == true && model.counter == 4)
+            #expect(setup.names(setup.photos) == ["001.JPG", "002.JPG", "003.JPG"])
+            #expect(setup.names(setup.backup) == ["001.JPG", "002.JPG", "003.JPG"])
+        }
+    }
+
     // MARK: Around it
 
     @Test func nothingComesUpWhileQuitting() async throws {
@@ -413,12 +722,10 @@ struct BackupImportModelTests {
             let model = setup.model
             await setup.turnOn()
             model.deletesOriginals = true
-            model.startImport()
-            await waitUntil { model.backupAlert != nil }
-            await waitUntil { !model.isCheckingBackup }
+            await setup.ask()
             QuitGuard.allowsQuit = true
             defer { QuitGuard.allowsQuit = false }
-            model.startBackupImport(acceptsSharedDisk: true)
+            model.answerDiskQuestion(model.diskQuestion, importsAnyway: true)
             await waitUntil { model.doneText != nil }
             #expect(!model.showsImportSummary && model.pendingDeletion == nil && model.alertText == nil)
         }

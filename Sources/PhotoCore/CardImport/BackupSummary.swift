@@ -4,7 +4,8 @@ import Foundation
 /// #97, R7): facts in, statements out, in the order they are shown. The words
 /// are the UI's. Whether a card is erased rests on it, so every statement is
 /// decided here, where it is tested, and only `everythingBackedUp` says that
-/// the source is covered.
+/// all of the source is covered: all the import can read there. Nothing speaks
+/// for the rest of a card.
 public struct BackupSummary: Hashable, Sendable {
     /// How the import ended before its last file.
     public enum Ending: Hashable, Sendable {
@@ -38,6 +39,8 @@ public struct BackupSummary: Hashable, Sendable {
         case notBackedUp(Int)
         case notCopied(Int)
         case allBackedUp(Int)
+        /// The import had no file to back up.
+        case nothingBackedUp
     }
 
     public enum Cause: Hashable, Sendable {
@@ -134,11 +137,11 @@ public struct BackupSummary: Hashable, Sendable {
     public var headline: Headline {
         if !report.notBackedUp.isEmpty { return .notBackedUp(report.notBackedUp.count) }
         if !report.notCopied.isEmpty { return .notCopied(report.notCopied.count) }
-        return .allBackedUp(report.covered)
+        return report.covered > 0 ? .allBackedUp(report.covered) : .nothingBackedUp
     }
 
     public var symbol: Symbol {
-        if !report.isComplete || report.elsewhere > 0 || hasUnreadableParts || sharing.source { return .warning }
+        if isWarning || hasUnreadableParts || sharing.source { return .warning }
         return leftOut > 0 ? .information : .complete
     }
 
@@ -164,7 +167,7 @@ public struct BackupSummary: Hashable, Sendable {
         if report.elsewhere > 0 { verdicts.append(.elsewhere(report.elsewhere)) }
         if leftOut > 0 { verdicts.append(.leftOut(leftOut, hiddenVideos: hiddenVideos)) }
         if hasUnreadableParts { verdicts.append(.unreadable) }
-        if verdicts.isEmpty { verdicts.append(.everythingBackedUp) }
+        if verdicts.isEmpty, report.covered > 0 { verdicts.append(.everythingBackedUp) }
         if sharing.destination { verdicts.append(.sharesDestinationDisk) }
         return verdicts
     }
@@ -201,7 +204,7 @@ public struct BackupSummary: Hashable, Sendable {
     }
 
     /// The Activity row is a warning.
-    public var isWarning: Bool { !report.isComplete || report.elsewhere > 0 }
+    public var isWarning: Bool { !report.isComplete || report.elsewhere > 0 || report.covered == 0 }
 
     /// A file's path as seen from the source.
     public func path(of url: URL) -> String {

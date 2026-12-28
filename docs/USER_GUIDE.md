@@ -70,9 +70,10 @@ backup folder lacks.
 They stay in the destination folder.
 <!-- /book -->
 
-Files with the same content are copied only once in an import. The summary at
-the end counts each one left out as a duplicate, not as an imported file, and
-it is not deleted even if you have the originals deleted.
+Files with the same content are copied only once in an import, and the others
+are not deleted even if you have the originals deleted. In an import without a
+backup folder, the summary at the end counts each of them as a duplicate, not
+as an imported file.
 
 An import with a backup folder ends with a summary of what is backed up and
 what is not. **File ▸ Show Import Summary** opens it again until the next
@@ -135,21 +136,26 @@ The backup folder is not added to the library.
 <!-- /book -->
 
 The import does not start, and says why, if the backup folder can't be found or written to, if it is the
-source or the destination folder, or if one of those is inside the other.
+source or the destination folder, is inside one of them, or contains one of them.
 <!-- book: library-only -->
 A folder that holds photos of the library is refused too.
 <!-- /book -->
 If the backup folder is on the same disk as the source or the destination folder, the app warns you before
 each import, because one failed or erased disk would then take both copies. You can go on with **Import Anyway**.
+<!-- book: library-only -->
+When there is nothing new to import, the button says **Back Up Anyway**.
+<!-- /book -->
 
 If a file can't be backed up, the import goes on, and the file's copy in the destination folder stays. When
 the import ends, a summary says how many files are backed up, lists the ones that are not with the reason,
-and counts the files on the card that were left out. Erase a card only when the summary says that every
-photo and video on it is backed up. Files that the import window doesn't list, such as those a camera keeps
-for itself, are not copied.
+and counts the files on the card that were left out. The summary speaks only for what the import can read:
+from a card, the photos and videos in its `DCIM` folder, in formats the app reads. Some cameras record video
+in other folders, and the import does not copy it. Erase a card only when the summary says that every photo
+and video the import can read is backed up, and you know the card holds nothing else you want.
 
 To finish a backup that was stopped or failed, import from the same card again with the same folders. Only
-what is missing is copied.
+what is missing is copied. If a different file in the backup folder has a photo's name, first move or rename
+that file, or choose another backup folder.
 <!-- book: library-only -->
 Photos on the card that are already in the library are backed up too, if their library copies are in the
 destination folder, and you can do this when there is nothing new to import: the button then says

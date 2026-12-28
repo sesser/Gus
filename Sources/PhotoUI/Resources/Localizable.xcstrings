@@ -2631,13 +2631,13 @@
         }
       }
     },
-    "A different file with this name is already in the backup folder." : {
+    "A different file with this name is already in the backup folder. Move or rename it, or choose another backup folder." : {
       "comment" : "Import summary: why a file has no copy",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A different file with this name is already in the backup folder."
+            "value" : "A different file with this name is already in the backup folder. Move or rename it, or choose another backup folder."
           }
         }
       }
@@ -3890,13 +3890,24 @@
         }
       }
     },
-    "Every photo and video on “%@” is backed up." : {
-      "comment" : "Import summary; the card's or folder's name",
+    "Every photo and video the import can read in the DCIM folder of “%@” is backed up." : {
+      "comment" : "Import summary; the card's name",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Every photo and video on “%@” is backed up."
+            "value" : "Every photo and video the import can read in the DCIM folder of “%@” is backed up."
+          }
+        }
+      }
+    },
+    "Every photo and video the import can read in “%@” is backed up." : {
+      "comment" : "Import summary; the folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every photo and video the import can read in “%@” is backed up."
           }
         }
       }
@@ -3923,13 +3934,13 @@
         }
       }
     },
-    "Files the import doesn’t list, such as camera settings, are not copied." : {
-      "comment" : "Import summary: footnote for a card",
+    "Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied." : {
+      "comment" : "Import summary, for a card, after what is backed up",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Files the import doesn’t list, such as camera settings, are not copied."
+            "value" : "Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied."
           }
         }
       }
@@ -3974,6 +3985,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No backup folder is chosen."
+          }
+        }
+      }
+    },
+    "No files were backed up" : {
+      "comment" : "Import summary: headline",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files were backed up"
+          }
+        }
+      }
+    },
+    "No files were backed up." : {
+      "comment" : "Activity: an import with a backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files were backed up."
           }
         }
       }

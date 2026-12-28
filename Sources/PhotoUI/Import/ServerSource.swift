@@ -109,7 +109,7 @@ extension CardImportModel: ServerSheetHost {
 
     /// Makes `service` the source and checks it (design §2.3).
     public func chooseServer(_ service: RemoteServiceRecord) {
-        guard !isImporting else { return }
+        guard !holdsSource else { return }
         doneText = nil
         closeServer()
         source = nil
@@ -446,6 +446,7 @@ extension CardImportModel: ServerSheetHost {
         doneText = nil
         alertText = nil
         serverAlert = nil
+        discardImportSummary()
         progress = CopyImportProgress()
         importTask = Task {
             let result = await importer.run(assets, options: options) { update in

@@ -33,6 +33,15 @@ struct BackupPlan {
     var source: ImportSource
 }
 
+/// One press of Import with a backup folder, until it copies.
+struct BackupStart: Identifiable {
+    let id = UUID()
+    /// The folder is being checked; otherwise an alert is up.
+    var isChecking = true
+    /// Import Anyway was the answer for these disks.
+    var acceptedSharing: BackupDiskSharing?
+}
+
 /// Before an import with a backup folder starts: why it can't, or whether it
 /// should with everything on one disk.
 enum BackupAlert: Hashable {
@@ -86,11 +95,12 @@ extension CardImportModel {
 
     private func lookAtBackup() async throws -> BackupLook {
         try await Self.look(folder: backupFolder, source: source?.url, destination: destination, catalog: library?.catalog,
-                            shots: shots, hiddenVideos: hiddenVideos, areMarked: hiddenVideosAreMarked)
+                            shots: shots, hiddenVideos: hiddenVideos, areMarked: hiddenVideosAreMarked, check: checkBackupFolder)
     }
 
     private nonisolated static func look(folder: URL?, source: URL?, destination: URL, catalog: Catalog?, shots: [SourceShot],
-                                         hiddenVideos: [SourceFile], areMarked: Bool) async throws -> BackupLook {
+                                         hiddenVideos: [SourceFile], areMarked: Bool,
+                                         check: @Sendable (URL?, URL?, URL, Catalog?) async throws -> BackupFolderStatus) async throws -> BackupLook {
         var hidden = hiddenVideos
         if let catalog, !areMarked {
             hidden = try await SourceScanner.markDuplicates(in: hidden.map { SourceShot(files: [$0]) }, catalog: catalog).flatMap(\.files)
@@ -98,7 +108,7 @@ extension CardImportModel {
         let coverage = catalog == nil ? BackupCoverage()
             : BackupCoverage(files: shots.map(\.files) + hidden.map { [$0] }, placement: LibraryPlacement(destination: destination))
         try Task.checkCancellation()
-        let status = try await BackupFolderCheck.run(folder: folder, source: source, destination: destination, catalog: catalog)
+        let status = try await check(folder, source, destination, catalog)
         return BackupLook(status: status, coverage: coverage, hiddenVideos: hidden)
     }
 
@@ -141,48 +151,97 @@ extension CardImportModel {
     }
 
     /// Import with a backup folder: checks the folder again, then asks or
-    /// says why not, or copies. `acceptsSharedDisk`: Import Anyway.
-    func startBackupImport(acceptsSharedDisk: Bool = false) {
+    /// says why not, or copies.
+    func startBackupImport() {
         guard importAction.isEnabled, !isCheckingBackup else { return }
-        isCheckingBackup = true
+        // A question nobody answered, its window closed, is asked again.
+        backupAlert = nil
+        check(BackupStart())
+    }
+
+    /// The same-disk question that is up, by the Import it asks about.
+    var diskQuestion: BackupStart.ID? {
+        if case .sharesDisk? = backupAlert { backupStart?.id } else { nil }
+    }
+
+    /// The answer to it. Import Anyway goes on with the Import that was
+    /// pressed, and with no other: not once the source or its files changed
+    /// (`dropBackupStart`), nor with a later press.
+    func answerDiskQuestion(_ id: BackupStart.ID?, importsAnyway: Bool) {
+        guard backupStart == nil || backupStart?.id == id else { return }
+        let asked = backupStart, alert = backupAlert
+        backupAlert = nil
+        guard importsAnyway, var start = asked, case .sharesDisk(let sharing, _, _)? = alert else { return }
+        start.acceptedSharing = sharing
+        start.isChecking = true
+        check(start)
+    }
+
+    /// From Import until it copies, is refused or is answered, the source, what
+    /// is listed and what is chosen stay as they were (design §16.10).
+    var holdsSourceForBackup: Bool { backupStart != nil }
+
+    /// The source or its files are others now: an Import pressed before is off.
+    func dropBackupStart() {
+        guard backupStart != nil else { return }
+        backupStart = nil
+        backupStartTask?.cancel()
+    }
+
+    private func check(_ start: BackupStart) {
+        backupStart = start
         backupTask?.cancel()
-        Task {
-            defer { isCheckingBackup = false }
-            var inputs = backupInputs
+        backupStartTask = Task {
+            var isCurrent: Bool { backupStart?.id == start.id }
+            defer { if isCurrent, isCheckingBackup { backupStart = nil } }
             do {
+                var inputs = backupInputs
                 var look = try await lookAtBackup()
-                // Changed while it was looked at.
-                while inputs != backupInputs {
+                // A folder changed while it was looked at.
+                while isCurrent, inputs != backupInputs {
                     inputs = backupInputs
                     look = try await lookAtBackup()
                 }
+                guard isCurrent else { return }
                 apply(look)
                 guard let source, hasBackup, importTask == nil, importAction.isEnabled else { return }
-                let onlyBacksUp = selectedShots.isEmpty
+                // The card was pulled, or another of the same name is in its
+                // place: this drops the Import and shows what is there.
+                guard volumeOf(source.url) == scannedVolume else { return rescan(keepingPicks: false) }
                 switch look.status {
                 case .refused(let problem):
-                    backupAlert = .refused(problem, folder: backupFolder, sourceName: source.name)
-                case .usable(let sharing) where sharing.isShared && !acceptsSharedDisk:
-                    backupAlert = .sharesDisk(sharing, sourceName: source.name, onlyBacksUp: onlyBacksUp)
+                    ask(.refused(problem, folder: backupFolder, sourceName: source.name))
+                case .usable(let sharing) where sharing.isShared && sharing != start.acceptedSharing:
+                    ask(.sharesDisk(sharing, sourceName: source.name, onlyBacksUp: selectedShots.isEmpty))
                 case .usable(let sharing):
                     guard let backupFolder else { return }
-                    let hidden = hiddenVideos.count { !$0.isDuplicate }
-                    let unchosen = shots.filter { !selection.contains($0.id) || $0.isDuplicate }
-                    let plan = BackupPlan(folder: backupFolder, sharing: sharing,
-                                          leftOut: unchosen.flatMap(\.files).count { !$0.isDuplicate } + hidden, hiddenVideos: hidden,
-                                          hasUnreadableParts: hasUnreadableParts, namesMayChange: copiesOnly && template.namesMayChange,
-                                          source: source)
-                    // The new photos first, then what only the backup may lack.
-                    let known = (unchosen.map(\.files) + hiddenVideos.map { [$0] }).compactMap { files -> SourceShot? in
-                        let known = files.filter(\.isDuplicate)
-                        return known.isEmpty ? nil : SourceShot(files: known)
-                    }
-                    copy(selectedShots + known, from: source, plan: plan)
+                    copy(from: source, to: backupFolder, sharing: sharing)
                 }
             } catch {
+                guard isCurrent else { return }
                 alertText = String(localized: "Import failed: \(error.localizedDescription)")
             }
         }
+    }
+
+    private func ask(_ alert: BackupAlert) {
+        backupStart?.isChecking = false
+        backupAlert = alert
+    }
+
+    private func copy(from source: ImportSource, to backupFolder: URL, sharing: BackupDiskSharing) {
+        let hidden = hiddenVideos.count { !$0.isDuplicate }
+        let unchosen = shots.filter { !selection.contains($0.id) || $0.isDuplicate }
+        let plan = BackupPlan(folder: backupFolder, sharing: sharing,
+                              leftOut: unchosen.flatMap(\.files).count { !$0.isDuplicate } + hidden, hiddenVideos: hidden,
+                              hasUnreadableParts: hasUnreadableParts, namesMayChange: copiesOnly && template.namesMayChange,
+                              source: source)
+        // The new photos first, then what only the backup may lack.
+        let known = (unchosen.map(\.files) + hiddenVideos.map { [$0] }).compactMap { files -> SourceShot? in
+            let known = files.filter(\.isDuplicate)
+            return known.isEmpty ? nil : SourceShot(files: known)
+        }
+        copy(selectedShots + known, from: source, plan: plan)
     }
 
     // MARK: While it runs
@@ -217,7 +276,7 @@ extension CardImportModel {
                                     leftOut: plan.leftOut, hiddenVideos: plan.hiddenVideos,
                                     hasUnreadableParts: plan.hasUnreadableParts, namesMayChange: plan.namesMayChange,
                                     deletion: deletion, ejected: ejected)
-        doneText = BackupText.subtitle(summary)
+        say(BackupText.subtitle(summary), of: plan.source)
         library?.report(BackupText.activity(summary), action: Self.activityTitle(plan.source), warning: summary.isWarning,
                         announcing: BackupText.spoken(summary))
         // Nothing comes up in an app that is quitting.

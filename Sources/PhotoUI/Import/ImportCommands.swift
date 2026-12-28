@@ -40,11 +40,11 @@ public struct ImportCommands: Commands {
         CommandGroup(after: .newItem) {
             Button("Choose Folder…") { model?.chooseFolder() }
                 .keyboardShortcut("o", modifiers: .command)
-                .disabled(!can { !$0.isImporting })
+                .disabled(!can { !$0.holdsSource })
             if includesLibraryItems {
                 // Servers (issue #271, design §7): no shortcuts.
                 Button("Add Server…") { model?.showAddServer() }
-                    .disabled(!can { !$0.isImporting })
+                    .disabled(!can { !$0.holdsSource })
                 Button("Edit Server…") { model?.showEditServer() }
                     .disabled(!can { $0.isServer && !$0.isImporting && !$0.serverIsBusyPublishing })
                 Button("Remove Server…") { model?.askToRemoveServer() }
@@ -52,7 +52,7 @@ public struct ImportCommands: Commands {
             }
             Button("Rescan") { model?.rescanSource() }
                 .keyboardShortcut("r", modifiers: .command)
-                .disabled(!can { $0.hasSource && !$0.isImporting })
+                .disabled(!can { $0.hasSource && !$0.holdsSource })
             Button(importTitle) { model?.startImport() }
                 .keyboardShortcut(.return, modifiers: [])
                 .disabled(!can { $0.hasSource && $0.action.isEnabled && !$0.isImporting && !$0.isCheckingBackup })
@@ -83,7 +83,7 @@ public struct ImportCommands: Commands {
                 get: { menu?.state.includesVideos ?? false },
                 set: { model?.includesVideos = $0 }
             ))
-            .disabled(!can { !$0.isImporting && !$0.isServer })
+            .disabled(!can { !$0.holdsSource && !$0.isServer })
             if includesLibraryItems {
                 Toggle("Show Photos Already in Library", isOn: Binding(
                     get: { menu?.state.showsDuplicates ?? false },
@@ -160,6 +160,8 @@ struct ImportMenuState: Equatable {
     var isStopping: Bool
     var canShowSummary: Bool
     var isImporting: Bool
+    /// The source, what is listed and what is chosen can't change.
+    var holdsSource: Bool
     var includesVideos: Bool
     var showsDuplicates: Bool
     var copiesOnly: Bool
@@ -187,6 +189,7 @@ struct ImportMenuState: Equatable {
         canShowSummary = model.canShowImportSummary
         // `progress` is observed and set with the import task, which is not.
         isImporting = model.progress != nil || model.isImporting
+        holdsSource = model.holdsSource
         includesVideos = model.includesVideos
         showsDuplicates = model.showsDuplicates
         copiesOnly = model.copiesOnly

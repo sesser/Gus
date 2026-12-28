@@ -21,13 +21,16 @@ struct ImportSummarySheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(BackupText.headline(summary))
                         .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     if let cause = summary.cause {
-                        Text(BackupText.cause(cause)).foregroundStyle(.secondary)
+                        Text(BackupText.cause(cause))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-            lines(summary.verdicts.map { BackupText.verdict($0, source: summary.sourceName) })
+            lines(BackupText.verdictLines(summary))
             lines(summary.details.map { BackupText.detail($0, source: summary.sourceName) })
             if !report.isComplete {
                 List {
@@ -37,12 +40,6 @@ struct ImportSummarySheet: View {
                 .listStyle(.bordered)
                 .frame(height: 180)
                 .focused($focus, equals: .list)
-            }
-            if summary.isCard {
-                Text("Files the import doesn’t list, such as camera settings, are not copied.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()

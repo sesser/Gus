@@ -212,7 +212,7 @@ public enum ImportDebugCommands {
         }
         print("debug-script: import summary shown \(model.showsImportSummary) \(BackupText.symbol(summary.symbol)) \(BackupText.headline(summary))")
         let lines = [summary.cause.map(BackupText.cause)].compactMap { $0 }
-            + summary.verdicts.map { BackupText.verdict($0, source: summary.sourceName) }
+            + BackupText.verdictLines(summary)
             + summary.details.map { BackupText.detail($0, source: summary.sourceName) }
         for line in lines { print("debug-script: import summary line \(line)") }
         for (list, rows) in [("not backed up", summary.report.notBackedUp), ("not copied", summary.report.notCopied)] {

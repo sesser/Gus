@@ -84,7 +84,13 @@ public final class CardImportModel {
     public private(set) var sources: [ImportSource] = []
     /// A card or folder; nil while a server is the source (`browse`).
     public var source: ImportSource? {
-        didSet { if oldValue != source { rescan(keepingPicks: false) } }
+        didSet {
+            guard oldValue != source else { return }
+            // What the last import did is not about another card. With none in
+            // its place, as after an eject, it stays.
+            if source != nil { doneText = nil }
+            rescan(keepingPicks: false)
+        }
     }
     /// What the grid shows: a card's or folder's shots, or a server's photos
     /// as one-file shots (`ServerBrowse`).
@@ -201,13 +207,23 @@ public final class CardImportModel {
     @ObservationIgnored var hiddenVideosAreMarked = false
     /// The scan couldn't read parts of the source.
     @ObservationIgnored var hasUnreadableParts = false
+    /// The volume the shots were read from: another card can have the same
+    /// name, and so the same place.
+    @ObservationIgnored var scannedVolume: SourceVolume?
     @ObservationIgnored var backupTask: Task<Void, Never>?
+    /// The check an Import started.
+    @ObservationIgnored var backupStartTask: Task<Void, Never>?
     /// The folder was just chosen: what is wrong with it is announced.
     @ObservationIgnored var announcesBackupStatus = false
+    /// An Import that was pressed and isn't copying yet.
+    var backupStart: BackupStart?
     /// Import was pressed and the folder is being checked.
-    public internal(set) var isCheckingBackup = false
-    /// A refusal, or the same-disk question.
-    var backupAlert: BackupAlert?
+    public var isCheckingBackup: Bool { backupStart?.isChecking == true }
+    /// A refusal, or the same-disk question. Its Import ends with it, unless
+    /// the answer goes on with it.
+    var backupAlert: BackupAlert? {
+        didSet { if backupAlert == nil, !isCheckingBackup { backupStart = nil } }
+    }
     /// What the running import backs up; nil when it doesn't.
     @ObservationIgnored var backupPlan: BackupPlan?
     /// Stop was pressed, and both copies of the shot in progress are finished.
@@ -244,6 +260,15 @@ public final class CardImportModel {
     @ObservationIgnored var makeImporter = { CopyImporter(catalog: $0, sidecars: $1) }
     /// Stands in for mounts a test can't make.
     @ObservationIgnored var volumeOf: (URL) -> SourceVolume? = SourceVolume.of
+    /// The same for the cards that are in, and for ejecting one.
+    @ObservationIgnored var mountedCards = ImportSource.mountedCards
+    @ObservationIgnored var eject: @Sendable (URL) -> Bool = {
+        (try? NSWorkspace.shared.unmountAndEjectDevice(at: $0)) != nil
+    }
+    /// The backup folder's check: a test holds it, or puts the folder on a disk of its own.
+    @ObservationIgnored var checkBackupFolder: @Sendable (URL?, URL?, URL, Catalog?) async throws -> BackupFolderStatus = {
+        try await BackupFolderCheck.run(folder: $0, source: $1, destination: $2, catalog: $3)
+    }
     /// Verified files waiting for the person to confirm their deletion.
     private(set) var pendingDeletion: PendingDeletion?
     /// "Imported 412 files": the subtitle after an import, until the
@@ -299,12 +324,15 @@ public final class CardImportModel {
     /// Lists mounted cards; picks `preferred` (a card that just mounted) or keeps
     /// the current source.
     public func refreshSources(preferring preferred: URL? = nil) {
-        var found = ImportSource.mountedCards()
+        var found = mountedCards()
         if let current = source, !current.isEjectable, !found.contains(current) { found.append(current) }
         sources = found
         if let preferred {
-            source = found.first { $0.url.standardizedFileURL == preferred.standardizedFileURL } ?? ImportSource.describe(preferred)
-            if let source, !sources.contains(source) { sources.append(source) }
+            let mounted = found.first { $0.url.standardizedFileURL == preferred.standardizedFileURL } ?? ImportSource.describe(preferred)
+            if !sources.contains(mounted) { sources.append(mounted) }
+            // Not while Import waits for a check or an answer: it is for the
+            // card that was on screen (issue #97, design §16.10).
+            if !holdsSourceForBackup { source = mounted }
         } else if browse == nil, source == nil || !(found.contains { $0 == source }) {
             source = found.first { $0.isCard } ?? found.first
         }
@@ -394,6 +422,7 @@ public final class CardImportModel {
         if !keepingPicks { reportedUnreadable = [] }
         leftOut = keepingPicks ? ImportSelection.leftOut(remembered: leftOut, shown: shots, selection: selection) : []
         let keptOut = leftOut
+        dropBackupStart()
         scanTask?.cancel()
         shots = []
         camera = nil
@@ -405,6 +434,7 @@ public final class CardImportModel {
         backupCoverage = BackupCoverage()
         refreshBackup()
         guard let source else { return }
+        scannedVolume = volumeOf(source.url)
         let reader = metadataReader
         let catalog = library?.catalog
         let videos = includesVideos
@@ -447,6 +477,7 @@ public final class CardImportModel {
     /// Click toggles a shot; shift-click sets the range since the last click to
     /// the clicked shot's new state.
     func click(_ shot: SourceShot, extend: Bool) {
+        guard !holdsSourceForBackup else { return }
         let visible = visibleShots
         let selecting = !selection.contains(shot.id)
         if extend, let anchor = lastClicked, let from = visible.firstIndex(where: { $0.id == anchor }),
@@ -467,8 +498,11 @@ public final class CardImportModel {
     /// (design.md I16: the Edit menu, the Selection pull-down and the grid's
     /// context menu share these rules).
     var isCopying: Bool { progress != nil || isImporting }
-    public var canSelectAll: Bool { !isCopying && shots.contains { !$0.isDuplicate } }
-    public var canDeselectAll: Bool { !isCopying && !selection.isEmpty }
+    /// The same from the moment Import was pressed with a backup folder, for
+    /// the source and what is listed too.
+    public var holdsSource: Bool { isCopying || holdsSourceForBackup }
+    public var canSelectAll: Bool { !holdsSource && shots.contains { !$0.isDuplicate } }
+    public var canDeselectAll: Bool { !holdsSource && !selection.isEmpty }
 
     func selectAll() {
         selection = ImportSelection.all(of: shots)
@@ -558,8 +592,10 @@ public final class CardImportModel {
                 }
                 // A pulled card is an import that ended early, as below: the
                 // importer keeps the counter for when the card is back.
-                // So is one that left files not backed up (issue #97, R16).
-                let isUnfinished = result.wasCutOff || result.backup?.notBackedUp.isEmpty == false
+                // So is one that left files without a copy in either folder
+                // (issue #97, R16, design §16.11): the summary says to import
+                // again, and the copy that did arrive is found by its name.
+                let isUnfinished = result.wasCutOff || result.backup?.isComplete == false
                 if !(copiesOnly && isUnfinished) { counter = result.nextCounter }
                 copyEnded()
                 if deletesOriginals, !result.verifiedSources.isEmpty, !QuitGuard.allowsQuit {
@@ -745,6 +781,12 @@ public final class CardImportModel {
         report(text, source: source, warning: warning)
     }
 
+    /// The subtitle after an import from `source`, unless the window shows
+    /// another one by now.
+    func say(_ done: String, of source: ImportSource) {
+        if browse == nil, self.source == nil || self.source == source { doneText = done }
+    }
+
     /// `volume`: the source's when the import began. `deletion`: what the
     /// question's answer came to, when it was asked.
     private func finish(_ result: CopyImportResult, source: ImportSource, volume: SourceVolume?, plan: BackupPlan? = nil,
@@ -763,8 +805,8 @@ public final class CardImportModel {
             }
             if !failed {
                 // The importer has no Activity item, so the window says it all.
-                doneText = result.duplicates > 0 ? summary
-                    : String(localized: "Imported \(result.imported) files", comment: "Import window subtitle after an import")
+                say(result.duplicates > 0 ? summary
+                    : String(localized: "Imported \(result.imported) files", comment: "Import window subtitle after an import"), of: source)
             }
         }
         await library?.didFinishCopyImport(result)
@@ -781,7 +823,7 @@ public final class CardImportModel {
             // A new URL: the one from before a card was put back still means
             // the mount that is gone, and doesn't eject.
             let url = URL(fileURLWithPath: source.url.path, isDirectory: true)
-            let ejected = await Task.detached { (try? NSWorkspace.shared.unmountAndEjectDevice(at: url)) != nil }.value
+            let ejected = await Task.detached { [eject] in eject(url) }.value
             ejection = ejected
             if ejected {
                 self.source = nil

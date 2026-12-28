@@ -104,9 +104,12 @@ struct BackupAlerts: ViewModifier {
             } message: { alert in
                 Text(Self.message(alert))
             }
-            .onChange(of: model.backupAlert) { _, alert in
-                if case .sharesDisk(let sharing, let source, let onlyBacksUp)? = alert {
-                    Task { await ask(sharing, source: source, onlyBacksUp: onlyBacksUp) }
+            // Told apart by the Import they are about, not by their words: two
+            // may read the same. One that came while the window was closed is
+            // asked when it opens.
+            .onChange(of: model.diskQuestion, initial: true) { _, question in
+                if let question, case .sharesDisk(let sharing, let source, let onlyBacksUp)? = model.backupAlert {
+                    Task { await ask(question, sharing, source: source, onlyBacksUp: onlyBacksUp) }
                 }
             }
             .sheet(isPresented: $model.showsImportSummary) {
@@ -119,7 +122,7 @@ struct BackupAlerts: ViewModifier {
     /// An AppKit alert: SwiftUI's makes its first button the default one
     /// whatever its shortcut, and here none may be, so that the Return that
     /// started the import can't answer it (design §4).
-    private func ask(_ sharing: BackupDiskSharing, source: String, onlyBacksUp: Bool) async {
+    private func ask(_ question: BackupStart.ID, _ sharing: BackupDiskSharing, source: String, onlyBacksUp: Bool) async {
         let alert = NSAlert()
         alert.messageText = BackupText.title(sharing, source: source)
         alert.informativeText = BackupText.message(sharing)
@@ -127,12 +130,8 @@ struct BackupAlerts: ViewModifier {
         alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1B}"
         alert.addButton(withTitle: onlyBacksUp ? String(localized: "Back Up Anyway") : String(localized: "Import Anyway")).keyEquivalent = ""
         let answer = await WindowModal.run(alert, in: model.window)
-        model.backupAlert = nil
-        switch answer {
-        case .alertFirstButtonReturn: model.chooseBackupFolder()
-        case .alertThirdButtonReturn: model.startBackupImport(acceptsSharedDisk: true)
-        default: break
-        }
+        model.answerDiskQuestion(question, importsAnyway: answer == .alertThirdButtonReturn)
+        if answer == .alertFirstButtonReturn { model.chooseBackupFolder() }
     }
 
     private var isRefusal: Bool {

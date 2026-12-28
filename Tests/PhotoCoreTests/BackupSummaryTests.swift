@@ -53,6 +53,16 @@ struct BackupSummaryTests {
         }
     }
 
+    /// A run without a file to back up says so, and nothing more (design
+    /// §16.9, code review C2).
+    @Test func aRunThatCoversNothingIsNoBackup() {
+        let nothing = summary(covered: 0)
+        #expect(nothing.headline == .nothingBackedUp && nothing.symbol == .warning && nothing.isWarning)
+        #expect(nothing.verdicts.isEmpty && nothing.suffix == nil && nothing.details.isEmpty)
+        let others = summary(covered: 0, elsewhere: 2) { $0.leftOut = 1 }
+        #expect(others.verdicts == [.elsewhere(2), .leftOut(1, hiddenVideos: 0)] && others.suffix == .othersNotBackedUp(3))
+    }
+
     /// AC5: some not chosen, one failure.
     @Test func aFailureAndPhotosLeftOut() {
         let failed = summary(notBackedUp: Self.rows(1, .nameTaken)) {
