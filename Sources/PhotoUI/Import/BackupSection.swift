@@ -96,7 +96,7 @@ struct BackupAlerts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(title, isPresented: Binding(get: { isRefusal }, set: { if !$0 { model.backupAlert = nil } }),
+            .alert(title, isPresented: Binding(get: { isRefusal }, set: { if !$0 { model.dismissBackupAlert() } }),
                    presenting: model.backupAlert) { _ in
                 Button("Choose Folder…") { model.chooseBackupFolder() }
                     .keyboardShortcut(.defaultAction)

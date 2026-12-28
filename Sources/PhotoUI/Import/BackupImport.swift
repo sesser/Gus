@@ -60,20 +60,10 @@ extension CardImportModel {
         .of(chosen: selectedShots.count, libraryShots: backupCoverage.libraryShots, hasBackup: hasBackup)
     }
 
-    private struct BackupInputs: Equatable {
-        var folder: URL?
-        var source: ImportSource?
-        var destination: URL
-    }
-
     private struct BackupLook: Sendable {
         var status: BackupFolderStatus
         var coverage: BackupCoverage
         var hiddenVideos: [SourceFile]
-    }
-
-    private var backupInputs: BackupInputs {
-        BackupInputs(folder: backupFolder, source: source, destination: destination)
     }
 
     /// Looks at the backup folder again, and at which library photos it would
@@ -170,22 +160,38 @@ extension CardImportModel {
     func answerDiskQuestion(_ id: BackupStart.ID?, importsAnyway: Bool) {
         guard backupStart == nil || backupStart?.id == id else { return }
         let asked = backupStart, alert = backupAlert
+        guard importsAnyway else { return dismissBackupAlert() }
         backupAlert = nil
-        guard importsAnyway, var start = asked, case .sharesDisk(let sharing, _, _)? = alert else { return }
+        guard var start = asked, case .sharesDisk(let sharing, _, _)? = alert else { return }
         start.acceptedSharing = sharing
         start.isChecking = true
         check(start)
+    }
+
+    /// A refusal or the question goes without an import. A card that took the
+    /// source's place meanwhile was not shown then.
+    func dismissBackupAlert() {
+        backupAlert = nil
+        showCardInPlace()
     }
 
     /// From Import until it copies, is refused or is answered, the source, what
     /// is listed and what is chosen stay as they were (design §16.10).
     var holdsSourceForBackup: Bool { backupStart != nil }
 
-    /// The source or its files are others now: an Import pressed before is off.
+    /// The source, its files or where the copies go are others now: an Import
+    /// pressed before is off, and what its check still finds is ignored.
     func dropBackupStart() {
         guard backupStart != nil else { return }
         backupStart = nil
         backupStartTask?.cancel()
+    }
+
+    /// Another backup or destination folder drops the Import at once: the check
+    /// can wait on a disk for long, and choosing another is the way out (design
+    /// §16.14). The same folder again drops nothing.
+    func dropBackupCheck(changing old: URL?, to new: URL?) {
+        if old?.standardizedFileURL.path != new?.standardizedFileURL.path { dropBackupStart() }
     }
 
     private func check(_ start: BackupStart) {
@@ -195,13 +201,9 @@ extension CardImportModel {
             var isCurrent: Bool { backupStart?.id == start.id }
             defer { if isCurrent, isCheckingBackup { backupStart = nil } }
             do {
-                var inputs = backupInputs
-                var look = try await lookAtBackup()
-                // A folder changed while it was looked at.
-                while isCurrent, inputs != backupInputs {
-                    inputs = backupInputs
-                    look = try await lookAtBackup()
-                }
+                let look = try await lookAtBackup()
+                // Off, or for another source or folder by now: what was found
+                // is not about what is on screen.
                 guard isCurrent else { return }
                 apply(look)
                 guard let source, hasBackup, importTask == nil, importAction.isEnabled else { return }
@@ -268,7 +270,7 @@ extension CardImportModel {
         return sentences.joined(separator: " ")
     }
 
-    func showSummary(of result: CopyImportResult, plan: BackupPlan, ending: BackupSummary.Ending? = nil,
+    func showSummary(of result: CopyImportResult, plan: BackupPlan, volume: SourceVolume?, ending: BackupSummary.Ending? = nil,
                      deletion: BackupSummary.Deletion?, ejected: Bool? = nil) {
         guard let report = result.backup else { return }
         let summary = BackupSummary(sourceName: plan.source.name, sourceRoot: plan.source.url, isCard: plan.source.isCard,
@@ -276,7 +278,7 @@ extension CardImportModel {
                                     leftOut: plan.leftOut, hiddenVideos: plan.hiddenVideos,
                                     hasUnreadableParts: plan.hasUnreadableParts, namesMayChange: plan.namesMayChange,
                                     deletion: deletion, ejected: ejected)
-        say(BackupText.subtitle(summary), of: plan.source)
+        say(BackupText.subtitle(summary), of: plan.source, on: volume)
         library?.report(BackupText.activity(summary), action: Self.activityTitle(plan.source), warning: summary.isWarning,
                         announcing: BackupText.spoken(summary))
         // Nothing comes up in an app that is quitting.

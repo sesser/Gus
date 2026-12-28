@@ -79,6 +79,15 @@ struct BackupImportModelTests {
             return second
         }
 
+        /// Another card of the same name at the first one's place, with x.JPG
+        /// instead of a.JPG. No scan sees it yet.
+        func swapCard() throws {
+            try FileManager.default.removeItem(at: card.appending(path: "a.JPG"))
+            try SyntheticImages.writeJPEG(to: card.appending(path: "x.JPG"), width: 64, height: 48, seed: 50,
+                                          exif: .init(dateTimeOriginal: "2024:05:01 10:00:00"))
+            model.volumeOf = { _ in SourceVolume(identity: "another card") }
+        }
+
         /// The check of the last Import is over, and any scan.
         func settle() async {
             await model.backupStartTask?.value
@@ -261,6 +270,8 @@ struct BackupImportModelTests {
             // Nor does anything else change what the question is about.
             let menu = ImportMenuState(model)
             #expect(menu.holdsSource && !menu.isImporting && !menu.canDeselectAll && !model.canSelectAll)
+            // Return is this item's, and the alert leaves it unused (design review F8).
+            #expect(menu.action.isEnabled && !menu.canImport)
             model.click(model.shots[0], extend: false)
             #expect(model.selectedShots.count == 3)
             model.answerDiskQuestion(question, importsAnyway: true)
@@ -269,6 +280,7 @@ struct BackupImportModelTests {
             #expect(setup.names(setup.photos) == ["a.JPG", "b.JPG", "c.JPG"].map { Self.day + $0 })
             // It is over, so a card takes over again.
             await setup.close()
+            #expect(ImportMenuState(model).canImport)
             model.refreshSources(preferring: second)
             #expect(model.source?.name == "Second")
         }
@@ -298,13 +310,65 @@ struct BackupImportModelTests {
             await setup.turnOn()
             await setup.ask()
             let question = model.diskQuestion
-            try FileManager.default.moveItem(at: setup.card.appending(path: "a.JPG"), to: setup.card.appending(path: "x.JPG"))
-            model.volumeOf = { _ in SourceVolume(identity: "another card") }
+            try setup.swapCard()
             model.answerDiskQuestion(question, importsAnyway: true)
             await setup.settle()
             #expect(!model.isImporting && model.importSummary == nil && model.backupAlert == nil && !model.holdsSource)
             #expect(model.shots.map(\.primary.name).sorted() == ["b.JPG", "c.JPG", "x.JPG"])
             #expect(setup.names(setup.photos).isEmpty && setup.names(setup.backup).isEmpty)
+        }
+    }
+
+    /// The card was swapped while the question was up: Cancel shows the new one.
+    @Test func cancelAfterTheCardWasSwappedShowsIt() async throws {
+        try await with { setup in
+            let model = setup.model
+            await setup.turnOn()
+            await setup.ask()
+            try setup.swapCard()
+            // The library app hears of the new card, and the Import holds the old one.
+            model.refreshSources(preferring: setup.card)
+            #expect(model.shots.count == 3 && !model.isScanning)
+            model.answerDiskQuestion(model.diskQuestion, importsAnyway: false)
+            await setup.settle()
+            #expect(model.shots.map(\.primary.name).sorted() == ["b.JPG", "c.JPG", "x.JPG"] && !model.holdsSource)
+        }
+    }
+
+    enum Change: CaseIterable { case off, backupFolder, destination }
+
+    /// Changing where the copies go while the folder is checked, on a disk that
+    /// doesn't answer, drops the Import at once (design §16.14, code review C7).
+    @Test(arguments: Change.allCases) func changingWhereTheCopiesGoDropsTheImport(change: Change) async throws {
+        try await with(copiesOnly: true) { setup in
+            let model = setup.model, check = setup.separateDisk(), second = try setup.secondCard()
+            model.mountedCards = { [] }
+            await setup.turnOn()
+            let gate = check.holdNext()
+            defer { gate.open() }
+            model.startImport()
+            await pollUntil { check.isHeld }
+            let dropped = model.backupStartTask
+            // The same folders again, however they are written, change nothing.
+            model.backupFolder = URL(fileURLWithPath: setup.backup.path, isDirectory: false)
+            model.destination = URL(fileURLWithPath: setup.photos.path + "/", isDirectory: true)
+            model.makesBackup = true
+            #expect(model.isCheckingBackup && model.holdsSource)
+            switch change {
+            case .off: model.makesBackup = false
+            case .backupFolder: model.backupFolder = setup.elsewhere
+            case .destination: model.destination = setup.elsewhere
+            }
+            // The check has not answered yet.
+            #expect(!model.isCheckingBackup && !model.holdsSource && ImportMenuState(model).canImport)
+            // Nor does anything happen when it does.
+            gate.open()
+            await dropped?.value
+            await setup.settle()
+            #expect(!model.isImporting && model.importSummary == nil && model.backupAlert == nil && model.alertText == nil)
+            #expect([setup.photos, setup.backup, setup.elsewhere].allSatisfy { setup.names($0).isEmpty })
+            model.refreshSources(preferring: second)
+            #expect(model.source?.name == "Second")
         }
     }
 
@@ -340,14 +404,14 @@ struct BackupImportModelTests {
     }
 
     /// Every covered file turned out to be in the library elsewhere: nothing
-    /// is said to be backed up (design §16.9).
+    /// is said to be backed up (design §16.9, §16.12).
     @Test func aRunThatCoversNothingSaysSo() {
         var report = BackupReport()
         report.elsewhere = 2
         let summary = BackupSummary(sourceName: "Card", sourceRoot: URL(fileURLWithPath: "/Volumes/Card"), isCard: false, report: report, imported: 0)
         #expect(BackupText.headline(summary) == "No files were backed up")
         #expect(BackupText.activity(summary).hasPrefix("No files were backed up.\n2 files on “Card” are in the library"))
-        #expect(BackupText.verdictLines(summary).count == 1 && BackupText.subtitle(summary) == "Backed up 0 files · 2 others not backed up")
+        #expect(BackupText.verdictLines(summary).count == 1 && BackupText.subtitle(summary) == "No files were backed up")
     }
 
     /// What can finish such a file is said, since importing again can't
@@ -382,6 +446,129 @@ struct BackupImportModelTests {
             }
             #expect(model.source?.name == "Second" && model.doneText == nil)
             #expect(model.importSummary?.sourceName == "Card" && model.importSummary?.ejected == (ejects ? true : nil))
+        }
+    }
+
+    /// How the window comes to look at the card again.
+    enum Look: CaseIterable { case mounted, windowOpened, rescanned }
+
+    /// The library app isn't told that a card was pulled, so another one with
+    /// its name reads as the same source: it is a new one (design review F1).
+    @Test(arguments: Look.allCases, [true, false])
+    func aCardWithTheSameNameIsANewSource(look: Look, hasBackup: Bool) async throws {
+        try await with { setup in
+            let model = setup.model
+            setup.separateDisk()
+            if hasBackup { await setup.turnOn() }
+            // Left out of the first card, which says nothing about the second.
+            model.click(try #require(model.shots.first { $0.primary.name == "b.JPG" }), extend: false)
+            model.startImport()
+            await waitUntil { model.doneText != nil && !model.isScanning && model.shots.count == 3 }
+            if hasBackup { await setup.close() }
+            #expect(model.doneText == (hasBackup ? "Imported 2 files · 1 other not backed up" : "Imported 2 files"))
+            // Looking at the same card again leaves the line.
+            let source = model.source, card = setup.card
+            model.mountedCards = { [ImportSource.describe(card)] }
+            model.refreshSources(preferring: setup.card)
+            #expect(model.doneText != nil && !model.isScanning)
+
+            try setup.swapCard()
+            switch look {
+            case .mounted: model.refreshSources(preferring: setup.card)
+            case .windowOpened: model.refreshSources()
+            case .rescanned: model.rescanSource()
+            }
+            #expect(model.source == source && model.doneText == nil && model.isScanning)
+            await waitUntil { !model.isScanning }
+            #expect(model.shots.map(\.primary.name).sorted() == ["b.JPG", "c.JPG", "x.JPG"])
+            #expect(model.selectedShots.map(\.primary.name).sorted() == ["b.JPG", "x.JPG"])
+        }
+    }
+
+    /// The same while the deletion question is up: the line at the end is about
+    /// the first card, so it is not put over the second.
+    @Test(arguments: [true, false]) func aCardSwappedDuringTheDeletionQuestionGetsNoLine(hasBackup: Bool) async throws {
+        try await with { setup in
+            let model = setup.model
+            setup.separateDisk()
+            if hasBackup { await setup.turnOn() }
+            model.deletesOriginals = true
+            model.startImport()
+            await waitUntil { model.pendingDeletion != nil }
+            try setup.swapCard()
+            model.refreshSources(preferring: setup.card)
+            await waitUntil { !model.isScanning }
+            model.confirmDeletion(false)
+            // The scan at the end of the import.
+            await waitUntil { model.isScanning }
+            await waitUntil { !model.isScanning }
+            #expect(model.doneText == nil && model.importSummary?.sourceName == (hasBackup ? "Card" : nil))
+            #expect(setup.names(setup.card) == ["b.JPG", "c.JPG", "x.JPG"])
+        }
+    }
+
+    /// Without a backup folder the line is all the importer says: when ejecting
+    /// brings up another card, it names the one that went (design §16.13, code
+    /// review C8).
+    @Test(arguments: [true, false], [true, false])
+    func theLineNamesTheEjectedCard(copiesOnly: Bool, duplicate: Bool) async throws {
+        try await with(copiesOnly: copiesOnly) { setup in
+            let model = setup.model, second = try setup.secondCard()
+            if duplicate {
+                try FileManager.default.copyItem(at: setup.card.appending(path: "a.JPG"), to: setup.card.appending(path: "d.JPG"))
+            }
+            model.source = ImportSource(url: setup.card, name: "Card", isCard: false, isEjectable: true)
+            await waitUntil { !model.isScanning }
+            model.ejectsWhenDone = true
+            // The unmount moves the source before the import goes on.
+            let moved = Signal()
+            model.eject = { [weak model] _ in
+                let done = DispatchSemaphore(value: 0)
+                Task { @MainActor in
+                    model?.source = nil
+                    model?.refreshSources()
+                    moved.isSet = true
+                    done.signal()
+                }
+                done.wait()
+                return true
+            }
+            model.mountedCards = { [ImportSource.describe(second)] }
+            model.startImport()
+            await model.importTask?.value
+            #expect(moved.isSet && model.source?.name == "Second")
+            #expect( model.doneText == "Imported 3 files."
+                    + (duplicate ? " 1 duplicates were not copied." : "") + " “Card” was ejected.")
+            #expect(model.alertText == nil && model.importSummary == nil)
+            // It goes with the selection, as before.
+            await waitUntil { !model.isScanning }
+            model.click(try #require(model.shots.first), extend: false)
+            #expect(model.doneText == nil)
+        }
+    }
+
+    /// With no other source it stays as it was, and after a failure there is none.
+    @Test(arguments: [true, false]) func theLineWithoutAnotherCardOrAfterAFailure(fails: Bool) async throws {
+        try await with(copiesOnly: true) { setup in
+            let model = setup.model, second = try setup.secondCard()
+            model.source = ImportSource(url: setup.card, name: "Card", isCard: false, isEjectable: true)
+            await waitUntil { !model.isScanning }
+            model.ejectsWhenDone = true
+            model.eject = { _ in true }
+            model.mountedCards = { fails ? [ImportSource.describe(second)] : [] }
+            if fails {
+                model.makeImporter = { catalog, sidecars in
+                    CopyImporter(catalog: catalog, sidecars: sidecars) { url in
+                        guard url.lastPathComponent != "b.JPG" else { throw POSIXError(.EIO) }
+                        return try FileHandle(forReadingFrom: url)
+                    }
+                }
+            }
+            model.startImport()
+            await model.importTask?.value
+            #expect(model.source?.name == (fails ? "Second" : nil))
+            #expect(model.doneText == (fails ? nil : "Imported 3 files"))
+            #expect((model.alertText != nil) == fails)
         }
     }
 

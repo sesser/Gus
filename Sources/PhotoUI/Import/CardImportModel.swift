@@ -89,6 +89,7 @@ public final class CardImportModel {
             // What the last import did is not about another card. With none in
             // its place, as after an eject, it stays.
             if source != nil { doneText = nil }
+            scannedVolume = nil
             rescan(keepingPicks: false)
         }
     }
@@ -152,6 +153,7 @@ public final class CardImportModel {
     public var destination: URL {
         didSet {
             defaults.set(destination.path, forKey: Keys.destination)
+            dropBackupCheck(changing: oldValue, to: destination)
             refreshBackup()
         }
     }
@@ -188,12 +190,15 @@ public final class CardImportModel {
     public var makesBackup: Bool {
         didSet {
             defaults.set(makesBackup, forKey: Keys.backupEnabled)
-            if oldValue != makesBackup { refreshBackup() }
+            guard oldValue != makesBackup else { return }
+            dropBackupStart()
+            refreshBackup()
         }
     }
     public var backupFolder: URL? {
         didSet {
             defaults.set(backupFolder?.path, forKey: Keys.backupFolder)
+            dropBackupCheck(changing: oldValue, to: backupFolder)
             refreshBackup()
         }
     }
@@ -207,8 +212,9 @@ public final class CardImportModel {
     @ObservationIgnored var hiddenVideosAreMarked = false
     /// The scan couldn't read parts of the source.
     @ObservationIgnored var hasUnreadableParts = false
-    /// The volume the shots were read from: another card can have the same
-    /// name, and so the same place.
+    /// The volume the source's shots were read from: another card can have the
+    /// same name, and so the same place, and then reads as the same source.
+    /// It stays while nothing is there (`isAnotherCard`).
     @ObservationIgnored var scannedVolume: SourceVolume?
     @ObservationIgnored var backupTask: Task<Void, Never>?
     /// The check an Import started.
@@ -336,10 +342,25 @@ public final class CardImportModel {
         } else if browse == nil, source == nil || !(found.contains { $0 == source }) {
             source = found.first { $0.isCard } ?? found.first
         }
+        showCardInPlace()
         Task {
             await loadPresets()
             await loadServers()
         }
+    }
+
+    /// Whether a card on `volume` is another one than the source as scanned.
+    /// With nothing there it isn't: the card was pulled, and may come back.
+    private func isAnotherCard(_ volume: SourceVolume?) -> Bool {
+        volume != nil && scannedVolume != nil && volume != scannedVolume
+    }
+
+    /// A card of the same name took the source's place, which changes nothing
+    /// in `source` (design review F1). Not while an import holds the source:
+    /// its end looks again.
+    func showCardInPlace() {
+        guard let source, !holdsSource, isAnotherCard(volumeOf(source.url)) else { return }
+        rescan(keepingPicks: false)
     }
 
     /// Follows cards as they come and go, switching to a card when it mounts.
@@ -415,8 +436,13 @@ public final class CardImportModel {
 
     /// Scans the source again. `keepingPicks`: the same source, so shots the
     /// person left out stay out (`ImportSelection`); false for a new source,
-    /// which starts with every shot not already in the library.
+    /// which starts with every shot not already in the library. Another card in
+    /// the source's place is a new source, whatever the caller took it for.
     public func rescan(keepingPicks: Bool) {
+        let volume = source.flatMap { volumeOf($0.url) }
+        let isNewCard = isAnotherCard(volume)
+        if isNewCard { doneText = nil }
+        let keepingPicks = keepingPicks && !isNewCard
         // While a scan is still running no shots are shown, so the shots
         // remembered as left out carry over unchanged.
         if !keepingPicks { reportedUnreadable = [] }
@@ -431,10 +457,11 @@ public final class CardImportModel {
         hiddenVideos = []
         hiddenVideosAreMarked = false
         hasUnreadableParts = false
+        isScanning = false
         backupCoverage = BackupCoverage()
         refreshBackup()
         guard let source else { return }
-        scannedVolume = volumeOf(source.url)
+        if let volume { scannedVolume = volume }
         let reader = metadataReader
         let catalog = library?.catalog
         let videos = includesVideos
@@ -452,8 +479,9 @@ public final class CardImportModel {
                 hasUnreadableParts = !(scan.unreadable + scan.unreadableHidden).isEmpty
                 reportUnreadable(scan.unreadable, of: source)
                 refreshBackup()
-            } catch is CancellationError {
             } catch {
+                // Another scan took over, or the source went: `rescan` has set the state.
+                guard !Task.isCancelled else { return }
                 readError = error.localizedDescription
                 report(String(localized: "Could not read \(source.name): \(error.localizedDescription)"), source: source,
                        warning: true)
@@ -623,7 +651,7 @@ public final class CardImportModel {
                 rescan(keepingPicks: true)
                 if let plan {
                     // Nothing is deleted or ejected.
-                    showSummary(of: error.result, plan: plan, ending: error.isStop ? .stopped : .failed(error.reason.localizedDescription),
+                    showSummary(of: error.result, plan: plan, volume: volume, ending: error.isStop ? .stopped : .failed(error.reason.localizedDescription),
                                 deletion: deletesOriginals ? .init() : nil)
                 }
             }
@@ -781,16 +809,24 @@ public final class CardImportModel {
         report(text, source: source, warning: warning)
     }
 
-    /// The subtitle after an import from `source`, unless the window shows
-    /// another one by now.
-    func say(_ done: String, of source: ImportSource) {
-        if browse == nil, self.source == nil || self.source == source { doneText = done }
+    static func ejectedSentence(_ name: String) -> String {
+        String(localized: "“\(name)” was ejected.")
+    }
+
+    /// The subtitle after an import from `source` on `volume`, unless the
+    /// window shows another one by now, which can have the same name.
+    func say(_ done: String, of source: ImportSource, on volume: SourceVolume?) {
+        guard browse == nil else { return }
+        if self.source == nil || (self.source == source && (scannedVolume == nil || scannedVolume == volume)) { doneText = done }
     }
 
     /// `volume`: the source's when the import began. `deletion`: what the
     /// question's answer came to, when it was asked.
     private func finish(_ result: CopyImportResult, source: ImportSource, volume: SourceVolume?, plan: BackupPlan? = nil,
                         deletion: BackupSummary.Deletion? = nil) async {
+        // The subtitle when ejecting brings up another source: it names the
+        // card that went (issue #97, design §16.13).
+        var ejectedLine: String?
         if plan == nil, alertText == nil {
             let summary = Self.summary(result)
             let failed = !result.failures.isEmpty
@@ -806,7 +842,8 @@ public final class CardImportModel {
             if !failed {
                 // The importer has no Activity item, so the window says it all.
                 say(result.duplicates > 0 ? summary
-                    : String(localized: "Imported \(result.imported) files", comment: "Import window subtitle after an import"), of: source)
+                    : String(localized: "Imported \(result.imported) files", comment: "Import window subtitle after an import"), of: source, on: volume)
+                ejectedLine = summary + " " + Self.ejectedSentence(source.name)
             }
         }
         await library?.didFinishCopyImport(result)
@@ -814,7 +851,7 @@ public final class CardImportModel {
         var ejection: Bool?
         defer {
             if let plan {
-                showSummary(of: result, plan: plan, deletion: deletion ?? (deletesOriginals ? .init(inPlace: result.keptInPlace) : nil),
+                showSummary(of: result, plan: plan, volume: volume, deletion: deletion ?? (deletesOriginals ? .init(inPlace: result.keptInPlace) : nil),
                             ejected: ejection)
             }
         }
@@ -828,6 +865,9 @@ public final class CardImportModel {
             if ejected {
                 self.source = nil
                 refreshSources()
+                // After the refresh: that, or the unmount before it, cleared
+                // the line with the change of source.
+                if let ejectedLine, self.source != nil { doneText = ejectedLine }
             } else if plan == nil {
                 alert(Self.couldNotEjectSentence(source.name), source: source, warning: true)
             }

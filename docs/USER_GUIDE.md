@@ -145,6 +145,9 @@ each import, because one failed or erased disk would then take both copies. You 
 <!-- book: library-only -->
 When there is nothing new to import, the button says **Back Up Anyway**.
 <!-- /book -->
+The backup folder is checked before anything is copied, which can take a while if its disk is asleep. Turning
+the backup off, or choosing another backup or destination folder, during that check cancels the import. Start
+it again when you are ready.
 
 If a file can't be backed up, the import goes on, and the file's copy in the destination folder stays. When
 the import ends, a summary says how many files are backed up, lists the ones that are not with the reason,

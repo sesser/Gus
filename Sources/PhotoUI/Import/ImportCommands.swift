@@ -55,7 +55,7 @@ public struct ImportCommands: Commands {
                 .disabled(!can { $0.hasSource && !$0.holdsSource })
             Button(importTitle) { model?.startImport() }
                 .keyboardShortcut(.return, modifiers: [])
-                .disabled(!can { $0.hasSource && $0.action.isEnabled && !$0.isImporting && !$0.isCheckingBackup })
+                .disabled(!can(\.canImport))
             if includesSharedItems {
                 Button("Stop Import") { menu?.stopImport() }
                     .keyboardShortcut(".", modifiers: .command)
@@ -156,7 +156,6 @@ struct ImportMenuState: Equatable {
     var selectedCount: Int
     /// What Import does now: import the chosen photos, or only back up.
     var action: ImportAction
-    var isCheckingBackup: Bool
     var isStopping: Bool
     var canShowSummary: Bool
     var isImporting: Bool
@@ -174,6 +173,10 @@ struct ImportMenuState: Equatable {
     var albumID: String?
     var albumCount: Int
 
+    /// Import Selected Photos. Not while the backup folder is checked or asked
+    /// about: Return, which that alert leaves unused, would start a second Import.
+    var canImport: Bool { hasSource && action.isEnabled && !holdsSource }
+
     @MainActor
     init(_ model: CardImportModel) {
         hasSource = model.hasSource
@@ -184,7 +187,6 @@ struct ImportMenuState: Equatable {
         albumCount = model.browse?.albums.count ?? 0
         selectedCount = model.selectedShots.count
         action = model.importAction
-        isCheckingBackup = model.isCheckingBackup
         isStopping = model.isStopping
         canShowSummary = model.canShowImportSummary
         // `progress` is observed and set with the import task, which is not.

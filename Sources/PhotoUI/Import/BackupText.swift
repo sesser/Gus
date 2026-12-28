@@ -58,9 +58,11 @@ enum BackupText {
         case .notCopied(let count): String(localized: "\(count) files were not copied to the destination")
         case .allBackedUp(1): String(localized: "The file in this import is backed up")
         case .allBackedUp(let count): String(localized: "All \(count) files in this import are backed up")
-        case .nothingBackedUp: String(localized: "No files were backed up")
+        case .nothingBackedUp: nothingBackedUp
         }
     }
+
+    private static var nothingBackedUp: String { String(localized: "No files were backed up") }
 
     static func symbol(_ symbol: BackupSummary.Symbol) -> String {
         switch symbol {
@@ -116,7 +118,7 @@ enum BackupText {
         case .couldNotDelete(let count): CardImportModel.couldNotDeleteSentence(count, source: source)
         case .changed(let count): CardImportModel.changedSentence(count)
         case .inPlace(let count): CardImportModel.keptInPlaceSentence(count)
-        case .ejected: String(localized: "“\(source)” was ejected.")
+        case .ejected: CardImportModel.ejectedSentence(source)
         case .ejectedUnfinished: String(localized: "“\(source)” was ejected. Connect it again to finish the backup.")
         case .couldNotEject: CardImportModel.couldNotEjectSentence(source)
         }
@@ -136,8 +138,10 @@ enum BackupText {
 
     // MARK: After the sheet
 
-    /// "Imported 412 files · Backup complete".
+    /// "Imported 412 files · Backup complete". A run that covered no file did
+    /// nothing to count (design §16.12).
     static func subtitle(_ summary: BackupSummary) -> String {
+        guard summary.report.covered > 0 else { return nothingBackedUp }
         let done = summary.onlyBackedUp ? String(localized: "Backed up \(summary.report.backedUp) files", comment: "Import window subtitle after a run that only backed up")
             : String(localized: "Imported \(summary.imported) files", comment: "Import window subtitle after an import")
         return switch summary.suffix {
