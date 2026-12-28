@@ -384,3 +384,36 @@ repository.
   the import's project after a Stop. On `develop` it stays where it is.
 - A look stuck in a system call keeps its thread until the system gives up. The
   scan of such a source does the same.
+
+### Seventh pass (2026-12-28)
+
+Reviewed: afeff5d6..0be1b32a, the fix in c790e85a. `swift build` is clean and
+`swift test` passes: 2421 tests in 290 suites (1 known issue, #346) and 220 in
+26. The app was not launched, and the CI toolchain build, the bundles and
+`Scripts/test-app.sh` were not run again.
+
+**Verdict.** F13 is fixed, confirmed for the designer, which closes the design
+review. No new findings. The branch is ready for QA from this side.
+
+| Part taken out alone, in a copy outside the repository | Fails |
+|---|---|
+| The line | `theLookThroughTheCardDoesNotHoldUpTheCopy` |
+| Stop's line coming first | `aStopEndsTheWaitForTheLook`, both apps |
+| Clearing the flag after the wait | `theLookThroughTheCardDoesNotHoldUpTheCopy` |
+
+- **Words and place.** "Looking for other photos and videos…" is §16.17's text
+  exactly, in the code and in the catalog. The toolbar and the Activity row both
+  read it from `progressDetail`, in place of the file count and after Stop's
+  line. The bar is unchanged, so it is full after a finished copy.
+- **The flag.** It is set in one place, only when the look has no answer, and
+  cleared on the next line after the wait. That wait can't throw and always
+  returns: on an answer, after 60 s or on Stop. A finished and a failed import
+  both go through it, and a change of source doesn't touch it. No other import
+  can start before it is cleared, and without a running import no line shows.
+- **With files not backed up** the triangle stays beside the new line and the
+  count is away until the wait ends. §16.17 puts the line in place of the file
+  count, and the summary then names the files.
+- **After a failure** that ended the import early the line shows over a bar that
+  isn't full. §16.17 doesn't change the bar, so this is as ruled.
+- **Determinism.** Structural argument: the changed tests wait on the flag, with
+  the look held by a gate. As a bound only, 5 runs in a row of the suite passed.
