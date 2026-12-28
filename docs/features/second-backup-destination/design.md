@@ -673,6 +673,135 @@ All ruled 2026-12-28. The PRD's Revisions list records the requirement changes.
 | Owner 2 | Same-disk warning every time? | Yes, with no way to silence it. | §4 |
 | Owner 3 | Eject when some files were not backed up? | Yes, and the summary says so. | §8.3, §9.4 |
 
+### Design review rulings (2026-12-28)
+
+Answers to the engineer's design questions in `status.md`. Where one differs
+from a section above, the ruling wins.
+
+#### 16.1 DQ1: the templates line in the library app (§9.3 line 2)
+
+Conditional on the requirements ruling on RQ1.
+
+- **If R10 is limited to "when the file names come out the same":** show a
+  line in the library app too, in the same place (after line 1), but only when
+  it is true: a templates token of §9.3 line 2 is in use **and** at least one
+  file has a checked backup copy and no destination copy (it is in **Not
+  copied to the destination** and not in **Not backed up**). Every other file
+  is either in the library, so it repeats its path exactly, or is not yet in
+  the backup folder.
+- It takes its own string, without the importer's advice: **Your templates can
+  name files differently next time, so the backup folder may get a second copy
+  of some files.** The library app's counter moves on even after a failure, and
+  `{seq}` counts only what is still new, so "the same job code, on the same
+  day" would not be enough there.
+- The importer keeps its line and condition unchanged. The library book of the
+  guide then needs the same caveat.
+- **If R10 stays as written:** no line. A warning is not a substitute for the
+  requirement.
+
+#### 16.2 DQ2: identical at the destination, different in the backup (§5)
+
+Accepted as built: keep the name, report the file as not backed up. A `-1` name
+would make a second copy at the destination, or give the two copies different
+paths (R3). Importing again can't finish such a file, so its reason must say
+what can. The reason in §9.5 and §14.1 becomes: **A different file with this
+name is already in the backup folder. Move or rename it, or choose another
+backup folder.**
+
+#### 16.3 DQ3: a file that reached neither folder (§9.1)
+
+Accepted: it is listed in both sections, each with its own reason. Each section
+answers its own question, and the headline still counts it once. Activity
+names it once.
+
+#### 16.4 DQ4: a backup path that leads to the original (§9.5)
+
+Accepted: "Anything else" covers it (**The copy failed: %@**). It takes a link
+someone made inside the backup folder, the original is kept either way, and a
+string of its own is not worth another failure case.
+
+#### 16.5 DQ5: ⌘Q with the summary open (§10)
+
+Leave it. It is the system's default for a window-modal sheet and what the
+app's other sheets do. This sheet holds the verdict that decides whether a card
+is erased, so closing it on purpose (Return or Esc), then quitting, is right.
+
+#### 16.6 DQ6: the singular of "others not backed up" (§14)
+
+Accepted: two keys. The count is the second argument of the string, and English
+reads the same either way. Revisit only if a language with more plural forms is
+added.
+
+#### 16.7 The same-disk question as an `NSAlert` (§4)
+
+Confirmed. It is the system alert, window-modal, with the titles, messages and
+buttons of §4, no default button and Esc for Cancel. AppKit is justified here:
+SwiftUI's alert gave its first button the Return key, which §4 forbids.
+
+#### 16.8 CQ1: what the summary may say about a card (§9.2, §9.3)
+
+The import reads a card only below `DCIM`, and only the formats the app reads.
+**No sentence speaks for the whole card.** This applies now.
+
+| §9.3 and §14.1 had | Now |
+|---|---|
+| `Every photo and video on “%@” is backed up.` | Removed. Line 7, card: **Every photo and video the import can read in the DCIM folder of “%@” is backed up.** Folder: **Every photo and video the import can read in “%@” is backed up.** |
+| Footnote `Files the import doesn’t list, such as camera settings, are not copied.` | Removed. Card only, directly under the verdict lines in the same text style, not as a gray footnote: **Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied.** |
+
+- The conditions of line 7, the three symbols, the headlines, `%@ · Backup
+  complete` and the Activity lines do not change: each already speaks of this
+  import. In §9.2, "Every photo and video on the source" now means every one
+  the import can read there.
+- Guide (§15): replace "Erase a card only when … are not copied." with: "The
+  summary speaks only for what the import can read: from a card, the photos and
+  videos in its `DCIM` folder, in formats the app reads. Some cameras record
+  video in other folders, and the import does not copy it. Erase a card only
+  when the summary says that every photo and video the import can read is
+  backed up, and you know the card holds nothing else you want."
+
+**Proposed, waiting for the product manager (RQ2; default: add it).** A fixed
+sentence is easy to read past, so also say when there is something there:
+
+- After the scan, look through the whole source by file name, reading no file,
+  for photos and videos the import did not list: the app's own formats outside
+  `DCIM`, and these anywhere: `pef`, `srw`, `x3f`, `3fr`, `fff`, `iiq`, `rwl`,
+  `nrw`, `srf`, `sr2`, `kdc`, `dcr`, `mrw`, `erf`, `mef`, `mos`, `gpr`,
+  `insp`, `mts`, `m2ts`, `avi`, `mxf`, `braw`, `crm`, `r3d`, `insv`. Hidden
+  files don't count.
+- If there are any, a verdict line after line 6: **“%@” also holds photos or
+  videos that the import doesn’t list. They are not backed up.** No number:
+  camera thumbnails and proxy videos would inflate it.
+- It counts like lines 3 to 6: the triangle, no line 7, no **Backup complete**,
+  and it appears in the Activity message, which is then a warning.
+- It adds to the sentences above and replaces none. A list of formats is never
+  complete, so the whole-card sentence does not come back.
+
+#### 16.9 A run that covers no file (§9, code review C2)
+
+It never says anything is backed up: triangle, headline **No files were backed
+up**, no line 1 or 7, no **Backup complete**. The other verdict lines apply as
+usual. Activity says **No files were backed up.** and is a warning.
+
+#### 16.10 An Import belongs to what was on screen (§3, §4, code review C3)
+
+- While the backup folder is being checked, and while a refusal or the
+  same-disk question is up, the source stays as during an import: the Source
+  pop-up, Rescan, Show Videos and selection changes are disabled, and a card
+  that mounts is listed but not selected.
+- If the source or its files change anyway (the card is pulled), that Import is
+  dropped: nothing is copied, and answering the question does nothing. The
+  window already shows the change, so there is no further alert.
+- **Import Anyway** never carries over to another source or another press.
+
+#### 16.11 The importer's counter and copies not made (§13 rule 4, code review C5)
+
+Rule 4 also holds the counter when a covered file has no destination copy, not
+only when one lacks a backup. The sheet says "import from it again", and §9.3
+line 2 gives advice that only works if the counter has not moved.
+
+C4 needs no new rule: §13 rule 1 covers library files too, and the reason shown
+is §16.4's.
+
 ## 17. Requirement map
 
 | Requirement | Sections | Acceptance criteria |
