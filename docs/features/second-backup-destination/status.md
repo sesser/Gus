@@ -3,7 +3,7 @@ Issue: #97 · Complexity: Hard
 # Checked backup copy on card import: status
 
 Status: Done (2026-12-28), on `feature/second-backup-destination`, with the
-findings of all three review passes fixed (**Review findings**). R10 is met for
+findings of the review passes and of QA fixed (**Review findings**). R10 is met for
 everything except one case, which is a Requirements issue (**Open questions**,
 RQ1); no workaround was built for it. Two things wait for the owner and are not
 built: the library app's template line (design §16.1, on RQ1) and the look
@@ -40,8 +40,8 @@ made, empty, as it is today.
 | Check | Result |
 |---|---|
 | Baseline `swift build` on the branch before the work | Clean, 14 s. The test suite was not run before the work |
-| `swift test` (Xcode default toolchain) | 2409 tests in 289 suites and 209 tests in 26 suites pass, with 1 known issue (#346, not from this work), after the third-pass fixes |
-| CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (exit 0), no warnings in what it compiled, after the third-pass fixes. An earlier clean build gave two warnings, in `SmartAlbumTests.swift` and `VirtualCopiesTests.swift`, which this branch does not touch |
+| `swift test` (Xcode default toolchain) | 2410 tests in 289 suites and 211 tests in 26 suites pass, with 1 known issue (#346, not from this work), after the QA fix |
+| CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (exit 0), no warnings in what it compiled, after the QA fix. An earlier clean build gave two warnings, in `SmartAlbumTests.swift` and `VirtualCopiesTests.swift`, which this branch does not touch |
 | `Scripts/build-app.sh all` | Both bundles build |
 | `Scripts/test-app.sh --bundle build/Gus.app` | All 10 scenarios pass |
 
@@ -147,6 +147,18 @@ the tests named failed, for the cases named.
 While nothing is at the source's place, the source is not taken for another
 card: the grid and the line stay until a card is there. A card whose volume has
 no UUID counts as another one each time it is put back.
+
+### QA and the security review
+
+Commits: bb900ad3 (Q1) and 0fec940f (the link). Each fix was taken out alone and
+the tests named failed.
+
+| Finding | Fix | Fails without it |
+|---|---|---|
+| Q1 | The library app reads its projects and counts in a task of its own (`tellLibrary`): the import's is cancelled after Stop, and every catalog read in it failed. The same cause was in two more places, fixed too: a Stop during the last photo, where the import ends as completed, and a stopped import from a server | `aStoppedImportIsCompletedByTheNext` (library app), `aStopDuringTheLastPhotoShowsTheImport`, `aStoppedServerImportUpdatesTheLibrary` |
+| Security review, optional | A file found in the backup folder counts only if it is a file there, not a symbolic link to the same content elsewhere. The reason shown is §16.4's | `aLinkToTheSameContentIsNotABackup` (with and without a catalog) |
+
+QA's script s13 was not run again; the tests use the library app's own model.
 
 ## Scripted checks
 
