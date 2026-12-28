@@ -3,7 +3,7 @@ Issue: #97 · Complexity: Hard
 # Checked backup copy on card import: status
 
 Status: Done (2026-12-28), on `feature/second-backup-destination`, with the
-findings of both review passes fixed (**Review findings**). R10 is met for
+findings of all three review passes fixed (**Review findings**). R10 is met for
 everything except one case, which is a Requirements issue (**Open questions**,
 RQ1); no workaround was built for it. Two things wait for the owner and are not
 built: the library app's template line (design §16.1, on RQ1) and the look
@@ -40,15 +40,15 @@ made, empty, as it is today.
 | Check | Result |
 |---|---|
 | Baseline `swift build` on the branch before the work | Clean, 14 s. The test suite was not run before the work |
-| `swift test` (Xcode default toolchain) | 2409 tests in 289 suites and 206 tests in 26 suites pass, with 1 known issue (#346, not from this work), after the second-pass fixes |
-| CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (exit 0), no warnings in what it compiled, after the second-pass fixes. An earlier clean build gave two warnings, in `SmartAlbumTests.swift` and `VirtualCopiesTests.swift`, which this branch does not touch |
+| `swift test` (Xcode default toolchain) | 2409 tests in 289 suites and 209 tests in 26 suites pass, with 1 known issue (#346, not from this work), after the third-pass fixes |
+| CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (exit 0), no warnings in what it compiled, after the third-pass fixes. An earlier clean build gave two warnings, in `SmartAlbumTests.swift` and `VirtualCopiesTests.swift`, which this branch does not touch |
 | `Scripts/build-app.sh all` | Both bundles build |
 | `Scripts/test-app.sh --bundle build/Gus.app` | All 10 scenarios pass |
 
 After the first-pass fixes one full run failed in `anHDRClipAfterAnEmptyEditExports`
 (`HDRVideoTests`, a video export): "The file couldn’t be saved" after 62 s.
 Nothing here touches that code. Its suite then passed 5 times alone and the
-full run passed. The cause was not looked into. It passed in the full run after the second-pass
+full run passed. The cause was not looked into. It passed in the full runs after the later
 fixes.
 
 Before the reviews, one full run failed: `aStoppedImportIsCompletedByTheNext`
@@ -133,6 +133,17 @@ Also fixed, both small and in the same code:
   brings up another card can do it). `theLineNamesTheEjectedCard`
   fails without this too.
 
+### Third pass
+
+Commits: 7fd43d01 (C9, F10) and cbdeecbc (C10). Each fix was taken out alone and
+the tests named failed, for the cases named.
+
+| Finding | Fix | Fails without it |
+|---|---|---|
+| C9 | When an Import is dropped by a change of the backup choice, its folder or the destination, or its check ends without copying (an error included), the window looks for a card swapped meanwhile, as after Cancel | `theEndOfTheHoldShowsASwappedCard` (off, backup folder, destination, the check fails) |
+| F10 | The open import window looks for a swapped card whenever a volume mounts, whatever the setting (`volumeDidMount`) | `aCardWithTheSameNameIsANewSource` (volume mounted, with and without a backup). That the window calls it is covered by the scripted check below only |
+| C10 | A thumbnail is kept only if the file still has the size and date it was scanned with after the read. The picture read is still shown in the cell that asked for it | `aThumbnailReadFromAnotherCardIsNotKept`; `aThumbnailIsKept` guards the cache for an unchanged file |
+
 While nothing is at the source's place, the source is not taken for another
 card: the grid and the line stay until a card is there. A card whose volume has
 no UUID counts as another one each time it is put back.
@@ -169,6 +180,12 @@ and two FAT32 disk images (a card and a backup disk):
 - After the second-pass fixes, importer, no backup folder, Eject on, another disk
   image attached: "Imported 3 files. “CARDX” was ejected." over that disk's
   photos.
+
+- For F10, library app with "Open the import window when a card is inserted" off
+  and the import window open, two FAT32 images of the same name (three photos,
+  then two), backup on a third: before the fix the window kept the first one's
+  three photos and "Imported 3 files · Backup complete" after the swap. After it,
+  it lists the second one's two photos, chosen, without the line.
 
 New debug commands: `import backup <path>|on|off` and `import summary
 [close|show]`; `import print` also gives the backup, button and captions. No
@@ -227,15 +244,11 @@ to requirements, build commands or the repository layout.
 ## Not filed
 
 - A backup folder on a network share that stops answering keeps the check
-  before an import waiting until the system gives up.
+  before an import waiting until the system gives up, or the person changes
+  where the copies go (§16.14).
 - Clicking photos while an import copies still changes the selection, though
   the menus are dimmed. It changes nothing about the running import.
 - In the library app, a card that mounts while an import copies becomes the
   source, as on `develop`. The summary and the subtitle are about the first.
-- In the library app with "Open the import window when a card is inserted" off,
-  nothing tells the import window that a card was swapped for one of the same
-  name until it is opened again or rescanned. Import without a backup folder
-  then goes by the first card's list, as on `develop`; with one, the check
-  before copying notices.
 - `anHDRClipAfterAnEmptyEditExports` failed in one full run (**Build and
   tests**). One failure does not meet the bar for a flaky test.
