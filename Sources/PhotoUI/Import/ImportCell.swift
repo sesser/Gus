@@ -425,6 +425,14 @@ actor SourceThumbnails {
             size = file.size
             modifiedAt = file.modifiedAt
         }
+
+        /// The file at the path is still this one. Read from the path, since a
+        /// `URL` can answer with values it read earlier.
+        var isInPlace: Bool {
+            guard let now = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let date = now[.modificationDate] as? Date else { return false }
+            return now[.size] as? Int64 == size && abs(date.timeIntervalSince(modifiedAt)) < 0.001
+        }
     }
 
     private var cache: [Key: CGImage] = [:]
@@ -456,7 +464,8 @@ actor SourceThumbnails {
                 PreviewDiskCache.converted(decoded, to: colorSpace) ?? decoded
             }.value
         }
-        if let image {
+        // Not kept when another card's file was read in its place.
+        if let image, await Task.detached(priority: .userInitiated, operation: { key.isInPlace }).value {
             if cache.count > Self.limit { cache.removeAll() }
             cache[key] = image
         }

@@ -16,8 +16,10 @@ struct SourceThumbnailTests {
         func write(_ width: Int, _ height: Int, day: Double) throws -> SourceFile {
             try? FileManager.default.removeItem(at: url)
             try SyntheticImages.writeJPEG(to: url, width: width, height: height, seed: 1)
+            let date = Date(timeIntervalSince1970: day * 86_400)
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
             let size = try #require(try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64)
-            return SourceFile(url: url, size: size, modifiedAt: Date(timeIntervalSince1970: day * 86_400), kind: .jpeg, metadata: ImageMetadata())
+            return SourceFile(url: url, size: size, modifiedAt: date, kind: .jpeg, metadata: ImageMetadata())
         }
         return (try write(64, 32, day: 1), { try write(32, 64, day: 2) })
     }
@@ -31,6 +33,37 @@ struct SourceThumbnailTests {
             let second = try replace()
             let other = try #require(await thumbnails.thumbnail(for: second, pixelSize: 64, colorSpace: nil))
             #expect(other.width < other.height)
+        }
+    }
+
+    /// A picture read while another card was in place isn't kept as the first
+    /// one's, which gets its own when it is back (code review C10).
+    @Test func aThumbnailReadFromAnotherCardIsNotKept() async throws {
+        try await ScratchLibrary.with([]) { library in
+            let thumbnails = SourceThumbnails()
+            let (first, replace) = try files(in: library.root)
+            let aside = library.root.appending(path: "aside.JPG")
+            try FileManager.default.moveItem(at: first.url, to: aside)
+            _ = try replace()
+            _ = await thumbnails.thumbnail(for: first, pixelSize: 64, colorSpace: nil)
+            try FileManager.default.removeItem(at: first.url)
+            try FileManager.default.moveItem(at: aside, to: first.url)
+            let back = try #require(await thumbnails.thumbnail(for: first, pixelSize: 64, colorSpace: nil))
+            #expect(back.width > back.height)
+        }
+    }
+
+    /// A file that is still there is read once, with the size and date a scan gives it.
+    @Test func aThumbnailIsKept() async throws {
+        try await ScratchLibrary.with([]) { library in
+            let url = library.root.appending(path: "DSC00001.JPG")
+            try SyntheticImages.writeJPEG(to: url, width: 64, height: 32, seed: 1)
+            let shots = try await SourceScanner.scan(library.root, reader: ImageIOMetadataReader())
+            let file = try #require(shots.first { $0.primary.name == "DSC00001.JPG" }?.primary)
+            let thumbnails = SourceThumbnails()
+            let read = try #require(await thumbnails.thumbnail(for: file, pixelSize: 64, colorSpace: nil))
+            try FileManager.default.removeItem(at: url)
+            #expect(await thumbnails.thumbnail(for: file, pixelSize: 64, colorSpace: nil) === read)
         }
     }
 
