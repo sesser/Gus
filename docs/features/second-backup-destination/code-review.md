@@ -332,3 +332,55 @@ Each piece was taken out alone in that copy and four suites run
 - On a card, photos in the app's own formats inside a package in `DCIM` are
   neither listed nor warned about, as §16.15 accepts for a folder. I know of no
   camera that writes them.
+
+### Sixth pass (2026-12-28)
+
+Reviewed: aa64487d..4e3cec9b, fixes in 247b02e4. `swift build` is clean and
+`swift test` passes: 2421 tests in 290 suites (1 known issue, #346) and 220 in
+26. The app was not launched, and the CI toolchain build, the bundles and
+`Scripts/test-app.sh` were not run again.
+
+**Verdict.** C11, C12, F11 and F12 are fixed, and there are no new findings from
+this side. QA waits for one thing: the designer's fifth pass (e468f590) came in
+meanwhile with F13, the status text during the wait. It changes source, so it
+needs a short confirmation here first.
+
+| # | State | Without the fix |
+|---|---|---|
+| C11 | Fixed. Stop ends the wait at once, and nothing is asked, deleted or ejected; otherwise it ends after 60 s (design §16.17) | Not ending on Stop: `aStopEndsTheWaitForTheLook` fails. Such a Stop not taken for one: that test and `aStopDuringTheLastPhotoShowsTheImport`. No limit: `theWaitForTheLookHasALimit` |
+| C12 | Fixed, stopped and failed, with and without a backup | Only the projects refreshed: `theLibraryShowsWhatAnUnfinishedImportCopied` fails in all four cases. The project selected with nothing copied: `aStopInTheFirstPhotoSelectsNoProject` |
+| F11 | Fixed; confirmed for the designer | `photosTheImportDoesNotListAreAWarning` and three more |
+| F12 | Fixed; the sentence is word for word §16.15's, in both books | "Both books say that an import passes over a Photos library" |
+| A rescan dropping the look (no result in the fifth pass) | Tested | `theLookBelongsToTheScannedSource` fails, and no longer hangs |
+
+The last column was seen, each part taken out alone, in a copy outside the
+repository.
+
+#### Checked and fine
+
+- **A look that answers after the limit.** The summary keeps what it had when the
+  wait ended. In a throwaway test the look answered, finding nothing, while the
+  deletion question was up: the summary still said that some of the source can't
+  be read, without "Backup complete", and the scan after it started a new look.
+- **A second import started while the library takes in a stopped one.** Tried
+  with the library held at that point: the first one's summary comes up while the
+  second copies. The second keeps its own plan and look, ends complete with
+  nothing copied twice, and its summary replaces the first one's.
+- **The library window showing something else.** After a Stop or a failure it now
+  goes to the import's project, as after a finished import, and stays where it is
+  when nothing was copied. The refresh runs in a task of its own.
+- **Stop and Quit.** Both ways to quit cancel the import first, which ends the
+  wait, so dropping the separate cancel in `waitUntilStopped` loses nothing.
+- **The two changed tests.** `aStopDuringTheLastPhotoShowsTheImport` follows design
+  §16.17 and now also checks that nothing is asked or deleted. The help test lets
+  only the words "a Photos library" through.
+- **Determinism.** Structural argument: the new tests wait on gates, tasks or
+  state, in the serialized suite, and the limit is zero or an hour, never raced.
+  As a bound only, 20 runs in a row of 38 of the model tests passed.
+
+#### Not filed
+
+- For the sign-off: without a backup folder, too, the library window now goes to
+  the import's project after a Stop. On `develop` it stays where it is.
+- A look stuck in a system call keeps its thread until the system gives up. The
+  scan of such a source does the same.
