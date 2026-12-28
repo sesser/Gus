@@ -640,22 +640,45 @@ struct BackupImportModelTests {
             await setup.run()
             await setup.close()
             #expect(model.canShowImportSummary)
-            let server = try await FakeImmichServer()
-            server.setAssets(try FakeImmichServer.jpegAssets(count: 1))
-            var record = RemoteServiceRecord(name: "Home", address: try ServerAddress.parse(server.address).get().normalized)
-            record.allowsUnencrypted = true
-            guard case .saved(let saved) = await setup.library.catalog.saveRemoteService(
-                record, key: FakeImmichServer.validKey, keys: setup.library.model.remoteKeyStore) else {
-                Issue.record("the server was not saved")
-                return
-            }
-            model.chooseServer(saved)
-            await waitUntil { model.shots.count == 1 && model.browse?.loadedFirstPage == true }
+            let server = try await browseServer(setup)
+            defer { withExtendedLifetime(server) {} }
             model.selectAll()
             model.startImport()
             #expect(model.isImporting && model.importSummary == nil)
             await waitUntil { model.progress == nil && model.doneText != nil }
             #expect(!model.canShowImportSummary)
+        }
+    }
+
+    /// A fake server with one photo, as the source.
+    private func browseServer(_ setup: Setup) async throws -> FakeImmichServer {
+        let server = try await FakeImmichServer(), model = setup.model
+        server.setAssets(try FakeImmichServer.jpegAssets(count: 1))
+        var record = RemoteServiceRecord(name: "Home", address: try ServerAddress.parse(server.address).get().normalized)
+        record.allowsUnencrypted = true
+        let result = await setup.library.catalog.saveRemoteService(record, key: FakeImmichServer.validKey,
+                                                                   keys: setup.library.model.remoteKeyStore)
+        guard case .saved(let saved) = result else { throw POSIXError(.EIO) }
+        model.chooseServer(saved)
+        await waitUntil { model.shots.count == 1 && model.browse?.loadedFirstPage == true }
+        return server
+    }
+
+    /// A stopped import from a server has the library app look at the catalog
+    /// too, though its task is cancelled (as QA Q1 for a card).
+    @Test func aStoppedServerImportUpdatesTheLibrary() async throws {
+        try await with(photos: []) { setup in
+            let model = setup.model
+            let server = try await browseServer(setup)
+            defer { withExtendedLifetime(server) {} }
+            _ = try await setup.library.catalog.createProject(name: "Added since")
+            #expect(!setup.library.model.projects.contains { $0.project.name == "Added since" })
+            model.selectAll()
+            model.startImport()
+            let task = model.importTask
+            model.cancelImport()
+            await task?.value
+            #expect(setup.library.model.projects.contains { $0.project.name == "Added since" })
         }
     }
 
@@ -763,6 +786,8 @@ struct BackupImportModelTests {
             #expect(model.importSummary?.cause == .stopped && model.importSummary?.report.backedUp == 1)
             #expect(setup.names(setup.photos) == [Self.day + "a.JPG"] && setup.names(setup.backup) == [Self.day + "a.JPG"])
             #expect(model.alertText == nil && model.doneText == "Imported 1 files · 2 not backed up")
+            // The library window shows what was copied so far (QA Q1).
+            if !copiesOnly { #expect(setup.library.model.projects.count == 1 && setup.library.model.libraryCount == 1) }
 
             model.makeImporter = { CopyImporter(catalog: $0, sidecars: $1) }
             await setup.close()
@@ -775,6 +800,21 @@ struct BackupImportModelTests {
             }
             let cataloged = try await setup.library.catalog.allImages().count
             #expect(cataloged == (copiesOnly ? 0 : 3))
+        }
+    }
+
+    /// Stop during the last photo ends the import as usual, in a cancelled task:
+    /// the library window shows it all the same (QA Q1).
+    @Test func aStopDuringTheLastPhotoShowsTheImport() async throws {
+        try await with(photos: ["a.JPG"]) { setup in
+            let model = setup.model
+            await setup.turnOn()
+            model.makeImporter = { catalog, sidecars in
+                CopyImporter(catalog: catalog, sidecars: sidecars, steps: .init(wrote: { _ in withUnsafeCurrentTask { $0?.cancel() } }))
+            }
+            await setup.run()
+            #expect(model.importSummary?.cause == nil && model.importSummary?.report.isComplete == true)
+            #expect(setup.library.model.projects.count == 1 && setup.library.model.libraryCount == 1)
         }
     }
 

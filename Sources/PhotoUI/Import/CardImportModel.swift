@@ -655,7 +655,7 @@ public final class CardImportModel {
                 } else {
                     alert(String(localized: "Import cancelled. Photos copied so far are in the library."), source: source)
                 }
-                await library?.refreshProjects()
+                await tellLibrary { await $0.refreshProjects() }
                 rescan(keepingPicks: true)
                 if let plan {
                     // Nothing is deleted or ejected.
@@ -664,6 +664,14 @@ public final class CardImportModel {
                 }
             }
         }
+    }
+
+    /// Has the library app take in what an import did, and waits for it. Not in
+    /// the import's own task: after Stop that is cancelled, and every read of
+    /// the catalog in it fails, so the new photos stayed out of the window (QA Q1).
+    func tellLibrary(_ update: @escaping @MainActor (any CardImportLibrary) async -> Void) async {
+        guard let library else { return }
+        await Task { await update(library) }.value
     }
 
     private func copyEnded() {
@@ -854,7 +862,7 @@ public final class CardImportModel {
                 ejectedLine = summary + " " + Self.ejectedSentence(source.name)
             }
         }
-        await library?.didFinishCopyImport(result)
+        await tellLibrary { await $0.didFinishCopyImport(result) }
         // Shown once ejecting has been tried: the summary says how it went.
         var ejection: Bool?
         defer {

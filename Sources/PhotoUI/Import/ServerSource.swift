@@ -475,9 +475,9 @@ extension CardImportModel: ServerSheetHost {
         } else {
             doneText = String(localized: "Imported \(result.imported) photos", comment: "Import window subtitle after a server import")
         }
-        await library?.didFinishCopyImport(CopyImportResult(project: result.project,
-                                                            insertedVersionIDs: result.insertedVersionIDs,
-                                                            nextCounter: result.nextCounter))
+        let copied = CopyImportResult(project: result.project, insertedVersionIDs: result.insertedVersionIDs,
+                                      nextCounter: result.nextCounter)
+        await tellLibrary { await $0.didFinishCopyImport(copied) }
         // Marks change: read the server again (design §4.7), as saved now:
         // a server saved again during the run is followed here (D-18).
         let done = doneText
