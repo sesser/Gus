@@ -4,8 +4,8 @@ import Foundation
 /// #97, R7): facts in, statements out, in the order they are shown. The words
 /// are the UI's. Whether a card is erased rests on it, so every statement is
 /// decided here, where it is tested, and only `everythingBackedUp` says that
-/// all of the source is covered: all the import can read there. Nothing speaks
-/// for the rest of a card.
+/// all of the source is covered: all the import can read there. Of the rest it
+/// says only that there is something (`unlisted`), never that there is nothing.
 public struct BackupSummary: Hashable, Sendable {
     /// How the import ended before its last file.
     public enum Ending: Hashable, Sendable {
@@ -55,10 +55,15 @@ public struct BackupSummary: Hashable, Sendable {
         case dontErase
         /// The standalone importer, with names that can come out otherwise.
         case namesMayChange
+        /// The library app, the same (R17): a photo whose backup copy arrived
+        /// without its library copy is new again, and can get another name.
+        case secondCopies
         case sharesSourceDisk
         case elsewhere(Int)
         case leftOut(Int, hiddenVideos: Int)
         case unreadable
+        /// Photos or videos the import doesn't list (R18).
+        case unlisted
         case everythingBackedUp
         case sharesDestinationDisk
     }
@@ -107,10 +112,14 @@ public struct BackupSummary: Hashable, Sendable {
     /// Photo and video files new to the library and not chosen, hidden videos included.
     public var leftOut: Int
     public var hiddenVideos: Int
-    /// The scan couldn't read parts of the source.
+    /// Parts of the source couldn't be read.
     public var hasUnreadableParts: Bool
-    /// The importer's templates use something that differs between imports.
+    /// The source holds photos or videos that the import doesn't list.
+    public var holdsUnlisted: Bool
+    /// The templates use something that differs between imports.
     public var namesMayChange: Bool
+    /// Imported into a library, which knows its photos again whatever their names.
+    public var hasLibrary: Bool
     /// Nil when the originals weren't to be deleted.
     public var deletion: Deletion?
     /// Nil when nothing was to be ejected.
@@ -118,7 +127,8 @@ public struct BackupSummary: Hashable, Sendable {
 
     public init(sourceName: String, sourceRoot: URL, isCard: Bool, report: BackupReport, imported: Int, ending: Ending? = nil,
                 sharing: BackupDiskSharing = BackupDiskSharing(), leftOut: Int = 0, hiddenVideos: Int = 0,
-                hasUnreadableParts: Bool = false, namesMayChange: Bool = false, deletion: Deletion? = nil, ejected: Bool? = nil) {
+                hasUnreadableParts: Bool = false, holdsUnlisted: Bool = false, namesMayChange: Bool = false, hasLibrary: Bool = false,
+                deletion: Deletion? = nil, ejected: Bool? = nil) {
         self.sourceName = sourceName
         roots = [sourceRoot, sourceRoot.resolvingSymlinksInPath()].map { Self.plain($0.path) }
         self.isCard = isCard
@@ -129,7 +139,9 @@ public struct BackupSummary: Hashable, Sendable {
         self.leftOut = leftOut
         self.hiddenVideos = hiddenVideos
         self.hasUnreadableParts = hasUnreadableParts
+        self.holdsUnlisted = holdsUnlisted
         self.namesMayChange = namesMayChange
+        self.hasLibrary = hasLibrary
         self.deletion = deletion
         self.ejected = ejected
     }
@@ -161,15 +173,23 @@ public struct BackupSummary: Hashable, Sendable {
         var verdicts: [Verdict] = []
         if !report.isComplete {
             verdicts.append(.dontErase)
-            if namesMayChange { verdicts.append(.namesMayChange) }
+            if namesMayChange, !hasLibrary { verdicts.append(.namesMayChange) }
+            if namesMayChange, hasLibrary, hasBackupWithoutCopy { verdicts.append(.secondCopies) }
         }
         if sharing.source { verdicts.append(.sharesSourceDisk) }
         if report.elsewhere > 0 { verdicts.append(.elsewhere(report.elsewhere)) }
         if leftOut > 0 { verdicts.append(.leftOut(leftOut, hiddenVideos: hiddenVideos)) }
         if hasUnreadableParts { verdicts.append(.unreadable) }
+        if holdsUnlisted { verdicts.append(.unlisted) }
         if verdicts.isEmpty, report.covered > 0 { verdicts.append(.everythingBackedUp) }
         if sharing.destination { verdicts.append(.sharesDestinationDisk) }
         return verdicts
+    }
+
+    /// A file reached the backup folder but not the destination.
+    private var hasBackupWithoutCopy: Bool {
+        let notBackedUp = Set(report.notBackedUp.map(\.url))
+        return report.notCopied.contains { !notBackedUp.contains($0.url) }
     }
 
     public var details: [Detail] {
@@ -204,7 +224,7 @@ public struct BackupSummary: Hashable, Sendable {
     }
 
     /// The Activity row is a warning.
-    public var isWarning: Bool { !report.isComplete || report.elsewhere > 0 || report.covered == 0 }
+    public var isWarning: Bool { !report.isComplete || report.elsewhere > 0 || report.covered == 0 || holdsUnlisted }
 
     /// A file's path as seen from the source.
     public func path(of url: URL) -> String {

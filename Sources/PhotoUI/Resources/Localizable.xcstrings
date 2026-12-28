@@ -20062,6 +20062,17 @@
         }
       }
     },
+    "Your templates can name files differently next time, so the backup folder may get a second copy of some files." : {
+      "comment" : "Import summary (library app)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your templates can name files differently next time, so the backup folder may get a second copy of some files."
+          }
+        }
+      }
+    },
     "Your templates can name files differently next time, which makes second copies. To avoid that, import the same photos with the same job code, on the same day." : {
       "comment" : "Import summary (importer)",
       "localizations" : {
@@ -20663,6 +20674,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%1$@” and “%2$@” are the RAW and JPEG files of one photo."
+          }
+        }
+      }
+    },
+    "“%@” also holds photos or videos that the import doesn’t list. They are not backed up." : {
+      "comment" : "Import summary and Activity; the card's or folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” also holds photos or videos that the import doesn’t list. They are not backed up."
           }
         }
       }

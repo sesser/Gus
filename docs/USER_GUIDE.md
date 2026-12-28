@@ -153,8 +153,11 @@ If a file can't be backed up, the import goes on, and the file's copy in the des
 the import ends, a summary says how many files are backed up, lists the ones that are not with the reason,
 and counts the files on the card that were left out. The summary speaks only for what the import can read:
 from a card, the photos and videos in its `DCIM` folder, in formats the app reads. Some cameras record video
-in other folders, and the import does not copy it. Erase a card only when the summary says that every photo
-and video the import can read is backed up, and you know the card holds nothing else you want.
+in other folders, and the import does not copy it. If the import sees photos or videos that it doesn't list,
+on the card or in the folder, the summary says so. They are not backed up: copy them yourself. It knows these
+files by their names and only for certain formats, so no warning doesn't mean that there is nothing else.
+Erase a card only when the summary says that every photo and video the import can read is backed up, and you
+know the card holds nothing else you want.
 
 To finish a backup that was stopped or failed, import from the same card again with the same folders. Only
 what is missing is copied. If a different file in the backup folder has a photo's name, first move or rename
@@ -164,6 +167,11 @@ Photos on the card that are already in the library are backed up too, if their l
 destination folder, and you can do this when there is nothing new to import: the button then says
 **Back Up N Photos**. Photos stored outside the destination folder are not backed up. To back them up, choose a
 destination folder that contains them and import again.
+
+There is one exception. If a new photo reaches the backup folder but its copy in the destination folder
+fails, and your subfolders or file names use a sequence number, a counter, the import date or a job code, the
+next import can name it differently. The backup folder then gets a second copy of it. The summary warns you
+when this can happen.
 <!-- /book -->
 <!-- book: importer-only -->
 This works when the files get the same names as before. If your subfolders or file names use a sequence number,

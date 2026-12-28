@@ -31,6 +31,12 @@ struct BackupPlan {
     var hasUnreadableParts: Bool
     var namesMayChange: Bool
     var source: ImportSource
+    /// Looks through the rest of the source (R18): started when it was scanned.
+    var look: Task<UnlistedFiles, Never>
+    /// What it found, once the copying is over.
+    var unlisted: UnlistedFiles?
+
+    @MainActor mutating func finishLook() async { unlisted = await look.value }
 }
 
 /// One press of Import with a backup folder, until it copies.
@@ -250,8 +256,8 @@ extension CardImportModel {
         let unchosen = shots.filter { !selection.contains($0.id) || $0.isDuplicate }
         let plan = BackupPlan(folder: backupFolder, sharing: sharing,
                               leftOut: unchosen.flatMap(\.files).count { !$0.isDuplicate } + hidden, hiddenVideos: hidden,
-                              hasUnreadableParts: hasUnreadableParts, namesMayChange: copiesOnly && template.namesMayChange,
-                              source: source)
+                              hasUnreadableParts: hasUnreadableParts, namesMayChange: template.namesMayChange, source: source,
+                              look: startUnlistedLook(of: source))
         // The new photos first, then what only the backup may lack.
         let known = (unchosen.map(\.files) + hiddenVideos.map { [$0] }).compactMap { files -> SourceShot? in
             let known = files.filter(\.isDuplicate)
@@ -260,13 +266,37 @@ extension CardImportModel {
         copy(selectedShots + known, from: source, plan: plan)
     }
 
+    // MARK: What the import doesn't list (R18, design §16.8)
+
+    /// Looks through all of `source` by file name, once per scan with a backup
+    /// folder: right after the scan, or when the backup is turned on later. So
+    /// it sees the source before an import writes anything, and is over before
+    /// most are started. Nothing waits for it but the end of an import.
+    @discardableResult
+    func startUnlistedLook(of source: ImportSource) -> Task<UnlistedFiles, Never> {
+        if let unlistedLook { return unlistedLook }
+        let look = Task.detached(priority: .utility) { [lookForUnlisted, url = source.url, isCard = source.isCard] in
+            await lookForUnlisted(url, isCard)
+        }
+        unlistedLook = look
+        return look
+    }
+
+    /// The next one starts anew. A running import keeps its own.
+    func dropUnlistedLook() {
+        if unlistedLook != backupPlan?.look { unlistedLook?.cancel() }
+        unlistedLook = nil
+    }
+
     // MARK: While it runs
 
     /// Stop and Quit: with a backup folder both copies of the shot in progress
     /// are finished, for as long as bytes are still being written (R9);
     /// otherwise at most 10 s.
     public func waitUntilStopped() async {
-        guard backupPlan != nil else { return await waitUntilDone(timeout: .seconds(10)) }
+        guard let backupPlan else { return await waitUntilDone(timeout: .seconds(10)) }
+        // No summary comes up any more that would need it.
+        backupPlan.look.cancel()
         await MainActorWait.whileTrue({ importTask != nil }, idleLimit: .seconds(10), work: { progress?.work ?? 0 })
     }
 
@@ -287,10 +317,12 @@ extension CardImportModel {
     func showSummary(of result: CopyImportResult, plan: BackupPlan, volume: SourceVolume?, ending: BackupSummary.Ending? = nil,
                      deletion: BackupSummary.Deletion?, ejected: Bool? = nil) {
         guard let report = result.backup else { return }
+        let unlisted = plan.unlisted ?? UnlistedFiles(couldNotReadAll: true)
         let summary = BackupSummary(sourceName: plan.source.name, sourceRoot: plan.source.url, isCard: plan.source.isCard,
                                     report: report, imported: result.imported, ending: ending, sharing: plan.sharing,
                                     leftOut: plan.leftOut, hiddenVideos: plan.hiddenVideos,
-                                    hasUnreadableParts: plan.hasUnreadableParts, namesMayChange: plan.namesMayChange,
+                                    hasUnreadableParts: plan.hasUnreadableParts || unlisted.couldNotReadAll,
+                                    holdsUnlisted: unlisted.holdsPhotosOrVideos, namesMayChange: plan.namesMayChange, hasLibrary: !copiesOnly,
                                     deletion: deletion, ejected: ejected)
         say(BackupText.subtitle(summary), of: plan.source, on: volume)
         library?.report(BackupText.activity(summary), action: Self.activityTitle(plan.source), warning: summary.isWarning,

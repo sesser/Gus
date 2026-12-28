@@ -93,6 +93,7 @@ enum BackupText {
         return switch verdict {
         case .dontErase: String(localized: "Don’t erase the originals in “\(source)” yet. To finish, import from it again.")
         case .namesMayChange: String(localized: "Your templates can name files differently next time, which makes second copies. To avoid that, import the same photos with the same job code, on the same day.")
+        case .secondCopies: String(localized: "Your templates can name files differently next time, so the backup folder may get a second copy of some files.")
         case .sharesSourceDisk: String(localized: "The backup folder is on the same disk as “\(source)”. Erasing that disk erases the backup too.")
         case .elsewhere(let count): String(localized: "\(count) files on “\(source)” are in the library outside the destination folder, so they are not backed up. To back them up, choose a destination folder that contains them and import again.")
         case .leftOut(let count, let hidden):
@@ -100,6 +101,7 @@ enum BackupText {
              hidden > 0 ? String(localized: "\(hidden) of them are videos that Show Videos is hiding.") : nil]
                 .compactMap { $0 }.joined(separator: " ")
         case .unreadable: String(localized: "Some of “\(source)” can’t be read. Nothing there is backed up.")
+        case .unlisted: String(localized: "“\(source)” also holds photos or videos that the import doesn’t list. They are not backed up.")
         case .everythingBackedUp where summary.isCard: String(localized: "Every photo and video the import can read in the DCIM folder of “\(source)” is backed up.")
         case .everythingBackedUp: String(localized: "Every photo and video the import can read in “\(source)” is backed up.")
         case .sharesDestinationDisk: String(localized: "The backup folder is on the same disk as the destination folder. If that disk fails, both copies are lost.")
@@ -164,7 +166,7 @@ enum BackupText {
                                  : String(localized: "\(summary.report.backedUp) files are backed up."))
         for verdict in summary.verdicts {
             switch verdict {
-            case .elsewhere, .leftOut, .unreadable: lines.append(self.verdict(verdict, of: summary))
+            case .elsewhere, .leftOut, .unreadable, .unlisted: lines.append(self.verdict(verdict, of: summary))
             default: break
             }
         }

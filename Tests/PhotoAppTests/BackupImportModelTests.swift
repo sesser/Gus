@@ -412,32 +412,190 @@ struct BackupImportModelTests {
 
     // MARK: AC5: the summary
 
+    /// A card (with `DCIM`) or a folder holding one photo to import and the
+    /// files at `others`, as the source.
+    private func fillCard(_ setup: Setup, isCard: Bool = true, others: [String]) async throws {
+        let model = setup.model
+        for path in [isCard ? "DCIM/100MSDCF/a.JPG" : "Shoot/a.JPG"] + others {
+            let url = setup.card.appending(path: path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if url.lastPathComponent == "a.JPG" {
+                try SyntheticImages.writeJPEG(to: url, width: 64, height: 48, seed: 1, exif: .init(dateTimeOriginal: "2024:05:01 10:00:00"))
+            } else {
+                try Data(repeating: 1, count: 100).write(to: url)
+            }
+        }
+        setup.separateDisk()
+        model.source = nil
+        model.source = ImportSource.describe(setup.card)
+        await waitUntil { !model.isScanning }
+        await setup.turnOn()
+    }
+
+    private static let notReadLine = "Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied."
+
     /// What the import doesn't read is never said to be backed up (code review
-    /// C1, design §16.8).
-    @Test(arguments: [true, false]) func theSummarySpeaksOnlyOfWhatTheImportReads(isCard: Bool) async throws {
-        try await with(copiesOnly: true, photos: []) { setup in
+    /// C1, design §16.8); camera files and hidden ones bring no warning (AC15).
+    @Test(arguments: [true, false], [true, false])
+    func theSummarySpeaksOnlyOfWhatTheImportReads(isCard: Bool, copiesOnly: Bool) async throws {
+        try await with(copiesOnly: copiesOnly, photos: []) { setup in
             let model = setup.model
-            let photos = setup.card.appending(path: isCard ? "DCIM/100MSDCF" : "Shoot", directoryHint: .isDirectory)
-            let clips = setup.card.appending(path: "PRIVATE/M4ROOT/CLIP", directoryHint: .isDirectory)
-            for folder in [photos, clips] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-            try SyntheticImages.writeJPEG(to: photos.appending(path: "a.JPG"), width: 64, height: 48, seed: 1,
-                                          exif: .init(dateTimeOriginal: "2024:05:01 10:00:00"))
-            try Data(repeating: 1, count: 100).write(to: photos.appending(path: "b.PEF"))
-            if isCard { try Data(repeating: 2, count: 100).write(to: clips.appending(path: "C0001.MP4")) }
-            setup.separateDisk()
-            model.source = nil
-            model.source = ImportSource.describe(setup.card)
-            await waitUntil { !model.isScanning }
-            await setup.turnOn()
+            try await fillCard(setup, isCard: isCard, others: ["PRIVATE/M4ROOT/MEDIAPRO.XML", "PRIVATE/M4ROOT/THMBNL/C0001T01.THM",
+                                                               "MISC/SETTINGS.DAT", "PRIVATE/._C0001.MP4", ".hidden/b.MTS"])
             model.startImport()
             await waitUntil { model.showsImportSummary }
             let summary = try #require(model.importSummary)
             #expect(setup.names(setup.backup) == [Self.day + "a.JPG"] && summary.symbol == .complete)
             #expect(BackupText.verdictLines(summary) == (isCard ? [
                 "Every photo and video the import can read in the DCIM folder of “Card” is backed up.",
-                "Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied.",
+                Self.notReadLine,
             ] : ["Every photo and video the import can read in “Card” is backed up."]))
             #expect(model.doneText == "Imported 1 files · Backup complete")
+        }
+    }
+
+    /// AC14: photos and videos the import doesn't list are said not to be
+    /// backed up, nothing says the backup is complete, and they stay as they were.
+    @Test(arguments: ["PRIVATE/M4ROOT/CLIP/C0001.MP4", "PRIVATE/AVCHD/BDMV/STREAM/00000.MTS"], [true, false])
+    func photosTheImportDoesNotListAreWarnedAbout(path: String, copiesOnly: Bool) async throws {
+        try await with(copiesOnly: copiesOnly, photos: []) { setup in
+            let model = setup.model
+            // With its index, macOS shows an AVCHD folder as one file.
+            try await fillCard(setup, others: [path] + (path.contains("AVCHD") ? ["PRIVATE/AVCHD/BDMV/INDEX.BDM"] : []))
+            #expect(model.shots.map(\.primary.name) == ["a.JPG"])
+            model.startImport()
+            await waitUntil { model.showsImportSummary }
+            let summary = try #require(model.importSummary)
+            let line = "“Card” also holds photos or videos that the import doesn’t list. They are not backed up."
+            #expect(BackupText.verdictLines(summary) == [line, Self.notReadLine])
+            #expect(summary.symbol == .warning && summary.report.isComplete)
+            #expect(model.doneText == "Imported 1 files")
+            if !copiesOnly {
+                let message = try #require(setup.library.model.activity.messages.last)
+                #expect(message.isWarning && message.text == "Imported 1 files.\n1 files are backed up.\n" + line)
+            }
+            #expect(setup.names(setup.backup) == [Self.day + "a.JPG"] && setup.names(setup.photos) == [Self.day + "a.JPG"])
+            #expect(try Data(contentsOf: setup.card.appending(path: path)) == Data(repeating: 1, count: 100))
+        }
+    }
+
+    /// The look holds up neither copy, only what comes after them: the
+    /// originals' and the card's going, and the summary.
+    @Test func theLookThroughTheCardDoesNotHoldUpTheCopy() async throws {
+        try await with { setup in
+            let model = setup.model
+            let gate = Gate()
+            defer { gate.open() }
+            model.lookForUnlisted = { _, _ in
+                await gate.wait()
+                return UnlistedFiles(holdsPhotosOrVideos: true)
+            }
+            setup.separateDisk()
+            await setup.turnOn()
+            model.deletesOriginals = true
+            model.startImport()
+            await pollUntil { model.progress?.filesDone == 3 }
+            #expect(setup.names(setup.photos).count == 3 && setup.names(setup.backup).count == 3)
+            #expect(model.isImporting && model.pendingDeletion == nil && !model.showsImportSummary)
+            gate.open()
+            await waitUntil { model.pendingDeletion != nil }
+            model.confirmDeletion(false)
+            await waitUntil { model.showsImportSummary }
+            #expect(model.importSummary?.verdicts == [.unlisted] && model.importSummary?.report.copied == 3)
+        }
+    }
+
+    /// One look per scan with a backup folder, before Import is pressed; none
+    /// without one. An import keeps the look of its own source when another
+    /// becomes the source meanwhile.
+    @Test func theLookBelongsToTheScannedSource() async throws {
+        try await with(copiesOnly: true) { setup in
+            let model = setup.model, second = try setup.secondCard()
+            let looks = Mutex<[String]>([])
+            let gate = Gate()
+            defer { gate.open() }
+            model.lookForUnlisted = { url, isCard in
+                looks.withLock { $0.append("\(url.lastPathComponent) \(isCard)") }
+                if url.lastPathComponent == "Card" { await gate.wait() }
+                return UnlistedFiles(holdsPhotosOrVideos: url.lastPathComponent == "Card", couldNotReadAll: Task.isCancelled)
+            }
+            model.rescan(keepingPicks: true)
+            await waitUntil { !model.isScanning }
+            #expect(model.unlistedLook == nil)
+            setup.separateDisk()
+            await setup.turnOn()
+            let look = try #require(model.unlistedLook)
+            model.startImport()
+            await pollUntil { model.isImporting }
+            #expect(model.backupPlan?.look == look)
+            model.source = ImportSource.describe(second)
+            await waitUntil { !model.isScanning }
+            #expect(await model.unlistedLook?.value == UnlistedFiles())
+            gate.open()
+            await waitUntil { model.showsImportSummary }
+            #expect(model.importSummary?.sourceName == "Card" && model.importSummary?.verdicts == [.unlisted])
+            #expect(looks.withLock { Set($0) } == ["Card false", "Second true"])
+            model.makesBackup = false
+            #expect(model.unlistedLook == nil)
+        }
+    }
+
+    /// The card couldn't be looked through to the end: no line says that all is
+    /// backed up. After Stop the look's answer counts too.
+    @Test func aLookThatFailedOrAStopIsSaid() async throws {
+        try await with { setup in
+            let model = setup.model
+            model.lookForUnlisted = { _, _ in UnlistedFiles(couldNotReadAll: true) }
+            setup.separateDisk()
+            await setup.turnOn()
+            model.startImport()
+            await waitUntil { model.showsImportSummary }
+            #expect(model.importSummary?.verdicts == [.unreadable] && model.doneText == "Imported 3 files")
+        }
+        try await with { setup in
+            let model = setup.model
+            model.lookForUnlisted = { _, _ in UnlistedFiles(holdsPhotosOrVideos: true) }
+            setup.separateDisk()
+            await setup.turnOn()
+            model.makeImporter = { catalog, sidecars in
+                CopyImporter(catalog: catalog, sidecars: sidecars, steps: .init(wrote: { _ in withUnsafeCurrentTask { $0?.cancel() } }))
+            }
+            model.startImport()
+            await waitUntil { model.showsImportSummary }
+            #expect(model.importSummary?.cause == .stopped && model.importSummary?.verdicts == [.dontErase, .unlisted])
+        }
+    }
+
+    /// AC13: the copy for the library fails and the backup's arrives. With
+    /// `{seq}` the next import names the photo otherwise, and the backup folder
+    /// gets the second copy that the summary warned of.
+    @Test(arguments: [true, false]) func aSecondCopyInTheBackupFolderIsWarnedAbout(usesSequence: Bool) async throws {
+        try await with { setup in
+            let model = setup.model
+            if usesSequence {
+                model.folderTemplate = ""
+                model.fileTemplate = "{seq:3}"
+            }
+            setup.separateDisk()
+            await setup.turnOn()
+            let failing = usesSequence ? ".002" : ".b"
+            model.makeImporter = { catalog, sidecars in
+                CopyImporter(catalog: catalog, sidecars: sidecars, steps: .init(wrote: { url in
+                    if url.path.contains("/Imported/"), url.lastPathComponent.hasPrefix(failing) { throw POSIXError(.ENOSPC) }
+                }))
+            }
+            model.startImport()
+            await waitUntil { model.showsImportSummary }
+            let summary = try #require(model.importSummary)
+            #expect(summary.report.notCopied.map(\.url.lastPathComponent) == ["b.JPG"] && summary.report.notBackedUp.isEmpty)
+            #expect(BackupText.verdictLines(summary) == ["Don’t erase the originals in “Card” yet. To finish, import from it again."]
+                    + (usesSequence ? ["Your templates can name files differently next time, so the backup folder may get a second copy of some files."] : []))
+            model.makeImporter = { CopyImporter(catalog: $0, sidecars: $1) }
+            await setup.close()
+            model.startImport()
+            await waitUntil { model.showsImportSummary }
+            #expect(model.importSummary?.verdicts == [.everythingBackedUp])
+            #expect(setup.names(setup.backup).count == (usesSequence ? 4 : 3))
         }
     }
 

@@ -46,6 +46,7 @@ struct BackupSummaryTests {
             (summary(elsewhere: 3), .elsewhere(3), .warning),
             (summary { $0.leftOut = 4 }, .leftOut(4, hiddenVideos: 0), .information),
             (summary { $0.hasUnreadableParts = true }, .unreadable, .warning),
+            (summary { $0.holdsUnlisted = true }, .unlisted, .warning),
         ]
         for (summary, verdict, symbol) in others {
             #expect(summary.verdicts == [verdict])
@@ -108,6 +109,40 @@ struct BackupSummaryTests {
             #expect(ImportTemplate(folder: template, fileName: "{name}").namesMayChange)
         }
         #expect(!ImportTemplate(folder: "{capture:yyyy}/{model}", fileName: "{number} job").namesMayChange)
+    }
+
+    /// R17: in the library app only for a file that reached the backup folder
+    /// and not the library, right after the line on what is left to do.
+    @Test func theLibraryAppWarnsOfASecondCopyOnlyWhenOneCanCome() {
+        func verdicts(notBackedUp: Int = 0, notCopied: Int = 0, namesMayChange: Bool = true) -> [BackupSummary.Verdict] {
+            summary(notBackedUp: Self.rows(notBackedUp, .notReached), notCopied: Self.rows(notCopied, .noSpace)) {
+                $0.namesMayChange = namesMayChange
+                $0.hasLibrary = true
+            }.verdicts
+        }
+        #expect(verdicts(notCopied: 1) == [.dontErase, .secondCopies])
+        #expect(verdicts(notCopied: 1, namesMayChange: false) == [.dontErase])
+        // In the library and not backed up, or in neither folder.
+        #expect(verdicts(notBackedUp: 1) == [.dontErase])
+        #expect(verdicts(notBackedUp: 2, notCopied: 2) == [.dontErase])
+        // One in neither folder, one only in the backup folder.
+        #expect(verdicts(notBackedUp: 1, notCopied: 2) == [.dontErase, .secondCopies])
+        #expect(verdicts() == [.everythingBackedUp])
+    }
+
+    /// R18: said after the other lines on the source, and it makes the
+    /// Activity row a warning.
+    @Test func photosTheImportDoesNotListAreAWarning() {
+        let all = summary(elsewhere: 1) {
+            $0.leftOut = 2
+            $0.hasUnreadableParts = true
+            $0.holdsUnlisted = true
+            $0.sharing.destination = true
+        }
+        #expect(all.verdicts == [.elsewhere(1), .leftOut(2, hiddenVideos: 0), .unreadable, .unlisted, .sharesDestinationDisk])
+        let alone = summary { $0.holdsUnlisted = true }
+        #expect(alone.isWarning && alone.suffix == nil && alone.headline == .allBackedUp(10))
+        #expect(summary(covered: 0) { $0.holdsUnlisted = true }.verdicts == [.unlisted])
     }
 
     @Test func whatHappenedToTheOriginals() {

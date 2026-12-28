@@ -193,6 +193,8 @@ public final class CardImportModel {
             guard oldValue != makesBackup else { return }
             cancelBackupStart()
             refreshBackup()
+            // A scan under way starts it at its end.
+            if !hasBackup { dropUnlistedLook() } else if let source, !isScanning { startUnlistedLook(of: source) }
         }
     }
     public var backupFolder: URL? {
@@ -275,6 +277,11 @@ public final class CardImportModel {
     @ObservationIgnored var checkBackupFolder: @Sendable (URL?, URL?, URL, Catalog?) async throws -> BackupFolderStatus = {
         try await BackupFolderCheck.run(folder: $0, source: $1, destination: $2, catalog: $3)
     }
+    /// The look through the rest of the source (issue #97, R18), nil until it
+    /// starts; and how it is done, by the source's folder and whether it is a
+    /// card, so that a test can hold it.
+    @ObservationIgnored var unlistedLook: Task<UnlistedFiles, Never>?
+    @ObservationIgnored var lookForUnlisted: @Sendable (URL, Bool) async -> UnlistedFiles = { UnlistedFiles.look(in: $0, isCard: $1) }
     /// Verified files waiting for the person to confirm their deletion.
     private(set) var pendingDeletion: PendingDeletion?
     /// "Imported 412 files": the subtitle after an import, until the
@@ -457,6 +464,7 @@ public final class CardImportModel {
         leftOut = keepingPicks ? ImportSelection.leftOut(remembered: leftOut, shown: shots, selection: selection) : []
         let keptOut = leftOut
         dropBackupStart()
+        dropUnlistedLook()
         scanTask?.cancel()
         shots = []
         camera = nil
@@ -487,6 +495,7 @@ public final class CardImportModel {
                 hasUnreadableParts = !(scan.unreadable + scan.unreadableHidden).isEmpty
                 reportUnreadable(scan.unreadable, of: source)
                 refreshBackup()
+                if hasBackup { startUnlistedLook(of: source) }
             } catch {
                 // Another scan took over, or the source went: `rescan` has set the state.
                 guard !Task.isCancelled else { return }
@@ -619,6 +628,7 @@ public final class CardImportModel {
         progress = CopyImportProgress()
         let volume = volumeOf(source.url)
         importTask = Task {
+            var plan = plan
             do throws(CopyImportInterrupted) {
                 let result = try await importer.run(shots: shots, sourceRoot: source.url, options: options) { update in
                     Task { @MainActor in
@@ -633,6 +643,9 @@ public final class CardImportModel {
                 // again, and the copy that did arrive is found by its name.
                 let isUnfinished = result.wasCutOff || result.backup?.isComplete == false
                 if !(copiesOnly && isUnfinished) { counter = result.nextCounter }
+                // Before the originals or the card can go. The copy didn't wait
+                // for it, and it is usually over long before the copy is.
+                await plan?.finishLook()
                 copyEnded()
                 if deletesOriginals, !result.verifiedSources.isEmpty, !QuitGuard.allowsQuit {
                     pendingDeletion = PendingDeletion(files: result.verifiedSources, source: source, volume: volume, result: result, plan: plan)
@@ -645,6 +658,7 @@ public final class CardImportModel {
                 // import finds those photos in place by getting their names
                 // again, and would copy them a second time under new ones.
                 if !copiesOnly { counter = error.result.nextCounter }
+                await plan?.finishLook()
                 copyEnded()
                 if plan != nil {
                     // The summary says it, below.

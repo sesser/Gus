@@ -8,6 +8,13 @@ public enum SupportedFormats {
     /// Containers AVFoundation plays; videos are catalogued and played, not edited.
     public static let videoExtensions: Set<String> = ["mov", "mp4", "m4v"]
     public static let allExtensions = photoExtensions.union(videoExtensions)
+    /// Photo and video formats of cameras that no import lists. An import with
+    /// a backup folder says when its source holds some (`UnlistedFiles`); the
+    /// list is never complete, so finding none proves nothing.
+    static let unlistedExtensions: Set<String> = [
+        "pef", "srw", "x3f", "3fr", "fff", "iiq", "rwl", "nrw", "srf", "sr2", "kdc", "dcr", "mrw", "erf", "mef", "mos", "gpr",
+        "insp", "hif", "mts", "m2ts", "avi", "mxf", "braw", "crm", "r3d", "insv",
+    ]
 
     public static func isSupported(_ url: URL, includingVideos: Bool = true) -> Bool {
         (includingVideos ? allExtensions : photoExtensions).contains(url.pathExtension.lowercased())
