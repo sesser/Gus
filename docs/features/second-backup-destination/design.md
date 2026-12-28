@@ -621,6 +621,7 @@ Button, menu, progress:
 - `Show Import Summary`
 - `File %lld of %lld · %lld not backed up`
 - `Stopping after this photo…`
+- `Looking for other photos and videos…` (§16.17)
 - `Copying to the destination and backup folders`
 
 Deletion question:
@@ -878,7 +879,8 @@ the chosen folder and what is in it, never anything above it.
   whether Show Videos is on or off.
 - The look sees the source as scanned, before the import writes anything, and
   a rescan or another source starts it again. It runs off the main thread and
-  does not hold back the grid. The summary waits for it (§13 rule 8). Its
+  does not hold back the grid. The summary waits for it (§13 rule 8), within
+  the limit of §16.17. Its
   answer is there for every import with a backup, also when the box was
   checked only after the scan.
 - A folder that is not hidden and can't be listed, or a look that can't finish,
@@ -1002,6 +1004,31 @@ nothing about it.
 §10's list of warning cases left out line 6. The sheet has a triangle for it,
 and the look raises no alert of its own at the scan (§16.8), so the row is a
 warning too.
+
+#### 16.17 DQ9: how long the end of an import waits for the look (§13 rule 8, §16.8)
+
+Ruled 2026-12-28. The HIG gives no number; the 60 s is a judgment.
+
+- **60 s, counted from the end of the copying**, one constant. The look has had
+  the scan and the whole copy before that, and the longest one measured took
+  30 s in all. Running out is safe: it can only warn.
+- A look with no answer by then is one that can't finish (§16.8): line 6, the
+  triangle, no line 7 and no **Backup complete**. What it had found so far is
+  not used.
+- **The window says why it waits.** From the end of the copying, while the look
+  has no answer, the status text in the toolbar and in the Activity row reads
+  **Looking for other photos and videos…**, in place of the file count. The bar
+  stays full. Nothing is shown when the look has already answered, and Stop's
+  own line (§7.2) comes first. A full bar under **File 412 of 412** reads as
+  done or stuck, and invites pulling the card (HIG Progress indicators: if a
+  process stalls, help people understand it).
+- **Without a Stop, the deletion question still comes up** for the files with
+  both copies checked, and ejecting follows as usual. The look has no part in
+  either (§16.8): it is about files the import never lists, which are never
+  deleted, and the summary that follows says that they may be there.
+- **Stop ends the wait at once.** It asks, deletes and ejects nothing (§8.2),
+  also when every file was already copied, during the last photo or the wait.
+  The summary says **You stopped the import.**
 
 ## 17. Requirement map
 

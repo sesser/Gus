@@ -8,9 +8,43 @@ run or seen: "pass" means the code does what the design says, and anything that
 depends on how it looks or takes keys is "manual". First pass 2026-12-28;
 second pass 2026-12-28, after commits `cdd62065` and `72170549`; third pass
 2026-12-28, after `078e73e7` and `2fd4abec`; fourth pass 2026-12-28, on R17 and
-R18 (`cff8dde3`). The **Fourth pass** section holds the current verdict. The
-design requirements table and the manual checks below are kept current; the
-findings of earlier passes are left as written.
+R18 (`cff8dde3`); fifth pass 2026-12-28, on DQ9 (`247b02e4`). The **Fifth
+pass** section holds the current verdict. The design requirements table and the
+manual checks below are kept current; the findings of earlier passes are left as
+written.
+
+## Fifth pass
+
+### Verdict
+
+**F11 and F12 are in** (`247b02e4`): `isWarning` includes parts that can't be
+read, and the Photos library sentence is in both books, where §16.15 put it.
+Code review is confirming the commit.
+
+**DQ9 is ruled** (design §16.17). The 60 s stands. The deletion question still
+comes up after it, as built. A Stop that asks, deletes and ejects nothing, also
+with every file already copied, is right (§8.2). One thing changes what is
+built: F13. The design review **closes when F13 is in**; code review can confirm
+it, and I don't need another pass.
+
+The other change of `247b02e4` to what a person sees, the library showing what a
+stopped or failed import copied (code review C12), is right: it is what a
+finished import does, and the selection stays when nothing was copied.
+
+### F13 (minor): the wait for the look shows a full bar with no word of why (§16.17)
+
+From the end of the copying until the look answers, the toolbar and Activity
+keep the last file count over a full bar, for up to 60 s. It reads as done or
+stuck, and a person may pull the card, unplug the backup disk, or press Stop,
+which now costs the deletion, the eject and a complete summary. HIG Progress
+indicators: keep them moving, and when a process stalls help people understand
+why.
+
+Fix: while the end of an import waits and the look has no answer,
+`progressDetail` reads **Looking for other photos and videos…** (a new catalog
+string; `isStopping` still comes first). The bar doesn't change. It needs a
+value the view observes, since `backupPlan` isn't. Assert the line where
+`theLookThroughTheCardDoesNotHoldUpTheCopy` holds the look.
 
 ## Fourth pass
 
@@ -222,21 +256,24 @@ it drops that Import at once.
 | §9.4, §9.5 | Counts, originals, ejection, reasons | Pass |
 | §10, §16.12 | Subtitle: text, suffixes, goes when the selection or source changes | Pass (F10 built) |
 | §10 | Show Import Summary enablement | Pass |
-| §10, §16.16 | Activity row, its order, warning state, announcement | **Fail** for the warning state when a part can't be read (F11); the rest passes |
+| §10, §16.16 | Activity row, its order, warning state, announcement | Pass (F11 fixed) |
+| §16.17 | The wait for the look: 60 s, Stop, the deletion question | Pass |
+| §16.17 | The status line during that wait | **Fail** (F13) |
 | §11 | Menu items, no new shortcuts | Pass. In the library app the item sits with the import window's File items, not beside Stop, which is shared with other jobs: accepted. M9 |
 | §12 | Labels, "Warning" prefix, header, hidden symbol, row label and value, announcements | Pass from code |
 | §13 | Truthfulness rules | Rules 4 (§16.11) and 8 pass. Rule 1 (C4) is for code review's second pass |
 | §14 | Strings and plurals | Pass for those checked (§16.6, and the R17 and R18 lines) |
-| §15, §16.15 | Guide topics | **Fail** for the Photos library sentence (F12); the rest passes |
+| §15, §16.15 | Guide topics | Pass (F12 fixed) |
 | §16.9 | A run that covers no file: triangle, headline, no line 1 or 7, no Backup complete, Activity warning | Pass |
 | §16.10 | An Import belongs to what was on screen | Pass, see above |
 | §16.11 | The importer's counter stays when a file lacks either copy | Pass |
 | §16.13 | After an eject brings up another source, the line names the ejected card | Pass; not cut off: M15 |
 | §16.14 | Changing the backup choice, folder or destination drops a pending Import | Pass |
 
-Stop pressed during the last photo ends as a completed import, so the deletion
-question can still follow. That is accepted: nothing was left to stop, the
-summary is truthful, and nothing is deleted without the answer.
+With a backup folder, a Stop during the last photo or the wait for the look is a
+Stop like any other: no question, nothing deleted or ejected (§16.17). This
+replaces what earlier passes accepted, that the deletion question could still
+follow.
 
 ## Manual checks
 
@@ -357,11 +394,10 @@ Proposed, not filed, for the owner to pick:
   package are neither listed nor warned about (`status.md`, Known limits;
   §16.8's folder row leaves it so). A rare source, and line 7 speaks only of
   what the import can read.
-- While the end of an import waits for the look, the window keeps a full
-  progress bar with no word of why, and Stop then reads "Stopping after this
-  photo…" with no photo left. The look is usually over before the copy, so it
-  takes a very large folder or a slow disk or network to see it, and nothing
-  reads as complete meanwhile.
+- A look ended by the 60 s or by a Stop drops what it had already found, so the
+  summary says only that some of the source can't be read, not that it holds
+  photos the import doesn't list. It still warns and says nothing is complete,
+  and it takes a very slow source.
 
 - A backup folder changed during a slow check can show the old folder's status
   line until the new folder has been looked at; it corrects itself.
