@@ -204,3 +204,55 @@ Both were reproduced with throwaway tests in that copy.
 - **Determinism.** The structural argument holds for the new tests: the model
   tests are in the same serialized suite, and all wait on state, tasks or gates.
   As a bound only, 5 runs of the model and thumbnail suites in a row passed.
+
+### Fourth pass (2026-12-28)
+
+Reviewed: dbbc8cae..HEAD (2977af15) for `Sources/` and `Tests/`; fixes in
+cbdeecbc and 7fd43d01. `swift build` is clean and `swift test` passes: 2409 tests
+in 289 suites (1 known issue, #346) and 209 in 26. The app was not launched, and
+the CI toolchain build, the bundles and `Scripts/test-app.sh` were not run again.
+
+**Verdict.** C9, C10 and F10 are fixed, and there are no new findings. The branch
+is ready for QA from this side.
+
+| # | State | Commit | Without the fix |
+|---|---|---|---|
+| C9 | Fixed | 7fd43d01 | `theEndOfTheHoldShowsASwappedCard` fails: for the backup turned off, for both folders, and for the failing check, each with its own part of the fix taken out |
+| C10 | Fixed | cbdeecbc | `aThumbnailReadFromAnotherCardIsNotKept` fails. `aThumbnailIsKept` fails when nothing is ever kept |
+| F10 | Fixed; confirmed for the designer, both calls | 7fd43d01 | `aCardWithTheSameNameIsANewSource` fails for a mounted volume, with and without a backup |
+
+The last column was seen, in a copy outside the repository. No test covers
+`ImportWindow`'s mount receiver calling `volumeDidMount()`: it was read here, the
+engineer's scripted run covered it, and M10 checks it in QA.
+
+#### Checked and fine
+
+- **A mount while an Import is held or copying.** `volumeDidMount()` does nothing
+  to it: `showCardInPlace` stops at `holdsSource`, and `refreshBackup` touches
+  neither the Import nor its check. Throwaway tests in the copy mounted a volume
+  during the check, with the same-disk question up and while copying, the last two
+  with another card in place. The Import and the list stayed. The answer to the
+  question then copied nothing and showed the new card; the other two finished
+  complete. With the `holdsSource` guard taken out, the question and copying cases
+  fail, and so do `cancelAfterTheCardWasSwappedShowsIt` and
+  `theEndOfTheHoldShowsASwappedCard`.
+- **Any other volume mounting.** The same card, or nothing at the source's place,
+  causes no scan and keeps the picks and the line. With a server as the source
+  there is no card to look at.
+- **Setting on, or the importer.** Two observers now look at the same card. The
+  first scan records its volume, so the second look does nothing.
+- **The end of the check.** When it goes on to copy, the look at the end does
+  nothing, since the copy holds the source. A dropped Import's late answer is
+  still ignored.
+- **Thumbnails.** The size and date are read off the main thread, once for each
+  picture read, with the tolerance the importer uses for dates.
+- **Determinism.** Structural argument: the model tests are in the serialized
+  suite and wait on a gate, a task or state; the thumbnail tests each use their
+  own cache and folder, and set the dates they compare. As a bound only, 20 runs
+  in a row of both suites passed.
+
+#### Not filed
+
+- A cell that loaded the second card's picture during a hold keeps showing it if
+  the first card is put back, until the cell is reused or the grid is scanned
+  again. Only the picture is wrong, and only after two swaps.
