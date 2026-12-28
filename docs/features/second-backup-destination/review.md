@@ -2,97 +2,104 @@ Issue: #97 · Complexity: Hard
 
 # Checked backup copy on card import: design review
 
-Date: 2026-12-28. Branch `feature/second-backup-destination`.
+Branch `feature/second-backup-destination`. Both passes were made by reading the
+code, the string catalog, the user guide, the tests and `status.md`. Nothing was
+run or seen: "pass" means the code does what the design says, and anything that
+depends on how it looks or takes keys is "manual". First pass 2026-12-28;
+second pass 2026-12-28, after commits `cdd62065` and `72170549`.
 
-Reviewed against `design.md`, the PRD and the HIG by reading the code, the
-string catalog, the user guide and `status.md`. Nothing was run or seen:
-"pass" means the code does what the design says, and anything that depends on
-how it looks or takes keys is "manual".
+## Verdict (second pass)
 
-## Verdict
+**Changes required**, all small. F2 to F7 are fixed. **F1 is reopened**: in the
+library app a card swapped for another with the same name is still taken for
+the same card, so "Backup complete" can stand over a card that was never
+imported. F8 is new and minor. F9 is the ruling on DQ7. Code review's second
+pass adds C7 and C8; the design's answers are §16.14 and §16.13.
 
-**Changes required.** The window, alerts and summary follow the design closely.
-Two findings here matter most: the whole-card sentence, which was my design's
-error (F7, from code review C1), and "Backup complete" staying in the window's
-subtitle over a different card (F1). The rest are small. Code review's C2 to C6
-also need fixing; §16.9 to §16.11 say what the design requires of C2, C3 and C5.
+## First-pass findings
+
+| Finding | Was | Now |
+|---|---|---|
+| F1 | "Backup complete" stays over another card | **Reopened**, below |
+| F2 | A server import keeps the old summary | Fixed: `startServerImport` discards it |
+| F3 | The "different file" reason has no way out | Fixed: the §16.2 sentence, in code and catalog |
+| F4 | The same-disk question can be swallowed | Fixed: a new press clears it, and the question is told apart by its Import, also on a window that opens later. Its side effect is F8 |
+| F5 | The cause line may truncate | Fixed: headline and cause both wrap. Look: M5 |
+| F6 | User guide | Fixed: all three passages and the "Erase a card only when …" text |
+| F7 | The summary speaks for the whole card | Fixed: the two §16.8 sentences and the card sentence are exactly as ruled, the card sentence directly under the verdict lines in the same style; `Every photo and video on “%@” is backed up.` and the old footnote are gone from the code and the catalog; the guide text is the ruled text |
 
 ## Findings for the engineer
 
-### F7 (blocker, with code review C1): the summary speaks for the whole card (§16.8)
+### F1 (major, reopened): a card with the same name is not a new source (§10)
 
-A card is read only below `DCIM` and only in the app's formats, so "Every photo
-and video on “‹card›” is backed up" can be false, and people erase cards on it.
-Apply the strings, the moved card sentence and the guide text of §16.8. The
-proposed look through the rest of the card waits for RQ2.
+The two paths of the first pass are fixed. One is left, in the library app.
 
-### F1 (major): "Backup complete" stays over another card (§10)
+It does not refresh the import sources when a volume unmounts
+(`LibraryModel.observeVolumes`), so after card A is pulled the window still has
+A as its source. Cards formatted by one camera usually share a name, so card B
+mounts at the same path and `ImportSource.describe` gives an equal value.
+`refreshSources(preferring:)` assigns it, `source.didSet` returns early, and
+nothing is scanned: the app brings the window forward for card B showing A's
+photos and **Imported 412 files · Backup complete**. ⌘R then shows B's photos,
+and the line stays, because `rescan` keeps `doneText`. This is the second card
+of a wedding, and the person can erase it. The grid left stale is older than
+this branch; the verdict over it is new.
 
-The subtitle should last "until the selection or source changes". `doneText` is
-cleared by `choose(_:)`, clicks and Select/Deselect All, but not when a card
-mounts: `followCards` and the library's `volumeDidMount` assign `source` through
-`refreshSources(preferring:)`, and `rescan` keeps `doneText`. So after card A,
-inserting card B shows B's photos under "Imported 412 files · Backup complete".
-A person can reasonably read that as B being safe and erase it (Feedback: a
-status must describe what is on screen).
+`scannedVolume` already tells the two apart, as `check` uses it. Fix:
 
-The same happens in one step with **Eject** on and a second card mounted:
-`finish` moves `source` to it, and `showSummary` then sets `doneText`.
+- in `rescan`, clear `doneText` when the source's volume is not the one scanned
+  before;
+- in `refreshSources`, when the source is unchanged but its volume is not the
+  scanned one, and nothing is being copied, `rescan(keepingPicks: false)`;
+- in `say`, set `doneText` over a source only when the scanned volume is the one
+  the import read. A card can be swapped while the deletion question is up.
 
-Fix:
-- clear `doneText` when `source` becomes a different, non-nil source (a change
-  to nil keeps it, so the line survives an eject);
-- in `showSummary`, set `doneText` only when `source` is nil or `plan.source`.
+Model test: the same URL, `volumeOf` giving another identity, then
+`refreshSources(preferring:)`: the line is gone and the shots are B's. While
+there: `SourceThumbnails` is keyed by URL alone, so a file of B with the name of
+one of A would show A's picture after the new scan.
 
-Add a model test for both paths. The first also fixes the older "Imported N
-files" line.
+### F8 (minor): Return may start a second Import behind the same-disk question (§4)
 
-### F2 (minor): a server import keeps the old summary (§10)
+File ▸ Import Selected Photos owns Return and is dimmed while the folder is
+checked, not while the question is up (`ImportCommands`: only `isCheckingBackup`).
+The alert has no default button, so an unused Return may reach the menu. That
+would start a second Import: the answer to the alert on screen is then ignored
+(its Import is no longer the current one) and a second, identical question
+follows. Nothing is copied without an answer, but Import Anyway looks dead.
+Read from the code, not reproduced. Disable the item with `holdsSource` in place
+of `isImporting` and `isCheckingBackup`; the model, and F4's test, stay as they
+are.
 
-**File ▸ Show Import Summary** is for the last import of the session, if it had
-a backup. `startServerImport` (`ServerSource.swift`) clears `doneText` and the
-alerts but does not call `discardImportSummary()`, so after a server import the
-item reopens an earlier card's verdict. Call it there.
+### F9 (minor): the subtitle of a run that covered no file (§16.12, DQ7)
 
-### F3 (minor): the "different file" reason needs a way out (§16.2)
+It reads **No files were backed up**, alone. In `BackupText.subtitle`, when
+`report.covered` is 0, return the headline's string with no count and no suffix.
 
-Change the reason to **A different file with this name is already in the backup
-folder. Move or rename it, or choose another backup folder.** The summary says
-"import from it again", which alone never finishes this file.
+## The hold from Import to copying (§16.10)
 
-### F4 (minor): the same-disk question can be swallowed (§4)
+Confirmed from code. What the person sees is sensible:
 
-It is asked from `onChange(of: model.backupAlert)`. If `backupAlert` is left at
-`.sharesDisk` with nobody to ask it (the library app's import window closed
-while the folder was being checked), the next Import sets an equal value, no
-change is seen, and the button appears dead. Read from the code, not
-reproduced. Set `backupAlert = nil` at the start of `startBackupImport`, before
-its task.
+- **While the folder is checked**, normally a fraction of a second: the main
+  button, the Source pop-up, Rescan, Show Videos and the selection commands are
+  dimmed, in the toolbar, menus and the grid's context menu, and a click on a
+  tile does nothing (the cell draws the check box, so it can't flip on its own).
+  The title of the button and the grid don't move. This is the state the window
+  has during the import that follows, so it reads as "started". No status line
+  is needed for that long.
+- **While a refusal or the question is up**, the alert is window-modal. A card
+  that mounts is listed and not selected, so the question stays about what is on
+  screen. After Cancel the first card is still shown and the new one is one
+  choice away in the Source pop-up. That is right: Cancel should not move the
+  window.
+- **A card pulled meanwhile**: the importer shows the change at once; the
+  library app shows it when the question is answered. Either way nothing is
+  copied and no second alert follows.
 
-### F5 (nit): the cause line may truncate
-
-In `ImportSummarySheet`, the verdict and detail lines have `fixedSize` but the
-headline and cause do not. **The import ended early: %@** carries a system
-message of any length. Give both `.fixedSize(horizontal: false, vertical:
-true)`.
-
-### F6 (minor): user guide (§15)
-
-- "The summary at the end counts each one left out as a duplicate" (Importing
-  from a card or folder) is not true of an import with a backup folder: its
-  summary has no duplicate count, and "left out" now means something else there.
-  Limit the sentence to imports without a backup folder.
-- "or if one of those is inside the other" (Backing up during an import) does
-  not say which. Suggest: "if it is the source or the destination folder, is
-  inside one of them, or contains one of them."
-- The same-disk paragraph names only **Import Anyway**. In the library book, add
-  that it reads **Back Up Anyway** when there is nothing new to import.
-
-- The "Erase a card only when …" sentences change as §16.8 says.
-
-Otherwise the guide's terms match the UI: **Also copy to a backup folder**,
-backup folder, destination folder, left out, **Back Up N Photos** and **File ▸
-Show Import Summary**.
+The options stay editable during the check, but today changing them does not
+release the hold: turning the backup off, or choosing another folder, takes
+effect only when the running check returns (code review C7). §16.14 rules that
+it drops that Import at once.
 
 ## Design requirements
 
@@ -105,8 +112,8 @@ Show Import Summary**.
 | §2.4 | Captions and counts for each app | Pass |
 | §3 | Order of refusals, titles, messages, path in message and tooltip, button stays enabled | Pass |
 | §3 | Choose Folder… is default, Cancel on Esc, choosing does not start the import | Pass; keys and panel after alert: M2 |
-| §4, §16.7 | Same-disk titles and messages, asked every time, no default, Back Up Anyway | **Fail** (F4; code review C3, §16.10); keys and button order: M3 |
-| §5 | What is covered; taken names | Pass (§16.2); reason: **Fail** (F3) |
+| §4, §16.7 | Same-disk titles and messages, asked every time, no default, Back Up Anyway | Pass, except F8; keys and button order: M3 |
+| §5, §16.2 | What is covered; taken names and their reason | Pass |
 | §6 | Button and menu titles, disabled state, "All N Photos" description, no second button | Pass; look: M8 |
 | §7.1 | One bar for all work, source sizes in the text, "not backed up" with triangle, bar label | Pass; look: M7 |
 | §7.2 | Stop dimmed, "Stopping after this photo…" in toolbar and Activity | Pass; M7 |
@@ -115,17 +122,22 @@ Show Import Summary**.
 | §8.3 | Eject as before; summary after deletion and ejection | Pass |
 | §9 | Summary ends every backup import and replaces the old alerts; waits for a closed window | Pass |
 | §9.1 | 480 pt, List only with rows, all rows, two sections, path and reason, Done only | Pass (§16.3); height, keys, focus: M5, M6 |
-| §9.2 | Symbol, headline, cause | Pass; cause wrapping: F5 |
-| §9.3, §16.8 | Verdict lines, order and conditions, card sentence | **Fail** (F7; code review C2, §16.9). §16.1 pending RQ1 |
-| §9.4, §9.5 | Counts, originals, ejection, reasons | Pass, except F3 |
-| §10 | Subtitle | **Fail** (F1) |
-| §10 | Show Import Summary enablement | **Fail** (F2) |
+| §9.2 | Symbol, headline, cause, wrapping | Pass |
+| §9.3, §16.8 | Verdict lines, order and conditions, card sentence | Pass. §16.1 pending RQ1, the look through the card pending RQ2 |
+| §9.4, §9.5 | Counts, originals, ejection, reasons | Pass |
+| §10 | Subtitle | **Fail** (F1, F9, §16.13) |
+| §10 | Show Import Summary enablement | Pass |
 | §10 | Activity row, its order, warning state, announcement | Pass |
 | §11 | Menu items, no new shortcuts | Pass. In the library app the item sits with the import window's File items, not beside Stop, which is shared with other jobs: accepted. M9 |
 | §12 | Labels, "Warning" prefix, header, hidden symbol, row label and value, announcements | Pass from code |
-| §13 | Truthfulness rules | **Fail** (code review C4 on rule 1; C5 on rule 4, §16.11) |
+| §13 | Truthfulness rules | Rule 4 pass (§16.11). Rule 1 (C4) is for code review's second pass |
 | §14 | Strings and plurals | Pass for those checked (§16.6) |
-| §15 | Guide topics | **Fail** (F6, F7) |
+| §15 | Guide topics | Pass |
+| §16.9 | A run that covers no file: triangle, headline, no line 1 or 7, no Backup complete, Activity warning | Pass |
+| §16.10 | An Import belongs to what was on screen | Pass, see above |
+| §16.11 | The importer's counter stays when a file lacks either copy | Pass |
+| §16.13 | After an eject brings up another source, the line names the ejected card | **Fail**: not built (code review C8) |
+| §16.14 | Changing the backup choice, folder or destination drops a pending Import | **Fail**: not built (code review C7) |
 
 Stop pressed during the last photo ends as a completed import, so the deletion
 question can still follow. That is accepted: nothing was left to stop, the
@@ -134,22 +146,24 @@ summary is truthful, and nothing is deleted without the answer.
 ## Manual checks
 
 QA scripts what it can; the rest is for the owner. No VoiceOver, macOS 15 or 26
-or HDR checks.
+or HDR checks. M3, M5, M10 and M14 changed in the second pass.
 
 - **M1** Backup section in both apps, with and without a warning line, at the
   narrowest inspector width: the warning wraps and is not cut off.
 - **M2** A refusal alert: Return opens the folder panel (as a sheet, after the
   alert is gone), Esc cancels.
-- **M3** The same-disk alert: Return does nothing, Esc cancels. Cancel is at the
-  bottom of a stack (or leading in a row), not between the other two buttons; if
-  it is in the middle, that is a finding.
+- **M3** The same-disk alert: Return does nothing, Esc cancels. After pressing
+  Return, one click of Import Anyway imports and no second question appears
+  (F8). Cancel is at the bottom of a stack (or leading in a row), not between
+  the other two buttons; if it is in the middle, that is a finding.
 - **M4** The deletion question after a backup import: Return does not delete
   (`import alert` prints each button's key). If Delete has Return, it does on
   `develop` too: raise it at once.
 - **M5** The summary after a complete import, one with failures and one with
-  photos left out: symbols, wrapping, the list with many rows, and the sheet's
-  height on the built-in display with many lines at once. A file that reached
-  neither folder shows in both sections, each with its own reason.
+  photos left out: symbols, wrapping (a long cause line too), the list with many
+  rows, and the sheet's height on the built-in display with many lines at once.
+  A file that reached neither folder shows in both sections, each with its own
+  reason.
 - **M6** On the summary, with and without a list: Return and Esc close it and
   start no other run; arrow keys scroll the list.
 - **M7** During an import: the triangle with "not backed up"; Stop dimmed with
@@ -159,8 +173,10 @@ or HDR checks.
   under the destination and mixed.
 - **M9** The File menu in both apps with the import window in front: Show Import
   Summary, Back Up Photos, Stop Import.
-- **M10** After F1: finish a backup import, then switch to or insert another
-  card. The subtitle no longer says "Backup complete".
+- **M10** Finish a backup import, then insert another card: the subtitle no
+  longer says "Backup complete". In the library app do it also with two cards
+  (or disk images) of the same name, pulling the first: the window shows the
+  second card's photos and pictures, without the line (F1).
 - **M11** (owner) A camera card and an external disk, the disk unplugged during
   an import; two volumes of one drive give the warning.
 - **M12** (owner, optional) A network folder as the backup folder.
@@ -170,12 +186,18 @@ or HDR checks.
   line shows with a triangle, and the owner checks a real card with no videos
   does not show it.
 - **M14** With the same-disk question up, mount a second card: it does not take
-  over, and Import Anyway imports the first.
+  over, and Import Anyway imports the first. Again, pulling the first card
+  before answering: nothing is copied and no further alert appears.
+- **M15** Importer, no backup folder, Eject on, with a second card or an
+  ejectable disk connected: after the import the subtitle reads "Imported N
+  files. “‹card›” was ejected." and is not cut off (§16.13).
 
 ## What is working, keep it
 
 - The statements are decided in `BackupSummary` and only worded in the UI, so
-  "every photo and video is backed up" has one gate.
+  "every photo and video the import can read" has one gate.
+- One property, `holdsSource`, dims every control that would change what an
+  Import is about, and an answer counts only for its own press.
 - Three symbols of different shapes, and no state carried by color.
 - The system's sheet, `List` and alerts throughout; no custom chrome.
 
@@ -203,8 +225,10 @@ Held: the owner asked for no separate issues yet.
 
 ## Not filed
 
-- No feedback while the backup folder is checked beyond the dimmed button; a
-  sleeping disk could take seconds. The design asked for none; revisit if seen.
+- No feedback while the backup folder is checked beyond the dimmed controls. On
+  a network folder that stops answering they stay dimmed until the system gives
+  up or, once §16.14 is built, the person changes where the copies go; Quit
+  still works. The design asked for no feedback; revisit if seen.
 - The Activity row is not a warning when only ejecting or deleting failed (§10
   defines it that way); the summary says it.
 - A second ⌘Q while Stop and Quit waits for a large file quits at once. A

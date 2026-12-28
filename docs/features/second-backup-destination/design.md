@@ -802,6 +802,58 @@ line 2 gives advice that only works if the counter has not moved.
 C4 needs no new rule: §13 rule 1 covers library files too, and the reason shown
 is §16.4's.
 
+#### 16.12 DQ7: the subtitle of a run that covered no file (§10, §16.9)
+
+The subtitle reads **No files were backed up**, and nothing else. It takes the
+place of **Imported %lld files** or **Backed up %lld files**, and gets no
+suffix: with nothing backed up, "%lld others not backed up" has no "others" to
+speak of, and the summary (**File ▸ Show Import Summary**) gives the counts.
+"Backed up 0 files" reads as something that was done. No import count is lost,
+since a run that covers no file has imported none. It is the headline's string,
+without a period and without a new key.
+
+#### 16.13 CQ2: the importer's line when an eject brings up another source (§10, code review C8)
+
+An import **without** a backup folder ejects its source, and the app itself then
+selects another one (a second card, or any ejectable disk). The subtitle names
+what was ejected:
+
+**Imported 412 files. “NIKON Z 6” was ejected.**
+
+- It is the import's own sentences (**Imported %lld files.**, with **%lld
+  duplicates were not copied.** when there are any), a space, then **“%@” was
+  ejected.** All exist in the catalog; no new string.
+- It replaces the line only in this case, and only where there would be a line
+  at all (no failures). With no other source, **Imported %lld files** stays as
+  today.
+- Set it after the eject and the refresh of the sources: the unmount
+  notification can move the source before the import resumes, so a line set
+  earlier is cleared.
+- It goes when the selection or the source next changes. A card that is inserted
+  or chosen still clears it.
+- Both apps, since the model is shared.
+- A backup import's line is still cleared, with or without a suffix. Its message
+  is the summary sheet, which says the source was ejected, and **File ▸ Show
+  Import Summary**.
+
+Why: the line was the importer's only message, so it can't just go. The bare
+"Imported 412 files" over another card's photos reads as if that card had been
+imported. A card's name alone doesn't tell two cards of one camera apart, but
+"was ejected" does: the card on screen is not ejected.
+
+#### 16.14 Changing where the copies go drops a pending Import (§16.10, code review C7)
+
+While the backup folder is being checked, turning the backup off, or choosing
+another backup folder or destination folder, drops that Import and releases the
+hold at once. Nothing is copied and there is no alert; what the check still
+returns is ignored. The person presses Import again, as after **Choose
+Folder…** in an alert (§3: choosing a folder does not start the import).
+
+The check can wait as long as a sleeping disk or a network share does, and
+these are the controls that answer it, so they must not wait for it. This takes
+the place of checking again and going on with a folder that changed under the
+press. Setting the same folder again drops nothing.
+
 ## 17. Requirement map
 
 | Requirement | Sections | Acceptance criteria |

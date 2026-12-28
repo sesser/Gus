@@ -79,4 +79,79 @@ RQ1 and DQ1 to DQ6 in `status.md` match the code.
 
 ## Follow-up
 
-None yet.
+### Second pass (2026-12-28)
+
+Reviewed: 1d3e8549..a9ea0520, fixes in cdd62065 and 72170549. `swift test`
+passes: 2409 tests in 289 suites (1 known issue, #346) and 198 in 25. The app
+was not launched, and the CI toolchain build and the bundles were not run again.
+
+**Verdict.** C1 to C6 are fixed. Not ready for QA yet: C7 and C8 below are new,
+both small and both from the fixes, and the designer's second pass has F1, F8
+and F9 open. Nothing found copies, deletes or vouches for the wrong files.
+
+| # | State | Commit | Without the fix |
+|---|---|---|---|
+| C1 | Fixed, as design §16.8 rules | 72170549 | `theSummarySpeaksOnlyOfWhatTheImportReads` fails |
+| C2 | Fixed: a rescan drops the Import, and a run that covers no file never says backed up | 72170549 | `aRescanDuringTheCheckDropsTheImport` fails |
+| C3 | Fixed: the source is held, an answer counts for its own press, and the volume is compared | 72170549 | Each of the three tests fails |
+| C4 | Fixed | cdd62065 | `aHardLinkToTheLibrarysCopyIsNotABackup` fails |
+| C5 | Fixed | 72170549 | `aRunThatLeavesFilesNotCopiedKeepsTheImportersCounter` fails |
+| C6 | Fixed | cdd62065 | `copiesTheLibraryRefusesAreNotCounted` fails |
+
+The last column was seen, not read: in a copy outside the repository each fix
+was taken out alone and its tests run. The same holds for the tests of F1, F2
+and F4, and for the two of §16.9, which `status.md` says had not been run that
+way: `aRunThatCoversNothingIsNoBackup` fails without the headline, the warning
+or the verdict condition, `aRunThatCoversNothingSaysSo` without the headline or
+the Activity line.
+
+#### New findings
+
+Both were reproduced with throwaway tests in that copy.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C7 | Should fix | `BackupImport.swift:191-206`; `CardImportModel.swift:188-199` | While the folder is checked, nothing the person does releases the hold. Turning the backup off, or choosing another backup folder, takes effect only when the running check returns. | Import pressed with the backup folder on a share that has stopped answering, or a sleeping disk. Source, Rescan, Show Videos, selection and Import are dimmed for as long as the system waits. With the backup turned off, `holdsSource` is still true and another card can't be shown; the same after choosing another folder. Before 72170549 the source could still be changed. `review.md` says that turning the backup off drops the Import; it doesn't. Dropping the start (`dropBackupStart`) there does it. | Design §16.10 |
+| C8 | Should fix, after CQ2 | `CardImportModel.swift:91`, `:829-830` | The subtitle is cleared whenever another source takes over, and after an eject `refreshSources()` takes any ejectable volume, card or not. | Importer, no backup folder, Eject on, an ejectable disk connected (a USB disk or a mounted disk image, perhaps the destination itself): the import succeeds, the card is ejected, the disk becomes the source, and nothing says that anything was imported. The importer has no Activity item, so the subtitle was the only message. On `develop` it stays; with line 91 taken out the test passes. | Design review F1 |
+
+#### Question
+
+- **CQ2 (designer, with C8).** What should the importer say after an import
+  without a backup when another volume becomes the source? For example, keep
+  the line when the app chose the next source itself after an eject and the
+  line has no "Backup complete", or name the card in it.
+
+#### The hold, checked
+
+- It ends when copying starts, on a refusal's or the question's answer, on an
+  error, and when the source changes or is scanned again. The one gap is C7.
+- An unanswered question with the window closed keeps the hold; it is asked when
+  the window opens, and a new press replaces it.
+- A card that mounts is listed only. One that is pulled drops the Import: at
+  once in the importer, through the volume check on the answer in the library
+  app. A swap for a card of the same name is caught by that check.
+- The volume check, the plan and the start of the copy run without a suspension
+  between them, so no mount, rescan or click comes in between.
+- The designer's F8 agrees with the model: with the question up, the state
+  behind File ▸ Import Selected Photos is enabled, and a second press asks a
+  second question. Whether Return reaches the menu under the alert was not tried.
+- The designer's reopened F1 (a card of the same name) is right from the code.
+
+#### Determinism
+
+The structural argument in `status.md` still holds: the new model tests are in
+the same serialized suite, and waits are on state or on gates the test opens.
+The new core tests use folders and a catalog of their own. As a bound only, 5
+runs of the model suite in a row passed.
+
+`anHDRClipAfterAnEmptyEditExports`: nothing in this diff can plausibly cause it.
+In PhotoCore only three `CardImport` files changed, and the video exporter uses
+none of them. The three core tests added share no files or state with it; they
+add a few seconds of load at most. It passed in the full run here. Its cause is
+unknown.
+
+#### Not filed
+
+- `aCardMountedDuringTheQuestionDoesNotTakeOver` reads `model.shots[0]`
+  unchecked, so without its fix it ends the whole test process instead of
+  failing alone.
