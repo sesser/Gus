@@ -108,7 +108,8 @@ struct BackupFolder: Sendable {
                 // not the original's, and not the one at the destination, a
                 // file's of the library included (it has the same path there).
                 let others = [item.file.url, item.copy, Self.url(of: item.path, in: destination)].compactMap { $0 }
-                guard try leadsNowhereElse(place.deletingLastPathComponent()),
+                // Nor is a link, which holds nothing itself.
+                guard Self.isRegularFile(place), try leadsNowhereElse(place.deletingLastPathComponent()),
                       !others.contains(where: { Self.isOneFile(place, $0) }) else { throw CocoaError(.fileWriteFileExists) }
                 return isAvailable ? (.alreadyThere, hash) : (.failed(.folderUnavailable), hash)
             case .none: break
@@ -163,6 +164,12 @@ struct BackupFolder: Sendable {
         if real.path == folder.path || real.path.hasPrefix(folder.path == "/" ? "/" : folder.path + "/") { return true }
         let probe = FolderProbe(folder: real)
         return [source, destination].allSatisfy { ![.same, .inside].contains(probe.relation(to: $0)) }
+    }
+
+    /// A file, not a symbolic link to one.
+    private static func isRegularFile(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
     }
 
     /// One file by two names, a hard or symbolic link. Within a mount only: the

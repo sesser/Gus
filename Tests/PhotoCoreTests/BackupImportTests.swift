@@ -487,6 +487,24 @@ struct BackupImportTests {
         }
     }
 
+    /// Links in the backup folder to files with the same content kept somewhere
+    /// else: that folder holds none of it.
+    @Test(arguments: [true, false]) func aLinkToTheSameContentIsNotABackup(cataloged: Bool) async throws {
+        try await with(cataloged: cataloged) { setup in
+            let elsewhere = setup.root.appending(path: "Elsewhere", directoryHint: .isDirectory)
+            try FileManager.default.copyItem(at: setup.card.appending(path: "DCIM/100TEST"), to: elsewhere)
+            let folder = setup.backup.appending(path: Self.day)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for name in try FileManager.default.contentsOfDirectory(atPath: elsewhere.path) {
+                try FileManager.default.createSymbolicLink(at: folder.appending(path: name), withDestinationURL: elsewhere.appending(path: name))
+            }
+            let result = try await setup.run()
+            let report = try #require(result.backup)
+            #expect(report.backedUp == 0 && report.notBackedUp.count == 4 && report.notCopied.isEmpty)
+            #expect(result.verifiedSources.isEmpty && setup.copies.count == 4)
+        }
+    }
+
     /// The library refuses the pair: its copies are taken away again, and the
     /// report says so of both files (code review C6).
     @Test func copiesTheLibraryRefusesAreNotCounted() async throws {
