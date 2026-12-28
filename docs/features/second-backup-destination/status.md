@@ -3,9 +3,9 @@ Issue: #97 · Complexity: Hard
 # Checked backup copy on card import: status
 
 Status: Done (2026-12-28), on `feature/second-backup-destination`, with the
-owner's rulings on RQ1 and RQ2 (R17 and R18) built and the findings of the last
-code and design review fixed (C11, C12, F11, F12). Those fixes need code review's
-second pass, then QA. DQ9, a number, waits for the designer to confirm it.
+owner's rulings on RQ1 and RQ2 (R17 and R18) built and the findings of every code
+and design review pass fixed. The last one, F13, needs code review's second pass,
+then QA. No question is open.
 
 ## What was built
 
@@ -46,8 +46,8 @@ made, empty, as it is today.
   cancels it. A running import keeps the look of its own source.
 - **What waits for it.** Neither the grid, nor the Import button, nor the copy.
   Only the end of an import does (the deletion question, ejecting, the summary),
-  and only if the look is still running then; the window meanwhile shows the
-  import as running. Stop, and so Stop and Quit, ends that wait at once, and
+  and only if the look is still running then; the toolbar and Activity then read
+  "Looking for other photos and videos…" over a full bar (§16.17). Stop, and so Stop and Quit, ends that wait at once, and
   without a Stop it ends after 60 s (`UnlistedLook.waitLimit`, DQ9). The wait
   ends by itself, because a look stuck in a system call doesn't heed being
   cancelled. A look without an answer counts as not finished: "Some of … can't be
@@ -87,7 +87,7 @@ the question. Without a backup folder that is unchanged.
 | Check | Result |
 |---|---|
 | Baseline `swift build` on the branch before the work | Clean, 14 s. The test suite was not run before the work |
-| `swift build` | Clean, after the fixes for C11, C12, F11 and F12 (so are the rows below) |
+| `swift build` | Clean, after the fix for F13 (so are the rows below) |
 | `swift test` (Xcode default toolchain) | 2421 tests in 290 suites and 220 tests in 26 suites pass, with 1 known issue (#346, not from this work) |
 | CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (exit 0), no warnings in what it compiled. The build with R17 and R18 before it gave two, in `SmartAlbumTests.swift` and `VirtualCopiesTests.swift`, which this branch does not touch |
 | `Scripts/build-app.sh all` | Both bundles build |
@@ -241,6 +241,14 @@ Commit: 247b02e4. Each piece below was taken out alone; the tests named failed.
 - With Stop's end of the wait taken out, its test runs into the suite's 2 minute
   limit and then fails; it doesn't hang.
 
+### Design review's fifth pass
+
+Commit: c790e85a.
+
+| Finding | Fix | Fails without it |
+|---|---|---|
+| F13 | While the end of an import waits for the look, the status in the toolbar and Activity reads "Looking for other photos and videos…" (`CardImportModel.isWaitingForLook`, which the views observe). Stop's line comes first, and a look that has answered shows nothing | `theLookThroughTheCardDoesNotHoldUpTheCopy`; `aStopEndsTheWaitForTheLook` has Stop's line |
+
 ## Scripted checks
 
 Run on copies of both bundles with identifiers of their own, a scratch library
@@ -287,7 +295,7 @@ and two FAT32 disk images (a card and a backup disk):
   files were unchanged and the `.MTS` was not in the backup folder. The other
   ended with the checkmark and "Backup complete". R17 has no scripted check: it
   needs a copy that fails, which the tests make. Nothing was scripted for C11 and
-  C12 either: they rest on the model tests.
+  C12 either: they rest on the model tests, as does F13.
 
 New debug commands: `import backup <path>|on|off` and `import summary
 [close|show]`; `import print` also gives the backup, button and captions. No
@@ -321,16 +329,9 @@ scenario was added to `Scripts/test-app.sh`.
 - RQ2: closed 2026-12-28. The import looks through the rest of the source and
   warns (R18).
 
-**Design**: DQ1 to DQ8 are answered in design §16 (DQ8 in §16.15, as built).
-
-- **DQ9 (design §13 rule 8, §16.8): how long the end of an import waits for a
-  look that is still running.** The design gives no number. Built: 60 s, one
-  constant. The look starts at the scan, so it has the whole copy to finish in;
-  the longest measured took 30 s in all (100,000 files, FAT32 disk just mounted).
-  One that needs twice that on top of the copy is taken to be stuck. A shorter
-  limit would say "Some of … can't be read" of a large folder that was only slow;
-  a longer one leaves the window at a full bar for longer. Stop ends the wait
-  either way.
+**Design**: none. DQ1 to DQ9 are answered in design §16. DQ9, how long the end of
+an import waits for the look, was closed 2026-12-28 (§16.17): 60 s stands, and
+the deletion question still comes up after it.
 
 ## Known limits
 
