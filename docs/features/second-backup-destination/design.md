@@ -1,0 +1,699 @@
+# Design: checked backup copy on card import
+
+Issue: #97. PRD: the issue body. Both apps (library app and standalone
+importer) share the import window, so everything here applies to both unless a
+line says otherwise. Nothing here applies to a server source. The rulings this
+design rests on are in §16.
+
+## 1. Shape of the feature
+
+| Moment | Surface | Component |
+|---|---|---|
+| Choose | options inspector, new **Backup** section | checkbox, folder row, one status line, captions |
+| Start | window-modal alert, only for a refusal or a same-disk warning | alert |
+| Run | the existing toolbar status, Stop, Activity | unchanged components, two added states |
+| Delete originals | the existing deletion alert, new message | alert |
+| End | **import summary** sheet on the import window | system sheet, `List`, **Done** |
+| Later | **File ▸ Show Import Summary**, subtitle, Activity row (library app) | menu item, text |
+
+Why this shape:
+
+- The backup is one more "where the copies go" decision, so it sits with the
+  other options, next to Destination. Nothing is added to the toolbar or the
+  grid, so a later loupe or culling tools in the grid area do not move it.
+- The end verdict decides whether a card is erased. A window subtitle is too
+  weak for that, and an alert cannot hold a list of files (HIG Alerts: avoid
+  alerts that only inform; avoid alerts that scroll). A sheet can, and both
+  apps have it, including the importer, which has no Activity (HIG Feedback:
+  match the delivery to how much the information matters).
+- All components are the system's. No custom chrome.
+
+With the checkbox off, the window looks and behaves as it does today.
+
+Two terms used below (library app):
+
+- A **library file** is a file on the source that is already in the library.
+  It is **under the destination** when its library copy lies inside the current
+  destination folder (by the catalog's path, whether or not that file is
+  reachable now), and **elsewhere** when it does not.
+- A **covered file** is one this run sets out to back up: a chosen new file,
+  or a library file under the destination.
+
+## 2. The Backup section (R1, R3, R11, R12, R14)
+
+A grouped-`Form` section headed **Backup**, directly after **Destination** and
+before **Project** (**Job** in the importer). Absent for a server source.
+
+```
+Destination
+  Folder          …/Pictures            [Choose Folder…]
+  Subfolders      [ template ]
+  File names      [ template ]
+  example
+Backup
+  [x] Also copy to a backup folder
+  Folder          …/Volumes/Archive     [Choose Folder…]
+  (!) status line, only when there is something to say
+  captions
+Project / Job
+Metadata
+After Import
+```
+
+### 2.1 The checkbox
+
+- `Toggle` in `.checkbox` style, label **Also copy to a backup folder**. Off
+  by default (HIG Toggles: a checkbox for one on/off setting; the same style
+  as After Import).
+- Off: the section holds the checkbox alone. No folder, caption or warning.
+- On: the folder row, status line and captions appear.
+- The folder is remembered while the box is off and comes back when it is
+  turned on again. Checkbox state and folder persist like the other options
+  (keys `import.backupEnabled`, `import.backupFolder`). Each app keeps its own.
+- The whole section is disabled while an import runs, so that unchecking it
+  can't be read as cancelling the backup in progress.
+
+Turning the box on does **not** open a panel by itself. With no folder yet, the
+row reads **None** and the person presses **Choose Folder…**.
+
+### 2.2 The folder row
+
+`LabeledContent("Folder")` built like the Destination row: path in one line,
+head-truncated, full path as tooltip, **Choose Folder…**. The open panel is a
+sheet on the import window, directories only, `canCreateDirectories`, prompt
+**Choose Folder**, message **Choose a folder for a second copy of the imported
+files.**
+
+### 2.3 Status line
+
+One line under the folder row, 11 pt, `exclamationmark.triangle` plus text.
+It is present only when the folder can't be used (§3) or is on the same disk
+as the source or destination (§4). It wraps; it is never truncated. It never
+relies on color.
+
+Recompute it off the main thread when: the backup folder, destination folder
+or source changes; a volume mounts or unmounts; the window becomes key.
+
+### 2.4 Captions
+
+- Library app: **Each copy is checked and uses the same subfolders and file
+  names. Sidecar files stay in the destination folder, and the backup folder
+  isn’t added to the library.**
+- Importer: **Each copy is checked and uses the same subfolders and file
+  names. Sidecar files stay in the destination folder.**
+- Library app, when the source holds library files under the destination:
+  **%lld photos already in the library are backed up too.**
+- Library app, when it holds library files elsewhere: **%lld photos already in
+  the library are stored outside the destination folder and aren’t backed up.**
+  (R15). Saying it before the run gives the person the chance to choose
+  another destination first.
+
+Both counts are shots, count only what their sentence says, and follow a change
+of destination at once, without a rescan.
+
+## 3. Refusals before an import starts (R4)
+
+Pressing the primary button (or Return) checks the backup folder again. If it
+can't be used, nothing is copied, no project is made, and a window-modal alert
+appears on the import window. The primary button is **not** disabled for a bad
+folder: a dimmed button cannot say why, and the inspector may be hidden (HIG
+Feedback: show why a command can't be carried out).
+
+"Source" means the whole card or the chosen folder, not only its `DCIM`
+folder. Compare real locations, not path strings (symbolic links, letter case,
+a folder reached by two mounts). Check in the order below and report the first
+that applies. The alert message and the inspector's status line are the same
+string.
+
+| Case | Alert title | Message and status line |
+|---|---|---|
+| No folder chosen | Choose a Backup Folder | No backup folder is chosen. |
+| Missing, not a folder, or its disk is not connected | Can’t Back Up to “%@” | The folder can’t be found. Connect its disk, or choose another folder. |
+| A test write fails | same | Files can’t be written to this folder. Check its permissions, or choose another folder. |
+| Is the source | same | This is the folder you are importing from. |
+| Inside the source | same | This folder is inside “%@”, which you are importing from. |
+| Contains the source | same | “%@”, which you are importing from, is inside this folder. |
+| Is the destination | same | This is the destination folder. |
+| Inside the destination | same | This folder is inside the destination folder. |
+| Contains the destination | same | The destination folder is inside this folder. |
+| Library app: holds a library photo | same | This folder holds photos that are in the library. |
+
+`%@` in the title is the folder's name; the full path is the status line's
+tooltip and the last paragraph of the alert message.
+
+"Holds a library photo" means the catalog refers to a photo or video file
+anywhere inside the folder, on a connected disk or not. It does not mean a copy
+with the same content as a library photo: every backup holds those, and a
+second run must not be refused.
+
+Buttons: **Choose Folder…** (default) and **Cancel**. Choosing a folder does
+not start the import; the person presses Import again and sees the result of
+their choice first.
+
+"Writable" is tested by writing and removing a small hidden file, not by
+reading permission bits, which network and FAT volumes report unreliably.
+
+## 4. Same disk: warn, then allow (R5)
+
+"Disk" means the physical drive, where the system can tell (two volumes of one
+drive fail together). If it can't tell, the same volume counts; two network
+shares that can't be related get no warning.
+
+Two levels, the worse one wins when both apply:
+
+| Case | Alert title and status line | Alert message |
+|---|---|---|
+| Same disk as the source | The backup folder is on the same disk as “%@” | Erasing that disk erases the backup too. |
+| Same disk as the destination | The backup folder is on the same disk as the destination folder | If that disk fails, both copies are lost. |
+
+The inspector's status line shows the title and the message together, all the
+time. On every import the alert also appears, after the checks of §3 pass and
+before anything is copied. There is no way to silence it (owner's ruling): the
+risk is the same each time and the fix is one click.
+
+Buttons: **Choose Folder…**, **Cancel**, **Import Anyway** (**Back Up
+Anyway** when the run imports nothing, §6). **No button is the default**, so
+the Return that started the import cannot confirm it by reflex; Esc cancels
+(HIG Alerts: make no button the default when the text should be read). This is
+the pattern of the Remove Server alert.
+
+## 5. What a backup import covers (R2, R3, R10, R15)
+
+A file counts as backed up only after it is read back from the backup folder,
+around the file cache, and matches the source's hash. That includes a file
+found already there.
+
+| On the source | Copied to destination | Copied to backup |
+|---|---|---|
+| Chosen shot, new | yes | yes |
+| Shot left out, new | no | no, counted as left out |
+| Video hidden by Show Videos off, new | no | no, counted as left out |
+| Library file under the destination, hidden or not | no | yes, at its library copy's path |
+| Library file elsewhere | no | no, counted with its reason |
+| Two identical new files in one import | once | once; both count as backed up |
+
+Library files are covered whether or not the card was imported before, have no
+check box, and are never "left out". That includes library videos while Show
+Videos is off. Which rows apply is decided per file, so the two files of a pair
+can differ.
+
+A different file already at a backup path is never replaced. For a new file,
+pick the name (and the `-1` suffix) that is free in **both** folders, so the
+two copies keep the same path (AC1). A library file's path is fixed, so it is
+not backed up and its reason says so. A library file elsewhere gets no path
+made up from the templates.
+
+## 6. Running a card again (R10)
+
+With backup on, library files are work to do although they have no check box.
+
+Primary button (toolbar, prominent, Return), and the File menu item. "Library
+shots" below counts only shots with a library file under the destination.
+
+| Chosen new shots | Library shots, backup on | Button | Menu item |
+|---|---|---|---|
+| 1 or more | any | Import %lld Photos | Import Selected Photos |
+| 0 | 1 or more | Back Up %lld Photos | Back Up Photos |
+| 0 | 0 | Import 0 Photos, disabled | Import Selected Photos, disabled |
+
+With backup off, the button and item are as today.
+
+The existing state **All %lld Photos Are Already in the Library** keeps **Show
+Them** and, with backup on, gains a description. Its action is the toolbar's
+button; don't add a second one.
+
+| Where those photos are stored | Description |
+|---|---|
+| All under the destination | Back them up to copy any that are missing from the backup folder. |
+| Some elsewhere | the sentence above, then the "stored outside" caption of §2.4 |
+| All elsewhere (button disabled) | They are stored outside the destination folder, so they aren’t backed up. To back them up, choose a destination folder that contains them. |
+
+- A run that imports nothing makes no project and no import run, asks no
+  deletion question, and ends with the same summary.
+- There is no pre-scan of the backup folder and no "missing" count before the
+  run: only a full read proves a file is there. The run does that read, copies
+  what is missing, and the summary says how many were already there.
+- The importer has no library, so its shots stay checkable as today. Running
+  again finds identical files in both folders and copies only what is missing,
+  when the names come out the same (R16, §9.3 line 2).
+
+## 7. Progress, Stop, quit (R9, R13)
+
+### 7.1 Progress
+
+Same toolbar item and Activity job as today.
+
+- The **bar** covers all the work: both copies of every new file, and library
+  files that only go to the backup.
+- The **text** keeps the card's own numbers, **File 12 of 412 · 1.2 of 18
+  GB**. A file is one file however many copies it gets, and the sizes are
+  source sizes, so 18 GB never reads as 36. Its bytes advance in step with the
+  bar (half per copy for a new file), so the bar never stands still while the
+  second copy is written (HIG Progress indicators: be accurate, keep it
+  moving).
+- From the first file that fails to reach the backup folder, the text becomes
+  **File 212 of 412 · 3 not backed up** with `exclamationmark.triangle`. The
+  import goes on and the primary copies are made (R8). No alert interrupts a
+  running import; the person can press Stop.
+- Accessibility label of the bar: **Copying to the destination and backup
+  folders**.
+
+### 7.2 Stop
+
+Stop (button, ⌘., File ▸ Stop Import, Activity's Stop) finishes both copies of
+every file of the shot in progress, then ends. With backup on, this includes
+the shot's first file (today that file can be cancelled mid-copy; without a
+backup it still can).
+
+A large video can take minutes, so a pressed Stop must show:
+
+- the toolbar button is disabled and its title stays **Stop**;
+- the status text reads **Stopping after this photo…** (the bar keeps moving);
+- the Activity row shows the same line.
+
+A partly written file stays under its hidden temporary name and is removed
+(R13).
+
+### 7.3 Quit and close
+
+The quit alert and its words are unchanged. After **Stop and Quit**, the app
+waits for the current shot's copies for as long as bytes are still being
+written, and gives up after 10 s with no progress (today: 10 s in all, which
+would break R9 on a slow backup disk). No summary sheet appears on a quit.
+
+## 8. Deleting originals and ejecting (R6, R8)
+
+A source file is deleted only when both its copies were verified. Every other
+rule stays: changed files are kept, photos already in the library are never
+deleted, a file that is or may be its own copy is kept.
+
+### 8.1 Inspector caption (backup on)
+
+**Originals are deleted only after both copies are checked, and you’re asked
+first.**
+
+### 8.2 The deletion question
+
+Same alert, same title (**Delete %lld files from %@?**), same buttons
+(**Delete**, destructive; **Keep Them**, cancel). The count is the files with
+both copies. Message, with backup on:
+
+1. **Each one was copied to the destination and backup folders and checked.**
+2. **%lld files don’t have both copies and are not deleted.** (when any)
+3. **Photos that were already in the library are not deleted.** (library app)
+4. The existing sentences for duplicates and for files already in the
+   destination folder.
+
+When no file has both copies there is no question; the summary says why.
+
+The question comes first and the summary second, one modal at a time (HIG
+Sheets). As today, a stopped import asks nothing and deletes nothing.
+
+### 8.3 Eject
+
+**Eject** works as today, also when some files were not backed up (owner's
+ruling). The summary appears after deletion and ejection have been tried and
+reports both (§9.4), so no second alert stacks on it.
+
+## 9. The import summary (R7, R8, R15)
+
+Every import that had a backup on and got past the start checks ends with this
+sheet on the import window: after success as much as after a failure, a Stop or
+a cut-off (owner's ruling). It replaces the alerts today's import would show at
+the end (cancelled, failed, could not be ejected, files not deleted): their
+content becomes lines in the sheet. An import without a backup is unchanged.
+
+In the library app, if the import window is closed, the sheet is waiting when
+the window next opens. A newly mounted card does not replace it; the sheet
+keeps the names of its own source.
+
+### 9.1 Anatomy
+
+Width about 480 pt, height fitting the content.
+
+```
+ (symbol)  Headline
+           Cause line, only when the import ended early or the backup failed
+
+ Verdict lines about the card
+ Counts
+ What happened to the originals and the card
+
+ ┌ Not backed up ──────────────────────────────────┐
+ │ DCIM/100MSDCF/DSC00412.ARW                      │
+ │ The backup folder is not available.             │
+ └─────────────────────────────────────────────────┘
+ Footnote
+                                            [ Done ]
+```
+
+- The list is a SwiftUI `List`, about 180 pt high, present only when it has
+  rows, holding **all** of them (not the first ten). Two sections when both
+  apply: **Not backed up** and **Not copied to the destination**. It lists
+  covered files that failed or were not reached; left-out files and library
+  files elsewhere are counted, not listed. Each row: the path relative to the
+  source (middle-truncated, full path as tooltip) and the reason beneath in
+  secondary text. A `List` in a sheet is not under the toolbar, so the scroll
+  view rule does not apply.
+- **Done** is the only button, the default, and Esc also closes. Nothing here
+  is being confirmed, so there is no Cancel.
+
+### 9.2 Headline and symbol
+
+First match wins. The three symbols differ in shape, so color is never the
+only signal.
+
+| State | Symbol | Headline |
+|---|---|---|
+| Any covered file has no backup (failed, or not reached) | `exclamationmark.triangle` | %lld files are not backed up |
+| All backed up, but a destination copy failed | `exclamationmark.triangle` | %lld files were not copied to the destination |
+| All backed up, but there are library files elsewhere, parts of the source can't be read, or the backup is on the source's disk | `exclamationmark.triangle` | All %lld files in this import are backed up |
+| All backed up, some files left out | `info.circle` | All %lld files in this import are backed up |
+| Every photo and video on the source is backed up | `checkmark.circle` | All %lld files in this import are backed up |
+
+A triangle is not used for files the person chose to leave out: that is normal
+after a shoot, and a warning every time stops being read (HIG Alerts: use the
+caution symbol sparingly). Library files elsewhere get one, because the person
+did not choose that.
+
+The wording is "in this import" and "left out", never "picked" or "checked"
+for the person's choice: Pick is already a culling flag in this app.
+
+Cause line, when one applies: **You stopped the import.** / **The backup
+folder became unavailable.** / **The backup disk is full.** / **The import
+ended early: %@**
+
+### 9.3 Verdict lines about the card, in this order
+
+`%@` is the source's name. A line appears only when it applies.
+
+1. A covered file lacks a backup or destination copy: **Don’t erase the
+   originals in “%@” yet. To finish, import from it again.**
+2. Importer only (R16), when line 1 shows and the folder or file name template
+   uses `{seq}`, `{counter}`, `{import:…}` or `{job}`: **Your templates can
+   name files differently next time, which makes second copies. To avoid that,
+   import the same photos with the same job code, on the same day.** With the
+   default templates it never shows. A held counter needs no line of its own.
+3. Backup on the source's disk: **The backup folder is on the same disk as
+   “%@”. Erasing that disk erases the backup too.**
+4. Library files elsewhere (R15): **%lld files on “%@” are in the library
+   outside the destination folder, so they are not backed up. To back them up,
+   choose a destination folder that contains them and import again.**
+5. Files left out: **%lld files on “%@” were left out of this import and are
+   not backed up.** Count photo and video files, including new videos hidden
+   by Show Videos; when there are hidden ones add **%lld of them are videos
+   that Show Videos is hiding.**
+6. Parts unreadable: **Some of “%@” can’t be read. Nothing there is backed
+   up.**
+7. None of 1 and 3 to 6: **Every photo and video on “%@” is backed up.**
+8. Backup on the destination's disk: **The backup folder is on the same disk
+   as the destination folder. If that disk fails, both copies are lost.**
+
+Line 7 is the only sentence that says the card is covered. It is never shown
+with line 1 or any of lines 3 to 6, so "backed up" cannot be read as "the whole
+card".
+
+Footnote, card sources only: **Files the import doesn’t list, such as camera
+settings, are not copied.**
+
+### 9.4 Counts, originals and ejecting
+
+Lines with a zero count are omitted.
+
+- **%lld files were copied to the backup folder.**
+- **%lld files were already in the backup folder.**
+- **%lld originals were deleted from “%@”.**
+- **No originals were deleted.** (deletion was on and nothing was deleted,
+  including **Keep Them**)
+- **%lld originals were kept.** (some deleted, some not)
+- The existing sentences for files that could not be deleted, changed since
+  copying, or already in the destination folder.
+- When the source was ejected: **“%@” was ejected.** If verdict line 1 shows,
+  instead: **“%@” was ejected. Connect it again to finish the backup.**
+- When it could not be: the existing **%@ could not be ejected. It may still be
+  in use.**
+
+### 9.5 Reasons in the list
+
+Plain sentences, not raw error descriptions.
+
+| Cause | Reason |
+|---|---|
+| Backup folder gone or unreachable | The backup folder is not available. |
+| No space | There is no room left on the disk. |
+| Hash mismatch | The copy does not match the original. |
+| Name taken by other content (§5) | A different file with this name is already in the backup folder. |
+| Source unreadable | The original can’t be read. |
+| Not reached after Stop or cut-off | The import ended before this file. |
+| Anything else | The copy failed: %@ (the system's text) |
+
+A file whose destination copy failed is still tried in the backup folder (R2:
+every chosen file is copied there). If it arrives, it appears only under **Not
+copied to the destination**.
+
+## 10. After the sheet
+
+- **Subtitle** (until the selection or source changes): today's text
+  (**Imported %lld files**; for a run that only backed up, **Backed up %lld
+  files**) plus at most one of:
+  - **· Backup complete**, only when verdict line 7 applies;
+  - **· %lld not backed up**, when covered files lack a backup;
+  - **· %lld others not backed up**, when only left-out files or library files
+    elsewhere lack one.
+- **File ▸ Show Import Summary** reopens the sheet. Enabled when the last
+  import of this window's session had a backup and no import is running;
+  otherwise disabled. No shortcut. A new import or a quit discards the
+  summary. In the importer this is the only way back to the list.
+- **Activity** (library app), title **Import from “%@”** as today. The message
+  is one line each, when it applies, in this order: **Imported %lld files.**;
+  **%lld files are backed up.** or **%lld files are not backed up.**; verdict
+  lines 4, 5 and 6; the originals lines; then up to 10 failures as **name:
+  reason** and the existing **And %lld more.** It is a warning row when
+  anything covered is not backed up or not copied, or a library file is
+  elsewhere. VoiceOver hears the headline and the first verdict line.
+
+## 11. Menu bar and keyboard
+
+| Command | Where | Shortcut |
+|---|---|---|
+| Import Selected Photos / Back Up Photos | File | Return, as today |
+| Stop Import | File | ⌘., as today |
+| Show Import Summary (new) | File, after Stop Import, both apps | none |
+
+The checkbox and folder are options, like Destination, Delete originals and
+Eject, and get no menu items. All of the section, the alerts and the sheet
+work with full keyboard access; the sheet takes focus on the list when it has
+one, else on Done.
+
+## 12. Accessibility
+
+- Checkbox: its label. Folder row: label **Backup folder**, value the path or
+  None. Its button: **Choose backup folder**, so it is told apart from the
+  destination's and the source's **Choose Folder…**.
+- Status line: read as text with **Warning** before it; announce it when it
+  appears after the person chooses a folder.
+- Sheet: the headline is a header; its symbol is hidden from VoiceOver and the
+  headline carries the meaning. Each list row reads file name, then reason.
+- Announce the headline when the sheet appears.
+- No motion or color carries meaning on its own.
+
+## 13. Rules that keep the summary truthful
+
+Not UI, but each sentence above depends on them.
+
+1. One physical file never counts as two copies: not through a symbolic or
+   hard link, nor one folder reached through two mounts.
+2. The app never re-creates the chosen backup folder during a run. If it is
+   gone, or another volume is in its place, the rest are not backed up.
+   Creating it again could write to the startup disk while the sheet says the
+   files are on the external one.
+3. A file found already in the backup folder counts only after an uncached
+   read matches the source.
+4. Importer (R16): a run with covered files not backed up does not advance
+   `{counter}`, also when it reaches its end. Whether names otherwise repeat
+   well enough is PRD open question 1.
+5. A scan counts the new videos it hides and finds the library files among
+   hidden videos (§5).
+6. A file found during the run to have entered the library since the scan is
+   treated as a library file (§5), not dropped as a duplicate.
+7. Library files take no `{seq}` or `{counter}` number.
+
+## 14. Strings
+
+All go in `Localizable.xcstrings` by hand. None names the product, so none
+needs the `%@` product argument. Every string with a `%lld` that counts
+something needs singular and plural variations. The singular of the "All %lld
+files…" headline is **The file in this import is backed up**. Curly quotes and
+apostrophes as written.
+
+### 14.1 New
+
+Inspector, panel, grid state:
+
+- `Backup`
+- `Also copy to a backup folder`
+- `Choose a folder for a second copy of the imported files.`
+- `Each copy is checked and uses the same subfolders and file names. Sidecar files stay in the destination folder, and the backup folder isn’t added to the library.`
+- `Each copy is checked and uses the same subfolders and file names. Sidecar files stay in the destination folder.`
+- `%lld photos already in the library are backed up too.`
+- `%lld photos already in the library are stored outside the destination folder and aren’t backed up.`
+- `Back them up to copy any that are missing from the backup folder.`
+- `They are stored outside the destination folder, so they aren’t backed up. To back them up, choose a destination folder that contains them.`
+- `Originals are deleted only after both copies are checked, and you’re asked first.`
+- `Backup folder`
+- `Choose backup folder`
+- `Warning`
+
+Alerts:
+
+- `Choose a Backup Folder`
+- `Can’t Back Up to “%@”`
+- `No backup folder is chosen.`
+- `The folder can’t be found. Connect its disk, or choose another folder.`
+- `Files can’t be written to this folder. Check its permissions, or choose another folder.`
+- `This is the folder you are importing from.`
+- `This folder is inside “%@”, which you are importing from.`
+- `“%@”, which you are importing from, is inside this folder.`
+- `This is the destination folder.`
+- `This folder is inside the destination folder.`
+- `The destination folder is inside this folder.`
+- `This folder holds photos that are in the library.`
+- `The backup folder is on the same disk as “%@”`
+- `Erasing that disk erases the backup too.`
+- `The backup folder is on the same disk as the destination folder`
+- `If that disk fails, both copies are lost.`
+- `Import Anyway`
+- `Back Up Anyway`
+
+Button, menu, progress:
+
+- `Back Up %lld Photos`
+- `Back Up Photos`
+- `Show Import Summary`
+- `File %lld of %lld · %lld not backed up`
+- `Stopping after this photo…`
+- `Copying to the destination and backup folders`
+
+Deletion question:
+
+- `Each one was copied to the destination and backup folders and checked.`
+- `%lld files don’t have both copies and are not deleted.`
+- `Photos that were already in the library are not deleted.`
+
+Summary headlines and cause lines:
+
+- `%lld files are not backed up`
+- `%lld files were not copied to the destination`
+- `All %lld files in this import are backed up`
+- `You stopped the import.`
+- `The backup folder became unavailable.`
+- `The backup disk is full.`
+- `The import ended early: %@`
+
+Summary lines:
+
+- `Don’t erase the originals in “%@” yet. To finish, import from it again.`
+- `Your templates can name files differently next time, which makes second copies. To avoid that, import the same photos with the same job code, on the same day.`
+- `The backup folder is on the same disk as “%@”. Erasing that disk erases the backup too.`
+- `%lld files on “%@” are in the library outside the destination folder, so they are not backed up. To back them up, choose a destination folder that contains them and import again.`
+- `%lld files on “%@” were left out of this import and are not backed up.`
+- `%lld of them are videos that Show Videos is hiding.`
+- `Some of “%@” can’t be read. Nothing there is backed up.`
+- `Every photo and video on “%@” is backed up.`
+- `The backup folder is on the same disk as the destination folder. If that disk fails, both copies are lost.`
+- `Files the import doesn’t list, such as camera settings, are not copied.`
+- `%lld files were copied to the backup folder.`
+- `%lld files were already in the backup folder.`
+- `%lld originals were deleted from “%@”.`
+- `No originals were deleted.`
+- `%lld originals were kept.`
+- `“%@” was ejected.`
+- `“%@” was ejected. Connect it again to finish the backup.`
+
+List:
+
+- `Not backed up`
+- `Not copied to the destination`
+- `The backup folder is not available.`
+- `There is no room left on the disk.`
+- `The copy does not match the original.`
+- `A different file with this name is already in the backup folder.`
+- `The original can’t be read.`
+- `The import ended before this file.`
+- `The copy failed: %@`
+
+Subtitle and Activity (`%@` in the first three is the existing subtitle text):
+
+- `%@ · Backup complete`
+- `%@ · %lld not backed up`
+- `%@ · %lld others not backed up`
+- `Backed up %lld files`
+- `%lld files are backed up.`
+- `%lld files are not backed up.`
+
+### 14.2 Existing, reused
+
+`Choose Folder`, `Choose Folder…`, `None`, `Cancel`, `Done`, `Delete`, `Keep
+Them`, `Delete %lld files from %@?`, `Import %lld Photos`, `Imported %lld
+files`, `Imported %lld files.`, `All %lld Photos Are Already in the Library`,
+`Show Them`, `Import from “%@”`, `And %lld more.`, `%@ could not be ejected. It
+may still be in use.`, and the deletion sentences for duplicates, files already
+in the destination folder, files that could not be deleted and files that
+changed.
+
+## 15. User guide topics to change (not edited here)
+
+In `docs/USER_GUIDE.md`, chapter Importing:
+
+- **About the importer** (importer book): it can make a second, checked copy;
+  when running a card again can make second copies (R16).
+- **Importing from a card or folder**: what Stop finishes with a backup,
+  running a card again, the summary, File ▸ Show Import Summary. The sentence
+  that photos already in the library are not imported again needs the backup
+  case.
+- **Import options**: the Backup choice, refusals, the same-disk warning, no
+  sidecars there, deleting originals needs both copies.
+- A new `###` topic for backing up during an import is worth having in both
+  books, linked from the three above. Library photos stored outside the
+  destination folder belong in it (library book).
+- The keyboard shortcuts table needs no change. The terms to use are
+  **backup folder**, **destination folder**, **left out**.
+
+## 16. Rulings
+
+All ruled 2026-12-28. The PRD's Revisions list records the requirement changes.
+
+| Item | Question | Ruling | Sections |
+|---|---|---|---|
+| RI-1 | Library photos have no check box; are they backed up, and can such a run start? | With backup on, photos on the card already in the library are backed up automatically, even on a first run of a card holding an earlier shoot. A run can start with nothing new and then makes no project. | §5, §6 |
+| RI-2 | Where does the backup go when the library copy is not under the destination? | A library photo's backup mirrors its library copy's path only when that copy is under the current destination folder. One stored elsewhere is not backed up; the summary counts it with the reason and never says the whole card is backed up. No fallback to the templates. Button and caption counts include only photos under the destination. | §2.4, §5, §6, §9 |
+| RI-3 | May the backup folder hold library photos? | No. The library app refuses it, with its reason. | §3 |
+| R16 | Second runs in the standalone importer | Second copies are possible when file names change. A run that leaves files not backed up does not advance `{counter}`. | §9.3, §13 |
+| Owner 1 | Summary after a fully successful backup import? | Yes. | §9 |
+| Owner 2 | Same-disk warning every time? | Yes, with no way to silence it. | §4 |
+| Owner 3 | Eject when some files were not backed up? | Yes, and the summary says so. | §8.3, §9.4 |
+
+## 17. Requirement map
+
+| Requirement | Sections | Acceptance criteria |
+|---|---|---|
+| R1 | §2 | AC1 |
+| R2 | §5, §13 | AC1, AC4 |
+| R3 | §5 | AC1, AC12 |
+| R4 | §3 | AC2 |
+| R5 | §4 | AC3 |
+| R6 | §8 | AC4 |
+| R7 | §9, §10 | AC5, AC12 |
+| R8 | §7.1, §8, §9.5 | AC4 |
+| R9 | §7.2, §7.3 | AC6 |
+| R10 | §5, §6 | AC7, AC11 |
+| R11 | §2.4, §3 | AC8 |
+| R12 | §2.1 | AC9 |
+| R13 | §7 | AC6 |
+| R14 | §2.4, §13 | AC10 |
+| R15 | §2.4, §5, §6, §9.3 | AC12 |
+| R16 | §6, §9.3, §13 | AC7 |
+
+For scripted checks, the `import …` debug commands will need to set the backup
+folder (and turn it off), and to print the primary button's title, the captions,
+and the summary's headline, lines and rows.
