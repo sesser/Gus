@@ -3,7 +3,7 @@ Issue: #97 · Complexity: Hard
 # Checked backup copy on card import: status
 
 Status: Done (2026-12-28), on `feature/second-backup-destination`, with the
-first-pass review findings fixed (**Review findings**). R10 is met for
+findings of both review passes fixed (**Review findings**). R10 is met for
 everything except one case, which is a Requirements issue (**Open questions**,
 RQ1); no workaround was built for it. Two things wait for the owner and are not
 built: the library app's template line (design §16.1, on RQ1) and the look
@@ -40,15 +40,16 @@ made, empty, as it is today.
 | Check | Result |
 |---|---|
 | Baseline `swift build` on the branch before the work | Clean, 14 s. The test suite was not run before the work |
-| `swift test` (Xcode default toolchain) | 2409 tests in 289 suites and 198 tests in 25 suites pass, with 1 known issue (#346, not from this work). The full run before it failed one test, see below |
-| CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (exit 0). An earlier clean build gave two warnings, in `SmartAlbumTests.swift` and `VirtualCopiesTests.swift`, which this branch does not touch |
+| `swift test` (Xcode default toolchain) | 2409 tests in 289 suites and 206 tests in 26 suites pass, with 1 known issue (#346, not from this work), after the second-pass fixes |
+| CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (exit 0), no warnings in what it compiled, after the second-pass fixes. An earlier clean build gave two warnings, in `SmartAlbumTests.swift` and `VirtualCopiesTests.swift`, which this branch does not touch |
 | `Scripts/build-app.sh all` | Both bundles build |
 | `Scripts/test-app.sh --bundle build/Gus.app` | All 10 scenarios pass |
 
-After the review fixes one full run failed in `anHDRClipAfterAnEmptyEditExports`
+After the first-pass fixes one full run failed in `anHDRClipAfterAnEmptyEditExports`
 (`HDRVideoTests`, a video export): "The file couldn’t be saved" after 62 s.
 Nothing here touches that code. Its suite then passed 5 times alone and the
-full run passed. The cause was not looked into.
+full run passed. The cause was not looked into. It passed in the full run after the second-pass
+fixes.
 
 Before the reviews, one full run failed: `aStoppedImportIsCompletedByTheNext`
 timed out. `CardImportModelTests` sets the process-wide
@@ -56,7 +57,10 @@ timed out. `CardImportModelTests` sets the process-wide
 summary. The log shows the two tests overlapping. `BackupImportModelTests` is
 now nested in that serialized suite, so no test of either runs while another
 sets the flag, and nothing else in the target sets it. That is a structural
-argument, not a run count.
+argument, not a run count. The tests added for the second pass are in that suite
+too and wait on state, on the import's own task or on gates the test opens; the
+two of `SourceThumbnailTests` use a folder of their own, and the file dates are
+given, not read.
 
 ## Acceptance criteria
 
@@ -104,6 +108,35 @@ the code without its fix first and failed there, except where noted. Core tests 
 The tests stand in for the mounted cards, ejecting and the folder check through
 `mountedCards`, `eject` and `checkBackupFolder` of `CardImportModel`.
 
+### Second pass
+
+Commits: 078e73e7 (thumbnails) and 2fd4abec (the rest). Each fix was taken out
+alone and the model and thumbnail suites run: the tests named failed, and pass
+with it. They are in `BackupImportModelTests` and `SourceThumbnailTests`.
+
+| Finding | Fix | Fails without it |
+|---|---|---|
+| C7 | Design §16.14: turning the backup off, or another backup or destination folder, drops the Import and its hold at once; what the check still returns is ignored. The same folder again, however its path is written, drops nothing | `changingWhereTheCopiesGoDropsTheImport` (off, backup folder, destination) |
+| C8 | Design §16.13: after the eject and the refresh of the sources, the line names the ejected card when another source came up. Existing strings only | `theLineNamesTheEjectedCard` (both apps, with and without duplicates). `theLineWithoutAnotherCardOrAfterAFailure` guards the other cases |
+| F1 | A source whose volume is not the one scanned is a new source. `refreshSources` scans it, and `rescan` clears the line and doesn't carry over what was left out of the first card. `say` puts no line over it | `aCardWithTheSameNameIsANewSource` (mounted, window opened, ⌘R; with and without a backup), `aCardSwappedDuringTheDeletionQuestionGetsNoLine` |
+| F1, thumbnails | The cache and the cell tell files apart by path, size and date, so a file replaced in a folder is covered too | `anotherFileInItsPlaceHasItsOwnThumbnail`, `aCellShowsTheFileThatIsThereNow` |
+| F8 | The menu item is off for as long as the source is held (`ImportMenuState.canImport`) | `aCardMountedDuringTheQuestionDoesNotTakeOver` |
+| F9 | Design §16.12 | `aRunThatCoversNothingSaysSo` |
+
+Also fixed, both small and in the same code:
+
+- After Cancel, a card swapped while the question or a refusal was up is shown
+  (`cancelAfterTheCardWasSwappedShowsIt`). `review.md` describes it that way,
+  but in the library app only an Import Anyway did it.
+- A scan that another one replaced marked the new one as finished, so the grid
+  could briefly say there were no photos (older than this branch; an eject that
+  brings up another card can do it). `theLineNamesTheEjectedCard`
+  fails without this too.
+
+While nothing is at the source's place, the source is not taken for another
+card: the grid and the line stay until a card is there. A card whose volume has
+no UUID counts as another one each time it is put back.
+
 ## Scripted checks
 
 Run on copies of both bundles with identifiers of their own, a scratch library
@@ -128,6 +161,15 @@ and two FAT32 disk images (a card and a backup disk):
   while the same-disk question was up: the first stayed the source, and Import
   Anyway imported it.
 
+- After the second-pass fixes, library app, two FAT32 images with the same volume
+  name and file names, backup on a third: after importing the first ("Imported 3
+  files · Backup complete") it was detached and the second attached. The window
+  showed the second one's three photos, chosen, with its own pictures (grid
+  image) and no line.
+- After the second-pass fixes, importer, no backup folder, Eject on, another disk
+  image attached: "Imported 3 files. “CARDX” was ejected." over that disk's
+  photos.
+
 New debug commands: `import backup <path>|on|off` and `import summary
 [close|show]`; `import print` also gives the backup, button and captions. No
 scenario was added to `Scripts/test-app.sh`.
@@ -145,8 +187,9 @@ scenario was added to `Scripts/test-app.sh`.
 6. With real hardware: a camera card and an external disk, the disk unplugged
    during an import; two volumes of one drive give the warning.
 7. A network folder as the backup folder. Nothing here was tested on one.
-8. A long cause line in the summary wraps (F5), and `review.md`'s M10, M13 and
-   M14.
+8. A long cause line in the summary wraps (F5), and `review.md`'s M3 (Return
+   with the same-disk question up does nothing), M10, M13, M14 and M15 (the
+   ejected card's line isn't cut off).
 
 ## Open questions
 
@@ -167,11 +210,7 @@ scenario was added to `Scripts/test-app.sh`.
 
 **Design**
 
-DQ1 to DQ6 were answered in design §16.1 to §16.6. New:
-
-- **DQ7 (§16.9).** The subtitle of a run that covered no file reads **Backed up
-  0 files**, plus "others not backed up" when there are any. §16.9 gives no
-  subtitle. Proposed: **No files were backed up** there too.
+DQ1 to DQ6 were answered in design §16.1 to §16.6, DQ7 in §16.12. None is open.
 
 ## Known limits
 
@@ -193,5 +232,10 @@ to requirements, build commands or the repository layout.
   the menus are dimmed. It changes nothing about the running import.
 - In the library app, a card that mounts while an import copies becomes the
   source, as on `develop`. The summary and the subtitle are about the first.
+- In the library app with "Open the import window when a card is inserted" off,
+  nothing tells the import window that a card was swapped for one of the same
+  name until it is opened again or rescanned. Import without a backup folder
+  then goes by the first card's list, as on `develop`; with one, the check
+  before copying notices.
 - `anHDRClipAfterAnEmptyEditExports` failed in one full run (**Build and
   tests**). One failure does not meet the bar for a flaky test.
