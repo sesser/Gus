@@ -2,12 +2,9 @@ Issue: #97 · Complexity: Hard
 
 # Checked backup copy on card import: status
 
-Status: Done (2026-12-28), on `feature/second-backup-destination`, with the
-findings of the review passes and of QA fixed (**Review findings**). R10 is met for
-everything except one case, which is a Requirements issue (**Open questions**,
-RQ1); no workaround was built for it. Two things wait for the owner and are not
-built: the library app's template line (design §16.1, on RQ1) and the look
-through the rest of the card (design §16.8, proposed, on RQ2).
+Status: Done (2026-12-28), on `feature/second-backup-destination`: the owner's
+rulings on RQ1 and RQ2 (R17 and R18) are built on top of what the review passes
+and QA saw, so those two need review and QA. One design question is open (DQ8).
 
 ## What was built
 
@@ -30,20 +27,50 @@ through the rest of the card (design §16.8, proposed, on RQ2).
 - **Settings** are the preferences `import.backupEnabled` and
   `import.backupFolder`. No catalog migration.
 
+- **Photos the import doesn't list** (R18, design §16.8): `UnlistedFiles`
+  (PhotoCore) looks through the source by file name, and
+  `CardImportModel.startUnlistedLook` runs it. See **The look through the
+  source**.
+- **The library app's templates line** (R17): `BackupSummary.Verdict.secondCopies`.
+
 Without a backup folder an import runs as before. A run with nothing new to
 import makes no project; "new" is what the scan found, so if every chosen
 photo enters the library between the scan and the import, the project is still
 made, empty, as it is today.
+
+## The look through the source
+
+- **When.** Once per scan with the backup on: right after the scan, or when the
+  box is checked later. A rescan, another source or turning the backup off
+  cancels it. A running import keeps the look of its own source.
+- **What waits for it.** Neither the grid, nor the Import button, nor the copy.
+  Only the end of an import does (the deletion question, ejecting, the summary),
+  and only if the look is still running then; the window meanwhile shows the
+  import as running. Stop and Quit cancels it.
+- **What it touches.** It lists folders and reads whether an entry is a regular
+  file. It opens, moves and changes no file and follows no symbolic link.
+- **How long.** 100,000 files in 1,000 folders, nothing found (it always goes
+  through everything, so this is the longest case): 0.22 s on the internal disk.
+  On a FAT32 disk image, 30 s just after it was attached and 8 s the second
+  time. Single runs in a debug build on this Mac, no real card or network folder.
+- **`hif`** is in its list although design §16.8 doesn't name it: cameras write
+  HEIF stills as `.HIF`, the app doesn't read them, and they would go unnoticed
+  under a checkmark. The main session asked for it; the owner may overrule it.
+  The import still doesn't read `.hif`.
+- **Packages** are looked into, unlike in the scan: with its `INDEX.BDM`, a
+  camera's `AVCHD` folder is a package to macOS. The one exception is a Photos
+  library (DQ8).
 
 ## Build and tests
 
 | Check | Result |
 |---|---|
 | Baseline `swift build` on the branch before the work | Clean, 14 s. The test suite was not run before the work |
-| `swift test` (Xcode default toolchain) | 2410 tests in 289 suites and 211 tests in 26 suites pass, with 1 known issue (#346, not from this work), after the QA fix |
-| CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (exit 0), no warnings in what it compiled, after the QA fix. An earlier clean build gave two warnings, in `SmartAlbumTests.swift` and `VirtualCopiesTests.swift`, which this branch does not touch |
+| `swift build` | Clean, with R17 and R18 |
+| `swift test` (Xcode default toolchain) | 2420 tests in 290 suites and 216 tests in 26 suites pass, with 1 known issue (#346, not from this work), with R17 and R18 |
+| CI toolchain: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer swift build --build-tests --scratch-path .build-xcode26.3` | Build complete (exit 0), with R17 and R18. Two warnings, in `SmartAlbumTests.swift` and `VirtualCopiesTests.swift`, which this branch does not touch |
 | `Scripts/build-app.sh all` | Both bundles build |
-| `Scripts/test-app.sh --bundle build/Gus.app` | All 10 scenarios pass |
+| `Scripts/test-app.sh --bundle build/Gus.app` | All 10 scenarios pass, with R17 and R18. None of them imports with a backup folder |
 
 After the first-pass fixes one full run failed in `anHDRClipAfterAnEmptyEditExports`
 (`HDRVideoTests`, a video export): "The file couldn’t be saved" after 62 s.
@@ -82,6 +109,9 @@ means that the test runs with a catalog and without one.
 | AC10 | Done | `noSidecarsGoToTheBackupFolder` (both) |
 | AC11 | Done | `libraryPhotosAreBackedUpWhereTheLibraryKeepsThem`; model: `aCardThatIsAllInTheLibraryCanBeBackedUp` |
 | AC12 | Done | `aLibraryPhotoStoredElsewhereIsCountedAndNotCopied`, `aLibraryPhotoElsewhere`; model: `photosStoredElsewhereAreSaidNotToBeCovered` |
+| AC13 | Done | `aSecondCopyInTheBackupFolderIsWarnedAbout` (`{seq}` and default templates; the next import really makes the second copy, or doesn't), `theLibraryAppWarnsOfASecondCopyOnlyWhenOneCanCome` |
+| AC14 | Done | `photosTheImportDoesNotListAreWarnedAbout` (`.MP4` and `.MTS`, both apps, sheet, subtitle and Activity), `UnlistedFilesTests`, `photosTheImportDoesNotListAreAWarning`; scripted, below |
+| AC15 | Done | `theSummarySpeaksOnlyOfWhatTheImportReads` (card and folder, both apps), `supportFilesAndHiddenFilesDoNotCount`; scripted, below |
 
 ## Review findings
 
@@ -160,6 +190,17 @@ the tests named failed.
 
 QA's script s13 was not run again; the tests use the library app's own model.
 
+### Owner's rulings: R17 and R18
+
+Commit: cff8dde3. Each piece below was broken alone and the tests named failed.
+
+| Piece taken out | Fails |
+|---|---|
+| Looking into packages | `videosInAPackage`, `photosTheImportDoesNotListAreWarnedAbout` (`.MTS`) |
+| The line on unlisted photos | `onlyACoveredCardIsSaidToBeBackedUp`, `photosTheImportDoesNotListAreAWarning`, `photosTheImportDoesNotListAreWarnedAbout`, `theLookThroughTheCardDoesNotHoldUpTheCopy` and two more |
+| The condition of the second-copy line | `theLibraryAppWarnsOfASecondCopyOnlyWhenOneCanCome` |
+| A running import keeping the look of its own source | `theLookBelongsToTheScannedSource` |
+
 ## Scripted checks
 
 Run on copies of both bundles with identifiers of their own, a scratch library
@@ -199,6 +240,14 @@ and two FAT32 disk images (a card and a backup disk):
   three photos and "Imported 3 files · Backup complete" after the swap. After it,
   it lists the second one's two photos, chosen, without the line.
 
+- For R18, both apps, two FAT32 images as cards and a third as the backup disk.
+  Both cards hold three JPEGs in `DCIM`, camera files and a hidden `.MP4`, one
+  also an `AVCHD` folder with an `.MTS`. That one ended with the triangle, the
+  line on unlisted photos, "Imported 3 files" and a warning in Activity; its
+  files were unchanged and the `.MTS` was not in the backup folder. The other
+  ended with the checkmark and "Backup complete". R17 has no scripted check: it
+  needs a copy that fails, which the tests make.
+
 New debug commands: `import backup <path>|on|off` and `import summary
 [close|show]`; `import print` also gives the backup, button and captions. No
 scenario was added to `Scripts/test-app.sh`.
@@ -208,6 +257,8 @@ scenario was added to `Scripts/test-app.sh`.
 1. The Backup section in the options, with and without a warning line.
 2. The summary sheet after a complete import, one with failures, and one with
    photos left out: symbols, wrapping, the list's height with many rows.
+   Also with the line on unlisted photos, and (library app) the second-copy line
+   under "Don’t erase the originals…".
 3. The toolbar during an import: the triangle with "not backed up", and Stop
    dimmed with "Stopping after this photo…" (needs a large video).
 4. "All N Photos Are Already in the Library" with its new description.
@@ -222,29 +273,33 @@ scenario was added to `Scripts/test-app.sh`.
 
 ## Open questions
 
-**Requirements**
+**Requirements**: none.
 
-- **RQ1 (R10, PRD open question 1).** In the library app, a new photo whose
-  destination copy failed but whose backup copy arrived is still new the next
-  time, so it gets its name from the templates again. With `{counter}`,
-  `{seq}`, `{import:…}` or another `{job}` the name can differ, and the backup
-  folder then holds a second copy. This comes from reading `CopyImporter` and
-  the templates; no test shows it. Everything already cataloged repeats
-  exactly, and so do the default templates. R16 holds as written. Proposed:
-  limit R10 to "when the file names come out the same", as R16 is.
+- RQ1 (R10): closed 2026-12-28. The owner accepted the second copy, with no
+  workaround; the summary says so (R17).
+- RQ2: closed 2026-12-28. The import looks through the rest of the source and
+  warns (R18).
 
-- **RQ2 (from the design review).** Should the import look through the rest of
-  the card by file name and say when it holds photos or videos it doesn't list?
-  Not built.
+**Design**: DQ1 to DQ7 were answered in design §16.
 
-**Design**
-
-DQ1 to DQ6 were answered in design §16.1 to §16.6, DQ7 in §16.12. None is open.
+- **DQ8 (design §16.8, folders the look skips).** "No folder is left out by its
+  name" and "packages are looked into" would send the look into a Photos library
+  (`.photoslibrary`) inside the source, for example when importing from
+  `~/Pictures`. `CLAUDE.md` says the app never reads anything there. Built: the
+  look skips Photos libraries and says nothing about them, as the scan does. A
+  Photos library holding, say, an `.avi` brings up no warning. The other option
+  is to say "Some of … can't be read", which would put a triangle on every
+  import from such a folder. Recommended: keep it as built and say so in §16.8.
 
 ## Known limits
 
 - One physical file reached as a hard link across two network mounts, or
   through a link made on the server, is not recognized as one.
+- In a chosen folder without `DCIM`, photos in the app's own formats inside a
+  package (a Final Cut library, say) are neither listed by the scan nor counted
+  by the look: the design leaves a folder's own formats to the scan.
+- When the destination folder is on the card, outside `DCIM`, photos imported
+  there earlier are photos outside `DCIM`, so the summary warns of them.
 - On a disk without extended attributes (FAT, exFAT) macOS writes `._` files
   beside the copies, as it does for any copy there.
 
@@ -262,5 +317,7 @@ to requirements, build commands or the repository layout.
   the menus are dimmed. It changes nothing about the running import.
 - In the library app, a card that mounts while an import copies becomes the
   source, as on `develop`. The summary and the subtitle are about the first.
+- A network source that stops answering during the look keeps the end of the
+  import waiting, after everything is copied, until the system gives up.
 - `anHDRClipAfterAnEmptyEditExports` failed in one full run (**Build and
   tests**). One failure does not meet the bar for a flaky test.
