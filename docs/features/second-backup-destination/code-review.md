@@ -155,3 +155,52 @@ unknown.
 - `aCardMountedDuringTheQuestionDoesNotTakeOver` reads `model.shots[0]`
   unchecked, so without its fix it ends the whole test process instead of
   failing alone.
+
+### Third pass (2026-12-28)
+
+Reviewed: a9ea0520..HEAD (b7d27319) for `Sources/`, `Tests/` and the user
+guide; fixes in 078e73e7 and 2fd4abec. `swift build` is clean and `swift test`
+passes: 2409 tests in 289 suites (1 known issue, #346) and 206 in 26. The app
+was not launched, and the CI toolchain build, the bundles and
+`Scripts/test-app.sh` were not run again.
+
+**Verdict.** C7, C8, F1, F8 and F9 are fixed. Not ready for QA yet, for one
+small reason: C9, a gap between the C7 and F1 fixes. Once it is fixed with a
+test, the branch is ready for QA from this side; C10 is a nit and need not hold
+it.
+
+| # | State | Commit | Without the fix |
+|---|---|---|---|
+| C7 | Fixed, as design §16.14 rules | 2fd4abec | `changingWhereTheCopiesGoDropsTheImport` fails, for the checkbox and for the folders |
+| C8 | Fixed, as design §16.13 rules | 2fd4abec | `theLineNamesTheEjectedCard` fails |
+| F1 | Fixed, apart from C9 | 2fd4abec, 078e73e7 | Each part taken out alone (the look in `refreshSources`, the clearing in `rescan`, the volume in `say`, the cache key) fails its test in `status.md` |
+| F8 | Fixed: the menu item goes by `holdsSource` | 2fd4abec | `aCardMountedDuringTheQuestionDoesNotTakeOver` fails |
+| F9 | Fixed, as design §16.12 rules | 2fd4abec | `aRunThatCoversNothingSaysSo` fails |
+| Extra: Cancel shows a swapped card | Correct | 2fd4abec | `cancelAfterTheCardWasSwappedShowsIt` fails |
+| Extra: a replaced scan leaves the new one's state alone | Correct | 2fd4abec | `theLineNamesTheEjectedCard` fails |
+
+The last column was seen, in a copy outside the repository.
+
+#### New findings
+
+Both were reproduced with throwaway tests in that copy.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C9 | Should fix | `BackupImport.swift:193-195`; `CardImportModel.swift:190-197` | Changing the backup or the destination drops the Import and its hold, but doesn't look whether another card took the source's place meanwhile, as Cancel does (`dismissBackupAlert`). `refreshSources` skipped that look because of the hold, and nothing repeats it. | Library app: Import pressed, the backup disk is slow to answer, the card is swapped for one of the same name, the backup is turned off. The window still lists the first card's a, b, c; the second holds b, c, x. Import then copies the second card's b and c by the first card's list (so with its capture dates) and says "Imported 2 files. 1 could not be copied."; x is not imported. The stale list is the same after choosing another backup folder or destination, but with a backup on the next Import's check catches it. `showCardInPlace()` after the drop, in those callers and not in `dropBackupStart` (which `rescan` calls), should do it; not tried. The `catch` in `check` ends the hold without a look too. | Design §16.10, §16.14; design review F1 |
+| C10 | Nit | `ImportCell.swift:433-463` | The thumbnail is stored under the size and date from the scan, whatever file is at the path when it is read. | A cell of card A loads while card B is in its place (scrolling during the hold, or with the window not told of the swap). B's picture is kept as A's, and A shows it when it is put back, until the cache is emptied or the app quits. Storing it only if the file still has the key's size and date after the read avoids it. | Design review F1 |
+
+#### Checked and fine
+
+- **Cache bound.** Still emptied above 4000 entries; the key change only means
+  that a swapped card's old entries stay until then. A changed file has another
+  key, so apart from C10 no stale entry is served. A cell cancels its load and
+  clears its picture when the file under the same path changes.
+- **Card identity.** Nothing at the source's place is not another card, and
+  `source`'s `didSet` clears the scanned volume, so a change of source scans
+  once. `refreshSources` on the same card scans nothing and keeps the line.
+- **Drop while a question is up.** The answer then does nothing, as §16.10 says.
+- **User guide.** The new paragraph matches the behavior and is in both books.
+- **Determinism.** The structural argument holds for the new tests: the model
+  tests are in the same serialized suite, and all wait on state, tasks or gates.
+  As a bound only, 5 runs of the model and thumbnail suites in a row passed.
