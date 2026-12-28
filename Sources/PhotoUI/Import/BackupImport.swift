@@ -191,7 +191,15 @@ extension CardImportModel {
     /// can wait on a disk for long, and choosing another is the way out (design
     /// §16.14). The same folder again drops nothing.
     func dropBackupCheck(changing old: URL?, to new: URL?) {
-        if old?.standardizedFileURL.path != new?.standardizedFileURL.path { dropBackupStart() }
+        if old?.standardizedFileURL.path != new?.standardizedFileURL.path { cancelBackupStart() }
+    }
+
+    /// Drops an Import that isn't copying yet, for a change that isn't the
+    /// source's, and shows a card that took the source's place while it was held.
+    func cancelBackupStart() {
+        guard backupStart != nil else { return }
+        dropBackupStart()
+        showCardInPlace()
     }
 
     private func check(_ start: BackupStart) {
@@ -199,7 +207,13 @@ extension CardImportModel {
         backupTask?.cancel()
         backupStartTask = Task {
             var isCurrent: Bool { backupStart?.id == start.id }
-            defer { if isCurrent, isCheckingBackup { backupStart = nil } }
+            // Copying now, or ended here: then a card swapped meanwhile is shown.
+            defer {
+                if isCurrent, isCheckingBackup {
+                    backupStart = nil
+                    showCardInPlace()
+                }
+            }
             do {
                 let look = try await lookAtBackup()
                 // Off, or for another source or folder by now: what was found

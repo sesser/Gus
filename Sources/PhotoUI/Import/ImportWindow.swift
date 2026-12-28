@@ -40,8 +40,8 @@ public struct ImportWindow: View {
                 }
             }
             .onAppear { model.refreshSources() }
-            // The backup folder's disk may come, go or change (issue #97).
-            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in model.refreshBackup() }
+            // The backup folder's disk, or the card, may come, go or change (issue #97).
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in model.volumeDidMount() }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in model.refreshBackup() }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
                 if let window = model.window, notification.object as? NSWindow === window { model.refreshBackup() }

@@ -372,6 +372,44 @@ struct BackupImportModelTests {
         }
     }
 
+    enum HoldEnd: CaseIterable { case off, backupFolder, destination, checkFails }
+
+    /// A card swapped while the folder was checked is shown when the hold ends,
+    /// however it ends (code review C9): Import never goes by the first card's list.
+    @Test(arguments: HoldEnd.allCases) func theEndOfTheHoldShowsASwappedCard(end: HoldEnd) async throws {
+        try await with { setup in
+            let model = setup.model, check = setup.separateDisk()
+            await setup.turnOn()
+            let gate = check.holdNext()
+            defer { gate.open() }
+            if end == .checkFails {
+                model.checkBackupFolder = { _, _, _, _ in
+                    _ = try await check.run()
+                    throw POSIXError(.EIO)
+                }
+            }
+            model.startImport()
+            await pollUntil { check.isHeld }
+            let start = model.backupStartTask
+            try setup.swapCard()
+            // The library app hears of it, and the Import holds the first card.
+            model.refreshSources(preferring: setup.card)
+            #expect(model.holdsSource && model.shots.count == 3 && !model.isScanning)
+            switch end {
+            case .off: model.makesBackup = false
+            case .backupFolder: model.backupFolder = setup.elsewhere
+            case .destination: model.destination = setup.elsewhere
+            case .checkFails: break
+            }
+            gate.open()
+            await start?.value
+            await setup.settle()
+            #expect(!model.holdsSource && (model.alertText != nil) == (end == .checkFails))
+            #expect(model.shots.map(\.primary.name).sorted() == ["b.JPG", "c.JPG", "x.JPG"])
+            #expect(setup.names(setup.photos).isEmpty)
+        }
+    }
+
     // MARK: AC5: the summary
 
     /// What the import doesn't read is never said to be backed up (code review
@@ -450,7 +488,9 @@ struct BackupImportModelTests {
     }
 
     /// How the window comes to look at the card again.
-    enum Look: CaseIterable { case mounted, windowOpened, rescanned }
+    /// `volumeMounted`: the open window alone sees it, with the library app's
+    /// setting to open it for a card off (design review F10).
+    enum Look: CaseIterable { case mounted, volumeMounted, windowOpened, rescanned }
 
     /// The library app isn't told that a card was pulled, so another one with
     /// its name reads as the same source: it is a new one (design review F1).
@@ -470,11 +510,13 @@ struct BackupImportModelTests {
             let source = model.source, card = setup.card
             model.mountedCards = { [ImportSource.describe(card)] }
             model.refreshSources(preferring: setup.card)
+            model.volumeDidMount()
             #expect(model.doneText != nil && !model.isScanning)
 
             try setup.swapCard()
             switch look {
             case .mounted: model.refreshSources(preferring: setup.card)
+            case .volumeMounted: model.volumeDidMount()
             case .windowOpened: model.refreshSources()
             case .rescanned: model.rescanSource()
             }

@@ -191,7 +191,7 @@ public final class CardImportModel {
         didSet {
             defaults.set(makesBackup, forKey: Keys.backupEnabled)
             guard oldValue != makesBackup else { return }
-            dropBackupStart()
+            cancelBackupStart()
             refreshBackup()
         }
     }
@@ -357,10 +357,18 @@ public final class CardImportModel {
 
     /// A card of the same name took the source's place, which changes nothing
     /// in `source` (design review F1). Not while an import holds the source:
-    /// its end looks again.
+    /// whatever ends that looks again.
     func showCardInPlace() {
         guard let source, !holdsSource, isAnotherCard(volumeOf(source.url)) else { return }
         rescan(keepingPicks: false)
+    }
+
+    /// A volume was mounted while the import window is open. The library app
+    /// passes a card on only while its setting to open the window is on, and an
+    /// open window must not go on showing a card that was swapped (F10).
+    func volumeDidMount() {
+        showCardInPlace()
+        refreshBackup()
     }
 
     /// Follows cards as they come and go, switching to a card when it mounts.
