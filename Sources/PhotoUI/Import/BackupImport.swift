@@ -1,0 +1,236 @@
+import AppKit
+import PhotoCore
+
+/// Which files of the source that are in the library a backup covers (issue
+/// #97, R10, R15): by where their library copies are stored.
+struct BackupCoverage: Equatable, Sendable {
+    /// Shots with a file whose library copy is under the destination.
+    var libraryShots = 0
+    /// Shots with one stored elsewhere.
+    var elsewhereShots = 0
+
+    init() {}
+
+    init(files: [[SourceFile]], placement: LibraryPlacement) {
+        for shot in files {
+            let known = shot.filter(\.isDuplicate)
+            let covered = known.count { placement.path(of: $0) != nil }
+            if covered > 0 { libraryShots += 1 }
+            if covered < known.count { elsewhereShots += 1 }
+        }
+    }
+}
+
+/// An import's backup, decided when it starts.
+struct BackupPlan {
+    var folder: URL
+    var sharing: BackupDiskSharing
+    /// New files not chosen, hidden videos included.
+    var leftOut: Int
+    var hiddenVideos: Int
+    var hasUnreadableParts: Bool
+    var namesMayChange: Bool
+    var source: ImportSource
+}
+
+/// Before an import with a backup folder starts: why it can't, or whether it
+/// should with everything on one disk.
+enum BackupAlert: Hashable {
+    case refused(BackupFolderProblem, folder: URL?, sourceName: String)
+    case sharesDisk(BackupDiskSharing, sourceName: String, onlyBacksUp: Bool)
+}
+
+extension CardImportModel {
+    // MARK: Before an import
+
+    /// A backup folder applies to cards and folders, not to a server.
+    public var hasBackup: Bool { makesBackup && browse == nil }
+
+    /// What the main button and File ▸ Import Selected Photos do.
+    public var importAction: ImportAction {
+        .of(chosen: selectedShots.count, libraryShots: backupCoverage.libraryShots, hasBackup: hasBackup)
+    }
+
+    private struct BackupInputs: Equatable {
+        var folder: URL?
+        var source: ImportSource?
+        var destination: URL
+    }
+
+    private struct BackupLook: Sendable {
+        var status: BackupFolderStatus
+        var coverage: BackupCoverage
+        var hiddenVideos: [SourceFile]
+    }
+
+    private var backupInputs: BackupInputs {
+        BackupInputs(folder: backupFolder, source: source, destination: destination)
+    }
+
+    /// Looks at the backup folder again, and at which library photos it would
+    /// cover, off the main thread. Called when a folder, the source or what is
+    /// mounted changes and when the window becomes key.
+    public func refreshBackup() {
+        backupTask?.cancel()
+        guard hasBackup else {
+            backupStatus = nil
+            backupCoverage = BackupCoverage()
+            return
+        }
+        guard !isImporting else { return }
+        backupTask = Task {
+            guard let look = try? await lookAtBackup(), !Task.isCancelled else { return }
+            apply(look)
+        }
+    }
+
+    private func lookAtBackup() async throws -> BackupLook {
+        try await Self.look(folder: backupFolder, source: source?.url, destination: destination, catalog: library?.catalog,
+                            shots: shots, hiddenVideos: hiddenVideos, areMarked: hiddenVideosAreMarked)
+    }
+
+    private nonisolated static func look(folder: URL?, source: URL?, destination: URL, catalog: Catalog?, shots: [SourceShot],
+                                         hiddenVideos: [SourceFile], areMarked: Bool) async throws -> BackupLook {
+        var hidden = hiddenVideos
+        if let catalog, !areMarked {
+            hidden = try await SourceScanner.markDuplicates(in: hidden.map { SourceShot(files: [$0]) }, catalog: catalog).flatMap(\.files)
+        }
+        let coverage = catalog == nil ? BackupCoverage()
+            : BackupCoverage(files: shots.map(\.files) + hidden.map { [$0] }, placement: LibraryPlacement(destination: destination))
+        try Task.checkCancellation()
+        let status = try await BackupFolderCheck.run(folder: folder, source: source, destination: destination, catalog: catalog)
+        return BackupLook(status: status, coverage: coverage, hiddenVideos: hidden)
+    }
+
+    private func apply(_ look: BackupLook) {
+        // A scan may have ended meanwhile; it looks again itself.
+        if look.hiddenVideos.map(\.url) == hiddenVideos.map(\.url) {
+            hiddenVideos = look.hiddenVideos
+            hiddenVideosAreMarked = true
+        }
+        if backupCoverage != look.coverage { backupCoverage = look.coverage }
+        if backupStatus != look.status { backupStatus = look.status }
+        if announcesBackupStatus {
+            announcesBackupStatus = false
+            if let text = backupStatusText { AccessibilityText.announce(BackupText.warning + ": " + text, priority: .medium) }
+        }
+    }
+
+    /// The line under the backup folder: why it can't be used, or which disk
+    /// it shares.
+    var backupStatusText: String? {
+        switch backupStatus {
+        case .refused(let problem): BackupText.message(problem, source: source?.name ?? "")
+        case .usable(let sharing) where sharing.isShared: BackupText.title(sharing, source: source?.name ?? "") + ". " + BackupText.message(sharing)
+        default: nil
+        }
+    }
+
+    public func chooseBackupFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = backupFolder
+        panel.prompt = String(localized: "Choose Folder", comment: "Open panel prompt")
+        panel.message = String(localized: "Choose a folder for a second copy of the imported files.")
+        Self.run(panel, in: window) { [weak self] url in
+            self?.announcesBackupStatus = true
+            self?.backupFolder = url
+        }
+    }
+
+    /// Import with a backup folder: checks the folder again, then asks or
+    /// says why not, or copies. `acceptsSharedDisk`: Import Anyway.
+    func startBackupImport(acceptsSharedDisk: Bool = false) {
+        guard importAction.isEnabled, !isCheckingBackup else { return }
+        isCheckingBackup = true
+        backupTask?.cancel()
+        Task {
+            defer { isCheckingBackup = false }
+            var inputs = backupInputs
+            do {
+                var look = try await lookAtBackup()
+                // Changed while it was looked at.
+                while inputs != backupInputs {
+                    inputs = backupInputs
+                    look = try await lookAtBackup()
+                }
+                apply(look)
+                guard let source, hasBackup, importTask == nil, importAction.isEnabled else { return }
+                let onlyBacksUp = selectedShots.isEmpty
+                switch look.status {
+                case .refused(let problem):
+                    backupAlert = .refused(problem, folder: backupFolder, sourceName: source.name)
+                case .usable(let sharing) where sharing.isShared && !acceptsSharedDisk:
+                    backupAlert = .sharesDisk(sharing, sourceName: source.name, onlyBacksUp: onlyBacksUp)
+                case .usable(let sharing):
+                    guard let backupFolder else { return }
+                    let hidden = hiddenVideos.count { !$0.isDuplicate }
+                    let unchosen = shots.filter { !selection.contains($0.id) || $0.isDuplicate }
+                    let plan = BackupPlan(folder: backupFolder, sharing: sharing,
+                                          leftOut: unchosen.flatMap(\.files).count { !$0.isDuplicate } + hidden, hiddenVideos: hidden,
+                                          hasUnreadableParts: hasUnreadableParts, namesMayChange: copiesOnly && template.namesMayChange,
+                                          source: source)
+                    // The new photos first, then what only the backup may lack.
+                    let known = (unchosen.map(\.files) + hiddenVideos.map { [$0] }).compactMap { files -> SourceShot? in
+                        let known = files.filter(\.isDuplicate)
+                        return known.isEmpty ? nil : SourceShot(files: known)
+                    }
+                    copy(selectedShots + known, from: source, plan: plan)
+                }
+            } catch {
+                alertText = String(localized: "Import failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    // MARK: While it runs
+
+    /// Stop and Quit: with a backup folder both copies of the shot in progress
+    /// are finished, for as long as bytes are still being written (R9);
+    /// otherwise at most 10 s.
+    public func waitUntilStopped() async {
+        guard backupPlan != nil else { return await waitUntilDone(timeout: .seconds(10)) }
+        await MainActorWait.whileTrue({ importTask != nil }, idleLimit: .seconds(10), work: { progress?.work ?? 0 })
+    }
+
+    // MARK: After it
+
+    /// The deletion question's message with a backup folder.
+    var backupDeletionMessage: String {
+        guard let pending = pendingDeletion, let report = pending.result.backup else { return "" }
+        var sentences = [String(localized: "Each one was copied to the destination and backup folders and checked.")]
+        let unfinished = Set(report.notBackedUp.map(\.url)).union(report.notCopied.map(\.url)).count
+        if unfinished > 0 { sentences.append(String(localized: "\(unfinished) files don’t have both copies and are not deleted.")) }
+        if !copiesOnly { sentences.append(String(localized: "Photos that were already in the library are not deleted.")) }
+        if pending.result.duplicates > 0 { sentences.append(Self.duplicatesKeptSentence(pending.result.duplicates)) }
+        if pending.result.keptInPlace > 0 { sentences.append(Self.keptInPlaceSentence(pending.result.keptInPlace)) }
+        return sentences.joined(separator: " ")
+    }
+
+    func showSummary(of result: CopyImportResult, plan: BackupPlan, ending: BackupSummary.Ending? = nil,
+                     deletion: BackupSummary.Deletion?, ejected: Bool? = nil) {
+        guard let report = result.backup else { return }
+        let summary = BackupSummary(sourceName: plan.source.name, sourceRoot: plan.source.url, isCard: plan.source.isCard,
+                                    report: report, imported: result.imported, ending: ending, sharing: plan.sharing,
+                                    leftOut: plan.leftOut, hiddenVideos: plan.hiddenVideos,
+                                    hasUnreadableParts: plan.hasUnreadableParts, namesMayChange: plan.namesMayChange,
+                                    deletion: deletion, ejected: ejected)
+        doneText = BackupText.subtitle(summary)
+        library?.report(BackupText.activity(summary), action: Self.activityTitle(plan.source), warning: summary.isWarning,
+                        announcing: BackupText.spoken(summary))
+        // Nothing comes up in an app that is quitting.
+        guard !QuitGuard.allowsQuit else { return }
+        importSummary = summary
+        showsImportSummary = true
+    }
+
+    func discardImportSummary() {
+        importSummary = nil
+        showsImportSummary = false
+    }
+
+    /// File ▸ Show Import Summary.
+    public var canShowImportSummary: Bool { importSummary != nil && !isCopying }
+}

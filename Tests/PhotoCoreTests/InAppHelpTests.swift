@@ -280,7 +280,8 @@ struct InAppHelpTests {
     @Test("AC11: the importer's book is its import topics only")
     func importerTopics() throws {
         let book = try Self.book(.importer)
-        #expect(book.topics.map(\.title) == ["About the importer", "Importing from a card or folder", "Import options"])
+        #expect(book.topics.map(\.title) == ["About the importer", "Importing from a card or folder", "Import options",
+                                                 "Backing up during an import"])
         let contents = try #require(book.pages.first { $0.path == "index.html" }).html
         let libraryName = try Self.name(for: .library)
         let importerName = try Self.name(for: .importer)

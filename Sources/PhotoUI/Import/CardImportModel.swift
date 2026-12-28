@@ -53,6 +53,8 @@ public protocol CardImportLibrary: AnyObject {
     func didFinishCopyImport(_ result: CopyImportResult) async
     /// Posts a message to the library window's Activity item.
     func report(_ text: String, action: String, warning: Bool)
+    /// The same; VoiceOver hears `announcing`, a long message's beginning.
+    func report(_ text: String, action: String, warning: Bool, announcing: String)
     /// Where server keys are kept (issue #271, R1): the Keychain, or memory in
     /// a scripted launch.
     var remoteKeyStore: any RemoteKeyStore { get }
@@ -142,7 +144,10 @@ public final class CardImportModel {
     // MARK: Options (remembered)
 
     public var destination: URL {
-        didSet { defaults.set(destination.path, forKey: Keys.destination) }
+        didSet {
+            defaults.set(destination.path, forKey: Keys.destination)
+            refreshBackup()
+        }
     }
     var folderTemplate: String {
         didSet { defaults.set(folderTemplate, forKey: Keys.folderTemplate) }
@@ -172,6 +177,45 @@ public final class CardImportModel {
             if oldValue != includesVideos { rescan(keepingPicks: true) }
         }
     }
+    // The backup folder (issue #97; `BackupImport.swift`): both choices are
+    // remembered, the folder also while the backup is off.
+    public var makesBackup: Bool {
+        didSet {
+            defaults.set(makesBackup, forKey: Keys.backupEnabled)
+            if oldValue != makesBackup { refreshBackup() }
+        }
+    }
+    public var backupFolder: URL? {
+        didSet {
+            defaults.set(backupFolder?.path, forKey: Keys.backupFolder)
+            refreshBackup()
+        }
+    }
+    /// Whether the backup folder can be used, as last looked at; nil until then.
+    public internal(set) var backupStatus: BackupFolderStatus?
+    /// Which of the source's files in the library a backup covers.
+    var backupCoverage = BackupCoverage()
+    /// Videos of the source that Show Videos hides.
+    @ObservationIgnored var hiddenVideos: [SourceFile] = []
+    /// Those have been looked up in the library.
+    @ObservationIgnored var hiddenVideosAreMarked = false
+    /// The scan couldn't read parts of the source.
+    @ObservationIgnored var hasUnreadableParts = false
+    @ObservationIgnored var backupTask: Task<Void, Never>?
+    /// The folder was just chosen: what is wrong with it is announced.
+    @ObservationIgnored var announcesBackupStatus = false
+    /// Import was pressed and the folder is being checked.
+    public internal(set) var isCheckingBackup = false
+    /// A refusal, or the same-disk question.
+    var backupAlert: BackupAlert?
+    /// What the running import backs up; nil when it doesn't.
+    @ObservationIgnored var backupPlan: BackupPlan?
+    /// Stop was pressed, and both copies of the shot in progress are finished.
+    public internal(set) var isStopping = false
+    /// The last import's summary, when it had a backup folder.
+    public internal(set) var importSummary: BackupSummary?
+    public var showsImportSummary = false
+
     /// Not remembered: deleting from the card is decided each time.
     public var deletesOriginals = false
     var counter: Int {
@@ -194,6 +238,7 @@ public final class CardImportModel {
         var source: ImportSource
         var volume: SourceVolume?
         var result: CopyImportResult
+        var plan: BackupPlan?
     }
     /// Lets a test make reads fail as they do when a card is pulled.
     @ObservationIgnored var makeImporter = { CopyImporter(catalog: $0, sidecars: $1) }
@@ -223,6 +268,8 @@ public final class CardImportModel {
         static let eject = "import.ejectWhenDone"
         static let counter = "import.counter"
         static let videos = "import.includeVideos"
+        static let backupEnabled = "import.backupEnabled"
+        static let backupFolder = "import.backupFolder"
     }
 
     /// `presets`: the catalog in the library app, preferences in the
@@ -243,6 +290,8 @@ public final class CardImportModel {
         ejectsWhenDone = defaults.bool(forKey: Keys.eject)
         counter = max(1, defaults.integer(forKey: Keys.counter))
         includesVideos = defaults.object(forKey: Keys.videos) as? Bool ?? true
+        makesBackup = defaults.bool(forKey: Keys.backupEnabled)
+        backupFolder = defaults.string(forKey: Keys.backupFolder).map { URL(fileURLWithPath: $0) }
     }
 
     // MARK: Sources
@@ -307,7 +356,7 @@ public final class CardImportModel {
     @ObservationIgnored public weak var window: NSWindow?
 
     /// Attached to the import window as a sheet; app-modal only without one.
-    private static func run(_ panel: NSOpenPanel, in window: NSWindow?, then pick: @escaping @MainActor (URL) -> Void) {
+    static func run(_ panel: NSOpenPanel, in window: NSWindow?, then pick: @escaping @MainActor (URL) -> Void) {
         guard let window else {
             if panel.runModal() == .OK, let url = panel.url { pick(url) }
             return
@@ -350,6 +399,11 @@ public final class CardImportModel {
         camera = nil
         readError = nil
         selection = []
+        hiddenVideos = []
+        hiddenVideosAreMarked = false
+        hasUnreadableParts = false
+        backupCoverage = BackupCoverage()
+        refreshBackup()
         guard let source else { return }
         let reader = metadataReader
         let catalog = library?.catalog
@@ -364,7 +418,10 @@ public final class CardImportModel {
                 shots = marked
                 camera = CameraSummary(newestOf: marked)
                 selection = ImportSelection.selection(for: marked, leftOut: keptOut)
+                hiddenVideos = scan.hiddenVideos
+                hasUnreadableParts = !(scan.unreadable + scan.unreadableHidden).isEmpty
                 reportUnreadable(scan.unreadable, of: source)
+                refreshBackup()
             } catch is CancellationError {
             } catch {
                 readError = error.localizedDescription
@@ -467,8 +524,14 @@ public final class CardImportModel {
     public func startImport() {
         if browse != nil { return startServerImport() }
         guard let source, importTask == nil else { return }
+        if makesBackup { return startBackupImport() }
         let shots = selectedShots
         guard !shots.isEmpty else { return }
+        copy(shots, from: source)
+    }
+
+    /// `plan`: with a backup folder, checked just before (`startBackupImport`).
+    func copy(_ shots: [SourceShot], from source: ImportSource, plan: BackupPlan? = nil) {
         let job = jobCode.trimmingCharacters(in: .whitespaces)
         if !job.isEmpty {
             recentJobCodes = Array(([job] + recentJobCodes.filter { $0 != job }).prefix(10))
@@ -477,10 +540,12 @@ public final class CardImportModel {
             destination: destination, template: template,
             project: existingProjectID.map(ProjectChoice.existing) ?? .new(nameTemplate: projectNameTemplate),
             jobCode: job, firstCounter: counter,
-            metadata: presets.first { $0.id == presetID }?.values)
+            metadata: presets.first { $0.id == presetID }?.values, backup: plan?.folder)
         let importer = makeImporter(library?.catalog, library?.sidecars)
         doneText = nil
         alertText = nil
+        discardImportSummary()
+        backupPlan = plan
         progress = CopyImportProgress()
         let volume = volumeOf(source.url)
         importTask = Task {
@@ -493,13 +558,14 @@ public final class CardImportModel {
                 }
                 // A pulled card is an import that ended early, as below: the
                 // importer keeps the counter for when the card is back.
-                if !(copiesOnly && result.wasCutOff) { counter = result.nextCounter }
-                importTask = nil
-                progress = nil
+                // So is one that left files not backed up (issue #97, R16).
+                let isUnfinished = result.wasCutOff || result.backup?.notBackedUp.isEmpty == false
+                if !(copiesOnly && isUnfinished) { counter = result.nextCounter }
+                copyEnded()
                 if deletesOriginals, !result.verifiedSources.isEmpty, !QuitGuard.allowsQuit {
-                    pendingDeletion = PendingDeletion(files: result.verifiedSources, source: source, volume: volume, result: result)
+                    pendingDeletion = PendingDeletion(files: result.verifiedSources, source: source, volume: volume, result: result, plan: plan)
                 } else {
-                    await finish(result, source: source, volume: volume)
+                    await finish(result, source: source, volume: volume, plan: plan)
                 }
             } catch {
                 // The next import's names go on from the photos this one
@@ -507,9 +573,10 @@ public final class CardImportModel {
                 // import finds those photos in place by getting their names
                 // again, and would copy them a second time under new ones.
                 if !copiesOnly { counter = error.result.nextCounter }
-                importTask = nil
-                progress = nil
-                if !error.isStop {
+                copyEnded()
+                if plan != nil {
+                    // The summary says it, below.
+                } else if !error.isStop {
                     alert(String(localized: "Import failed: \(error.reason.localizedDescription)"), source: source, warning: true)
                 } else if copiesOnly {
                     alert(String(localized: "Import cancelled. Photos copied so far are in the destination folder."), source: source)
@@ -518,11 +585,24 @@ public final class CardImportModel {
                 }
                 await library?.refreshProjects()
                 rescan(keepingPicks: true)
+                if let plan {
+                    // Nothing is deleted or ejected.
+                    showSummary(of: error.result, plan: plan, ending: error.isStop ? .stopped : .failed(error.reason.localizedDescription),
+                                deletion: deletesOriginals ? .init() : nil)
+                }
             }
         }
     }
 
+    private func copyEnded() {
+        importTask = nil
+        progress = nil
+        backupPlan = nil
+        isStopping = false
+    }
+
     public func cancelImport() {
+        if importTask != nil, backupPlan != nil { isStopping = true }
         importTask?.cancel()
     }
 
@@ -540,7 +620,7 @@ public final class CardImportModel {
         // The copy finishes the shot it was putting in place, or removes its
         // hidden partial file, before the app goes (as in the library app's
         // quit), and says nothing more.
-        await waitUntilDone(timeout: .seconds(10))
+        await waitUntilStopped()
         return true
     }
 
@@ -551,28 +631,48 @@ public final class CardImportModel {
     func confirmDeletion(_ delete: Bool) {
         guard let pending = pendingDeletion else { return }
         pendingDeletion = nil
+        var outcome = BackupSummary.Deletion(inPlace: pending.result.keptInPlace)
         if delete, volumeOf(pending.source.url) != pending.volume {
-            alert(String(localized: "No files were deleted. “\(pending.source.name)” was removed or replaced after the import.",
-                         comment: "Delete originals: the imported card or folder is not there any more"),
-                  source: pending.source, warning: true)
+            outcome.sourceWasGone = true
+            if pending.plan == nil {
+                alert(Self.sourceWasGoneSentence(pending.source.name), source: pending.source, warning: true)
+            }
         } else if delete {
             let kept = CopyImporter.deleteSources(pending.files)
+            outcome.couldNotDelete = kept.failed.count
+            outcome.changed = kept.changed.count
+            outcome.deleted = pending.files.count - kept.failed.count - kept.changed.count
             var sentences: [String] = []
-            if !kept.failed.isEmpty {
-                sentences.append(String(localized: "\(kept.failed.count) files could not be deleted from \(pending.source.name)."))
+            if !kept.failed.isEmpty { sentences.append(Self.couldNotDeleteSentence(kept.failed.count, source: pending.source.name)) }
+            if !kept.changed.isEmpty { sentences.append(Self.changedSentence(kept.changed.count)) }
+            if !sentences.isEmpty, pending.plan == nil {
+                alert(sentences.joined(separator: " "), source: pending.source, warning: true)
             }
-            if !kept.changed.isEmpty {
-                sentences.append(String(localized: "\(kept.changed.count) files no longer match what was copied and were not deleted.",
-                                        comment: "Delete originals: files whose size or date differ from what was copied"))
-            }
-            if !sentences.isEmpty { alert(sentences.joined(separator: " "), source: pending.source, warning: true) }
         }
-        Task { await finish(pending.result, source: pending.source, volume: pending.volume) }
+        Task { await finish(pending.result, source: pending.source, volume: pending.volume, plan: pending.plan, deletion: outcome) }
+    }
+
+    static func sourceWasGoneSentence(_ name: String) -> String {
+        String(localized: "No files were deleted. “\(name)” was removed or replaced after the import.",
+               comment: "Delete originals: the imported card or folder is not there any more")
+    }
+
+    static func couldNotDeleteSentence(_ count: Int, source: String) -> String {
+        String(localized: "\(count) files could not be deleted from \(source).")
+    }
+
+    static func changedSentence(_ count: Int) -> String {
+        String(localized: "\(count) files no longer match what was copied and were not deleted.",
+               comment: "Delete originals: files whose size or date differ from what was copied")
+    }
+
+    static func couldNotEjectSentence(_ name: String) -> String {
+        String(localized: "\(name) could not be ejected. It may still be in use.")
     }
 
     /// Posts to the library's Activity item, titled Import from “‹source›”
     /// (section 1 of docs/UI_REDESIGN.md).
-    private func report(_ text: String, source: ImportSource, warning: Bool = false) {
+    func report(_ text: String, source: ImportSource, warning: Bool = false) {
         library?.report(text, action: Self.activityTitle(source), warning: warning)
     }
 
@@ -591,6 +691,8 @@ public final class CardImportModel {
         guard let progress else { return nil }
         // A server request being tried again (design §6.1).
         if progress.waitingForServer, let name = sourceName { return ServerText.waiting(name) }
+        if isStopping { return BackupText.stopping }
+        if progress.notBackedUp > 0 { return BackupText.progress(progress) }
         let done = ByteCountFormatter.string(fromByteCount: progress.bytesDone, countStyle: .file)
         let total = ByteCountFormatter.string(fromByteCount: progress.bytesTotal, countStyle: .file)
         return String(localized: "File \(progress.filesDone) of \(progress.filesTotal) · \(done) of \(total)",
@@ -599,18 +701,23 @@ public final class CardImportModel {
 
     /// The deletion question's message.
     var deletionMessage: String {
+        if pendingDeletion?.plan != nil { return backupDeletionMessage }
         var sentences = [copiesOnly
             ? String(localized: "Every one of them was copied and checked.")
             : String(localized: "Every one of them was copied and checked. Photos that were already in the library are not deleted.")]
         if let duplicates = pendingDeletion?.result.duplicates, duplicates > 0 {
-            sentences.append(String(localized: "\(duplicates) duplicates were not copied and are not deleted.",
-                                    comment: "Delete-from-card confirmation: files left out because another file has the same content"))
+            sentences.append(Self.duplicatesKeptSentence(duplicates))
         }
         if let kept = pendingDeletion?.result.keptInPlace, kept > 0 { sentences.append(Self.keptInPlaceSentence(kept)) }
         return sentences.joined(separator: " ")
     }
 
-    private static func keptInPlaceSentence(_ count: Int) -> String {
+    static func duplicatesKeptSentence(_ count: Int) -> String {
+        String(localized: "\(count) duplicates were not copied and are not deleted.",
+               comment: "Delete-from-card confirmation: files left out because another file has the same content")
+    }
+
+    static func keptInPlaceSentence(_ count: Int) -> String {
         String(localized: "\(count) files were already in the destination folder and are not deleted.",
                comment: "Delete originals: files left alone because each is already where the import puts it")
     }
@@ -638,9 +745,11 @@ public final class CardImportModel {
         report(text, source: source, warning: warning)
     }
 
-    /// `volume`: the source's when the import began.
-    private func finish(_ result: CopyImportResult, source: ImportSource, volume: SourceVolume?) async {
-        if alertText == nil {
+    /// `volume`: the source's when the import began. `deletion`: what the
+    /// question's answer came to, when it was asked.
+    private func finish(_ result: CopyImportResult, source: ImportSource, volume: SourceVolume?, plan: BackupPlan? = nil,
+                        deletion: BackupSummary.Deletion? = nil) async {
+        if plan == nil, alertText == nil {
             let summary = Self.summary(result)
             let failed = !result.failures.isEmpty
             if deletesOriginals, result.verifiedSources.isEmpty, result.keptInPlace > 0 {
@@ -659,17 +768,26 @@ public final class CardImportModel {
             }
         }
         await library?.didFinishCopyImport(result)
+        // Shown once ejecting has been tried: the summary says how it went.
+        var ejection: Bool?
+        defer {
+            if let plan {
+                showSummary(of: result, plan: plan, deletion: deletion ?? (deletesOriginals ? .init(inPlace: result.keptInPlace) : nil),
+                            ejected: ejection)
+            }
+        }
         // Not a card that was pulled, nor another one in its place by now.
         if ejectsWhenDone, source.isEjectable, volumeOf(source.url) == volume {
             // A new URL: the one from before a card was put back still means
             // the mount that is gone, and doesn't eject.
             let url = URL(fileURLWithPath: source.url.path, isDirectory: true)
             let ejected = await Task.detached { (try? NSWorkspace.shared.unmountAndEjectDevice(at: url)) != nil }.value
+            ejection = ejected
             if ejected {
                 self.source = nil
                 refreshSources()
-            } else {
-                alert(String(localized: "\(source.name) could not be ejected. It may still be in use."), source: source, warning: true)
+            } else if plan == nil {
+                alert(Self.couldNotEjectSentence(source.name), source: source, warning: true)
             }
         } else {
             rescan(keepingPicks: true)

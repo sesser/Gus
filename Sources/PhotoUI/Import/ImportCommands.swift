@@ -31,6 +31,11 @@ public struct ImportCommands: Commands {
         menu.map { test($0.state) } ?? false
     }
 
+    private var importTitle: String {
+        if case .backUp? = menu?.state.action { return String(localized: "Back Up Photos", comment: "File menu: nothing new to import, library photos to back up") }
+        return String(localized: "Import Selected Photos")
+    }
+
     public var body: some Commands {
         CommandGroup(after: .newItem) {
             Button("Choose Folder…") { model?.chooseFolder() }
@@ -48,14 +53,16 @@ public struct ImportCommands: Commands {
             Button("Rescan") { model?.rescanSource() }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(!can { $0.hasSource && !$0.isImporting })
-            Button("Import Selected Photos") { model?.startImport() }
+            Button(importTitle) { model?.startImport() }
                 .keyboardShortcut(.return, modifiers: [])
-                .disabled(!can { $0.hasSource && $0.selectedCount > 0 && !$0.isImporting })
+                .disabled(!can { $0.hasSource && $0.action.isEnabled && !$0.isImporting && !$0.isCheckingBackup })
             if includesSharedItems {
                 Button("Stop Import") { menu?.stopImport() }
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!(menu?.canStopImport ?? false))
             }
+            Button("Show Import Summary") { model?.showsImportSummary = true }
+                .disabled(!can { $0.canShowSummary })
             Divider()
         }
         CommandGroup(after: .pasteboard) {
@@ -136,7 +143,7 @@ public struct ImportMenuContext: Equatable {
     }
 
     /// File ▸ Stop Import (⌘.) for the import window.
-    public var canStopImport: Bool { state.isImporting }
+    public var canStopImport: Bool { state.isImporting && !state.isStopping }
 
     @MainActor
     public func stopImport() {
@@ -147,6 +154,11 @@ public struct ImportMenuContext: Equatable {
 struct ImportMenuState: Equatable {
     var hasSource: Bool
     var selectedCount: Int
+    /// What Import does now: import the chosen photos, or only back up.
+    var action: ImportAction
+    var isCheckingBackup: Bool
+    var isStopping: Bool
+    var canShowSummary: Bool
     var isImporting: Bool
     var includesVideos: Bool
     var showsDuplicates: Bool
@@ -169,6 +181,10 @@ struct ImportMenuState: Equatable {
         albumID = model.browse?.albumID
         albumCount = model.browse?.albums.count ?? 0
         selectedCount = model.selectedShots.count
+        action = model.importAction
+        isCheckingBackup = model.isCheckingBackup
+        isStopping = model.isStopping
+        canShowSummary = model.canShowImportSummary
         // `progress` is observed and set with the import task, which is not.
         isImporting = model.progress != nil || model.isImporting
         includesVideos = model.includesVideos

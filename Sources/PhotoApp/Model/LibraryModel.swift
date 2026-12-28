@@ -620,6 +620,10 @@ final class LibraryModel {
         report(text, action: action, warning: warning, announcing: text)
     }
 
+    func report(_ text: String, action: String, warning: Bool, announcing: String) {
+        report(text, action: action, warning: warning, announcing: announcing, actionID: nil)
+    }
+
     /// Posts to Activity with no announcement, when something else announces the outcome.
     func postActivity(_ text: String, action: String, warning: Bool) {
         activity.post(text, title: action, isWarning: warning)
