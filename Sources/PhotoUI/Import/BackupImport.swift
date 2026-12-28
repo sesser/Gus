@@ -35,8 +35,6 @@ struct BackupPlan {
     var look: UnlistedLook
     /// What it found, once the copying is over.
     var unlisted: UnlistedFiles?
-
-    @MainActor mutating func finishLook(within limit: Duration) async { unlisted = await look.result(within: limit) }
 }
 
 /// A look through a source for what the import doesn't list (R18), running by

@@ -45,6 +45,10 @@ enum BackupText {
         String(localized: "Stopping after this photo…", comment: "Import window and Activity: Stop was pressed, both copies of a photo are finished")
     }
 
+    static var looking: String {
+        String(localized: "Looking for other photos and videos…", comment: "Import window and Activity: everything is copied, and the source is still being looked through for photos the import doesn't list")
+    }
+
     static func progress(_ progress: CopyImportProgress) -> String {
         String(localized: "File \(progress.filesDone) of \(progress.filesTotal) · \(progress.notBackedUp) not backed up",
                comment: "Import window and Activity: files copied, then files that failed to reach the backup folder")

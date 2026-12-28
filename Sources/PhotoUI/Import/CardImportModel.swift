@@ -236,6 +236,9 @@ public final class CardImportModel {
     @ObservationIgnored var backupPlan: BackupPlan?
     /// Stop was pressed, and both copies of the shot in progress are finished.
     public internal(set) var isStopping = false
+    /// Everything is copied, and the look through the rest of the source has no
+    /// answer yet (R18, design §16.17).
+    public private(set) var isWaitingForLook = false
     /// The last import's summary, when it had a backup folder.
     public internal(set) var importSummary: BackupSummary?
     public var showsImportSummary = false
@@ -647,7 +650,7 @@ public final class CardImportModel {
                 if !(copiesOnly && isUnfinished) { counter = result.nextCounter }
                 // Before the originals or the card can go. The copy didn't wait
                 // for it, and it is usually over long before the copy is.
-                await plan?.finishLook(within: lookWaitLimit)
+                plan = await finishLook(of: plan)
                 // Stop during the last photo or that wait: nothing is asked,
                 // deleted or ejected, as after any Stop (design §8.2).
                 let isStopped = plan != nil && Task.isCancelled
@@ -665,7 +668,7 @@ public final class CardImportModel {
                 // import finds those photos in place by getting their names
                 // again, and would copy them a second time under new ones.
                 if !copiesOnly { counter = error.result.nextCounter }
-                await plan?.finishLook(within: lookWaitLimit)
+                plan = await finishLook(of: plan)
                 copyEnded()
                 if plan != nil {
                     // The summary says it, below.
@@ -700,6 +703,16 @@ public final class CardImportModel {
     func tellLibrary(_ update: @escaping @MainActor (any CardImportLibrary) async -> Void) async {
         guard let library else { return }
         await Task { await update(library) }.value
+    }
+
+    /// The plan with what the look through its source found; the status says so
+    /// while that takes longer than the copying.
+    private func finishLook(of plan: BackupPlan?) async -> BackupPlan? {
+        guard var plan else { return nil }
+        isWaitingForLook = plan.look.found == nil
+        plan.unlisted = await plan.look.result(within: lookWaitLimit)
+        isWaitingForLook = false
+        return plan
     }
 
     private func copyEnded() {
@@ -800,6 +813,7 @@ public final class CardImportModel {
         // A server request being tried again (design §6.1).
         if progress.waitingForServer, let name = sourceName { return ServerText.waiting(name) }
         if isStopping { return BackupText.stopping }
+        if isWaitingForLook { return BackupText.looking }
         if progress.notBackedUp > 0 { return BackupText.progress(progress) }
         let done = ByteCountFormatter.string(fromByteCount: progress.bytesDone, countStyle: .file)
         let total = ByteCountFormatter.string(fromByteCount: progress.bytesTotal, countStyle: .file)

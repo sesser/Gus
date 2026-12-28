@@ -13343,6 +13343,17 @@
         }
       }
     },
+    "Looking for other photos and videos…" : {
+      "comment" : "Import window and Activity: everything is copied, and the source is still being looked through for photos the import doesn't list",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for other photos and videos…"
+          }
+        }
+      }
+    },
     "Looking for photos…" : {
       "localizations" : {
         "en" : {

@@ -480,7 +480,8 @@ struct BackupImportModelTests {
     }
 
     /// The look holds up neither copy, only what comes after them: the
-    /// originals' and the card's going, and the summary.
+    /// originals' and the card's going, and the summary. Meanwhile the status
+    /// says why, over a full bar (design §16.17).
     @Test func theLookThroughTheCardDoesNotHoldUpTheCopy() async throws {
         try await with { setup in
             let model = setup.model
@@ -496,9 +497,12 @@ struct BackupImportModelTests {
             model.startImport()
             await pollUntil { model.progress?.filesDone == 3 }
             #expect(setup.names(setup.photos).count == 3 && setup.names(setup.backup).count == 3)
+            await waitUntil { model.isWaitingForLook && model.progress?.bytesDone == model.progress?.bytesTotal }
+            #expect(model.progressDetail == "Looking for other photos and videos…")
             #expect(model.isImporting && model.pendingDeletion == nil && !model.showsImportSummary)
             gate.open()
             await waitUntil { model.pendingDeletion != nil }
+            #expect(!model.isWaitingForLook && model.progressDetail == nil)
             model.confirmDeletion(false)
             await waitUntil { model.showsImportSummary }
             #expect(model.importSummary?.verdicts == [.unlisted] && model.importSummary?.report.copied == 3)
@@ -600,7 +604,9 @@ struct BackupImportModelTests {
             await pollUntil { model.progress?.filesDone == 3 && setup.names(setup.backup).count == 3 }
             #expect(model.isImporting)
             let task = try #require(model.importTask)
+            await waitUntil { model.isWaitingForLook }
             model.cancelImport()
+            #expect(model.progressDetail == "Stopping after this photo…")
             await pollUntil { !model.isImporting }
             // Its end would never come here: fail instead of waiting for it.
             try #require(!model.isImporting)
