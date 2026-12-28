@@ -10,6 +10,8 @@ public struct SourceFile: Hashable, Sendable {
     public var metadata: ImageMetadata
     /// Already in the library (same content), so it is not copied.
     public var isDuplicate = false
+    /// Where the library keeps it, for a file that is in the library.
+    var libraryCopy: LibraryCopy?
 
     public var name: String { url.lastPathComponent }
 }
@@ -19,6 +21,8 @@ public struct SourceFile: Hashable, Sendable {
 public struct SourceShot: Hashable, Sendable, Identifiable {
     /// RAW first when there is one.
     public var files: [SourceFile]
+
+    public init(files: [SourceFile]) { self.files = files }
 
     public var id: URL { files[0].url }
     public var primary: SourceFile { files[0] }
@@ -33,6 +37,12 @@ public struct SourceScan: Sendable {
     public var shots: [SourceShot]
     /// Folders and files that could not be read (`FileScan.unreadable`).
     public var unreadable: [ImportFailure]
+    /// New and known videos left out of `shots` because videos aren't
+    /// included: with a backup folder the import window counts them, and backs
+    /// up those in the library (issue #97). Without metadata.
+    public var hiddenVideos: [SourceFile] = []
+    /// Videos left out that can't be looked at.
+    public var unreadableHidden: [ImportFailure] = []
 }
 
 public enum SourceScanner {
@@ -45,14 +55,19 @@ public enum SourceScanner {
     /// As `scan`, with what could not be read: the import window says so.
     public static func scanSource(_ root: URL, reader: any MetadataReader,
                                   includingVideos: Bool = true) async throws -> SourceScan {
-        let scan = try FileScanner.scan(root, includingVideos: includingVideos)
-        let metadata = try await reader.metadata(for: scan.files.map(\.url))
-        let files = scan.files.compactMap { file -> SourceFile? in
-            guard let kind = FileKind(pathExtension: file.url.pathExtension) else { return nil }
-            return SourceFile(url: file.url, size: file.fileSize, modifiedAt: file.modifiedAt, kind: kind,
-                              metadata: metadata[file.url] ?? .empty)
+        let scan = try FileScanner.scan(root, includingVideos: true)
+        func isHidden(_ url: URL) -> Bool { !includingVideos && FileKind(pathExtension: url.pathExtension) == .video }
+        let metadata = try await reader.metadata(for: scan.files.map(\.url).filter { !isHidden($0) })
+        var files: [SourceFile] = [], hidden: [SourceFile] = []
+        for file in scan.files {
+            guard let kind = FileKind(pathExtension: file.url.pathExtension) else { continue }
+            let source = SourceFile(url: file.url, size: file.fileSize, modifiedAt: file.modifiedAt, kind: kind,
+                                    metadata: metadata[file.url] ?? .empty)
+            if isHidden(file.url) { hidden.append(source) } else { files.append(source) }
         }
-        return SourceScan(shots: shots(from: files), unreadable: scan.unreadable)
+        let hiddenFailures = scan.unreadable.filter { isHidden(URL(fileURLWithPath: $0.path)) }
+        return SourceScan(shots: shots(from: files), unreadable: scan.unreadable.filter { !hiddenFailures.contains($0) },
+                          hiddenVideos: hidden, unreadableHidden: hiddenFailures)
     }
 
     /// Groups files into shots: a RAW pairs with a JPEG (or else a HEIC) of the
@@ -82,6 +97,7 @@ public enum SourceScanner {
         let sizes = Set(shots.flatMap(\.files).map(\.size))
         let known = try await catalog.contentHashes(forSizes: sizes)
         var result = shots
+        var hashes: [(shot: Int, file: Int, hash: String)] = []
         for shotIndex in result.indices {
             for fileIndex in result[shotIndex].files.indices {
                 let file = result[shotIndex].files[fileIndex]
@@ -89,8 +105,11 @@ public enum SourceScanner {
                 try Task.checkCancellation()
                 let hash = try await hasher.contentHash(of: file.url)
                 result[shotIndex].files[fileIndex].isDuplicate = candidates.contains(hash)
+                if candidates.contains(hash) { hashes.append((shotIndex, fileIndex, hash)) }
             }
         }
+        let copies = try await catalog.libraryCopies(withHashes: Set(hashes.map(\.hash)))
+        for found in hashes { result[found.shot].files[found.file].libraryCopy = copies[found.hash] }
         return result
     }
 }
