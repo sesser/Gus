@@ -140,6 +140,8 @@ struct BackupSummaryTests {
             $0.sharing.destination = true
         }
         #expect(all.verdicts == [.elsewhere(1), .leftOut(2, hiddenVideos: 0), .unreadable, .unlisted, .sharesDestinationDisk])
+        // So do parts that can't be read (design §16.16).
+        #expect(summary { $0.hasUnreadableParts = true }.isWarning)
         let alone = summary { $0.holdsUnlisted = true }
         #expect(alone.isWarning && alone.suffix == nil && alone.headline == .allBackedUp(10))
         #expect(summary(covered: 0) { $0.holdsUnlisted = true }.verdicts == [.unlisted])

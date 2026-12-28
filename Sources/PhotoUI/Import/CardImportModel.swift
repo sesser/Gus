@@ -280,8 +280,10 @@ public final class CardImportModel {
     /// The look through the rest of the source (issue #97, R18), nil until it
     /// starts; and how it is done, by the source's folder and whether it is a
     /// card, so that a test can hold it.
-    @ObservationIgnored var unlistedLook: Task<UnlistedFiles, Never>?
+    @ObservationIgnored var unlistedLook: UnlistedLook?
     @ObservationIgnored var lookForUnlisted: @Sendable (URL, Bool) async -> UnlistedFiles = { UnlistedFiles.look(in: $0, isCard: $1) }
+    /// How long the end of an import waits for it; a test doesn't.
+    @ObservationIgnored var lookWaitLimit = UnlistedLook.waitLimit
     /// Verified files waiting for the person to confirm their deletion.
     private(set) var pendingDeletion: PendingDeletion?
     /// "Imported 412 files": the subtitle after an import, until the
@@ -645,9 +647,14 @@ public final class CardImportModel {
                 if !(copiesOnly && isUnfinished) { counter = result.nextCounter }
                 // Before the originals or the card can go. The copy didn't wait
                 // for it, and it is usually over long before the copy is.
-                await plan?.finishLook()
+                await plan?.finishLook(within: lookWaitLimit)
+                // Stop during the last photo or that wait: nothing is asked,
+                // deleted or ejected, as after any Stop (design §8.2).
+                let isStopped = plan != nil && Task.isCancelled
                 copyEnded()
-                if deletesOriginals, !result.verifiedSources.isEmpty, !QuitGuard.allowsQuit {
+                if isStopped {
+                    await finishEarly(result, plan: plan, volume: volume, ending: .stopped)
+                } else if deletesOriginals, !result.verifiedSources.isEmpty, !QuitGuard.allowsQuit {
                     pendingDeletion = PendingDeletion(files: result.verifiedSources, source: source, volume: volume, result: result, plan: plan)
                 } else {
                     await finish(result, source: source, volume: volume, plan: plan)
@@ -658,7 +665,7 @@ public final class CardImportModel {
                 // import finds those photos in place by getting their names
                 // again, and would copy them a second time under new ones.
                 if !copiesOnly { counter = error.result.nextCounter }
-                await plan?.finishLook()
+                await plan?.finishLook(within: lookWaitLimit)
                 copyEnded()
                 if plan != nil {
                     // The summary says it, below.
@@ -669,15 +676,22 @@ public final class CardImportModel {
                 } else {
                     alert(String(localized: "Import cancelled. Photos copied so far are in the library."), source: source)
                 }
-                await tellLibrary { await $0.refreshProjects() }
-                rescan(keepingPicks: true)
-                if let plan {
-                    // Nothing is deleted or ejected.
-                    showSummary(of: error.result, plan: plan, volume: volume, ending: error.isStop ? .stopped : .failed(error.reason.localizedDescription),
-                                deletion: deletesOriginals ? .init() : nil)
-                }
+                await finishEarly(error.result, plan: plan, volume: volume,
+                                  ending: error.isStop ? .stopped : .failed(error.reason.localizedDescription))
             }
         }
+    }
+
+    /// After a Stop or a failure. The library app takes in what was copied, as
+    /// after a finished import: the disk's volume can be new to it, and the
+    /// project's photos are to be shown (code review C12). It stays where it is
+    /// when nothing was. Nothing is deleted or ejected.
+    private func finishEarly(_ result: CopyImportResult, plan: BackupPlan?, volume: SourceVolume?, ending: BackupSummary.Ending) async {
+        var copied = result
+        if copied.insertedVersionIDs.isEmpty { copied.project = nil }
+        await tellLibrary { [copied] in await $0.didFinishCopyImport(copied) }
+        rescan(keepingPicks: true)
+        if let plan { showSummary(of: result, plan: plan, volume: volume, ending: ending, deletion: deletesOriginals ? .init() : nil) }
     }
 
     /// Has the library app take in what an import did, and waits for it. Not in

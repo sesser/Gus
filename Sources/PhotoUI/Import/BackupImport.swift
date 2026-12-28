@@ -32,11 +32,43 @@ struct BackupPlan {
     var namesMayChange: Bool
     var source: ImportSource
     /// Looks through the rest of the source (R18): started when it was scanned.
-    var look: Task<UnlistedFiles, Never>
+    var look: UnlistedLook
     /// What it found, once the copying is over.
     var unlisted: UnlistedFiles?
 
-    @MainActor mutating func finishLook() async { unlisted = await look.value }
+    @MainActor mutating func finishLook(within limit: Duration) async { unlisted = await look.result(within: limit) }
+}
+
+/// A look through a source for what the import doesn't list (R18), running by
+/// itself from the start, and what it found once it is over.
+@MainActor
+final class UnlistedLook {
+    /// How long the end of an import waits for one that is still running (DQ9).
+    /// It began before the copy, so few are. The longest measured, 100,000
+    /// files on a FAT32 disk just mounted, took 30 s in all; one that needs
+    /// twice that on top of the copy is taken to be stuck.
+    static let waitLimit = Duration.seconds(60)
+
+    private(set) var found: UnlistedFiles?
+    private let task: Task<UnlistedFiles, Never>
+
+    init(_ look: @escaping @Sendable () async -> UnlistedFiles) {
+        task = Task.detached(priority: .utility, operation: look)
+        Task { found = await task.value }
+    }
+
+    func cancel() { task.cancel() }
+
+    /// What it found, or that it didn't get through the source: after `limit`,
+    /// or at once when the caller's task is cancelled, as by Stop. The wait
+    /// ends by itself, since a look stuck in a system call, on a server that
+    /// stopped answering, doesn't heed `cancel`.
+    func result(within limit: Duration) async -> UnlistedFiles {
+        await MainActorWait.whileTrue({ found == nil && !Task.isCancelled }, timeout: limit)
+        if let found { return found }
+        cancel()
+        return UnlistedFiles(couldNotReadAll: true)
+    }
 }
 
 /// One press of Import with a backup folder, until it copies.
@@ -273,18 +305,16 @@ extension CardImportModel {
     /// it sees the source before an import writes anything, and is over before
     /// most are started. Nothing waits for it but the end of an import.
     @discardableResult
-    func startUnlistedLook(of source: ImportSource) -> Task<UnlistedFiles, Never> {
+    func startUnlistedLook(of source: ImportSource) -> UnlistedLook {
         if let unlistedLook { return unlistedLook }
-        let look = Task.detached(priority: .utility) { [lookForUnlisted, url = source.url, isCard = source.isCard] in
-            await lookForUnlisted(url, isCard)
-        }
+        let look = UnlistedLook { [lookForUnlisted, url = source.url, isCard = source.isCard] in await lookForUnlisted(url, isCard) }
         unlistedLook = look
         return look
     }
 
     /// The next one starts anew. A running import keeps its own.
     func dropUnlistedLook() {
-        if unlistedLook != backupPlan?.look { unlistedLook?.cancel() }
+        if unlistedLook !== backupPlan?.look { unlistedLook?.cancel() }
         unlistedLook = nil
     }
 
@@ -294,9 +324,7 @@ extension CardImportModel {
     /// are finished, for as long as bytes are still being written (R9);
     /// otherwise at most 10 s.
     public func waitUntilStopped() async {
-        guard let backupPlan else { return await waitUntilDone(timeout: .seconds(10)) }
-        // No summary comes up any more that would need it.
-        backupPlan.look.cancel()
+        guard backupPlan != nil else { return await waitUntilDone(timeout: .seconds(10)) }
         await MainActorWait.whileTrue({ importTask != nil }, idleLimit: .seconds(10), work: { progress?.work ?? 0 })
     }
 

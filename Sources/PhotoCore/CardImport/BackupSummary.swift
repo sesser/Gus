@@ -153,7 +153,7 @@ public struct BackupSummary: Hashable, Sendable {
     }
 
     public var symbol: Symbol {
-        if isWarning || hasUnreadableParts || sharing.source { return .warning }
+        if isWarning || sharing.source { return .warning }
         return leftOut > 0 ? .information : .complete
     }
 
@@ -224,7 +224,9 @@ public struct BackupSummary: Hashable, Sendable {
     }
 
     /// The Activity row is a warning.
-    public var isWarning: Bool { !report.isComplete || report.elsewhere > 0 || report.covered == 0 || holdsUnlisted }
+    public var isWarning: Bool {
+        !report.isComplete || report.elsewhere > 0 || report.covered == 0 || hasUnreadableParts || holdsUnlisted
+    }
 
     /// A file's path as seen from the source.
     public func path(of url: URL) -> String {

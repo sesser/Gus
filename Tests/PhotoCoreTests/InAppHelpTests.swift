@@ -302,12 +302,24 @@ struct InAppHelpTests {
             }
             // Only the About page may say what the importer has no (library, servers, Settings, catalog).
             for word in ["library", "server", "settings", "catalog", "project", "in library"] where !isAbout {
+                // Apple's Photos library is not the app's: the import passes over one.
+                let text = text.replacingOccurrences(of: "a photos library", with: "")
                 #expect(!text.contains(word), "\(page.path) mentions “\(word)”")
             }
             // The one preset it has is the Metadata preset.
             for match in text.matches(of: /(.{0,9})preset/) {
                 #expect(match.output.1.hasSuffix("metadata ") || page.path == "index.html", "\(page.path): “\(match.output.0)”")
             }
+        }
+    }
+
+    /// The summary of a backup says nothing about a Photos library in the
+    /// source, so both books do (issue #97, design §16.15).
+    @Test("Both books say that an import passes over a Photos library")
+    func photosLibraryIsPassedOver() throws {
+        for kind in [BookAudience.library, .importer] {
+            let page = try #require(try Self.book(kind).pages.first { $0.path == "backing-up-during-an-import.html" })
+            #expect(Self.text(of: page.html).contains("The import never looks inside a Photos library"))
         }
     }
 

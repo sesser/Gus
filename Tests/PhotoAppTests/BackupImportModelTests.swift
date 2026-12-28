@@ -527,10 +527,14 @@ struct BackupImportModelTests {
             let look = try #require(model.unlistedLook)
             model.startImport()
             await pollUntil { model.isImporting }
-            #expect(model.backupPlan?.look == look)
+            #expect(model.backupPlan?.look === look)
             model.source = ImportSource.describe(second)
             await waitUntil { !model.isScanning }
-            #expect(await model.unlistedLook?.value == UnlistedFiles())
+            // Not the held one, which this would wait for.
+            let next = try #require(model.unlistedLook)
+            try #require(next !== look)
+            await pollUntil { next.found != nil }
+            #expect(next.found == UnlistedFiles())
             gate.open()
             await waitUntil { model.showsImportSummary }
             #expect(model.importSummary?.sourceName == "Card" && model.importSummary?.verdicts == [.unlisted])
@@ -560,9 +564,143 @@ struct BackupImportModelTests {
             model.makeImporter = { catalog, sidecars in
                 CopyImporter(catalog: catalog, sidecars: sidecars, steps: .init(wrote: { _ in withUnsafeCurrentTask { $0?.cancel() } }))
             }
+            await pollUntil { model.unlistedLook?.found != nil }
             model.startImport()
             await waitUntil { model.showsImportSummary }
             #expect(model.importSummary?.cause == .stopped && model.importSummary?.verdicts == [.dontErase, .unlisted])
+        }
+    }
+
+    /// A look that doesn't end, and doesn't heed being cancelled, as in a folder
+    /// of a server that stopped answering. Stop ends the wait for it at once:
+    /// nothing is asked, deleted or ejected, and the library has the photos
+    /// (code review C11, design §8.2).
+    @Test(arguments: [true, false]) func aStopEndsTheWaitForTheLook(copiesOnly: Bool) async throws {
+        try await with(copiesOnly: copiesOnly) { setup in
+            let model = setup.model
+            let gate = Gate()
+            defer { gate.open() }
+            model.lookForUnlisted = { _, _ in
+                await gate.wait()
+                return UnlistedFiles()
+            }
+            model.lookWaitLimit = .seconds(3600)
+            model.source = ImportSource(url: setup.card, name: "Card", isCard: false, isEjectable: true)
+            await waitUntil { !model.isScanning }
+            setup.separateDisk()
+            await setup.turnOn()
+            model.deletesOriginals = true
+            model.ejectsWhenDone = true
+            let ejected = Mutex(false)
+            model.eject = { _ in
+                ejected.withLock { $0 = true }
+                return true
+            }
+            model.startImport()
+            await pollUntil { model.progress?.filesDone == 3 && setup.names(setup.backup).count == 3 }
+            #expect(model.isImporting)
+            let task = try #require(model.importTask)
+            model.cancelImport()
+            await pollUntil { !model.isImporting }
+            // Its end would never come here: fail instead of waiting for it.
+            try #require(!model.isImporting)
+            await task.value
+            #expect(model.pendingDeletion == nil && model.showsImportSummary && !ejected.withLock { $0 })
+            #expect(setup.names(setup.card).count == 3)
+            let summary = try #require(model.importSummary)
+            #expect(summary.cause == .stopped && summary.verdicts == [.unreadable] && summary.details == [.copied(3), .noneDeleted])
+            #expect(model.doneText == "Imported 3 files")
+            if !copiesOnly {
+                #expect(setup.library.model.projects.count == 1 && setup.library.model.libraryCount == 3)
+                #expect(setup.library.model.activity.messages.last?.isWarning == true)
+            }
+        }
+    }
+
+    /// Without a Stop the wait has a limit, and then goes on as with a folder
+    /// that can't be read. The look has no part in the deletion question, which
+    /// is about files with both copies checked (design §16.8).
+    @Test func theWaitForTheLookHasALimit() async throws {
+        #expect(UnlistedLook.waitLimit == .seconds(60))
+        try await with { setup in
+            let model = setup.model
+            #expect(model.lookWaitLimit == UnlistedLook.waitLimit)
+            let gate = Gate()
+            defer { gate.open() }
+            model.lookForUnlisted = { _, _ in
+                await gate.wait()
+                return UnlistedFiles()
+            }
+            model.lookWaitLimit = .zero
+            setup.separateDisk()
+            await setup.turnOn()
+            model.deletesOriginals = true
+            model.startImport()
+            await waitUntil { model.pendingDeletion != nil }
+            #expect(model.pendingDeletion?.files.count == 3)
+            model.confirmDeletion(false)
+            await waitUntil { model.showsImportSummary }
+            #expect(model.importSummary?.cause == nil && model.importSummary?.verdicts == [.unreadable])
+            #expect(model.doneText == "Imported 3 files" && setup.library.model.activity.messages.last?.isWarning == true)
+        }
+    }
+
+    /// A stopped or failed import is taken in like a finished one: its photos
+    /// are listed, with their disk online (code review C12).
+    @Test(arguments: [true, false], [true, false])
+    func theLibraryShowsWhatAnUnfinishedImportCopied(hasBackup: Bool, isStop: Bool) async throws {
+        try await with { setup in
+            let model = setup.model, library = setup.library.model
+            let project = try await setup.library.catalog.createProject(name: "On screen")
+            await library.refreshProjects()
+            let id = try #require(project.id)
+            library.sidebarSelection = .project(id)
+            await pollUntil { library.itemsAreLoaded }
+            #expect(library.items.isEmpty)
+            model.existingProjectID = id
+            setup.separateDisk()
+            if hasBackup { await setup.turnOn() }
+            model.makeImporter = { catalog, sidecars in
+                CopyImporter(catalog: catalog, sidecars: sidecars) { url in
+                    if isStop, url.lastPathComponent == "b.JPG" { withUnsafeCurrentTask { $0?.cancel() } }
+                    return try FileHandle(forReadingFrom: url)
+                }
+            }
+            if !isStop {
+                try await setup.library.catalog.database.write { db in
+                    try db.execute(sql: """
+                        CREATE TRIGGER refuseSecond BEFORE INSERT ON image WHEN NEW.fileName = 'b.JPG'
+                        BEGIN SELECT RAISE(ABORT, 'refused'); END
+                        """)
+                }
+            }
+            model.startImport()
+            await pollUntil { model.isImporting }
+            let task = try #require(model.importTask)
+            await task.value
+            await pollUntil { library.itemsAreLoaded }
+            #expect(!library.items.isEmpty && library.items.count < 3)
+            #expect(library.items.allSatisfy { !library.isOffline($0) })
+        }
+    }
+
+    /// One stopped in its first photo has made a project and put nothing in it:
+    /// the window stays where it is.
+    @Test func aStopInTheFirstPhotoSelectsNoProject() async throws {
+        try await with { setup in
+            let model = setup.model, library = setup.library.model
+            model.makeImporter = { catalog, sidecars in
+                CopyImporter(catalog: catalog, sidecars: sidecars) { url in
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return try FileHandle(forReadingFrom: url)
+                }
+            }
+            model.startImport()
+            let task = try #require(model.importTask)
+            await task.value
+            #expect(model.alertText?.hasPrefix("Import cancelled") == true)
+            #expect(library.projects.count == 1 && library.libraryCount == 0)
+            #expect(library.sidebarSelection == .allPhotos)
         }
     }
 
@@ -962,16 +1100,21 @@ struct BackupImportModelTests {
     }
 
     /// Stop during the last photo ends the import as usual, in a cancelled task:
-    /// the library window shows it all the same (QA Q1).
+    /// the library window shows it all the same (QA Q1). It is a stopped import
+    /// too, so the original isn't asked about (design §8.2).
     @Test func aStopDuringTheLastPhotoShowsTheImport() async throws {
         try await with(photos: ["a.JPG"]) { setup in
             let model = setup.model
             await setup.turnOn()
+            await pollUntil { model.unlistedLook?.found != nil }
+            model.deletesOriginals = true
             model.makeImporter = { catalog, sidecars in
                 CopyImporter(catalog: catalog, sidecars: sidecars, steps: .init(wrote: { _ in withUnsafeCurrentTask { $0?.cancel() } }))
             }
             await setup.run()
-            #expect(model.importSummary?.cause == nil && model.importSummary?.report.isComplete == true)
+            #expect(model.pendingDeletion == nil && setup.names(setup.card) == ["a.JPG"])
+            #expect(model.importSummary?.cause == .stopped && model.importSummary?.report.isComplete == true)
+            #expect(model.importSummary?.hasUnreadableParts == false && model.importSummary?.details == [.copied(1), .noneDeleted])
             #expect(setup.library.model.projects.count == 1 && setup.library.model.libraryCount == 1)
         }
     }

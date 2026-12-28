@@ -156,6 +156,7 @@ from a card, the photos and videos in its `DCIM` folder, in formats the app read
 in other folders, and the import does not copy it. If the import sees photos or videos that it doesn't list,
 on the card or in the folder, the summary says so. They are not backed up: copy them yourself. It knows these
 files by their names and only for certain formats, so no warning doesn't mean that there is nothing else.
+The import never looks inside a Photos library, so what is in one is neither copied nor warned about.
 Erase a card only when the summary says that every photo and video the import can read is backed up, and you
 know the card holds nothing else you want.
 
