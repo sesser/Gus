@@ -56,7 +56,7 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 
 ## Now (maximum three)
 
-Nothing at the moment.
+1. [#97](https://github.com/sesser/Gus/issues/97) `second-backup-destination`: Card imports copy to one place only ([folder](features/second-backup-destination/))
 
 ## Next
 
@@ -64,7 +64,6 @@ Order set by the owner (2026-12-07).
 
 1. [#90](https://github.com/sesser/Gus/issues/90) `stacks`: No hand-made or burst stacks
 1. [#91](https://github.com/sesser/Gus/issues/91) `hierarchical-keywords`: Keywords are flat
-1. [#97](https://github.com/sesser/Gus/issues/97) `second-backup-destination`: Card imports copy to one place only
 1. [#105](https://github.com/sesser/Gus/issues/105) `people-recognition`: No way to find photos of a person
 
 ## Later
