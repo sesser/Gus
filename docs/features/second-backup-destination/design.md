@@ -335,7 +335,8 @@ Width about 480 pt, height fitting the content.
  (symbol)  Headline
            Cause line, only when the import ended early or the backup failed
 
- Verdict lines about the card
+ Verdict lines about the card, ending with the
+ card sentence (cards only)
  Counts
  What happened to the originals and the card
 
@@ -343,7 +344,6 @@ Width about 480 pt, height fitting the content.
  │ DCIM/100MSDCF/DSC00412.ARW                      │
  │ The backup folder is not available.             │
  └─────────────────────────────────────────────────┘
- Footnote
                                             [ Done ]
 ```
 
@@ -367,14 +367,15 @@ only signal.
 |---|---|---|
 | Any covered file has no backup (failed, or not reached) | `exclamationmark.triangle` | %lld files are not backed up |
 | All backed up, but a destination copy failed | `exclamationmark.triangle` | %lld files were not copied to the destination |
-| All backed up, but there are library files elsewhere, parts of the source can't be read, or the backup is on the source's disk | `exclamationmark.triangle` | All %lld files in this import are backed up |
+| The run covers no file (§16.9) | `exclamationmark.triangle` | No files were backed up |
+| All backed up, but there are library files elsewhere, parts of the source can't be read, the source holds photos or videos the import doesn't list (R18), or the backup is on the source's disk | `exclamationmark.triangle` | All %lld files in this import are backed up |
 | All backed up, some files left out | `info.circle` | All %lld files in this import are backed up |
-| Every photo and video on the source is backed up | `checkmark.circle` | All %lld files in this import are backed up |
+| Every photo and video the import can read there is backed up, and the look of §16.8 found nothing else | `checkmark.circle` | All %lld files in this import are backed up |
 
 A triangle is not used for files the person chose to leave out: that is normal
 after a shoot, and a warning every time stops being read (HIG Alerts: use the
-caution symbol sparingly). Library files elsewhere get one, because the person
-did not choose that.
+caution symbol sparingly). Library files elsewhere and files the import doesn't
+list get one, because the person did not choose that.
 
 The wording is "in this import" and "left out", never "picked" or "checked"
 for the person's choice: Pick is already a culling flag in this app.
@@ -385,15 +386,24 @@ ended early: %@**
 
 ### 9.3 Verdict lines about the card, in this order
 
-`%@` is the source's name. A line appears only when it applies.
+`%@` is the source's name. A line appears only when it applies. All the lines,
+the card sentence included, are one block in the same text style (body, primary
+label color), one paragraph each. None is a footnote, a caption or secondary
+text, and none has a symbol of its own: the sheet's one symbol is the
+headline's.
 
 1. A covered file lacks a backup or destination copy: **Don’t erase the
    originals in “%@” yet. To finish, import from it again.**
-2. Importer only (R16), when line 1 shows and the folder or file name template
-   uses `{seq}`, `{counter}`, `{import:…}` or `{job}`: **Your templates can
-   name files differently next time, which makes second copies. To avoid that,
-   import the same photos with the same job code, on the same day.** With the
+2. Templates line, directly under line 1. It needs the folder or the file name
+   template to use `{seq}`, `{counter}`, `{import:…}` or `{job}`, so with the
    default templates it never shows. A held counter needs no line of its own.
+   Each app has its own condition and string:
+   - Importer (R16), when line 1 shows: **Your templates can name files
+     differently next time, which makes second copies. To avoid that, import
+     the same photos with the same job code, on the same day.**
+   - Library app (R17, §16.1), only when at least one file has a checked backup
+     copy and no destination copy: **Your templates can name files differently
+     next time, so the backup folder may get a second copy of some files.**
 3. Backup on the source's disk: **The backup folder is on the same disk as
    “%@”. Erasing that disk erases the backup too.**
 4. Library files elsewhere (R15): **%lld files on “%@” are in the library
@@ -405,16 +415,28 @@ ended early: %@**
    that Show Videos is hiding.**
 6. Parts unreadable: **Some of “%@” can’t be read. Nothing there is backed
    up.**
-7. None of 1 and 3 to 6: **Every photo and video on “%@” is backed up.**
+
+   6a. The source holds photos or videos the import doesn't list (R18, §16.8):
+   **“%@” also holds photos or videos that the import doesn’t list. They are
+   not backed up.** No number.
+7. None of 1 and 3 to 6a, and the run covers a file. Card: **Every photo and
+   video the import can read in the DCIM folder of “%@” is backed up.** Folder:
+   **Every photo and video the import can read in “%@” is backed up.**
 8. Backup on the destination's disk: **The backup folder is on the same disk
    as the destination folder. If that disk fails, both copies are lost.**
 
-Line 7 is the only sentence that says the card is covered. It is never shown
-with line 1 or any of lines 3 to 6, so "backed up" cannot be read as "the whole
-card".
+Line 7 is the only sentence that says everything the import can read is backed
+up, and no sentence speaks for the whole card (§16.8). It is never shown with
+line 1 or any of lines 3 to 6a.
 
-Footnote, card sources only: **Files the import doesn’t list, such as camera
-settings, are not copied.**
+Card sources only, always, last in the block (under line 8 when that shows):
+**Files outside the DCIM folder, where some cameras record video, and files in
+formats the import can’t read are not copied.** It shows with line 6a too.
+
+A **card**, here and in §16.8, is what the import window already treats as one:
+a source with a `DCIM` folder, whether a mounted disk or a chosen folder. Every
+other source is a folder, and gets the folder form of line 7 and no card
+sentence.
 
 ### 9.4 Counts, originals and ejecting
 
@@ -442,7 +464,7 @@ Plain sentences, not raw error descriptions.
 | Backup folder gone or unreachable | The backup folder is not available. |
 | No space | There is no room left on the disk. |
 | Hash mismatch | The copy does not match the original. |
-| Name taken by other content (§5) | A different file with this name is already in the backup folder. |
+| Name taken by other content (§5) | A different file with this name is already in the backup folder. Move or rename it, or choose another backup folder. (§16.2) |
 | Source unreadable | The original can’t be read. |
 | Not reached after Stop or cut-off | The import ended before this file. |
 | Anything else | The copy failed: %@ (the system's text) |
@@ -459,18 +481,41 @@ copied to the destination**.
   - **· Backup complete**, only when verdict line 7 applies;
   - **· %lld not backed up**, when covered files lack a backup;
   - **· %lld others not backed up**, when only left-out files or library files
-    elsewhere lack one.
+    elsewhere lack one (singular: **· 1 other not backed up**, §16.6).
+  - A run that covers no file reads **No files were backed up** alone (§16.12).
+
+  Files the import doesn't list (§9.3 line 6a) have no number and add no
+  suffix of their own. When line 6a shows, the subtitle is:
+
+  | Also true | Subtitle, for a run that imported 412 files |
+  |---|---|
+  | nothing else is missing | Imported 412 files |
+  | covered files lack a backup | Imported 412 files · 3 not backed up |
+  | only left-out files or library files elsewhere | Imported 412 files · 3 others not backed up |
+
+  It never reads **Backup complete**. The count of "others" leaves the unlisted
+  files out. A run that only backed up starts **Backed up %lld files** in the
+  same way. A bare line makes no claim about the backup; the summary does.
 - **File ▸ Show Import Summary** reopens the sheet. Enabled when the last
   import of this window's session had a backup and no import is running;
   otherwise disabled. No shortcut. A new import or a quit discards the
   summary. In the importer this is the only way back to the list.
 - **Activity** (library app), title **Import from “%@”** as today. The message
-  is one line each, when it applies, in this order: **Imported %lld files.**;
-  **%lld files are backed up.** or **%lld files are not backed up.**; verdict
-  lines 4, 5 and 6; the originals lines; then up to 10 failures as **name:
-  reason** and the existing **And %lld more.** It is a warning row when
-  anything covered is not backed up or not copied, or a library file is
-  elsewhere. VoiceOver hears the headline and the first verdict line.
+  is one line each, when it applies, in this order: **Imported %lld files.**
+  (not for a run that only backed up); **%lld files are backed up.** or **%lld
+  files are not backed up.** (or **No files were backed up.**, §16.9); verdict
+  lines 4, 5, 6 and 6a, word for word; the originals lines; then up to 10
+  failures as **name: reason** and the existing **And %lld more.** Lines 1 to
+  3, 7, 8 and the card sentence are the sheet's only. It is a warning row when
+  anything covered is not backed up or not copied, a library file is
+  elsewhere, nothing was covered, or line 6a applies. VoiceOver hears the
+  headline and the first verdict line.
+- With only line 6a to report, a library app's row reads, as a warning:
+  **Imported 412 files.** / **412 files are backed up.** / **“CARD” also holds
+  photos or videos that the import doesn’t list. They are not backed up.** /
+  then any originals lines. The count speaks for the files of this import, and
+  the line after it says what it leaves out. The row never carries line 7 or
+  **Backup complete**.
 
 ## 11. Menu bar and keyboard
 
@@ -510,13 +555,17 @@ Not UI, but each sentence above depends on them.
 3. A file found already in the backup folder counts only after an uncached
    read matches the source.
 4. Importer (R16): a run with covered files not backed up does not advance
-   `{counter}`, also when it reaches its end. Whether names otherwise repeat
-   well enough is PRD open question 1.
+   `{counter}`, also when it reaches its end (see also §16.11). In the library
+   app, the one case where a name may not repeat is R10's exception, and §9.3
+   line 2 says so.
 5. A scan counts the new videos it hides and finds the library files among
    hidden videos (§5).
 6. A file found during the run to have entered the library since the scan is
    treated as a library file (§5), not dropped as a duplicate.
 7. Library files take no `{seq}` or `{counter}` number.
+8. The look of §16.8 has ended before anything says the backup is complete. No
+   line 7, checkmark or **Backup complete** rests on a look that is still
+   running or did not finish.
 
 ## 14. Strings
 
@@ -524,7 +573,7 @@ All go in `Localizable.xcstrings` by hand. None names the product, so none
 needs the `%@` product argument. Every string with a `%lld` that counts
 something needs singular and plural variations. The singular of the "All %lld
 files…" headline is **The file in this import is backed up**. Curly quotes and
-apostrophes as written.
+apostrophes as written. The list below includes the strings ruled in §16.
 
 ### 14.1 New
 
@@ -589,19 +638,23 @@ Summary headlines and cause lines:
 - `The backup folder became unavailable.`
 - `The backup disk is full.`
 - `The import ended early: %@`
+- `No files were backed up` (headline and subtitle)
 
 Summary lines:
 
 - `Don’t erase the originals in “%@” yet. To finish, import from it again.`
-- `Your templates can name files differently next time, which makes second copies. To avoid that, import the same photos with the same job code, on the same day.`
+- `Your templates can name files differently next time, which makes second copies. To avoid that, import the same photos with the same job code, on the same day.` (importer)
+- `Your templates can name files differently next time, so the backup folder may get a second copy of some files.` (library app, R17)
 - `The backup folder is on the same disk as “%@”. Erasing that disk erases the backup too.`
 - `%lld files on “%@” are in the library outside the destination folder, so they are not backed up. To back them up, choose a destination folder that contains them and import again.`
 - `%lld files on “%@” were left out of this import and are not backed up.`
 - `%lld of them are videos that Show Videos is hiding.`
 - `Some of “%@” can’t be read. Nothing there is backed up.`
-- `Every photo and video on “%@” is backed up.`
+- `“%@” also holds photos or videos that the import doesn’t list. They are not backed up.` (R18)
+- `Every photo and video the import can read in the DCIM folder of “%@” is backed up.`
+- `Every photo and video the import can read in “%@” is backed up.`
 - `The backup folder is on the same disk as the destination folder. If that disk fails, both copies are lost.`
-- `Files the import doesn’t list, such as camera settings, are not copied.`
+- `Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied.`
 - `%lld files were copied to the backup folder.`
 - `%lld files were already in the backup folder.`
 - `%lld originals were deleted from “%@”.`
@@ -617,7 +670,7 @@ List:
 - `The backup folder is not available.`
 - `There is no room left on the disk.`
 - `The copy does not match the original.`
-- `A different file with this name is already in the backup folder.`
+- `A different file with this name is already in the backup folder. Move or rename it, or choose another backup folder.`
 - `The original can’t be read.`
 - `The import ended before this file.`
 - `The copy failed: %@`
@@ -626,10 +679,11 @@ Subtitle and Activity (`%@` in the first three is the existing subtitle text):
 
 - `%@ · Backup complete`
 - `%@ · %lld not backed up`
-- `%@ · %lld others not backed up`
+- `%@ · %lld others not backed up`, and its singular `%@ · %lld other not backed up`
 - `Backed up %lld files`
 - `%lld files are backed up.`
 - `%lld files are not backed up.`
+- `No files were backed up.`
 
 ### 14.2 Existing, reused
 
@@ -659,6 +713,22 @@ In `docs/USER_GUIDE.md`, chapter Importing:
 - The keyboard shortcuts table needs no change. The terms to use are
   **backup folder**, **destination folder**, **left out**.
 
+In the topic **Backing up during an import**:
+
+- R17, library book only (`<!-- book: library-only -->`), in the block about
+  running the same card again. The importer's own sentences stay as they are:
+  "There is one exception. If a new photo reaches the backup folder but its
+  copy in the destination folder fails, and your subfolders or file names use a
+  sequence number, a counter, the import date or a job code, the next import
+  can name it differently. The backup folder then gets a second copy of it. The
+  summary warns you when this can happen."
+- R18, both books, in the paragraph on the summary, after "…and the import does
+  not copy it." and before the advice on erasing: "If the import sees photos or
+  videos that it doesn't list, on the card or in the folder, the summary says
+  so. They are not backed up: copy them yourself. It knows these files by their
+  names and only for certain formats, so no warning doesn't mean that there is
+  nothing else."
+
 ## 16. Rulings
 
 All ruled 2026-12-28. The PRD's Revisions list records the requirement changes.
@@ -669,6 +739,8 @@ All ruled 2026-12-28. The PRD's Revisions list records the requirement changes.
 | RI-2 | Where does the backup go when the library copy is not under the destination? | A library photo's backup mirrors its library copy's path only when that copy is under the current destination folder. One stored elsewhere is not backed up; the summary counts it with the reason and never says the whole card is backed up. No fallback to the templates. Button and caption counts include only photos under the destination. | §2.4, §5, §6, §9 |
 | RI-3 | May the backup folder hold library photos? | No. The library app refuses it, with its reason. | §3 |
 | R16 | Second runs in the standalone importer | Second copies are possible when file names change. A run that leaves files not backed up does not advance `{counter}`. | §9.3, §13 |
+| RQ1 | In the library app, a new photo whose backup copy arrived but whose destination copy failed may be named differently next time. | Accepted, with no workaround. The library app's summary says so (R10, R17, AC13). | §9.3, §16.1 |
+| RQ2 | The import may not list photos and videos the source holds. | It looks through the rest of the source by file name and warns (R7, R18, AC14, AC15). The PRD's goal no longer says the summary tells whether the card can be erased. | §9.3, §16.8 |
 | Owner 1 | Summary after a fully successful backup import? | Yes. | §9 |
 | Owner 2 | Same-disk warning every time? | Yes, with no way to silence it. | §4 |
 | Owner 3 | Eject when some files were not backed up? | Yes, and the summary says so. | §8.3, §9.4 |
@@ -680,24 +752,26 @@ from a section above, the ruling wins.
 
 #### 16.1 DQ1: the templates line in the library app (§9.3 line 2)
 
-Conditional on the requirements ruling on RQ1.
+Ruled 2026-12-28 (RQ1, owner): the second copy is accepted, with no
+workaround, and the summary says so. PRD R10, R17, AC13.
 
-- **If R10 is limited to "when the file names come out the same":** show a
-  line in the library app too, in the same place (after line 1), but only when
-  it is true: a templates token of §9.3 line 2 is in use **and** at least one
-  file has a checked backup copy and no destination copy (it is in **Not
-  copied to the destination** and not in **Not backed up**). Every other file
-  is either in the library, so it repeats its path exactly, or is not yet in
-  the backup folder.
+- The library app shows a line too, in the importer's place (after line 1), and
+  only when it is true: a template token of §9.3 line 2 is in use **and** at
+  least one file has a checked backup copy and no destination copy (it is in
+  **Not copied to the destination** and not in **Not backed up**). Every other
+  file is either in the library, so it repeats its path exactly, or is not yet
+  in the backup folder. A file that was already in the backup folder and whose
+  destination copy failed counts.
 - It takes its own string, without the importer's advice: **Your templates can
   name files differently next time, so the backup folder may get a second copy
   of some files.** The library app's counter moves on even after a failure, and
   `{seq}` counts only what is still new, so "the same job code, on the same
   day" would not be enough there.
+- The line is the sheet's only: not in Activity, not in the subtitle. It
+  changes no symbol and no headline, which a failed destination copy already
+  sets.
 - The importer keeps its line and condition unchanged. The library book of the
-  guide then needs the same caveat.
-- **If R10 stays as written:** no line. A warning is not a substitute for the
-  requirement.
+  guide carries the same caveat (§15).
 
 #### 16.2 DQ2: identical at the destination, different in the backup (§5)
 
@@ -741,17 +815,16 @@ SwiftUI's alert gave its first button the Return key, which §4 forbids.
 #### 16.8 CQ1: what the summary may say about a card (§9.2, §9.3)
 
 The import reads a card only below `DCIM`, and only the formats the app reads.
-**No sentence speaks for the whole card.** This applies now.
+**No sentence speaks for the whole card.** PRD R7.
 
 | §9.3 and §14.1 had | Now |
 |---|---|
 | `Every photo and video on “%@” is backed up.` | Removed. Line 7, card: **Every photo and video the import can read in the DCIM folder of “%@” is backed up.** Folder: **Every photo and video the import can read in “%@” is backed up.** |
 | Footnote `Files the import doesn’t list, such as camera settings, are not copied.` | Removed. Card only, directly under the verdict lines in the same text style, not as a gray footnote: **Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied.** |
 
-- The conditions of line 7, the three symbols, the headlines, `%@ · Backup
-  complete` and the Activity lines do not change: each already speaks of this
-  import. In §9.2, "Every photo and video on the source" now means every one
-  the import can read there.
+- These two sentences alone change no condition of line 7, no symbol, headline,
+  `%@ · Backup complete` or Activity line: each already speaks of this import.
+  The look below does.
 - Guide (§15): replace "Erase a card only when … are not copied." with: "The
   summary speaks only for what the import can read: from a card, the photos and
   videos in its `DCIM` folder, in formats the app reads. Some cameras record
@@ -759,22 +832,63 @@ The import reads a card only below `DCIM`, and only the formats the app reads.
   when the summary says that every photo and video the import can read is
   backed up, and you know the card holds nothing else you want."
 
-**Proposed, waiting for the product manager (RQ2; default: add it).** A fixed
-sentence is easy to read past, so also say when there is something there:
+**The look through the rest of the source.** Ruled 2026-12-28 (RQ2, owner).
+PRD R18, AC14, AC15. A fixed sentence is easy to read past, so the summary also
+says when there is something there.
 
-- After the scan, look through the whole source by file name, reading no file,
-  for photos and videos the import did not list: the app's own formats outside
-  `DCIM`, and these anywhere: `pef`, `srw`, `x3f`, `3fr`, `fff`, `iiq`, `rwl`,
-  `nrw`, `srf`, `sr2`, `kdc`, `dcr`, `mrw`, `erf`, `mef`, `mos`, `gpr`,
-  `insp`, `mts`, `m2ts`, `avi`, `mxf`, `braw`, `crm`, `r3d`, `insv`. Hidden
-  files don't count.
-- If there are any, a verdict line after line 6: **“%@” also holds photos or
-  videos that the import doesn’t list. They are not backed up.** No number:
-  camera thumbnails and proxy videos would inflate it.
+With a backup folder chosen, in both apps, the import looks through the whole
+source by file name, opening no file, for photos and videos it does not list.
+The source is what was chosen: the whole card, not only its `DCIM` folder; or
+the chosen folder and what is in it, never anything above it.
+
+| Source | What counts as found |
+|---|---|
+| Card | a listed format anywhere outside the `DCIM` folder the scan read; an other format anywhere, `DCIM` included |
+| Folder | an other format anywhere in it. Its listed formats are the scan's business |
+
+- **Listed formats** (the app's own, `SupportedFormats.allExtensions`, so the
+  two can't drift): `cr3`, `cr2`, `nef`, `arw`, `dng`, `raf`, `orf`, `rw2`,
+  `jpg`, `jpeg`, `heic`, `heif`, `tif`, `tiff`, `png`, `mov`, `mp4`, `m4v`.
+- **Other formats**, used by this look only: `pef`, `srw`, `x3f`, `3fr`, `fff`,
+  `iiq`, `rwl`, `nrw`, `srf`, `sr2`, `kdc`, `dcr`, `mrw`, `erf`, `mef`, `mos`,
+  `gpr`, `insp`, `mts`, `m2ts`, `avi`, `mxf`, `braw`, `crm`, `r3d`, `insv`.
+- A file counts by its extension alone, in any letter case, whatever its size
+  or folder. No folder is left out by its name. Only a regular file counts; a
+  symbolic link is neither counted nor followed.
+- **Support files** are every file in neither list, camera settings, clip
+  indexes, `thm` thumbnails and `lrv` proxies among them. They never count. A
+  camera's `jpg` thumbnail outside `DCIM` has a listed format, so it does; the
+  line gives no number for that reason.
+- **Hidden files** don't count: a name that starts with a dot, or a file the
+  disk marks hidden, and everything inside a hidden folder. This is the scan's
+  own rule, and it covers `._` files and the trash of a card.
+- **Packages are looked into**, unlike in the scan: a folder that macOS shows
+  as one file can hold a camera's videos, and AC14 must hold for them.
+- **Show Videos** changes nothing here. A video under `DCIM` that it hides is
+  counted as left out (§9.3 line 5), not by this look; an unlisted one counts
+  whether Show Videos is on or off.
+- The look sees the source as scanned, before the import writes anything, and
+  a rescan or another source starts it again. It runs off the main thread and
+  does not hold back the grid. The summary waits for it (§13 rule 8). Its
+  answer is there for every import with a backup, also when the box was
+  checked only after the scan.
+- A folder that is not hidden and can't be listed, or a look that can't finish,
+  is a part of the source that can't be read: §9.3 line 6, with its triangle,
+  and no line 7. It raises no alert of its own at the scan.
+- It copies and deletes nothing. What it finds gets no row in the list, no
+  count and no part in the deletion question. Nothing is said before the run.
+
+What it says:
+
+- A verdict line after line 6: **“%@” also holds photos or videos that the
+  import doesn’t list. They are not backed up.** No number: camera thumbnails
+  and proxy videos would inflate it.
 - It counts like lines 3 to 6: the triangle, no line 7, no **Backup complete**,
-  and it appears in the Activity message, which is then a warning.
+  and it appears in the Activity message, which is then a warning (§10). The
+  headline stays what §9.2 gives: it speaks of the files in this import.
 - It adds to the sentences above and replaces none. A list of formats is never
-  complete, so the whole-card sentence does not come back.
+  complete, so the whole-card sentence does not come back. No warning does not
+  mean that the source holds nothing else.
 
 #### 16.9 A run that covers no file (§9, code review C2)
 
@@ -864,16 +978,18 @@ press. Setting the same folder again drops nothing.
 | R4 | §3 | AC2 |
 | R5 | §4 | AC3 |
 | R6 | §8 | AC4 |
-| R7 | §9, §10 | AC5, AC12 |
+| R7 | §9, §10 | AC5, AC12, AC15 |
 | R8 | §7.1, §8, §9.5 | AC4 |
 | R9 | §7.2, §7.3 | AC6 |
-| R10 | §5, §6 | AC7, AC11 |
+| R10 | §5, §6 | AC7, AC11, AC13 |
 | R11 | §2.4, §3 | AC8 |
 | R12 | §2.1 | AC9 |
 | R13 | §7 | AC6 |
 | R14 | §2.4, §13 | AC10 |
 | R15 | §2.4, §5, §6, §9.3 | AC12 |
 | R16 | §6, §9.3, §13 | AC7 |
+| R17 | §9.3, §16.1 | AC13 |
+| R18 | §9.2, §9.3, §10, §13, §16.8 | AC14, AC15 |
 
 For scripted checks, the `import …` debug commands will need to set the backup
 folder (and turn it off), and to print the primary button's title, the captions,
