@@ -256,3 +256,79 @@ engineer's scripted run covered it, and M10 checks it in QA.
 - A cell that loaded the second card's picture during a hold keeps showing it if
   the first card is put back, until the cell is reused or the grid is scanned
   again. Only the picture is wrong, and only after two swaps.
+
+### Fifth pass (2026-12-28)
+
+Reviewed: 6d3c0157..4b108b23 for `Sources/`, `Tests/` and the user guide:
+0fec940f (links), bb900ad3 (QA Q1), cff8dde3 (R17, R18). `swift build` is clean
+and `swift test` passes: 2420 tests in 290 suites (1 known issue, #346) and 216
+in 26. The app was not launched, and the CI toolchain build, the bundles and
+`Scripts/test-app.sh` were not run again. The design review's fourth pass
+(801fbd63, docs only) came in meanwhile; its F11 and F12 are open too.
+
+**Verdict.** Not ready for QA yet: C11 and C12 below are small, and both are
+about the end of an import. R17, R18 and the link fix do what the PRD and the
+design say. I found no way for the summary, the subtitle or Activity to say the
+backup is complete while the look is unfinished or has found something, and no
+way for it to change what is copied or deleted.
+
+#### New findings
+
+Both were reproduced with throwaway tests in a copy outside the repository.
+
+| # | Severity | Where | Finding | Failure | Rule |
+|---|---|---|---|---|---|
+| C11 | Should fix | `CardImportModel.swift:648`, `:661`, `:698-701`; `BackupImport.swift:39` | The end of an import waits for the look with no limit, and Stop doesn't end the wait. Only Stop and Quit cancels the look. | Library app, 3 photos in both folders, the look held: after Stop the import still runs, the toolbar says "Stopping after this photo…" with no photo in progress, and the library lists no project. When the look ends, the question to delete the 3 originals comes up, though Stop was pressed. The scan usually leaves the look little to do, but the look also goes into packages, which the scan passes over, and a network folder that stops answering holds it until the system gives up. From the code, cancelling alone frees a slow look (it checks every 512 entries) but not one stuck in a system call: the wait itself has to end. The summary then says that some of the source can't be read, which §16.8 already provides for. | Design §7.2, §8.2, §16.8 |
+| C12 | Should fix | `CardImportModel.swift:672` | After a Stop or a failed import the library app refreshes only its projects and counts, not its volumes or the list on screen. So Q1 is fixed for the sidebar only. | Stop an import into the existing project that is on screen, on a disk the library had no photos on: the project's count is 2 (1 without a backup), the grid shows 0, and after a reload the photos are listed as offline, though the disk is there. They stay so until a disk is mounted or unmounted, another import ends or the app starts again. The same on `develop`, by its code. With `didFinishCopyImport(error.result)` there, as a pulled card already gets, the test shows the photos, online. That also selects the project, as after a finished import. | QA Q1 |
+
+#### Without the fix
+
+Each piece was taken out alone in that copy and four suites run
+(`BackupImportModelTests`, `BackupImportTests`, `BackupSummaryTests`,
+`UnlistedFilesTests`).
+
+| Taken out | Fails |
+|---|---|
+| The regular-file test | `aLinkToTheSameContentIsNotABackup` |
+| The task of its own in `tellLibrary` | `aStoppedImportIsCompletedByTheNext`, `aStopDuringTheLastPhotoShowsTheImport`, `aStoppedServerImportUpdatesTheLibrary` |
+| R17's condition | `theLibraryAppWarnsOfASecondCopyOnlyWhenOneCanCome` |
+| The line on unlisted photos | `photosTheImportDoesNotListAreWarnedAbout` and five more |
+| Unlisted photos making the row a warning | `photosTheImportDoesNotListAreAWarning` and two more |
+| The wait for the look | `theLookThroughTheCardDoesNotHoldUpTheCopy` and ten more |
+| An unfinished look counting as unreadable | `aLookThatFailedOrAStopIsSaid` |
+| A running import keeping its own look | `theLookBelongsToTheScannedSource` |
+| Passing over Photos libraries | `aPhotosLibraryIsNotLookedInto` |
+| A rescan dropping the look | No result: the run hung and was cut off after 560 s |
+
+#### Checked and fine
+
+- **What the look touches.** It lists folders and asks for each match whether it
+  is a regular file. It opens and writes nothing, and doesn't follow links below
+  the source.
+- **A card pulled during the look.** A FAT32 image detached by force 0 to 320 ms
+  after the look began, 10 times: each time the look had either finished, with
+  the right answer, or said that it couldn't read everything.
+- **Who owns a look.** Every change of source, a rescan and a swapped card go
+  through `rescan`, which drops it. Turning the backup off drops it too. The
+  running import's own look is never cancelled by these. A look that is missing
+  when copying starts is started then.
+- **Deletion and ejecting** come after the look, also when it is slow, and only
+  for files with both copies checked. What the look finds plays no part in them.
+- **R17** matches the PRD: the library app, a token in the folder or file name
+  template, and a file with a checked backup copy and no destination copy, copies
+  the catalog refused included. The importer's line is unchanged.
+- **What is listed and copied** is unchanged: `FileScanner.scan` and
+  `CopyImporter` are not in the diff.
+- **Strings, release bundles.** Both new strings are in the catalog. No code only
+  for the script was added.
+- **Determinism.** Structural argument: the new model tests are in the serialized
+  suite and wait on gates, tasks or state; the look's tests use folders of their
+  own. As a bound only, 5 runs in a row of 32 of the model tests passed.
+
+#### Not filed
+
+- With the destination on the source, outside `DCIM`, "They are not backed up" can
+  be untrue of earlier imports there that are. It errs on the safe side.
+- On a card, photos in the app's own formats inside a package in `DCIM` are
+  neither listed nor warned about, as §16.15 accepts for a folder. I know of no
+  camera that writes them.
