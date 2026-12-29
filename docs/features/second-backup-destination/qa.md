@@ -672,11 +672,12 @@ P2 the photos are in the library.
 - Importer, first card pulled while the same-disk question is up: the window moves to the new card behind the alert, and Import Anyway then does nothing without saying so. This is what M14 asks (first run).
 - A Stop before the first file is finished leaves an empty project; `develop` does the same.
 - RAW goldens were skipped on macOS 27.3 in the first run (made on 27.2.1), and `RAWEdgeSmearTests` needs real raws on a new macOS: not this branch.
-- `review.md` proposes a Bug for `.HIF` stills not being listed; it is the designer's proposal, for the owner to pick. R18 does warn about them (l-src-hif).
+- `review.md` proposed a Bug for `.HIF` stills not being listed; the owner declined it (2026-12-29). R18 does warn about them (l-src-hif).
 
 ## Follow-up
 
 Rerun at 39776905, 2026-12-28.
 
 - **Q1: Fixed.** s13, and the Stop and failure runs with and without a backup: the project is selected and its photos are listed and online.
-- **P1 to P7:** not yet reported by the owner. P1, P2, P4, P6 and P7 are as before; P3 now also covers the two new summary lines; P5 now also covers a real card showing no false warning.
+- **Sign-off, 2026-12-29, at 9e68cb0a.** The owner: "Checks pass, sign off." No check was named as left open (P6 was optional).
+- **Proposed issue declined.** The owner does not want the `.HIF` Bug filed.

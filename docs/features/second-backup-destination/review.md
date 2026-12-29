@@ -375,7 +375,7 @@ is left for the product manager, and it blocks nothing:
 The DCIM-only bug (videos a camera records outside `DCIM` are not listed) was
 filed as #440.
 
-Proposed, not filed, for the owner to pick:
+Proposed; the owner declined it on 2026-12-29, so it is not filed:
 
 - **Title:** Card import does not list `.HIF` stills. **Type:** Bug.
   **Body:** "Several cameras write HEIF stills with the extension `.HIF`. The
