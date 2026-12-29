@@ -56,7 +56,7 @@ Principles (drawn from `README.md` and `CLAUDE.md`):
 
 ## Now (maximum three)
 
-1. [#97](https://github.com/sesser/Gus/issues/97) `second-backup-destination`: Card imports copy to one place only ([folder](features/second-backup-destination/))
+Nothing is in progress. The owner picks what comes next.
 
 ## Next
 
