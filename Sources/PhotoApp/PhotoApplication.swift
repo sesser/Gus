@@ -168,7 +168,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // A stopped server import removes its hidden partial download, or
             // finishes cataloging the photo it verified, before the app goes
             // (code review C7).
-            await library.cardImport.waitUntilDone(timeout: .seconds(10))
+            // With a backup folder a card's import finishes both copies of its
+            // shot, for as long as it writes (issue #97, R9).
+            await library.cardImport.waitUntilStopped()
             // A stopped publish waits for answers to fully sent files, at most
             // its bound from when it began to end, records accepted uploads and
             // removes its rendered files (R17, R24). The bound is its own.

@@ -108,6 +108,10 @@ the download.
 - An import window for cards and folders, with naming templates and
   metadata presets
 - Every copy is read back and checked by hash before the source can be deleted
+- Copy a card or folder to a backup folder too, in the same import, in both
+  apps. The backup is checked the same way, an original is deleted only when
+  both copies are, and a summary says what was backed up and what it knows was
+  not. It never says the card can be erased
 - Drag a folder from Finder to add it in place as a project
 - A standalone importer app for copying cards without a library
 - Import from an Immich server: add a server (its address and an API key),
@@ -340,8 +344,8 @@ export of your own photos (only an HDR merge can write a DNG), recovering a
 camera's tone curve for JPEG merges, sky and named-object masks, hand-made and
 burst stacks, panorama merge, finding photos of a person, black and white for
 part of a photo (through a mask), mapping of Lightroom black and white settings
-on import, hierarchical keywords, importing straight from a camera over USB, a
-second backup destination on import, importing from or publishing to servers
+on import, hierarchical keywords, importing straight from a camera over USB,
+importing from or publishing to servers
 other than Immich, albums in Apple Photos or replacing a photo there, finding
 what you've published or changed since (#298), publishing videos or HDR,
 publishing from `photocli`, importing videos or edits from Immich, HDR export

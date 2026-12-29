@@ -31,15 +31,20 @@ public struct ImportCommands: Commands {
         menu.map { test($0.state) } ?? false
     }
 
+    private var importTitle: String {
+        if case .backUp? = menu?.state.action { return String(localized: "Back Up Photos", comment: "File menu: nothing new to import, library photos to back up") }
+        return String(localized: "Import Selected Photos")
+    }
+
     public var body: some Commands {
         CommandGroup(after: .newItem) {
             Button("Choose Folder…") { model?.chooseFolder() }
                 .keyboardShortcut("o", modifiers: .command)
-                .disabled(!can { !$0.isImporting })
+                .disabled(!can { !$0.holdsSource })
             if includesLibraryItems {
                 // Servers (issue #271, design §7): no shortcuts.
                 Button("Add Server…") { model?.showAddServer() }
-                    .disabled(!can { !$0.isImporting })
+                    .disabled(!can { !$0.holdsSource })
                 Button("Edit Server…") { model?.showEditServer() }
                     .disabled(!can { $0.isServer && !$0.isImporting && !$0.serverIsBusyPublishing })
                 Button("Remove Server…") { model?.askToRemoveServer() }
@@ -47,15 +52,17 @@ public struct ImportCommands: Commands {
             }
             Button("Rescan") { model?.rescanSource() }
                 .keyboardShortcut("r", modifiers: .command)
-                .disabled(!can { $0.hasSource && !$0.isImporting })
-            Button("Import Selected Photos") { model?.startImport() }
+                .disabled(!can { $0.hasSource && !$0.holdsSource })
+            Button(importTitle) { model?.startImport() }
                 .keyboardShortcut(.return, modifiers: [])
-                .disabled(!can { $0.hasSource && $0.selectedCount > 0 && !$0.isImporting })
+                .disabled(!can(\.canImport))
             if includesSharedItems {
                 Button("Stop Import") { menu?.stopImport() }
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!(menu?.canStopImport ?? false))
             }
+            Button("Show Import Summary") { model?.showsImportSummary = true }
+                .disabled(!can { $0.canShowSummary })
             Divider()
         }
         CommandGroup(after: .pasteboard) {
@@ -76,7 +83,7 @@ public struct ImportCommands: Commands {
                 get: { menu?.state.includesVideos ?? false },
                 set: { model?.includesVideos = $0 }
             ))
-            .disabled(!can { !$0.isImporting && !$0.isServer })
+            .disabled(!can { !$0.holdsSource && !$0.isServer })
             if includesLibraryItems {
                 Toggle("Show Photos Already in Library", isOn: Binding(
                     get: { menu?.state.showsDuplicates ?? false },
@@ -136,7 +143,7 @@ public struct ImportMenuContext: Equatable {
     }
 
     /// File ▸ Stop Import (⌘.) for the import window.
-    public var canStopImport: Bool { state.isImporting }
+    public var canStopImport: Bool { state.isImporting && !state.isStopping }
 
     @MainActor
     public func stopImport() {
@@ -147,7 +154,13 @@ public struct ImportMenuContext: Equatable {
 struct ImportMenuState: Equatable {
     var hasSource: Bool
     var selectedCount: Int
+    /// What Import does now: import the chosen photos, or only back up.
+    var action: ImportAction
+    var isStopping: Bool
+    var canShowSummary: Bool
     var isImporting: Bool
+    /// The source, what is listed and what is chosen can't change.
+    var holdsSource: Bool
     var includesVideos: Bool
     var showsDuplicates: Bool
     var copiesOnly: Bool
@@ -160,6 +173,10 @@ struct ImportMenuState: Equatable {
     var albumID: String?
     var albumCount: Int
 
+    /// Import Selected Photos. Not while the backup folder is checked or asked
+    /// about: Return, which that alert leaves unused, would start a second Import.
+    var canImport: Bool { hasSource && action.isEnabled && !holdsSource }
+
     @MainActor
     init(_ model: CardImportModel) {
         hasSource = model.hasSource
@@ -169,8 +186,12 @@ struct ImportMenuState: Equatable {
         albumID = model.browse?.albumID
         albumCount = model.browse?.albums.count ?? 0
         selectedCount = model.selectedShots.count
+        action = model.importAction
+        isStopping = model.isStopping
+        canShowSummary = model.canShowImportSummary
         // `progress` is observed and set with the import task, which is not.
         isImporting = model.progress != nil || model.isImporting
+        holdsSource = model.holdsSource
         includesVideos = model.includesVideos
         showsDuplicates = model.showsDuplicates
         copiesOnly = model.copiesOnly

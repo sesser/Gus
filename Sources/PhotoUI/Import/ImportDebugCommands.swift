@@ -13,6 +13,7 @@ import PhotoCore
 ///            | template folder|file|project <text> | tokens … (see TemplateFieldProbe)
 ///            | grid (each cell: name, checked, focus) | key left|right|up|down|space|return (to the grid)
 ///            | contextmenu <index> [<item title>] | options on|off | duplicates on|off | gridshot <png> (the grid alone)
+///            | backup <path>|on|off (waits) | summary [close|show] (the summary's headline, lines and rows)
 ///            | optionsshot <png> (the options inspector's content) | scroll <index>|end (a server's paging)
 @MainActor
 public enum ImportDebugCommands {
@@ -36,6 +37,23 @@ public enum ImportDebugCommands {
             model.click(model.visibleShots[index], extend: false)
         case "dest":
             model.destination = URL(fileURLWithPath: argument)
+            await model.backupTask?.value
+        case "backup":
+            switch argument {
+            case "on": model.makesBackup = true
+            case "off": model.makesBackup = false
+            default:
+                model.backupFolder = URL(fileURLWithPath: argument)
+                model.makesBackup = true
+            }
+            await model.backupTask?.value
+        case "summary":
+            switch argument {
+            case "close": model.showsImportSummary = false
+            case "show": model.showsImportSummary = model.canShowImportSummary
+            default: printSummary(model)
+            }
+            try? await Task.sleep(for: .milliseconds(argument.isEmpty ? 0 : 600))
         case "job":
             model.jobCode = argument
         case "template":
@@ -56,7 +74,7 @@ public enum ImportDebugCommands {
         case "run":
             model.startImport()
             try? await Task.sleep(for: .milliseconds(100))
-            while model.isImporting { try? await Task.sleep(for: .milliseconds(100)) }
+            while model.isImporting || model.isCheckingBackup { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .milliseconds(500))
         case "stop":
             // As Stop (⌘.): waits for the import to end.
@@ -168,6 +186,8 @@ public enum ImportDebugCommands {
         while model.isScanning || model.browse?.isConnecting == true || model.browse?.isLoadingPage == true {
             try? await Task.sleep(for: .milliseconds(100))
         }
+        // Which library photos a backup folder covers, looked up after a scan.
+        await model.backupTask?.value
     }
 
     public static func printState(_ model: CardImportModel) {
@@ -179,7 +199,25 @@ public enum ImportDebugCommands {
         parts.append("error \(model.readError ?? "-") camera \(camera ?? "-") options \(model.showsOptions)")
         parts.append("folders \(model.folderTemplate) files \(model.fileTemplate) project \(model.projectNameTemplate)")
         parts.append("copying \(model.isCopying) selectAll \(model.canSelectAll) deselectAll \(model.canDeselectAll)")
+        parts.append("backup \(model.hasBackup ? model.backupFolder?.path ?? "none" : "off") status \(model.backupStatusText ?? "-")")
+        parts.append("button \(model.importTitle) enabled \(model.importAction.isEnabled && !model.isCheckingBackup)")
+        if model.hasBackup { parts.append("captions [\(model.backupCaptions.joined(separator: " | "))]") }
         print("debug-script: " + parts.joined(separator: " "))
+    }
+
+    private static func printSummary(_ model: CardImportModel) {
+        guard let summary = model.importSummary else {
+            print("debug-script: import summary: none")
+            return
+        }
+        print("debug-script: import summary shown \(model.showsImportSummary) \(BackupText.symbol(summary.symbol)) \(BackupText.headline(summary))")
+        let lines = [summary.cause.map(BackupText.cause)].compactMap { $0 }
+            + BackupText.verdictLines(summary)
+            + summary.details.map { BackupText.detail($0, source: summary.sourceName) }
+        for line in lines { print("debug-script: import summary line \(line)") }
+        for (list, rows) in [("not backed up", summary.report.notBackedUp), ("not copied", summary.report.notCopied)] {
+            for row in rows { print("debug-script: import summary \(list) \(summary.path(of: row.url)): \(BackupText.reason(row.reason))") }
+        }
     }
 }
 #endif

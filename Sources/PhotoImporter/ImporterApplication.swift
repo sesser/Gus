@@ -103,7 +103,7 @@ enum ImporterDebugScript {
         started = true
         setvbuf(stdout, nil, _IOLBF, 0)
         let commands = DebugScriptCheck.commands(in: script)
-        checks = DebugScriptChecks(conditions: ["import": .when { !model.isImporting }], queries: [:])
+        checks = DebugScriptChecks(conditions: ["import": .when { !model.isImporting && !model.isCheckingBackup }], queries: [:])
         Task {
             try? await Task.sleep(for: .seconds(1))
             for command in commands {
@@ -142,6 +142,9 @@ enum ImporterDebugScript {
         case "about":
             await AboutDebugCommands.run(rest, appName: AppBranding.importerDisplayName)
         case "quit":
+            // An open sheet would keep the app from quitting.
+            model.showsImportSummary = false
+            try? await Task.sleep(for: .milliseconds(600))
             QuitGuard.allowsQuit = true
             NSApp.terminate(nil)
         default:

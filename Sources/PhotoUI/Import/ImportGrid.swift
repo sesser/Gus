@@ -226,10 +226,12 @@ final class ImportGridController: NSObject, NSCollectionViewDataSource, NSCollec
             setFocus(shot.id)
             if !shot.isDuplicate {
                 let included = selection.contains(shot.id)
-                menu.addItem(ClosureMenuItem(included ? String(localized: "Deselect", comment: "Import grid context menu")
-                                                      : String(localized: "Select", comment: "Import grid context menu")) {
+                let item = ClosureMenuItem(included ? String(localized: "Deselect", comment: "Import grid context menu")
+                                                    : String(localized: "Select", comment: "Import grid context menu")) {
                     [weak self] in self?.toggle(shot, extend: false)
-                })
+                }
+                item.isEnabled = !model.holdsSourceForBackup
+                menu.addItem(item)
                 menu.addItem(.separator())
             }
         }

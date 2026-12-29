@@ -18,6 +18,27 @@ public enum MainActorWait {
                                sleep: { try? await Task.sleep(for: $0) })
     }
 
+    /// The same for work that may take long: gives up only once `work`, which
+    /// grows as the work goes on, has stood still for `idleLimit`. Returns true
+    /// when `condition` stopped holding.
+    @discardableResult
+    public static func whileTrue(_ condition: () -> Bool, idleLimit: Duration, work: () -> Int64) async -> Bool {
+        let clock = ContinuousClock()
+        let start = clock.now
+        return await whileTrue(condition, idleLimit: idleLimit, work: work, interval: .milliseconds(50),
+                               elapsed: { clock.now - start }, sleep: { try? await Task.sleep(for: $0) })
+    }
+
+    static func whileTrue(_ condition: () -> Bool, idleLimit: Duration, work: () -> Int64, interval: Duration,
+                          elapsed: () -> Duration, sleep: (Duration) async -> Void) async -> Bool {
+        var last = work(), changed = elapsed()
+        return await whileTrue(condition, timeout: idleLimit, interval: interval, elapsed: {
+            let now = work()
+            if now != last { (last, changed) = (now, elapsed()) }
+            return elapsed() - changed
+        }, sleep: sleep)
+    }
+
     /// The same, with the time read from `elapsed` and waited by `sleep`
     /// (tests stand in for both, so they don't depend on the machine's load).
     static func whileTrue(_ condition: () -> Bool, timeout: Duration, interval: Duration,
