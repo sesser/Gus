@@ -276,6 +276,50 @@
         }
       }
     },
+    "%@ · %lld not backed up" : {
+      "comment" : "Import window subtitle: what the import did, then its backup",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld not backed up"
+          }
+        }
+      }
+    },
+    "%@ · %lld other not backed up" : {
+      "comment" : "Import window subtitle: what the import did, then the number of files it didn't cover; one",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld other not backed up"
+          }
+        }
+      }
+    },
+    "%@ · %lld others not backed up" : {
+      "comment" : "Import window subtitle: what the import did, then the number of files it didn't cover; two or more",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld others not backed up"
+          }
+        }
+      }
+    },
+    "%@ · Backup complete" : {
+      "comment" : "Import window subtitle: what the import did, then its backup",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Backup complete"
+          }
+        }
+      }
+    },
     "%@+%@" : {
       "comment" : "Grid badge for a RAW+JPEG pair; the first type is the file shown",
       "localizations" : {
@@ -556,6 +600,213 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld could not be imported."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files are backed up." : {
+      "comment" : "Activity: an import with a backup folder",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is backed up."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are backed up."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files are not backed up" : {
+      "comment" : "Import summary: headline",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is not backed up"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are not backed up"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files are not backed up." : {
+      "comment" : "Activity: an import with a backup folder",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is not backed up."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are not backed up."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files don’t have both copies and are not deleted." : {
+      "comment" : "Alert before originals are deleted, with a backup folder",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file doesn’t have both copies and is not deleted."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files don’t have both copies and are not deleted."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files on “%@” are in the library outside the destination folder, so they are not backed up. To back them up, choose a destination folder that contains them and import again." : {
+      "comment" : "Import summary; the card's or folder's name",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld file on “%2$@” is in the library outside the destination folder, so it is not backed up. To back it up, choose a destination folder that contains it and import again."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld files on “%2$@” are in the library outside the destination folder, so they are not backed up. To back them up, choose a destination folder that contains them and import again."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files on “%@” were left out of this import and are not backed up." : {
+      "comment" : "Import summary; the card's or folder's name",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld file on “%2$@” was left out of this import and is not backed up."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld files on “%2$@” were left out of this import and are not backed up."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files were already in the backup folder." : {
+      "comment" : "Import summary",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file was already in the backup folder."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files were already in the backup folder."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files were copied to the backup folder." : {
+      "comment" : "Import summary",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file was copied to the backup folder."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files were copied to the backup folder."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files were not copied to the destination" : {
+      "comment" : "Import summary: headline",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file was not copied to the destination"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files were not copied to the destination"
                 }
               }
             }
@@ -978,6 +1229,121 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld of %lld selected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of them are videos that Show Videos is hiding." : {
+      "comment" : "Import summary: after the number of files left out",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of them is a video that Show Videos is hiding."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of them are videos that Show Videos is hiding."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld originals were deleted from “%@”." : {
+      "comment" : "Import summary; the card's or folder's name",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld original was deleted from “%2$@”."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld originals were deleted from “%2$@”."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld originals were kept." : {
+      "comment" : "Import summary",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld original was kept."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld originals were kept."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos already in the library are backed up too." : {
+      "comment" : "Import options, Backup section",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo already in the library is backed up too."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos already in the library are backed up too."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos already in the library are stored outside the destination folder and aren’t backed up." : {
+      "comment" : "Import options, Backup section",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo already in the library is stored outside the destination folder and isn’t backed up."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos already in the library are stored outside the destination folder and aren’t backed up."
                 }
               }
             }
@@ -2265,6 +2631,17 @@
         }
       }
     },
+    "A different file with this name is already in the backup folder. Move or rename it, or choose another backup folder." : {
+      "comment" : "Import summary: why a file has no copy",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A different file with this name is already in the backup folder. Move or rename it, or choose another backup folder."
+          }
+        }
+      }
+    },
     "A filter hides some of this source's photos" : {
       "comment" : "Loupe caption: the Filtered badge tooltip",
       "localizations" : {
@@ -3148,6 +3525,17 @@
         }
       }
     },
+    "All %lld files in this import are backed up" : {
+      "comment" : "Import summary: headline, for two files or more",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All %lld files in this import are backed up"
+          }
+        }
+      }
+    },
     "All %lld Photos Are Already in the Library" : {
       "comment" : "Import window: every shot is in the library",
       "localizations" : {
@@ -3269,6 +3657,184 @@
         }
       }
     },
+    "Also copy to a backup folder" : {
+      "comment" : "Import options, Backup section: check box",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also copy to a backup folder"
+          }
+        }
+      }
+    },
+    "Back them up to copy any that are missing from the backup folder." : {
+      "comment" : "Import window, under All N Photos Are Already in the Library, with a backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back them up to copy any that are missing from the backup folder."
+          }
+        }
+      }
+    },
+    "Back Up %lld Photos" : {
+      "comment" : "Import window button: nothing new to import",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Back Up %lld Photo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Back Up %lld Photos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Back Up Anyway" : {
+      "comment" : "Alert button: the backup folder is on the same disk, and nothing new is imported",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back Up Anyway"
+          }
+        }
+      }
+    },
+    "Back Up Photos" : {
+      "comment" : "File menu: nothing new to import, library photos to back up",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back Up Photos"
+          }
+        }
+      }
+    },
+    "Backed up %lld files" : {
+      "comment" : "Import window subtitle after a run that only backed up",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Backed up %lld file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Backed up %lld files"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Backup" : {
+      "comment" : "Import options: section heading for a second copy of the imported files",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup"
+          }
+        }
+      }
+    },
+    "Backup folder" : {
+      "comment" : "VoiceOver: the backup folder's path in the import options",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup folder"
+          }
+        }
+      }
+    },
+    "Can’t Back Up to “%@”" : {
+      "comment" : "Alert title before an import; the backup folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t Back Up to “%@”"
+          }
+        }
+      }
+    },
+    "Choose a Backup Folder" : {
+      "comment" : "Alert title before an import: no backup folder is chosen",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a Backup Folder"
+          }
+        }
+      }
+    },
+    "Choose a folder for a second copy of the imported files." : {
+      "comment" : "Open panel message: the backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a folder for a second copy of the imported files."
+          }
+        }
+      }
+    },
+    "Choose backup folder" : {
+      "comment" : "VoiceOver: the button beside the backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose backup folder"
+          }
+        }
+      }
+    },
+    "Copying to the destination and backup folders" : {
+      "comment" : "VoiceOver: the import's progress bar",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copying to the destination and backup folders"
+          }
+        }
+      }
+    },
+    "Don’t erase the originals in “%@” yet. To finish, import from it again." : {
+      "comment" : "Import summary; the card's or folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t erase the originals in “%@” yet. To finish, import from it again."
+          }
+        }
+      }
+    },
     "Drag to set the order of the sections in the Adjust tab for photos. The order does not change how photos look." : {
       "comment" : "Settings ▸ Adjust, above the list of sections",
       "localizations" : {
@@ -3280,6 +3846,105 @@
         }
       }
     },
+    "Each copy is checked and uses the same subfolders and file names. Sidecar files stay in the destination folder, and the backup folder isn’t added to the library." : {
+      "comment" : "Import options, Backup section (library app)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each copy is checked and uses the same subfolders and file names. Sidecar files stay in the destination folder, and the backup folder isn’t added to the library."
+          }
+        }
+      }
+    },
+    "Each copy is checked and uses the same subfolders and file names. Sidecar files stay in the destination folder." : {
+      "comment" : "Import options, Backup section (importer)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each copy is checked and uses the same subfolders and file names. Sidecar files stay in the destination folder."
+          }
+        }
+      }
+    },
+    "Each one was copied to the destination and backup folders and checked." : {
+      "comment" : "Alert before originals are deleted, with a backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each one was copied to the destination and backup folders and checked."
+          }
+        }
+      }
+    },
+    "Erasing that disk erases the backup too." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erasing that disk erases the backup too."
+          }
+        }
+      }
+    },
+    "Every photo and video the import can read in the DCIM folder of “%@” is backed up." : {
+      "comment" : "Import summary; the card's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every photo and video the import can read in the DCIM folder of “%@” is backed up."
+          }
+        }
+      }
+    },
+    "Every photo and video the import can read in “%@” is backed up." : {
+      "comment" : "Import summary; the folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every photo and video the import can read in “%@” is backed up."
+          }
+        }
+      }
+    },
+    "File %lld of %lld · %lld not backed up" : {
+      "comment" : "Import window and Activity: files copied, then files that failed to reach the backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File %1$lld of %2$lld · %3$lld not backed up"
+          }
+        }
+      }
+    },
+    "Files can’t be written to this folder. Check its permissions, or choose another folder." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files can’t be written to this folder. Check its permissions, or choose another folder."
+          }
+        }
+      }
+    },
+    "Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied." : {
+      "comment" : "Import summary, for a card, after what is backed up",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files outside the DCIM folder, where some cameras record video, and files in formats the import can’t read are not copied."
+          }
+        }
+      }
+    },
     "General" : {
       "comment" : "Settings window pane",
       "localizations" : {
@@ -3287,6 +3952,116 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "General"
+          }
+        }
+      }
+    },
+    "If that disk fails, both copies are lost." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If that disk fails, both copies are lost."
+          }
+        }
+      }
+    },
+    "Import Anyway" : {
+      "comment" : "Alert button: the backup folder is on the same disk",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import Anyway"
+          }
+        }
+      }
+    },
+    "No backup folder is chosen." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No backup folder is chosen."
+          }
+        }
+      }
+    },
+    "No files were backed up" : {
+      "comment" : "Import summary: headline",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files were backed up"
+          }
+        }
+      }
+    },
+    "No files were backed up." : {
+      "comment" : "Activity: an import with a backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files were backed up."
+          }
+        }
+      }
+    },
+    "No originals were deleted." : {
+      "comment" : "Import summary",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No originals were deleted."
+          }
+        }
+      }
+    },
+    "Not backed up" : {
+      "comment" : "Import summary: list heading",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not backed up"
+          }
+        }
+      }
+    },
+    "Not copied to the destination" : {
+      "comment" : "Import summary: list heading",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not copied to the destination"
+          }
+        }
+      }
+    },
+    "Originals are deleted only after both copies are checked, and you’re asked first." : {
+      "comment" : "Import options, After Import section, with a backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Originals are deleted only after both copies are checked, and you’re asked first."
+          }
+        }
+      }
+    },
+    "Photos that were already in the library are not deleted." : {
+      "comment" : "Alert before originals are deleted, with a backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos that were already in the library are not deleted."
           }
         }
       }
@@ -3309,6 +4084,281 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Restore Defaults"
+          }
+        }
+      }
+    },
+    "Show Import Summary" : {
+      "comment" : "File menu: the last import's summary, when it had a backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Import Summary"
+          }
+        }
+      }
+    },
+    "Some of “%@” can’t be read. Nothing there is backed up." : {
+      "comment" : "Import summary; the card's or folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of “%@” can’t be read. Nothing there is backed up."
+          }
+        }
+      }
+    },
+    "Stopping after this photo…" : {
+      "comment" : "Import window and Activity: Stop was pressed, both copies of a photo are finished",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopping after this photo…"
+          }
+        }
+      }
+    },
+    "The backup disk is full." : {
+      "comment" : "Import summary: why the import didn't finish",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The backup disk is full."
+          }
+        }
+      }
+    },
+    "The backup folder became unavailable." : {
+      "comment" : "Import summary: why the import didn't finish",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The backup folder became unavailable."
+          }
+        }
+      }
+    },
+    "The backup folder is not available." : {
+      "comment" : "Import summary: why a file has no copy",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The backup folder is not available."
+          }
+        }
+      }
+    },
+    "The backup folder is on the same disk as the destination folder" : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The backup folder is on the same disk as the destination folder"
+          }
+        }
+      }
+    },
+    "The backup folder is on the same disk as the destination folder. If that disk fails, both copies are lost." : {
+      "comment" : "Import summary",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The backup folder is on the same disk as the destination folder. If that disk fails, both copies are lost."
+          }
+        }
+      }
+    },
+    "The backup folder is on the same disk as “%@”" : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder; the card's or source folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The backup folder is on the same disk as “%@”"
+          }
+        }
+      }
+    },
+    "The backup folder is on the same disk as “%@”. Erasing that disk erases the backup too." : {
+      "comment" : "Import summary; the card's or folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The backup folder is on the same disk as “%@”. Erasing that disk erases the backup too."
+          }
+        }
+      }
+    },
+    "The copy does not match the original." : {
+      "comment" : "Import summary: why a file has no copy",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy does not match the original."
+          }
+        }
+      }
+    },
+    "The copy failed: %@" : {
+      "comment" : "Import summary: why a file has no copy; the system's text",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy failed: %@"
+          }
+        }
+      }
+    },
+    "The destination folder is inside this folder." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The destination folder is inside this folder."
+          }
+        }
+      }
+    },
+    "The file in this import is backed up" : {
+      "comment" : "Import summary: headline, for one file",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file in this import is backed up"
+          }
+        }
+      }
+    },
+    "The folder can’t be found. Connect its disk, or choose another folder." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder can’t be found. Connect its disk, or choose another folder."
+          }
+        }
+      }
+    },
+    "The import ended before this file." : {
+      "comment" : "Import summary: why a file has no copy",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The import ended before this file."
+          }
+        }
+      }
+    },
+    "The import ended early: %@" : {
+      "comment" : "Import summary: why the import didn't finish; the system's text",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The import ended early: %@"
+          }
+        }
+      }
+    },
+    "The original can’t be read." : {
+      "comment" : "Import summary: why a file has no copy",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The original can’t be read."
+          }
+        }
+      }
+    },
+    "There is no room left on the disk." : {
+      "comment" : "Import summary: why a file has no copy",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no room left on the disk."
+          }
+        }
+      }
+    },
+    "They are stored outside the destination folder, so they aren’t backed up. To back them up, choose a destination folder that contains them." : {
+      "comment" : "Import window, under All N Photos Are Already in the Library, with a backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They are stored outside the destination folder, so they aren’t backed up. To back them up, choose a destination folder that contains them."
+          }
+        }
+      }
+    },
+    "This folder holds photos that are in the library." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder holds photos that are in the library."
+          }
+        }
+      }
+    },
+    "This folder is inside the destination folder." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder is inside the destination folder."
+          }
+        }
+      }
+    },
+    "This folder is inside “%@”, which you are importing from." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder; the card's or source folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder is inside “%@”, which you are importing from."
+          }
+        }
+      }
+    },
+    "This is the destination folder." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is the destination folder."
+          }
+        }
+      }
+    },
+    "This is the folder you are importing from." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is the folder you are importing from."
           }
         }
       }
@@ -7357,6 +8407,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Waiting for “%@”…"
+          }
+        }
+      }
+    },
+    "Warning" : {
+      "comment" : "VoiceOver: before a line about the backup folder",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warning"
           }
         }
       }
@@ -12278,6 +13339,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Looking at photos for keyword suggestions"
+          }
+        }
+      }
+    },
+    "Looking for other photos and videos…" : {
+      "comment" : "Import window and Activity: everything is copied, and the source is still being looked through for photos the import doesn't list",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for other photos and videos…"
           }
         }
       }
@@ -18990,6 +20062,39 @@
         }
       }
     },
+    "You stopped the import." : {
+      "comment" : "Import summary: why the import didn't finish",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You stopped the import."
+          }
+        }
+      }
+    },
+    "Your templates can name files differently next time, so the backup folder may get a second copy of some files." : {
+      "comment" : "Import summary (library app)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your templates can name files differently next time, so the backup folder may get a second copy of some files."
+          }
+        }
+      }
+    },
+    "Your templates can name files differently next time, which makes second copies. To avoid that, import the same photos with the same job code, on the same day." : {
+      "comment" : "Import summary (importer)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your templates can name files differently next time, which makes second copies. To avoid that, import the same photos with the same job code, on the same day."
+          }
+        }
+      }
+    },
     "ZIP" : {
       "comment" : "Export window: TIFF compression",
       "localizations" : {
@@ -19580,6 +20685,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%1$@” and “%2$@” are the RAW and JPEG files of one photo."
+          }
+        }
+      }
+    },
+    "“%@” also holds photos or videos that the import doesn’t list. They are not backed up." : {
+      "comment" : "Import summary and Activity; the card's or folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” also holds photos or videos that the import doesn’t list. They are not backed up."
           }
         }
       }
@@ -20255,6 +21371,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” stopped responding"
+          }
+        }
+      }
+    },
+    "“%@” was ejected." : {
+      "comment" : "Import summary; the card's or folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” was ejected."
+          }
+        }
+      }
+    },
+    "“%@” was ejected. Connect it again to finish the backup." : {
+      "comment" : "Import summary; the card's or folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” was ejected. Connect it again to finish the backup."
           }
         }
       }
@@ -25413,6 +26551,17 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "“%@”, which you are importing from, is inside this folder." : {
+      "comment" : "Alert before an import with a backup folder, and the line under the folder; the card's or source folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”, which you are importing from, is inside this folder."
           }
         }
       }

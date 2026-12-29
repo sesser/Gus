@@ -111,7 +111,7 @@ struct ActivityToolbarItem: View {
                                     },
                                     detail: copy.progressDetail,
                                     progress: Double(progress.bytesDone) / Double(max(progress.bytesTotal, 1)),
-                                    stop: { copy.cancelImport() }))
+                                    stop: { copy.cancelImport() }, stopDisabled: copy.isStopping))
         }
         if let progress = model.export.progress {
             let folder = model.export.destination.lastPathComponent

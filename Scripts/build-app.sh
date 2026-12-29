@@ -124,7 +124,6 @@ swift_build() {
 swift_build --product "$SWIFT_PRODUCT"
 swift_build --product catalog-strings
 swift_build --product help-book
-swift_build --product app-icon
 BIN=$(swift_build --show-bin-path)
 
 LINKED_SDK=$(vtool -show-build "$BIN/$SWIFT_PRODUCT" | awk '$1 == "sdk" { print $2; exit }')
@@ -182,8 +181,15 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
     --version "$MARKETING_VERSION" --build "$CURRENT_PROJECT_VERSION" \
     "$APP/Contents/Resources"
 
+# The icon: Support/AppIcon/AppIcon.appiconset holds every size iconutil expects, already in
+# the macOS icon shape (an 824 px body on a 1024 px canvas). Recent macOS draws .icns icons on
+# a light plate at the non-Retina 16 and 32 px sizes, whatever their shape (tested on macOS
+# 27); avoiding it takes the Icon Composer format, compiled by Xcode's actool, which this
+# build does not use (the layers for it are in Support/AppIcon/IconComposer-layers).
 ICONSET="$ROOT/build/$SWIFT_PRODUCT.iconset"
-"$BIN/app-icon" "$ROOT/Support/AppIcon.png" "$ICONSET"
+rm -rf "$ICONSET"
+mkdir -p "$ICONSET"
+cp "$ROOT/Support/AppIcon/AppIcon.appiconset"/icon_*.png "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 

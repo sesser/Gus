@@ -40,6 +40,13 @@ public struct ImportWindow: View {
                 }
             }
             .onAppear { model.refreshSources() }
+            // The backup folder's disk, or the card, may come, go or change (issue #97).
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in model.volumeDidMount() }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in model.refreshBackup() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+                if let window = model.window, notification.object as? NSWindow === window { model.refreshBackup() }
+            }
+            .modifier(BackupAlerts(model: model))
             .alert(deletionTitle, isPresented: Binding(get: { model.pendingDeletion != nil },
                                                        set: { if !$0 { model.confirmDeletion(false) } })) {
                 Button("Delete", role: .destructive) { model.confirmDeletion(true) }
@@ -53,7 +60,7 @@ public struct ImportWindow: View {
             }
             // A server import's failure (design §6.2, §6.3), or what of the
             // source can't be read (issue #401): title, message, OK.
-            .alert(model.serverAlert?.title ?? "", isPresented: Binding(get: { model.serverAlert != nil },
+            .alert(model.serverAlert?.title ?? "", isPresented: Binding(get: { model.serverAlert != nil && !model.showsImportSummary },
                                                                         set: { if !$0 { model.serverAlert = nil } }),
                    presenting: model.serverAlert) { _ in
                 // The default button (design §15, DQ-5): Return and Esc dismiss.
@@ -125,7 +132,7 @@ private struct ImportToolbar: ToolbarContent {
                 Label("Rescan", systemImage: "arrow.clockwise")
             }
             .help("Rescan")
-            .disabled(!model.hasSource || model.isImporting)
+            .disabled(!model.hasSource || model.holdsSource)
         }
         ToolbarItem(placement: .status) {
             ImportActivity(model: model)
@@ -141,7 +148,7 @@ private struct ImportToolbar: ToolbarContent {
                 if model.browse == nil {
                     Divider()
                     Toggle("Show Videos", isOn: $model.includesVideos)
-                        .disabled(model.isImporting)
+                        .disabled(model.holdsSource)
                     if !model.copiesOnly {
                         Toggle("Show Photos Already in Library", isOn: $model.showsDuplicates)
                     }
@@ -162,10 +169,13 @@ private struct ImportToolbar: ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             if model.isImporting {
                 Button("Stop") { model.cancelImport() }
+                    .disabled(model.isStopping)
             } else {
-                Button("Import \(model.selectedShots.count) Photos") { model.startImport() }
+                let action = model.importAction
+                Button(model.importTitle) { model.startImport() }
                     .buttonStyle(.borderedProminent)
-                    .disabled(model.selectedShots.isEmpty || !model.hasSource || (model.browse != nil && model.browse?.client == nil))
+                    .disabled(!action.isEnabled || !model.hasSource || model.isCheckingBackup
+                              || (model.browse != nil && model.browse?.client == nil))
             }
         }
     }
@@ -240,7 +250,7 @@ private struct SourceMenu: View {
             }
         }
         .help("Source")
-        .disabled(model.isImporting)
+        .disabled(model.holdsSource)
     }
 }
 
@@ -255,6 +265,12 @@ private struct ImportActivity: View {
             HStack(spacing: 8) {
                 ProgressView(value: Double(progress.bytesDone), total: Double(max(progress.bytesTotal, 1)))
                     .frame(width: 160)
+                    .modifier(BackupProgressLabel(isOn: model.makesBackup && model.browse == nil))
+                if progress.notBackedUp > 0 {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
                 Text(model.progressDetail ?? "")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -364,6 +380,8 @@ private struct ImportGridArea: View {
         case .allImported(let count):
             ContentUnavailableView {
                 Label("All \(count) Photos Are Already in the Library", systemImage: "checkmark.circle")
+            } description: {
+                if let text = model.libraryPhotosDescription { Text(text) }
             } actions: {
                 Button("Show Them") { model.showsDuplicates = true }
             }
@@ -400,6 +418,8 @@ private struct ImportOptionsForm: View {
                 TemplateField(title: String(localized: "File names"), text: $model.fileTemplate,
                               tokens: .importFiles, sample: sample, example: model.example)
             }
+            // Not for a server (issue #97).
+            if model.browse == nil { BackupSection(model: model) }
             Section(model.copiesOnly ? String(localized: "Job") : String(localized: "Project")) {
                 if let library = model.library {
                     Picker("Add to", selection: $model.existingProjectID) {
@@ -503,7 +523,9 @@ private struct ImportOptionsForm: View {
                 }
                 .toggleStyle(.checkbox)
                 .disabled(model.source?.isEjectable != true)
-                Caption(text: String(localized: "Originals are deleted only after every copy is verified, and you're asked first."))
+                Caption(text: model.hasBackup
+                    ? String(localized: "Originals are deleted only after both copies are checked, and you’re asked first.")
+                    : String(localized: "Originals are deleted only after every copy is verified, and you're asked first."))
             }
     }
 
@@ -517,7 +539,7 @@ private struct ImportOptionsForm: View {
 }
 
 /// 11 pt secondary text under the row it explains.
-private struct Caption: View {
+struct Caption: View {
     let text: String
 
     var body: some View {

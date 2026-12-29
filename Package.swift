@@ -49,7 +49,6 @@ let package = Package(
         .executable(name: "photocli", targets: ["PhotoCLI"]),
         .executable(name: "catalog-strings", targets: ["StringCatalogCompiler"]),
         .executable(name: "help-book", targets: ["HelpBookCompiler"]),
-        .executable(name: "app-icon", targets: ["AppIconCompiler"]),
     ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.9.0"),
@@ -128,9 +127,6 @@ let package = Package(
         ),
         .executableTarget(
             name: "StringCatalogCompiler"
-        ),
-        .executableTarget(
-            name: "AppIconCompiler"
         ),
         // Turns docs/USER_GUIDE.md into the Help Book in each app bundle (issue #107): a small
         // Markdown reader for the guide's own subset, no package. Scripts/build-app.sh runs

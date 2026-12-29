@@ -66,7 +66,7 @@ enum DebugCheckCommands {
                 return loupe.showsPicture(of: item)
             },
             "render": .when { model.editor.isRenderSettled },
-            "import": .when { !model.folderImport.isRunning && !model.cardImport.isImporting },
+            "import": .when { !model.folderImport.isRunning && !model.cardImport.isImporting && !model.cardImport.isCheckingBackup },
             "export": .when { !model.export.isExporting && !model.export.isRequesting },
             "publish": .when { !model.publish.isPublishing },
         ]

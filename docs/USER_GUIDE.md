@@ -20,6 +20,9 @@ you choose is written into new sidecar files beside the copies, and a sidecar th
 changed. The importer does not know which photos you already have, so it marks no duplicates. The library
 app can import the copies later.
 
+It can make a second, checked copy in another folder at the same time (see
+[Backing up during an import](#backing-up-during-an-import)).
+
 <!-- /book -->
 
 ### Importing from a card or folder
@@ -56,18 +59,25 @@ RAW+JPEG pairs are one tile. **Import N Photos** in the toolbar
 (or Return) starts; it becomes **Stop** (⌘.) while copying, with progress
 beside it. Every copy is read back and compared by hash before it counts.
 **Stop** keeps everything copied and checked so far; if one file of a RAW+JPEG
-pair is done, the other is copied before the import stops.
+pair is done, the other is copied before the import stops. With a backup
+folder, it first finishes both copies of the photo in progress.
 <!-- book: library-only -->
 Those files are in the library, so importing the card again takes only the
-rest.
+rest. With a backup folder, it also backs up the ones in the library that the
+backup folder lacks.
 <!-- /book -->
 <!-- book: importer-only -->
 They stay in the destination folder.
 <!-- /book -->
 
-Files with the same content are copied only once in an import. The summary at
-the end counts each one left out as a duplicate, not as an imported file, and
-it is not deleted even if you have the originals deleted.
+Files with the same content are copied only once in an import, and the others
+are not deleted even if you have the originals deleted. In an import without a
+backup folder, the summary at the end counts each of them as a duplicate, not
+as an imported file.
+
+An import with a backup folder ends with a summary of what is backed up and
+what is not. **File ▸ Show Import Summary** opens it again until the next
+import (see [Backing up during an import](#backing-up-during-an-import)).
 
 ### Import options
 
@@ -83,8 +93,11 @@ copies stay identical to the originals).
 <!-- book: library-only -->
 It also sets the project: a new one named from a template, or an existing one.
 <!-- /book -->
+**Also copy to a backup folder** makes a second copy of every file (see
+[Backing up during an import](#backing-up-during-an-import)).
 Optionally, the originals that were copied and checked
 are deleted from the card (after a confirmation) and the card is ejected.
+With a backup folder, an original is deleted only if both of its copies were checked.
 Each file is checked again just before it is deleted, and one that no longer
 matches what was copied is kept. If the card you imported is no longer there when
 you confirm, or another one is in its place, nothing is deleted.
@@ -106,6 +119,65 @@ photos copied the first time stay on the card. Once you have opened them on the
 drive, you can delete them from the card yourself. If the source is a folder
 rather than a card, first make sure that it and the destination really are two
 folders: a network drive can show one folder in two places.
+<!-- /book -->
+
+### Backing up during an import
+
+An import from a card or folder can copy every file to two places: the destination folder and a
+backup folder, for example on an external disk. In the options inspector (⌥⌘I), check **Also copy to a
+backup folder** and choose the folder. Both choices are remembered for the next import.
+
+Each file has the same subfolder and name in both folders, and each copy is read back and compared with the
+original before it counts. A file already in the backup folder is never replaced: if it is identical, it
+counts as the backup. Sidecar files, including those of a metadata preset, are only written beside the copies
+in the destination folder.
+<!-- book: library-only -->
+The backup folder is not added to the library.
+<!-- /book -->
+
+The import does not start, and says why, if the backup folder can't be found or written to, if it is the
+source or the destination folder, is inside one of them, or contains one of them.
+<!-- book: library-only -->
+A folder that holds photos of the library is refused too.
+<!-- /book -->
+If the backup folder is on the same disk as the source or the destination folder, the app warns you before
+each import, because one failed or erased disk would then take both copies. You can go on with **Import Anyway**.
+<!-- book: library-only -->
+When there is nothing new to import, the button says **Back Up Anyway**.
+<!-- /book -->
+The backup folder is checked before anything is copied, which can take a while if its disk is asleep. Turning
+the backup off, or choosing another backup or destination folder, during that check cancels the import. Start
+it again when you are ready.
+
+If a file can't be backed up, the import goes on, and the file's copy in the destination folder stays. When
+the import ends, a summary says how many files are backed up, lists the ones that are not with the reason,
+and counts the files on the card that were left out. The summary speaks only for what the import can read:
+from a card, the photos and videos in its `DCIM` folder, in formats the app reads. Some cameras record video
+in other folders, and the import does not copy it. If the import sees photos or videos that it doesn't list,
+on the card or in the folder, the summary says so. They are not backed up: copy them yourself. It knows these
+files by their names and only for certain formats, so no warning doesn't mean that there is nothing else.
+The import never looks inside a Photos library, so what is in one is neither copied nor warned about.
+Erase a card only when the summary says that every photo and video the import can read is backed up, and you
+know the card holds nothing else you want.
+
+To finish a backup that was stopped or failed, import from the same card again with the same folders. Only
+what is missing is copied. If a different file in the backup folder has a photo's name, first move or rename
+that file, or choose another backup folder.
+<!-- book: library-only -->
+Photos on the card that are already in the library are backed up too, if their library copies are in the
+destination folder, and you can do this when there is nothing new to import: the button then says
+**Back Up N Photos**. Photos stored outside the destination folder are not backed up. To back them up, choose a
+destination folder that contains them and import again.
+
+There is one exception. If a new photo reaches the backup folder but its copy in the destination folder
+fails, and your subfolders or file names use a sequence number, a counter, the import date or a job code, the
+next import can name it differently. The backup folder then gets a second copy of it. The summary warns you
+when this can happen.
+<!-- /book -->
+<!-- book: importer-only -->
+This works when the files get the same names as before. If your subfolders or file names use a sequence number,
+a counter, the import date or a job code, a second import can name files differently and make second copies.
+To avoid that, import the same photos with the same job code, on the same day.
 <!-- /book -->
 
 <!-- book: library-only -->

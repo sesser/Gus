@@ -709,6 +709,23 @@ struct MainActorWaitTests {
         #expect(later.now == .milliseconds(300))
     }
 
+    @Test("#97: a wait on work goes on while the work does, and ends once it has stood still for the limit")
+    @MainActor
+    func idleLimit() async {
+        let time = FakeTime()
+        // Works for 60 s, then hangs.
+        let ended = await MainActorWait.whileTrue({ true }, idleLimit: .seconds(10),
+                                                  work: { min(time.now, .seconds(60)).components.seconds },
+                                                  interval: .milliseconds(100), elapsed: { time.now }, sleep: { time.sleep($0) })
+        #expect(!ended)
+        #expect(time.now == .seconds(70))
+        let done = FakeTime()
+        #expect(await MainActorWait.whileTrue({ done.now < .seconds(30) }, idleLimit: .seconds(10),
+                                              work: { done.now.components.seconds }, interval: .milliseconds(100),
+                                              elapsed: { done.now }, sleep: { done.sleep($0) }))
+        #expect(done.now == .seconds(30))
+    }
+
     @Test("C7: with the real clock, a wait on a condition that never ends returns")
     @MainActor
     func realClockReturns() async {

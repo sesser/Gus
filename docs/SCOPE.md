@@ -2265,7 +2265,8 @@ stays open there). Stop and Quit waits up to 10 s for the running shot in both
 apps. In the library app `{counter}` goes on after a Stop. The importer keeps
 its counter after a Stop, and when an import is cut off (source or destination
 lost), so that the next run finds the copies already there; other failures
-move it on.
+move it on. With a backup folder (#97, below) Stop and Quit and the counter
+follow that entry's rules.
 
 Duplicates (owner's ruling 2026-12-22): a file whose content is another file's
 of the same import, or came into the library since the scan, is not copied. The
@@ -2357,6 +2358,84 @@ P4 (a drag, a real right-click and Settings coming to the front, keyboard
 navigation, a look at both panes), with no result for each check and none named
 as left open (`docs/features/adjust-section-order/qa.md`).
 
+Checked backup copy on card import
+(`docs/features/second-backup-destination/`, issue #97, branch
+`feature/second-backup-destination`; PRD in the issue), in the library app and
+the standalone importer: **Also copy to a backup folder** in the import window's
+options, off until turned on, remembered with the folder. Every file the import
+covers is copied to the destination and the backup folder under the same
+subfolder and name, and a copy counts only after it is read back from the disk
+and matches the source's hash. An existing file in the backup folder is never
+replaced; an identical regular file there counts as the backup (a symbolic link
+doesn't). The backup folder is not added to the library and gets no sidecars.
+Before anything is copied the import is refused when the folder is missing or
+not writable, is, is inside or contains the source or the destination, or (library
+app) holds library photos; a folder on the same disk as either is a warning,
+asked at every import. In the library app, photos on the card already in the
+library with their copies under the destination folder are backed up too, also
+when there is nothing new to import (**Back Up N Photos**, no project made);
+ones stored elsewhere are counted as not covered. An original is deleted only
+when both its copies were checked. A failed backup copy leaves the destination
+copy and is reported. Stop finishes both copies of the shot in progress; Stop
+and Quit waits while bytes are still being written and gives up after 10 s
+without progress. The importer holds `{counter}` when a file lacks either copy.
+
+Every import with a backup ends with a summary (in place of the end alerts;
+**File ▸ Show Import Summary** reopens it until the next import): what is backed
+up, each failure with its reason, the files left out, and what it knows was not
+covered. It never says the whole card is backed up or can be erased. The import
+also looks through the rest of the source by file name, opening nothing, and
+warns, with no number, about photos and videos it does not list; a part it
+can't read is said too, and neither case reads as complete. The end of an import
+waits for that look at most 60 s (**Looking for other photos and videos…**);
+Stop ends the wait, and a Stop there deletes and ejects nothing.
+
+These apply without a backup folder too: the library window shows what a stopped
+or failed import copied and goes to its project (the selection stays when
+nothing was copied); another card with the same name in the imported one's place
+is scanned as a new source, thumbnails told apart by path, size and date; and
+after an eject brings up another source, the line under the title names the card
+that was ejected.
+
+Code: PhotoCore `CardImport/` (`CopyImporter`, `BackupFolder`, `BackupReport`,
+`BackupFolderCheck`, `BackupSummary`, `UnlistedFiles`), PhotoUI `Import/`
+(`BackupImport`, `BackupText`). Debug script: `import backup <path>|on|off`,
+`import summary [close|show]`. No catalog migration.
+
+Known limits and accepted costs:
+
+- A card import lists only `DCIM`, so videos a camera records elsewhere are not
+  imported (#440, open). The backup only warns about them.
+- The look knows photos and videos by name, in certain formats only, so no
+  warning does not mean the source holds nothing else. It passes over a Photos
+  library without saying so. `.HIF` stills are warned about but not imported
+  (a bug for that was proposed and declined by the owner).
+- In a folder source without `DCIM`, photos in the app's formats inside a package
+  are neither listed nor warned about. A destination on the card, outside
+  `DCIM`, makes earlier imports count as unlisted photos.
+- A look cut off by the 60 s or by Stop reports only that the source couldn't be
+  read, not what it had already found.
+- A new photo whose backup copy arrived but whose destination copy failed can be
+  named differently next time (`{seq}`, `{counter}`, `{import:…}`, a changed job
+  code), leaving a second copy in the backup folder; the summary warns (owner's
+  ruling). In the importer, any second run whose names come out differently
+  makes second copies.
+- A network folder was tried only as WebDAV on the same Mac, not SMB. Its checks
+  can be answered from the Mac's own cache, and one that stops answering keeps
+  the check before an import waiting until the system gives up or the person
+  changes the folder. One file reached through two network mounts is not
+  recognized as one.
+- With the library app's setting for opening the window on card insert off, a
+  card of another name inserted after the first is pulled leaves the window on
+  the first card, its name and line unchanged.
+- On FAT and exFAT, macOS writes `._` files beside the copies.
+
+Shipped; the owner signed off 2026-12-29 at `9e68cb0a` ("Checks pass, sign
+off."), no check named as left open. The checks P1 to P7 were not recorded one
+by one; P6, a real network share, was optional
+(`docs/features/second-backup-destination/qa.md`). VoiceOver, macOS 15 and macOS
+26 were not checked by a person.
+
 ## Not yet
 
 Not yet: hiding Adjust tab sections, dragging them in the inspector or
@@ -2404,7 +2483,12 @@ control or any control for light above SDR white (#288), holding HDR back while 
 HDR in the grid, film strip or cached previews, the HDR choice for a grid
 selection or app-wide, gain maps in raws (iPhone ProRAW included) or other file
 types, hierarchical
-keywords, PTP cameras, a second backup destination. Writing metadata into
+keywords, PTP cameras. For the import backup (#97), not built and not planned
+by that issue: smaller JPEG or DNG copies made at import, culling in the import
+window, more than one backup folder, scheduled or background backup, backing up
+photos already in the library beyond those on the card or folder being imported,
+a copy of everything on a card, and a backup for server imports, Add Folder
+Without Copying or `photocli`. Writing metadata into
 originals was dropped (2026-11-04, `docs/roadmap.md`): originals are never
 written. MKV and AV1 export through ffmpeg, and videos in `photocli export`,
 were dropped (2026-12-10, #371; the owner has no use for them now and would
