@@ -81,7 +81,7 @@ Things a rename does **not** carry over automatically:
 - **Drag type**: photos dragged within the app use the type
   `<bundle id>.versions`, declared in Info.plist; it follows the bundle id.
 
-The app icon, `Support/AppIcon.png`, contains no name or letter, so a rename
+The app icon, `Support/AppIcon`, contains no name or letter, so a rename
 does not require new artwork; replace it only if the new brand calls for it.
 
 The repository folder name is not referenced by the build and can be anything.

@@ -203,8 +203,9 @@ compatible and never put `#` comment lines inside pasted command snippets.
   `help-book` tool by `Scripts/build-app.sh`. The Help menu item is
   `HelpCommands` (`Sources/PhotoUI/Help/`); `HelpBookDeclaration`
   (`Sources/PhotoCore/Help/`) reads the bundle's book keys.
-- `Sources/AppIconCompiler` — `Support/AppIcon.png` to an `.iconset` (masked to the
-  macOS icon shape); `build-app.sh` turns it into `AppIcon.icns` with `iconutil`.
+- `Support/AppIcon` — the app icon, both apps': `AppIcon.appiconset` (every size,
+  already in the macOS icon shape), which `build-app.sh` turns into `AppIcon.icns`
+  with `iconutil`; `AppIcon.svg` is its source and `IconComposer-layers` its layers.
 - `Tests/PhotoCoreTests` — Swift Testing suites; `Goldens/` (16-bit PNGs read
   from the source tree) and `Reference/` (CPU implementations).
 - `Tests/PhotoAppTests` — Swift Testing suites for the app's models

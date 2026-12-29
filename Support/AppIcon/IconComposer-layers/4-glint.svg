@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="100 100 824 824">
+<defs><clipPath id="h-tile"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+<linearGradient id="h-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33465c" /><stop offset="1" stop-color="#111923" /></linearGradient>
+<radialGradient id="h-shade" cx="0.4" cy="0.35" r="0.7"><stop offset="0.45" stop-color="#7a3d00" stop-opacity="0" /><stop offset="1" stop-color="#7a3d00" stop-opacity="0.45" /></radialGradient></defs>
+<g>
+<g transform="translate(-946.20 -596.60) scale(2.3)">
+<clipPath id="h-head"><path d="M300 350 Q512 262 724 350 L778 560 Q752 690 628 790 Q512 868 396 790 Q272 690 246 560 Z" /></clipPath><g transform="translate(634 482) scale(0.86)">
+<path d="M-74 -30 A80 80 0 0 1 -18 -78" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="7" stroke-linecap="round" />
+<circle cx="14" cy="-13" r="10" fill="#ffffff" />
+</g>
+</g>
+</g>
+</svg>

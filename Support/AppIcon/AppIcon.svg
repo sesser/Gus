@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Tighter crop centered on an aperture eye in a black dog mask">
+<defs><clipPath id="h-tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+<linearGradient id="h-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33465c"/><stop offset="1" stop-color="#111923"/></linearGradient>
+<radialGradient id="h-shade" cx="0.4" cy="0.35" r="0.7"><stop offset="0.45" stop-color="#7a3d00" stop-opacity="0"/><stop offset="1" stop-color="#7a3d00" stop-opacity="0.45"/></radialGradient></defs>
+<g clip-path="url(#h-tile)">
+<rect x="100" y="100" width="824" height="824" fill="url(#h-bg)"/>
+<g transform="translate(-946.20 -596.60) scale(2.3)">
+<clipPath id="h-head"><path d="M300 350 Q512 262 724 350 L778 560 Q752 690 628 790 Q512 868 396 790 Q272 690 246 560 Z"/></clipPath><path d="M286 430 L250 170 L476 322 Z" fill="#15171b"/>
+<path d="M300 384 L278 232 L410 322 Z" fill="#8d6670"/>
+<path d="M738 430 L774 170 L548 322 Z" fill="#15171b"/>
+<path d="M724 384 L746 232 L614 322 Z" fill="#8d6670"/>
+<g clip-path="url(#h-head)">
+<rect x="220" y="260" width="584" height="620" fill="#93a1b0"/>
+<path d="M220 260 H470 L462 470 Q440 610 330 650 L220 600 Z" fill="#17191d"/>
+<path d="M804 260 H554 L562 470 Q584 610 694 650 L804 600 Z" fill="#17191d"/>
+<path d="M484 270 H540 L558 500 Q652 610 652 700 Q640 830 512 840 Q384 830 372 700 Q372 610 466 500 Z" fill="#eef1f4"/>
+</g>
+<ellipse cx="394" cy="398" rx="30" ry="22" fill="#93a1b0" transform="rotate(-20 394 398)"/>
+<ellipse cx="630" cy="380" rx="30" ry="22" fill="#93a1b0" transform="rotate(20 630 380)"/>
+<path d="M334 486 Q386 434 444 482 Q392 530 334 486 Z" fill="#f2a73b"/>
+<circle cx="392" cy="482" r="21" fill="#15171b"/>
+<circle cx="401" cy="473" r="7" fill="#ffffff"/>
+<g transform="translate(634 482) scale(0.86)">
+<circle r="109" fill="#eef1f4"/>
+<path d="M42.00 0.00 L68.51 72.84 A100 100 0 0 1 5.66 99.84 L32.17 27.00 Z" fill="#d98a28" stroke="#6e3a00" stroke-opacity="0.8" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M32.17 27.00 L5.66 99.84 A100 100 0 0 1 -59.84 80.12 L7.29 41.36 Z" fill="#d07b1b" stroke="#6e3a00" stroke-opacity="0.8" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M7.29 41.36 L-59.84 80.12 A100 100 0 0 1 -97.34 22.91 L-21.00 36.37 Z" fill="#d27e1e" stroke="#6e3a00" stroke-opacity="0.8" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M-21.00 36.37 L-97.34 22.91 A100 100 0 0 1 -89.29 -45.02 L-39.47 14.36 Z" fill="#de9230" stroke="#6e3a00" stroke-opacity="0.8" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M-39.47 14.36 L-89.29 -45.02 A100 100 0 0 1 -39.47 -91.88 L-39.47 -14.36 Z" fill="#eeac48" stroke="#6e3a00" stroke-opacity="0.8" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M-39.47 -14.36 L-39.47 -91.88 A100 100 0 0 1 28.83 -95.75 L-21.00 -36.37 Z" fill="#fbc25c" stroke="#6e3a00" stroke-opacity="0.8" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M-21.00 -36.37 L28.83 -95.75 A100 100 0 0 1 83.63 -54.82 L7.29 -41.36 Z" fill="#ffc862" stroke="#6e3a00" stroke-opacity="0.8" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M7.29 -41.36 L83.63 -54.82 A100 100 0 0 1 99.31 11.76 L32.17 -27.00 Z" fill="#f7bc57" stroke="#6e3a00" stroke-opacity="0.8" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M32.17 -27.00 L99.31 11.76 A100 100 0 0 1 68.51 72.84 L42.00 0.00 Z" fill="#e8a340" stroke="#6e3a00" stroke-opacity="0.8" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M42.00 0.00 L32.17 27.00 L7.29 41.36 L-21.00 36.37 L-39.47 14.36 L-39.47 -14.36 L-21.00 -36.37 L7.29 -41.36 L32.17 -27.00 L42.00 0.00 Z" fill="#15171b"/>
+<circle r="100" fill="url(#h-shade)"/>
+<path d="M-74 -30 A80 80 0 0 1 -18 -78" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="7" stroke-linecap="round"/>
+<circle cx="14" cy="-13" r="10" fill="#ffffff"/>
+</g>
+<path d="M444 642 Q512 614 580 642 Q580 700 512 724 Q444 700 444 642 Z" fill="#15171b"/>
+<path d="M512 722 V756 M450 750 Q482 780 512 756 Q542 780 574 750" fill="none" stroke="#15171b" stroke-width="13" stroke-linecap="round"/>
+</g>
+</g>
+</svg>

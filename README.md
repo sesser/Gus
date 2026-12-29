@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Support/AppIcon.png" width="128" height="128" alt="Gus app icon">
+  <img src="Support/AppIcon/AppIcon-1024.png" width="128" height="128" alt="Gus app icon">
 </p>
 
 <h1 align="center">Gus</h1>
@@ -470,7 +470,7 @@ macOS raw decoder can't.
 | `Sources/PhotoBench` | Synthetic library generator (`--brackets` makes HDR merge series), test scene files and profiling, `photobench merge` and `photobench mattes` (synthetic Portrait photos with camera mattes) included (`photobench`) |
 | `Sources/StringCatalogCompiler` | Compiles the String Catalog for the build script |
 | `Sources/HelpBook`, `Sources/HelpBookCompiler` | Turn `docs/USER_GUIDE.md` into the two Help Books (`help-book`, run by the build script) |
-| `Sources/AppIconCompiler` | Turns `Support/AppIcon.png` into the app icon |
+| `Support/AppIcon` | The app icon: the `.appiconset` the build script turns into `AppIcon.icns`, its SVG source and the layers for Icon Composer |
 | `Tests/PhotoCoreTests` | Tests, golden images and CPU reference implementations |
 | `Tests/PhotoAppTests` | Model tests for the library app: culling and undo, the editor, publishing to a fake Photos library (`swift test --filter PhotoAppTests` runs only these) |
 | `Branding.xcconfig` | Product name and identifiers (see [RENAMING.md](RENAMING.md)) |

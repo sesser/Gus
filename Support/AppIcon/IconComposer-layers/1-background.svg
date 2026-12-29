@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="100 100 824 824">
+<defs><clipPath id="h-tile"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+<linearGradient id="h-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33465c" /><stop offset="1" stop-color="#111923" /></linearGradient>
+<radialGradient id="h-shade" cx="0.4" cy="0.35" r="0.7"><stop offset="0.45" stop-color="#7a3d00" stop-opacity="0" /><stop offset="1" stop-color="#7a3d00" stop-opacity="0.45" /></radialGradient></defs>
+<g>
+<rect x="100" y="100" width="824" height="824" fill="url(#h-bg)" />
+</g>
+</svg>
